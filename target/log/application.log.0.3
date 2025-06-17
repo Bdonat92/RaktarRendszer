@@ -1,0 +1,222 @@
+máj. 22, 2025 12:17:45 DE. FoSzal.Kommunikacio$MessageReceiver run
+SEVERE: Hiba történt az üzenet fogadás lock kezelésénél.
+com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure
+
+The last packet successfully received from the server was 8 663 milliseconds ago. The last packet sent successfully to the server was 8 689 milliseconds ago.
+	at com.mysql.cj.jdbc.exceptions.SQLError.createCommunicationsException(SQLError.java:175)
+	at com.mysql.cj.jdbc.exceptions.SQLExceptionsMapping.translateException(SQLExceptionsMapping.java:64)
+	at com.mysql.cj.jdbc.StatementImpl.executeQuery(StatementImpl.java:1200)
+	at com.zaxxer.hikari.pool.ProxyStatement.executeQuery(ProxyStatement.java:111)
+	at com.zaxxer.hikari.pool.HikariProxyStatement.executeQuery(HikariProxyStatement.java)
+	at FoSzal.Kommunikacio$MessageReceiver.run(Kommunikacio.java:81)
+	at java.base/java.lang.Thread.run(Thread.java:1575)
+Caused by: com.mysql.cj.exceptions.CJCommunicationsException: Communications link failure
+
+The last packet successfully received from the server was 8 663 milliseconds ago. The last packet sent successfully to the server was 8 689 milliseconds ago.
+	at java.base/jdk.internal.reflect.DirectConstructorHandleAccessor.newInstance(DirectConstructorHandleAccessor.java:62)
+	at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:501)
+	at java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:485)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:62)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:105)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:150)
+	at com.mysql.cj.exceptions.ExceptionFactory.createCommunicationsException(ExceptionFactory.java:166)
+	at com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:582)
+	at com.mysql.cj.protocol.a.NativeProtocol.checkErrorMessage(NativeProtocol.java:762)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendCommand(NativeProtocol.java:701)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendQueryPacket(NativeProtocol.java:1052)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendQueryString(NativeProtocol.java:998)
+	at com.mysql.cj.NativeSession.execSQL(NativeSession.java:655)
+	at com.mysql.cj.jdbc.StatementImpl.executeQuery(StatementImpl.java:1168)
+	... 4 more
+Caused by: java.net.SocketException: Connection reset
+	at java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:318)
+	at java.base/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:346)
+	at java.base/sun.nio.ch.NioSocketImpl$1.read(NioSocketImpl.java:796)
+	at java.base/java.net.Socket$SocketInputStream.implRead(Socket.java:1116)
+	at java.base/java.net.Socket$SocketInputStream.read(Socket.java:1103)
+	at com.mysql.cj.protocol.ReadAheadInputStream.fill(ReadAheadInputStream.java:107)
+	at com.mysql.cj.protocol.ReadAheadInputStream.readFromUnderlyingStreamIfNecessary(ReadAheadInputStream.java:150)
+	at com.mysql.cj.protocol.ReadAheadInputStream.read(ReadAheadInputStream.java:180)
+	at java.base/java.io.FilterInputStream.read(FilterInputStream.java:119)
+	at com.mysql.cj.protocol.FullReadInputStream.readFully(FullReadInputStream.java:64)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeaderLocal(SimplePacketReader.java:81)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:63)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:45)
+	at com.mysql.cj.protocol.a.TimeTrackingPacketReader.readHeader(TimeTrackingPacketReader.java:52)
+	at com.mysql.cj.protocol.a.TimeTrackingPacketReader.readHeader(TimeTrackingPacketReader.java:41)
+	at com.mysql.cj.protocol.a.MultiPacketReader.readHeader(MultiPacketReader.java:54)
+	at com.mysql.cj.protocol.a.MultiPacketReader.readHeader(MultiPacketReader.java:44)
+	at com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:576)
+	... 10 more
+
+máj. 22, 2025 6:44:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:15.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:44:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:44:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:15.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:44:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:44:22 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:15.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:44:23 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:44:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:16.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:44:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:44:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:17.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:44:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:44:38 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:17.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:44:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:44:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:18.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:44:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:44:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:18.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:44:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:44:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:44:19.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:44:45 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:45:26 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:20.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:45:26 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:45:31 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:20.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:45:31 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:45:31 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:20.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:45:31 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:45:37 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:22.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:45:37 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:45:37 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:22.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:45:37 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:45:42 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:45:22.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:45:42 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:46:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:33.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:46:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:46:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:33.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:46:39 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:46:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:33.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:46:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:46:44 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:34.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:46:45 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:46:50 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:34.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:46:50 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:46:50 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:35.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:46:50 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:46:55 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:36.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:46:56 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:46:56 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:36.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:46:56 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:47:01 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:36.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:47:01 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:47:11 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:39.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:47:12 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:47:12 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:39.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:47:12 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:47:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:39.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:47:17 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 6:47:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:46.0] Borota György: AblakFrissit;RaktarLeltar;2
+máj. 22, 2025 6:47:33 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: RaktarLeltar, 2
+máj. 22, 2025 6:47:38 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:46.0] Borota György: AblakFrissit;RaktarAdatlapok
+máj. 22, 2025 6:47:38 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String) with: RaktarAdatlapok
+máj. 22, 2025 6:47:38 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: [2025-05-22 06:46:46.0] Borota György: AblakFrissit;VevoAdatlap;2
+máj. 22, 2025 6:47:38 DE. FoSzal.Kommunikacio$MessageReceiver run
+INFO: Called AblakFrissit(String, int) with: VevoAdatlap, 2
+máj. 22, 2025 3:38:10 DU. FoSzal.Kommunikacio$MessageReceiver run
+SEVERE: Hiba történt az üzenet fogadás lock kezelésénél.
+com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure
+
+The last packet successfully received from the server was 26 652 milliseconds ago. The last packet sent successfully to the server was 26 668 milliseconds ago.
+	at com.mysql.cj.jdbc.exceptions.SQLError.createCommunicationsException(SQLError.java:175)
+	at com.mysql.cj.jdbc.exceptions.SQLExceptionsMapping.translateException(SQLExceptionsMapping.java:64)
+	at com.mysql.cj.jdbc.StatementImpl.executeQuery(StatementImpl.java:1200)
+	at com.zaxxer.hikari.pool.ProxyStatement.executeQuery(ProxyStatement.java:111)
+	at com.zaxxer.hikari.pool.HikariProxyStatement.executeQuery(HikariProxyStatement.java)
+	at FoSzal.Kommunikacio$MessageReceiver.run(Kommunikacio.java:81)
+	at java.base/java.lang.Thread.run(Thread.java:1575)
+Caused by: com.mysql.cj.exceptions.CJCommunicationsException: Communications link failure
+
+The last packet successfully received from the server was 26 652 milliseconds ago. The last packet sent successfully to the server was 26 668 milliseconds ago.
+	at java.base/jdk.internal.reflect.DirectConstructorHandleAccessor.newInstance(DirectConstructorHandleAccessor.java:62)
+	at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:501)
+	at java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:485)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:62)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:105)
+	at com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:150)
+	at com.mysql.cj.exceptions.ExceptionFactory.createCommunicationsException(ExceptionFactory.java:166)
+	at com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:582)
+	at com.mysql.cj.protocol.a.NativeProtocol.checkErrorMessage(NativeProtocol.java:762)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendCommand(NativeProtocol.java:701)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendQueryPacket(NativeProtocol.java:1052)
+	at com.mysql.cj.protocol.a.NativeProtocol.sendQueryString(NativeProtocol.java:998)
+	at com.mysql.cj.NativeSession.execSQL(NativeSession.java:655)
+	at com.mysql.cj.jdbc.StatementImpl.executeQuery(StatementImpl.java:1168)
+	... 4 more
+Caused by: java.net.SocketException: Connection reset
+	at java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:318)
+	at java.base/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:346)
+	at java.base/sun.nio.ch.NioSocketImpl$1.read(NioSocketImpl.java:796)
+	at java.base/java.net.Socket$SocketInputStream.implRead(Socket.java:1116)
+	at java.base/java.net.Socket$SocketInputStream.read(Socket.java:1103)
+	at com.mysql.cj.protocol.ReadAheadInputStream.fill(ReadAheadInputStream.java:107)
+	at com.mysql.cj.protocol.ReadAheadInputStream.readFromUnderlyingStreamIfNecessary(ReadAheadInputStream.java:150)
+	at com.mysql.cj.protocol.ReadAheadInputStream.read(ReadAheadInputStream.java:180)
+	at java.base/java.io.FilterInputStream.read(FilterInputStream.java:119)
+	at com.mysql.cj.protocol.FullReadInputStream.readFully(FullReadInputStream.java:64)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeaderLocal(SimplePacketReader.java:81)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:63)
+	at com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:45)
+	at com.mysql.cj.protocol.a.TimeTrackingPacketReader.readHeader(TimeTrackingPacketReader.java:52)
+	at com.mysql.cj.protocol.a.TimeTrackingPacketReader.readHeader(TimeTrackingPacketReader.java:41)
+	at com.mysql.cj.protocol.a.MultiPacketReader.readHeader(MultiPacketReader.java:54)
+	at com.mysql.cj.protocol.a.MultiPacketReader.readHeader(MultiPacketReader.java:44)
+	at com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:576)
+	... 10 more
+

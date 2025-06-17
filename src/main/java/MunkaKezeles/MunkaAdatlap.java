@@ -1,0 +1,1919 @@
+package MunkaKezeles;
+
+import FoSzal.Funkciok;
+import FoSzal.KezeloFelulet;
+import RajzKezeles.RajzKivalaszt;
+import RajzKezeles.TervRajz;
+import RajzKezeles.Tervezo;
+import FoSzal.TorlesBelso;
+import RakarKezeles.AnyagKiPDF;
+import RakarKezeles.AnyagVisszaPDF;
+import java.util.logging.FileHandler;
+import java.util.logging.SimpleFormatter;
+
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Desktop;
+import java.awt.Image;
+import java.awt.Toolkit;
+import java.awt.image.BufferedImage;
+import java.beans.PropertyVetoException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.sql.SQLException;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.imageio.ImageIO;
+import javax.swing.DefaultCellEditor;
+import javax.swing.ImageIcon;
+import javax.swing.JComboBox;
+import javax.swing.JTable;
+import javax.swing.border.Border;
+import javax.swing.event.TableModelEvent;
+import javax.swing.event.TableModelListener;
+import javax.swing.plaf.basic.BasicInternalFrameUI;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellEditor;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreeNode;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.jdesktop.swingx.JXTreeTable;
+import org.jdesktop.swingx.treetable.AbstractTreeTableModel;
+
+public class MunkaAdatlap extends javax.swing.JInternalFrame {
+    private static final Logger logger = Logger.getLogger(MunkaAdatlap.class.getName());
+    static {
+        try {
+            FileHandler fh = new FileHandler("log/application.log", 5 * 1024 * 1024, 5, true);
+            fh.setFormatter(new SimpleFormatter());
+            logger.addHandler(fh);
+        } catch (IOException e) {
+            logger.log(Level.SEVERE, "Hiba történt a logger FileHandler inicializálása közben", e);
+        }
+    }
+
+
+
+    KezeloFelulet FoAblak;
+    int SzabadsagokV = 0;
+    int AllapotM = 0;
+    Border EredetiBorder = null;
+    BasicInternalFrameUI EredetiUI = null;
+    String MunkaId = "";
+    int fajlok_szama = 0;
+    
+    public MunkaAdatlap(KezeloFelulet foAblak, String MunkaID) {
+        FoAblak = foAblak;
+        MunkaId = MunkaID;
+        initComponents();
+        TablakRejt();
+        NapokScroll.setVisible(true);
+        
+        this.setSize(1003, 510);
+        Parameterek.setRowHeight(25);
+        TableColumnModel columnModel = Parameterek.getColumnModel();
+        TableColumn oszlop = columnModel.getColumn(3); // Az oszlop indexe 2 (nulla-alapú)
+        columnModel.removeColumn(oszlop);
+        Parameterek.getModel().addTableModelListener(new TableModelListener() {
+            @Override
+            public void tableChanged(TableModelEvent e) {
+                int sor = e.getFirstRow();
+                int oszlop = e.getColumn();
+                if (oszlop != TableModelEvent.ALL_COLUMNS) {
+                    Object ujErtek = Parameterek.getModel().getValueAt(sor, oszlop);
+                    FoAblak.mysql.AdatAtir("haz_parameterek", Parameterek.getModel().getValueAt(sor, 3)+"", Parameterek.getModel().getValueAt(sor, 1).toString().replaceAll(" ", ""), "WHERE munkaid='"+MunkaId+"'");
+                    //logger.info("Sor: " + sor + ", Oszlop: " + oszlop + ", Új érték: " + ujErtek);
+                }
+            }
+        });
+        
+        JComboBox<String> Fodem = new JComboBox<>(new String[]{"Ácsolt", "Szeglemezes", "Beton"});
+        DefaultCellEditor FodemEditor = new DefaultCellEditor(Fodem);
+        JComboBox<String> Teto = new JComboBox<>(new String[]{"Ácsolt", "Szeglemezes"});
+        DefaultCellEditor TetoEditor = new DefaultCellEditor(Teto);
+        JComboBox<String> Redony = new JComboBox<>(new String[]{"Nincs","Látszó - műanyag", "Látszó - alumínium", "Rejtett"});
+        DefaultCellEditor RedonyEditor = new DefaultCellEditor(Redony);
+        JComboBox<String> Riaszto = new JComboBox<>(new String[]{"Nem készül","Előkészítve", "Szerelvényezve"});
+        DefaultCellEditor RiasztoEditor = new DefaultCellEditor(Riaszto);
+        JComboBox<String> Nyilaszaro = new JComboBox<>(new String[]{"Fehér","Fehér-Színes", "Színes"});
+        DefaultCellEditor NyilaszaroEditor = new DefaultCellEditor(Nyilaszaro);
+        JComboBox<String> Kazan = new JComboBox<>(new String[]{"Átfolyós","Tárolós"});
+        DefaultCellEditor KazanEditor = new DefaultCellEditor(Kazan);
+        JComboBox<String> HoLeado = new JComboBox<>(new String[]{"Padlófűtés","Vegyes"});
+        DefaultCellEditor HoLeadoEditor = new DefaultCellEditor(HoLeado);
+        
+        Parameterek.getColumnModel().getColumn(1).setCellEditor(new TableCellEditor() {
+            private TableCellEditor defaultEditor = Parameterek.getDefaultEditor(String.class);
+
+            @Override
+            public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
+                if (row == 7 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return FodemEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 9 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return TetoEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 13 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return RedonyEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 17 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return RiasztoEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 18 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return NyilaszaroEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 21 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return KazanEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                else if (row == 22 && column == 1) { // 15. sor (nullától indexelve), 2. oszlop
+                    return HoLeadoEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+                }
+                return defaultEditor.getTableCellEditorComponent(table, value, isSelected, row, column);
+            }
+
+            @Override
+            public Object getCellEditorValue() {
+                if (Parameterek.getSelectedRow() == 7 && Parameterek.getSelectedColumn() == 1) {
+                    return FodemEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 9 && Parameterek.getSelectedColumn() == 1) {
+                    return TetoEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 13 && Parameterek.getSelectedColumn() == 1) {
+                    return RedonyEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 17 && Parameterek.getSelectedColumn() == 1) {
+                    return RiasztoEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 18 && Parameterek.getSelectedColumn() == 1) {
+                    return NyilaszaroEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 21 && Parameterek.getSelectedColumn() == 1) {
+                    return KazanEditor.getCellEditorValue();
+                }
+                else if (Parameterek.getSelectedRow() == 22 && Parameterek.getSelectedColumn() == 1) {
+                    return HoLeadoEditor.getCellEditorValue();
+                }
+                return defaultEditor.getCellEditorValue();
+            }
+
+            @Override
+            public boolean isCellEditable(java.util.EventObject e) {
+                if (Parameterek.getSelectedRow() == 7 && Parameterek.getSelectedColumn() == 1) {
+                    return FodemEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 9 && Parameterek.getSelectedColumn() == 1) {
+                    return TetoEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 13 && Parameterek.getSelectedColumn() == 1) {
+                    return RedonyEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 17 && Parameterek.getSelectedColumn() == 1) {
+                    return RiasztoEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 18 && Parameterek.getSelectedColumn() == 1) {
+                    return NyilaszaroEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 21 && Parameterek.getSelectedColumn() == 1) {
+                    return KazanEditor.isCellEditable(e);
+                }
+                else if (Parameterek.getSelectedRow() == 22 && Parameterek.getSelectedColumn() == 1) {
+                    return HoLeadoEditor.isCellEditable(e);
+                }
+                return defaultEditor.isCellEditable(e);
+            }
+
+            @Override
+            public boolean shouldSelectCell(java.util.EventObject e) {
+                if (Parameterek.getSelectedRow() == 7 && Parameterek.getSelectedColumn() == 1) {
+                    return FodemEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 9 && Parameterek.getSelectedColumn() == 1) {
+                    return TetoEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 13 && Parameterek.getSelectedColumn() == 1) {
+                    return RedonyEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 17 && Parameterek.getSelectedColumn() == 1) {
+                    return RiasztoEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 18 && Parameterek.getSelectedColumn() == 1) {
+                    return NyilaszaroEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 21 && Parameterek.getSelectedColumn() == 1) {
+                    return KazanEditor.shouldSelectCell(e);
+                }
+                else if (Parameterek.getSelectedRow() == 22 && Parameterek.getSelectedColumn() == 1) {
+                    return HoLeadoEditor.shouldSelectCell(e);
+                }
+                return defaultEditor.shouldSelectCell(e);
+            }
+
+            @Override
+            public boolean stopCellEditing() {
+                if (Parameterek.getSelectedRow() == 7 && Parameterek.getSelectedColumn() == 1) {
+                    return FodemEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 9 && Parameterek.getSelectedColumn() == 1) {
+                    return TetoEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 13 && Parameterek.getSelectedColumn() == 1) {
+                    return RedonyEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 17 && Parameterek.getSelectedColumn() == 1) {
+                    return RiasztoEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 18 && Parameterek.getSelectedColumn() == 1) {
+                    return NyilaszaroEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 21 && Parameterek.getSelectedColumn() == 1) {
+                    return KazanEditor.stopCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 22 && Parameterek.getSelectedColumn() == 1) {
+                    return HoLeadoEditor.stopCellEditing();
+                }
+                return defaultEditor.stopCellEditing();
+            }
+
+            @Override
+            public void cancelCellEditing() {
+                if (Parameterek.getSelectedRow() == 7 && Parameterek.getSelectedColumn() == 1) {
+                    FodemEditor.cancelCellEditing();
+                } 
+                else if (Parameterek.getSelectedRow() == 9 && Parameterek.getSelectedColumn() == 1) {
+                    TetoEditor.cancelCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 13 && Parameterek.getSelectedColumn() == 1) {
+                    RedonyEditor.cancelCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 17 && Parameterek.getSelectedColumn() == 1) {
+                    RiasztoEditor.cancelCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 18 && Parameterek.getSelectedColumn() == 1) {
+                    NyilaszaroEditor.cancelCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 21 && Parameterek.getSelectedColumn() == 1) {
+                    KazanEditor.cancelCellEditing();
+                }
+                else if (Parameterek.getSelectedRow() == 22 && Parameterek.getSelectedColumn() == 1) {
+                    HoLeadoEditor.cancelCellEditing();
+                }
+                else {
+                    defaultEditor.cancelCellEditing();
+                }
+            }
+
+            @Override
+            public void addCellEditorListener(javax.swing.event.CellEditorListener l) {
+                FodemEditor.addCellEditorListener(l);
+                TetoEditor.addCellEditorListener(l);
+                RedonyEditor.addCellEditorListener(l);
+                RiasztoEditor.addCellEditorListener(l);
+                NyilaszaroEditor.addCellEditorListener(l);
+                KazanEditor.addCellEditorListener(l);
+                HoLeadoEditor.addCellEditorListener(l);
+                defaultEditor.addCellEditorListener(l);
+            }
+
+            @Override
+            public void removeCellEditorListener(javax.swing.event.CellEditorListener l) {
+                FodemEditor.removeCellEditorListener(l);
+                TetoEditor.removeCellEditorListener(l);
+                RedonyEditor.removeCellEditorListener(l);
+                RiasztoEditor.removeCellEditorListener(l);
+                NyilaszaroEditor.removeCellEditorListener(l);
+                KazanEditor.removeCellEditorListener(l);
+                HoLeadoEditor.removeCellEditorListener(l);
+                defaultEditor.removeCellEditorListener(l);
+            }
+        });
+    }
+    
+    public void AdatlapModosit(Map<String, Object> Munkaadatok) {
+        Calendar DatumK = Calendar.getInstance();
+        SimpleDateFormat Atalait = new SimpleDateFormat("yyyy");
+        String Ev = Atalait.format(DatumK.getTime());
+        
+        String nev = Munkaadatok.get("munkanev").toString();
+        String cim = Munkaadatok.get("munkacime").toString();
+        setTitle("\""+ nev + "\" munka adatlapja.");
+        Nev.setText(nev);
+        Cim.setText(cim);
+        tavolsag.setText(Munkaadatok.get("munkatav").toString() + "km");
+        AllapotM = 1;
+        allapot.setSelectedIndex(Funkciok.SzovegSzamma(Munkaadatok.get("allapot").toString()));
+        int NapokSzI = 0;
+        double UzemanyagK = 0;
+        int EmberekFiz = 0;
+        int EmberekJar = 0;
+        double AnyagKolt = 0;
+        if (FoAblak.mysql.LekerSzam("haz_parameterek", "WHERE munkaid='" + MunkaId + "'") > 0) {
+            DefaultTableModel model = (DefaultTableModel) Parameterek.getModel();
+            for (int i = 0; i < model.getRowCount(); i++) {
+                // Az aktuális cella értékének beállítása
+                String value = FoAblak.mysql.Leker("haz_parameterek",model.getValueAt(i, 3)+"","WHERE munkaid='" + MunkaId + "'") +""; // Az oszlopok 1-től indexeltek
+                        
+                model.setValueAt(value, i, 1); // Beállítás a 2. oszlopban (0-tól indexelt)
+            }
+            
+            /*try {
+                FoAblak.mysql.resultSet2 = FoAblak.mysql.statement2.executeQuery("SELECT * FROM haz_parameterek WHERE munkaid='" + id + "'");
+                if (FoAblak.mysql.resultSet2.next()) {
+                    // Felteszem, hogy van egy JTable modellje
+                    model = (DefaultTableModel) Parameterek.getModel();
+
+                    for (int i = 0; i < 25; i++) {
+                        // Az aktuális cella értékének beállítása
+                        String value = FoAblak.mysql.resultSet2.getString(i + 3); // Az oszlopok 1-től indexeltek
+                        
+                        model.setValueAt(value, i, 1); // Beállítás a 2. oszlopban (0-tól indexelt)
+                    }
+                }
+            } catch (SQLException ex) {
+                Logger.getLogger(MunkaLista.class.getName()).log(Level.SEVERE, null, ex);
+            }*/
+        }
+        // Lekérdezzük a napok adatait a megadott munkahelyszín (MunkaId) szerint,
+        // rendezve dátum szerint növekvő sorrendben.
+        List<Map<String, Object>> napokRecords = FoAblak.mysql.lekerAdatok(
+            "napok",
+            Arrays.asList("datum", "uzemanyag", "auto", "osszeg", "jarulek"),
+            "WHERE helyszinid='" + MunkaId + "' ORDER BY datum ASC"
+        );
+
+        String lastDate = "";
+        for (Map<String, Object> record : napokRecords) {
+            String napDatum = record.get("datum").toString();
+
+            // Csak akkor dolgozzuk fel, ha új dátum érkezett (csoportosítás dátum szerint)
+            if (!lastDate.equals(napDatum)) {
+                lastDate = napDatum;
+                NapokSzI++;
+
+                // Számoljuk ki a napi megtett km-t (pl. a textfield tartalma "120km" -> 120*2)
+                int napiKm = Funkciok.SzovegSzamma(tavolsag.getText().replaceAll("km", "")) * 2;
+
+                // Az adott nap első rekordjából vesszük az üzemanyag árát,
+                // majd a gépjármű átlagfogyasztását kérjük le a mysql osztályból.
+                int napiUzAr = Funkciok.SzovegSzamma(record.get("uzemanyag").toString());
+                String autoId = record.get("auto").toString();
+                int fogyasztas = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("gepjarmu", "atlagfogy", "WHERE id='" + autoId + "'"));
+
+                // Számoljuk ki a liter mennyiséget és akkumuláljuk az üzemanyag költséget.
+                double liter = (napiKm * 0.01) * fogyasztas;
+                UzemanyagK += liter * napiUzAr;
+                logger.info("Üzemanyag: " + (napiKm / 100));
+
+                // A napokhoz tartozó részadatokat (összeg, óra) lekérdezzük a napok táblából,
+                // az adott dátum és helyszín alapján.
+                List<Map<String, Object>> detailRecords = FoAblak.mysql.lekerAdatok(
+                    "napok",
+                    Arrays.asList("osszeg", "ora"),
+                    "WHERE helyszinid='" + MunkaId + "' AND datum='" + napDatum + "'"
+                );
+                int osszFizu = 0;
+                double ora = 0;
+                for (Map<String, Object> detail : detailRecords) {
+                    osszFizu += Funkciok.SzovegSzamma(detail.get("osszeg").toString());
+                    ora += Funkciok.SzovegDoublera(detail.get("ora").toString());
+                }
+
+                // Számoljuk meg, hány nap van az adott dátumhoz tartozó rekordok között.
+                int napokCount = FoAblak.mysql.LekerSzam("napok", "WHERE datum='" + napDatum + "' AND helyszinid='" + MunkaId + "'");
+
+                // Lekérjük az autó típusát is a gépjármű táblából.
+                String autoTipus = FoAblak.mysql.Leker("gepjarmu", "tipus", "WHERE id='" + autoId + "'");
+
+                // Frissítjük a Napok táblázat modelljét.
+                DefaultTableModel dm = (DefaultTableModel) NapokL.getModel();
+                dm.addRow(new Object[]{napDatum, napokCount, ora, osszFizu + " Ft", autoTipus});
+            }
+
+            // Folyamatosan gyűjtjük az egyes napokból az összesített fizetést és járulékot.
+            EmberekFiz += Funkciok.SzovegSzamma(record.get("osszeg").toString());
+            EmberekJar += Funkciok.SzovegSzamma(record.get("jarulek").toString());
+        }
+    
+    // Lekérdezzük a raktári történeteket a megadott munka (MunkaId) szerint,
+    // ahol tipus 2 vagy 3 (például anyagfelhasználás és visszahozás),
+    // csoportosítva a Tid szerint és dátum szerint rendezve.
+    List<Map<String, Object>> raktarRecords = FoAblak.mysql.lekerAdatok(
+        "raktar_tortenet",
+        Arrays.asList("datum", "Tid", "tipus", "ossz_brutto"),
+        "WHERE munka='" + MunkaId + "' AND (tipus='2' OR tipus='3') GROUP BY Tid ORDER BY datum DESC"
+    );
+    
+    int c = 1;
+    DefaultTableModel dmRaktar = (DefaultTableModel) AnyagTabla.getModel();
+    for (Map<String, Object> raktarRec : raktarRecords) {
+        int tipusL = Funkciok.SzovegSzamma(raktarRec.get("tipus").toString());
+        double osszBrutto = Funkciok.SzovegDoublera(raktarRec.get("ossz_brutto").toString());
+        if (tipusL == 2) {
+            AnyagKolt += osszBrutto;
+        } else {
+            AnyagKolt -= osszBrutto;
+        }
+        String datum = raktarRec.get("datum").toString();
+        String Tid = raktarRec.get("Tid").toString();
+        String visszahoz = (tipusL == 3) ? " - Visszahozás /" + Tid + "/" : "";
+        
+        // Számoljuk meg, hány rekord tartozik az adott Tid-hez.
+        int raktarCount = FoAblak.mysql.LekerSzam("raktar_tortenet", "WHERE Tid='" + Tid + "' AND tipus='"+raktarRec.get("tipus")+"'");
+        dmRaktar.addRow(new Object[]{ c + visszahoz + " /" + Tid + "/", raktarCount, datum });
+        c++;
+    }
+    
+    // Amennyiben a munkák brutto értéke 0 (szorzóként kétszer 0), korrigáljuk az anyagköltséget.
+    int munkakBrutto = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "brutto", "WHERE id='" + MunkaId + "'"));
+    if ((munkakBrutto * 2) == 0) {
+        AnyagKolt = AnyagKolt / 1.27;
+    }
+
+        int pluszKm = Funkciok.SzovegSzamma(Munkaadatok.get("pluszkm").toString());
+        int atlagfogy = 0;
+        if(FoAblak.mysql.LekerSzam("gepjarmu") > 0) {
+            atlagfogy = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("gepjarmu","atlagfogy","ORDER BY atlagfogy DESC"));
+        }
+        int uzemanyagAr = 0;
+        if(FoAblak.mysql.LekerSzam("napok","WHERE helyszinid='"+MunkaId+"'") > 0) {
+            uzemanyagAr = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("napok","uzemanyag","WHERE helyszinid='"+MunkaId+"'"));
+        }
+        double liter = (pluszKm*0.01) * atlagfogy;
+        UzemanyagK = UzemanyagK + (liter*uzemanyagAr);
+        Bevetel.setText(FoAblak.SzamAtir(Funkciok.SzovegDoublera(Munkaadatok.get("bevetel").toString())) + " Ft");
+        NapokSz.setText(NapokSzI + "");
+        int SimaKm = ((Funkciok.SzovegSzamma(Munkaadatok.get("munkatav").toString())) * 2 * NapokSzI) + Funkciok.SzovegSzamma(Munkaadatok.get("pluszkm").toString());
+        MegtettKm.setText(SimaKm + "km (ebből " + Munkaadatok.get("pluszkm").toString() + "km plusz)");
+        if(Munkaadatok.get("elkezdve") == null) {
+            Elkezdes.setText("Még nem lett elkezdve.");
+        }
+        else {
+            Elkezdes.setText(Munkaadatok.get("elkezdve").toString());
+        }
+        if(Munkaadatok.get("befejezve") == null || FoAblak.mysql.Leker("munkak", "befejezve", "WHERE id='"+MunkaId+"'").equals("1970-01-01")) {
+            Befejezes.setText("Még nem lett befejezve.");
+        }
+        else {
+            if(Munkaadatok.get("munkanev").toString().equals("1970-01-01")) {
+                Befejezes.setText("Még nem lett befejezve.");
+            }
+            else {
+                Befejezes.setText(Munkaadatok.get("befejezeve").toString());
+            }
+        }
+        if(Funkciok.SzovegSzamma(Munkaadatok.get("general").toString()) == 25) {
+            TablazatTart.addItem("Ház paraméterei");
+        }
+        Uzemanyag.setText(FoAblak.SzamAtir(FoAblak.tizedesjegyD(UzemanyagK)) + " Ft");
+        Emberek.setText(FoAblak.SzamAtir((double)EmberekFiz) + " Ft");
+        Jarulekok.setText(FoAblak.SzamAtir(FoAblak.tizedesjegyD(EmberekJar)) + " Ft");
+        int Osszkolt = (int) Math.round(UzemanyagK + EmberekFiz + EmberekJar + AnyagKolt);
+        OsszKolt.setText(FoAblak.SzamAtir((double) Osszkolt) + " Ft");
+        int profit = (Funkciok.SzovegSzamma(Munkaadatok.get("bevetel").toString())) - Osszkolt;
+        String elojel = "";
+        if(profit < 0) {
+            profit = profit * (-1);
+            elojel = "-";
+        }
+        Profit.setText(elojel+FoAblak.SzamAtir((double) profit) + " Ft");
+        Anyag.setText(FoAblak.SzamAtir((double)((int) Math.round(AnyagKolt))) + " Ft");
+        /*HetiEloleg.setText(FoAblak.mysql.HetiElolegLeker(AlkID + "") + " Ft");
+        KifetlenOsszeg.setText(FoAblak.mysql.KifizetetlenOsszegLeker(AlkID + "") + " Ft");
+        KifetlenOrak.setText(FoAblak.mysql.KifizetetlenOrak(AlkID + "") + "");
+        OsszEloleg.setText(FoAblak.mysql.OsszElolegLeker(AlkID + "") + " Ft");
+        OsszOra.setText(FoAblak.mysql.OsszOrak(AlkID + "") + "");
+        OsszKifOsszeg.setText(FoAblak.mysql.OsszKifizetLeker(AlkID + "") + " Ft");
+        KeresettOsszeg.setText(FoAblak.mysql.KeresetLeker(AlkID + "") + " Ft");
+        SzabadEv.setText(FoAblak.mysql.LekerSzam("szabadsag", "WHERE alkid='"+AlkID+"' AND datum>='"+Ev+"-01-01' AND datum <= '"+Ev+"-12-31'") + "");
+        SzabadFizet.setText(FoAblak.mysql.LekerSzam("szabadsag", "WHERE alkid='"+AlkID+"' AND datum>'"+FoAblak.mysql.Leker("alkalmazottak", "utolsofizetes", "WHERE id='"+ AlkID +"'")+"' AND datum <= '"+Ev+"-12-31'") + "");
+        SzabadOsszFizet.setText(FoAblak.mysql.SzabadOsszFizet(AlkID + "") + " Ft");
+        
+        for(int b = 0; b < FoAblak.mysql.LekerSzam("napok", "WHERE alkid='"+AlkID+"'"); b++) {
+            String datum = FoAblak.mysql.Leker("napok", "datum", "WHERE alkid='"+AlkID+"' ORDER by datum DESC LIMIT "+b+",1");
+            String orak = FoAblak.mysql.Leker("napok", "ora", "WHERE alkid='"+AlkID+"' ORDER by datum DESC LIMIT "+b+",1");
+            String oraber = FoAblak.mysql.Leker("napok", "oraber", "WHERE alkid='"+AlkID+"' ORDER by datum DESC LIMIT "+b+",1") + " Ft";
+            String Osszeg = (Funkciok.SzovegSzamma(orak.split(" Ft")[0])*Funkciok.SzovegSzamma(oraber.split(" Ft")[0])) + " Ft";
+            String helyszin = FoAblak.mysql.Leker("napok", "helyszin", "WHERE alkid='"+AlkID+"' ORDER by datum DESC LIMIT "+b+",1");
+            MunkaNapok.addRow(new Object[]{datum,orak,oraber,Osszeg,helyszin});
+        }
+        NapokL.setModel(MunkaNapok);*/
+    }
+    
+    
+    public void AllapotMent() {
+        String id = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'");
+        if(allapot.getSelectedIndex() == 3 && FoAblak.mysql.LekerSzam("napok", "WHERE helyszinid='"+FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'") +"'") > 0) {
+            FoAblak.mysql.AdatAtir("munkak", "befejezve", FoAblak.mysql.Leker("napok", "datum", "WHERE helyszinid='"+FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'") +"' ORDER by datum DESC limit 0,1"), "WHERE id='"+id+"'");
+            Befejezes.setText(FoAblak.mysql.Leker("munkak", "befejezve", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'"));
+        }
+        else if(allapot.getSelectedIndex() == 3) {
+            Calendar DatumK = Calendar.getInstance();
+            SimpleDateFormat Atalait = new SimpleDateFormat("yyyy.MM.dd");
+            String maiDatum = Atalait.format(DatumK.getTime());
+            FoAblak.mysql.AdatAtir("munkak", "befejezve", maiDatum, "WHERE id='"+id+"'");
+            Befejezes.setText(maiDatum);
+        }
+        else if(allapot.getSelectedIndex() == 4) {
+            Calendar DatumK = Calendar.getInstance();
+            SimpleDateFormat Atalait = new SimpleDateFormat("yyyy.MM.dd");
+            String maiDatum = Atalait.format(DatumK.getTime());
+            FoAblak.mysql.AdatAtir("munkak", "befejezve", maiDatum, "WHERE id='"+id+"'");
+            Befejezes.setText(maiDatum);
+            
+            VegosszegBeker Beker = new VegosszegBeker(FoAblak,id,Funkciok.SzovegDoublera(OsszKolt.getText().replaceAll(" Ft", "").replaceAll(",", "")));
+            Beker.show();
+            FoAblak.TartalomTerulet.add(Beker, javax.swing.JLayeredPane.DEFAULT_LAYER);
+            try {
+                Beker.setSelected(true);
+            } catch (PropertyVetoException ex) {
+                logger.log(Level.SEVERE, "Hiba történt", ex);
+            }
+        }
+        if(allapot.getSelectedIndex() < 3 && Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "allapot", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'")) >= 3) {
+            FoAblak.mysql.AdatAtir("munkak", "befejezve", "1970-01-01", "WHERE id='"+id+"'");
+            Befejezes.setText("Még nem lett befejezve.");
+        }
+        
+        FoAblak.mysql.AdatAtir("munkak", "allapot", Integer.toString(allapot.getSelectedIndex()), "WHERE id='"+id+"'");
+        FoAblak.AblakFrissit("RaktarUjAnyagKi",1);
+        FoAblak.AblakFrissit("UjNapiBejegyzes",1);
+        FoAblak.AblakFrissit("MunkaLista");
+    }
+    
+    
+    public void AblakFrissit(int Tipus) {
+        if(Tipus == 1) {
+            DefaultTableModel model = (DefaultTableModel) NapokL.getModel();
+            for (int i = model.getRowCount() - 1; i >= 0; i--) {
+                model.removeRow(i);
+            }
+            MunkaAdatlap Adatlap = this;
+            Calendar DatumK = Calendar.getInstance();
+            SimpleDateFormat Atalait = new SimpleDateFormat("yyyy");
+            String Ev = Atalait.format(DatumK.getTime());
+
+            String nev = Nev.getText();
+            String cim = Cim.getText();
+            String id = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+ nev +"' AND munkacime='"+cim+"'");
+            Adatlap.setTitle("\""+ nev + "\" munka adatlapja.");
+            Adatlap.Nev.setText(nev);
+            Adatlap.Cim.setText(cim);
+            Adatlap.tavolsag.setText(FoAblak.mysql.Leker("munkak", "munkatav", "WHERE id='"+ id +"'") + "km");
+            Adatlap.AllapotM = 1;
+            Adatlap.allapot.setSelectedIndex(Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "allapot", "WHERE id='"+ id +"'")));
+            int NapokSz = 0;
+            double UzemanyagK = 0;
+            int EmberekFiz = 0;
+            int EmberekJar = 0;
+            double AnyagKolt = 0;
+    // Lekérdezzük a "napok" táblából az adott helyszínhez (id) tartozó összes rekordot dátum szerint rendezve.
+    List<Map<String, Object>> napRecords = FoAblak.mysql.lekerAdatok(
+        "napok",
+        Arrays.asList("datum", "uzemanyag", "auto", "osszeg", "jarulek"),
+        "WHERE helyszinid='" + id + "' ORDER BY datum ASC"
+    );
+    
+    String utolsoDatum = "";
+    DefaultTableModel dm = (DefaultTableModel) Adatlap.NapokL.getModel();
+    
+    for (Map<String, Object> record : napRecords) {
+        String napDatum = record.get("datum").toString();
+        
+        // Ha új napot találunk (azaz a dátum megváltozik)
+        if (!utolsoDatum.equals(napDatum)) {
+            utolsoDatum = napDatum;
+            NapokSz++;
+            
+            // A munkák táblából lekérjük a "munkatav" értéket, majd kiszámoljuk a napi megtett km-t (szorozzuk 2-vel)
+            int NapiKm = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "munkatav", "WHERE id='" + id + "'")) * 2;
+            int NapiUzAr = Funkciok.SzovegSzamma(record.get("uzemanyag").toString());
+            // A gépjármű átlagfogyasztását kérjük le az "gepjarmu" táblából, a recordban szereplő auto id alapján
+            int fogyasztas = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("gepjarmu", "atlagfogy", "WHERE id='" + record.get("auto").toString() + "'"));
+            double liter = (NapiKm * 0.01) * fogyasztas;
+            UzemanyagK += liter * NapiUzAr;
+            logger.info("Üzemanyag: " + (NapiKm / 100) + "\r\n");
+            
+            // Lekérdezzük az adott naphoz tartozó részadatokat
+            List<Map<String, Object>> detailRecords = FoAblak.mysql.lekerAdatok(
+                "napok",
+                Arrays.asList("osszeg", "ora"),
+                "WHERE helyszinid='" + id + "' AND datum='" + napDatum + "'"
+            );
+            int osszFizu = 0;
+            int ora = 0;
+            for (Map<String, Object> detail : detailRecords) {
+                osszFizu += Funkciok.SzovegSzamma(detail.get("osszeg").toString());
+                ora += Funkciok.SzovegSzamma(detail.get("ora").toString());
+            }
+            
+            // Megszámoljuk, hány rekord van az adott napból (ez a napok száma)
+            int napCount = FoAblak.mysql.LekerSzam("napok", "WHERE helyszinid='" + id + "' AND datum='" + napDatum + "'");
+            // Lekérjük a gépjármű típusát a "gepjarmu" táblából
+            String autoTipus = FoAblak.mysql.Leker("gepjarmu", "tipus", "WHERE id='" + record.get("auto").toString() + "'");
+            
+            dm.addRow(new Object[]{ napDatum, napCount, ora, osszFizu + " Ft", autoTipus });
+        }
+        
+        // Az egyes napokból folyamatosan összegyűjtjük az alkalmazottak fizetését és járulékát
+        EmberekFiz += Funkciok.SzovegSzamma(record.get("osszeg").toString());
+        EmberekJar += Funkciok.SzovegSzamma(record.get("jarulek").toString());
+    }
+    
+    // Összegyűjtjük a raktári történetekből az anyagköltséget:
+    // Tipus 2: hozzáadás, tipus 3: levonás
+    List<Map<String, Object>> raktarTipus2 = FoAblak.mysql.lekerAdatok(
+        "raktar_tortenet",
+        Arrays.asList("ossz_brutto"),
+        "WHERE munka='" + id + "' AND tipus='2'"
+    );
+    for (Map<String, Object> rec : raktarTipus2) {
+        AnyagKolt += Funkciok.SzovegDoublera(rec.get("ossz_brutto").toString());
+    }
+    
+    List<Map<String, Object>> raktarTipus3 = FoAblak.mysql.lekerAdatok(
+        "raktar_tortenet",
+        Arrays.asList("ossz_brutto"),
+        "WHERE munka='" + id + "' AND tipus='3'"
+    );
+    for (Map<String, Object> rec : raktarTipus3) {
+        AnyagKolt -= Funkciok.SzovegDoublera(rec.get("ossz_brutto").toString());
+    }
+    
+    // Ha a munkák brutto értéke 0 (szorozva kettővel), korrigáljuk az anyagköltséget
+    int munkakBrutto = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "brutto", "WHERE id='" + id + "'"));
+    if (munkakBrutto * 2 == 0) {
+        AnyagKolt = AnyagKolt / 1.27;
+    }
+
+
+            int pluszKm = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "pluszkm", "WHERE id='"+id+"'"));
+            int atlagfogy = 0;
+            if(FoAblak.mysql.LekerSzam("gepjarmu") > 0) {
+                atlagfogy = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("gepjarmu","atlagfogy","ORDER BY atlagfogy DESC"));
+            }
+            int uzemanyagAr = 0;
+            if(FoAblak.mysql.LekerSzam("napok","WHERE helyszinid='"+id+"'") > 0) {
+                uzemanyagAr = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("napok","uzemanyag","WHERE helyszinid='"+id+"'"));
+            }
+            double liter = (pluszKm*0.01) * atlagfogy;
+            UzemanyagK = UzemanyagK + (liter*uzemanyagAr);
+            Adatlap.NapokSz.setText(NapokSz + "");
+            int SimaKm = ((Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "munkatav", "WHERE id='"+id+"'"))) * 2 * NapokSz) + Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "pluszkm", "WHERE id='"+id+"'"));
+            Adatlap.MegtettKm.setText(SimaKm + "km (ebből " + FoAblak.mysql.Leker("munkak", "pluszkm", "WHERE id='"+id+"'") + "km plusz)");
+            if(FoAblak.mysql.Leker("munkak", "elkezdve", "WHERE id='"+id+"'") == null) {
+                Adatlap.Elkezdes.setText("Még nem lett elkezdve.");
+            }
+            else {
+                Adatlap.Elkezdes.setText(FoAblak.mysql.Leker("munkak", "elkezdve", "WHERE id='"+id+"'"));
+            }
+            if(FoAblak.mysql.Leker("munkak", "befejezve", "WHERE id='"+id+"'") == null) {
+                Adatlap.Befejezes.setText("Még nem lett befejezve.");
+            }
+            else {
+                Adatlap.Befejezes.setText(FoAblak.mysql.Leker("munkak", "befejezve", "WHERE id='"+id+"'"));
+            }
+            Adatlap.Uzemanyag.setText(FoAblak.SzamAtir(FoAblak.tizedesjegyD(UzemanyagK)) + " Ft");
+            Adatlap.Emberek.setText(FoAblak.SzamAtir((double)EmberekFiz) + " Ft");
+            Adatlap.Jarulekok.setText(FoAblak.SzamAtir(FoAblak.tizedesjegyD(EmberekJar)) + " Ft");
+            int Osszkolt = (int) Math.round(UzemanyagK + EmberekFiz + EmberekJar + AnyagKolt);
+            Adatlap.OsszKolt.setText(FoAblak.SzamAtir((double) Osszkolt) + " Ft");
+            int profit = (Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "bevetel", "WHERE id='"+id+"'"))) - Osszkolt;
+            String elojel = "";
+            if(profit < 0) {
+                profit = profit * (-1);
+                elojel = "-";
+            }
+            Adatlap.Profit.setText(elojel+FoAblak.SzamAtir((double) profit) + " Ft");
+            Adatlap.Bevetel.setText(FoAblak.SzamAtir(Funkciok.SzovegDoublera(FoAblak.mysql.Leker("munkak", "bevetel", "WHERE id='"+id+"'"))) + " Ft");
+            Adatlap.Anyag.setText(FoAblak.SzamAtir((double)((int) Math.round(AnyagKolt))) + " Ft");
+        }
+        else if(Tipus == 3) {
+            //új anyag kivitel
+            String id = MunkaId;
+            DefaultTableModel model = (DefaultTableModel) AnyagTabla.getModel();
+            for (int i = model.getRowCount() - 1; i >= 0; i--) {
+                model.removeRow(i);
+            }
+            
+            int c = 1;
+            // Lekérdezzük a raktári történeteket, ahol tipus='2',
+            // csoportosítva Tid alapján, dátum szerint csökkenő sorrendben.
+            List<Map<String, Object>> raktarType2Records = FoAblak.mysql.lekerAdatok(
+                "raktar_tortenet",
+                Arrays.asList("datum", "Tid"),
+                "WHERE munka='" + id + "' AND tipus='2' GROUP BY Tid ORDER by datum DESC"
+            );
+
+            DefaultTableModel dm = (DefaultTableModel) AnyagTabla.getModel();
+            for (Map<String, Object> record : raktarType2Records) {
+                String datum = record.get("datum").toString();
+                String Tid = record.get("Tid").toString();
+                // Az adott Tid-hez tartozó rekordok számát lekérjük a LekerSzam metódussal
+                int recordCount = FoAblak.mysql.LekerSzam("raktar_tortenet", "WHERE Tid='" + Tid + "' AND tipus='2'");
+                dm.addRow(new Object[]{ c + " /" + Tid + "/" , recordCount, datum });
+                c++;
+            }
+
+            // Lekérdezzük a raktári történeteket, ahol tipus='3',
+            // csoportosítva Tid alapján, dátum szerint csökkenő sorrendben.
+            List<Map<String, Object>> raktarType3Records = FoAblak.mysql.lekerAdatok(
+                "raktar_tortenet",
+                Arrays.asList("datum", "Tid"),
+                "WHERE munka='" + id + "' AND tipus='3' GROUP BY Tid ORDER by datum DESC"
+            );
+
+            for (Map<String, Object> record : raktarType3Records) {
+                String datum = record.get("datum").toString();
+                String Tid = record.get("Tid").toString();
+                int recordCount = FoAblak.mysql.LekerSzam("raktar_tortenet", "WHERE Tid='" + Tid + "' AND tipus='3'");
+                dm.addRow(new Object[]{ c + " - Visszahozás /" + Tid + "/" , recordCount, datum });
+                c++;
+            }
+
+        }
+        repaint();
+        revalidate();
+    }
+    
+    public void AllapotGombok() {
+        if(allapot.getSelectedIndex() == 2) {
+            gomb2.setVisible(true);
+        }
+        else {
+            gomb2.setVisible(false);
+        }
+    }
+
+    public double HosszSzamolo(int x1, int x2, int y1, int y2) {
+        int xnegyzet = (x2-x1)*(x2-x1);
+        int ynegyzet = (y2-y1)*(y2-y1);
+        double gyokalatt = Math.sqrt((xnegyzet+ynegyzet));
+        return gyokalatt;
+    }
+    
+    public void Koltsegvetes() {
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode(new Sor("Alap","","","",""));
+        // Lekérdezzük az összes rajz rekordot a munkaid alapján
+        List<Map<String, Object>> rajzokRecords = FoAblak.mysql.lekerAdatok(
+            "rajzok",
+            Arrays.asList("fajl_nev", "id", "marany", "nagyitas"),
+            "WHERE munkaid='" + MunkaId + "'"
+        );
+        int c = 1;
+        // Iterálunk az egyes rajzokon
+        for (Map<String, Object> rajzRec : rajzokRecords) {
+            logger.info("Rajz id: " + MunkaId + "\r\n");
+            String fajl_nev = rajzRec.get("fajl_nev").toString();
+            String Rid = rajzRec.get("id").toString();
+
+            // Számoljuk ki az arányt (marany) a nagyítás alapján
+            double marany = 0.0;
+            double maranyS = Funkciok.SzovegDoublera(rajzRec.get("marany").toString());
+            if (maranyS != 0.0) {
+                double nagyitas = Funkciok.SzovegDoublera(rajzRec.get("nagyitas").toString());
+                double kulonbseg = nagyitas / 100;
+                marany = maranyS * kulonbseg;
+            }
+
+            // Csak akkor dolgozzuk fel a rajzot, ha létezik hozzá rajzelem rekord
+            if (FoAblak.mysql.LekerSzam("rajzelem", "WHERE rajzid='" + Rid + "'") > 0) {
+                DefaultMutableTreeNode rajz = new DefaultMutableTreeNode(
+                    new Sor("\"" + fajl_nev + "\" nevű rajz", "", "", "", "")
+                );
+                root.add(rajz);
+
+                Sor utolso_sor = null;
+                Sor jelenlegiSor = null;
+                DefaultMutableTreeNode tetel = null;
+
+                // Lekérdezzük az adott rajzhoz tartozó rajzelem rekordokat, ertek alapján csökkenő sorrendben
+                List<Map<String, Object>> rajzelemRecords = FoAblak.mysql.lekerAdatok(
+                    "rajzelem",
+                    Arrays.asList("ertek", "nev", "tipus", "belmagassag", "x1", "y1", "x2", "y2"),
+                    "WHERE rajzid='" + Rid + "' ORDER BY ertek DESC"
+                );
+
+                for (Map<String, Object> elem : rajzelemRecords) {
+                    String ertek = elem.get("ertek").toString();
+                    String enev = elem.get("nev").toString();
+                    int tipus = Funkciok.SzovegSzamma(elem.get("tipus").toString());
+                    double Belm = Funkciok.SzovegDoublera(elem.get("belmagassag").toString());
+                    String egyseg = "fm";
+                    double mennyiseg = 0.0;
+
+                    if (tipus == 1 || tipus == 2) {
+                        int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
+                        int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
+                        int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
+                        int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
+                        double hossza = HosszSzamolo(ujX1, ujX2, ujY1, ujY2) * marany;
+                        if (tipus == 1) { // Egyenes eszköz magassággal
+                            mennyiseg = (hossza / 100) * (Belm / 100);
+                            egyseg = "nm";
+                        } else if (tipus == 2) { // Egyenes eszköz magasság nélkül
+                            egyseg = "cm";
+                            mennyiseg = hossza;
+                        }
+                    } else if (tipus == 3) { // Téglalap eszköz
+                        egyseg = "nm";
+                        int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
+                        int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
+                        int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
+                        int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
+                        double szelesseg = Math.abs(ujX2 - ujX1) * marany / 100;
+                        double magassag = Math.abs(ujY2 - ujY1) * marany / 100;
+                        mennyiseg = szelesseg * magassag;
+                    } else if (tipus == 4) { // Ikon eszköz
+                        egyseg = "db";
+                        mennyiseg = 1;
+                    }
+
+                    // Ha nincs előző rekord vagy az eltérő, illetve ha az összefűzés nincs bekapcsolva,
+                    // akkor új rekordot hozunk létre, különben frissítjük a meglévőt
+                    if (utolso_sor == null || !utolso_sor.NevLeker().equals(ertek) || !osszefuzes.isSelected()) {
+                        String nevToUse = osszefuzes.isSelected() ? ertek : enev;
+                        jelenlegiSor = new Sor(nevToUse, egyseg, String.valueOf(mennyiseg), "", "");
+                        tetel = new DefaultMutableTreeNode(jelenlegiSor);
+                        rajz.add(tetel);
+                    } else {
+                        utolso_sor.Ertek2 = String.valueOf(Funkciok.SzovegDoublera(utolso_sor.Ertek2) + mennyiseg);
+                    }
+
+                    // Az eszköz azonosító lekérése az eszkozok táblából a név alapján
+                    String eszkoz_id = FoAblak.mysql.Leker("eszkozok", "id", "WHERE nev='" + ertek + "'");
+                    // Lekérdezzük az eszkoz_termekek rekordokat az adott eszkoz_id alapján
+                    List<Map<String, Object>> eszkozTermekekRecords = FoAblak.mysql.lekerAdatok(
+                        "eszkoz_termekek",
+                        Arrays.asList("termek_id", "mennyiseg"),
+                        "WHERE eszkoz_id='" + eszkoz_id + "'"
+                    );
+                    for (Map<String, Object> termekRec : eszkozTermekekRecords) {
+                        String termek_id = termekRec.get("termek_id").toString();
+                        double tmennyiseg = Funkciok.SzovegDoublera(termekRec.get("mennyiseg").toString());
+                        String termek_nev = FoAblak.mysql.Leker("termekek", "nev", "WHERE id='" + termek_id + "'");
+                        String tegyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termek_id + "'");
+                        double tegysegar = 0.0;
+                        if (FoAblak.mysql.LekerSzam("termek_arak", "WHERE termekid='" + termek_id + "' AND netto_ar > '0'") > 0) {
+                            tegysegar = Funkciok.SzovegDoublera(FoAblak.mysql.Leker("termek_arak", "netto_ar", "WHERE termekid='" + termek_id + "' AND netto_ar > '0'"));
+                        }
+                        double osszesen = tmennyiseg * tegysegar;
+
+                        // Ha az utolsó rekord egyezik és az összefűzés engedélyezett, akkor az adott gyermekelemet frissítjük
+                        if (utolso_sor != null && utolso_sor.NevLeker().equals(ertek) && osszefuzes.isSelected()) {
+                            boolean found = false;
+                            for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
+                                DefaultMutableTreeNode childNode = (DefaultMutableTreeNode) children.nextElement();
+                                Sor childSor = (Sor) childNode.getUserObject();
+                                if (childSor.NevLeker().equals(termek_nev)) {
+                                    double ujMennyiseg = Funkciok.SzovegDoublera(childSor.Ertek2) + tmennyiseg;
+                                    double ujOsszesen = Funkciok.SzovegDoublera(childSor.Ertek4.replace(" Ft", "")) + osszesen;
+                                    childSor.Ertek2 = String.valueOf(ujMennyiseg);
+                                    childSor.Ertek4 = String.valueOf(ujOsszesen) + " Ft";
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found) {
+                                DefaultMutableTreeNode termekNode = new DefaultMutableTreeNode(
+                                    new Sor(termek_nev, tegyseg, String.valueOf(tmennyiseg * mennyiseg), tegysegar + " Ft", osszesen + " Ft")
+                                );
+                                tetel.add(termekNode);
+                            }
+                        } else {
+                            DefaultMutableTreeNode termekNode = new DefaultMutableTreeNode(
+                                new Sor(termek_nev, tegyseg, String.valueOf(tmennyiseg * mennyiseg), tegysegar + " Ft", osszesen + " Ft")
+                            );
+                            tetel.add(termekNode);
+                        }
+                    }
+                    c++;
+                    utolso_sor = jelenlegiSor;
+                }
+            }
+        }
+
+        // Felépítjük és megjelenítjük a tree table-t
+        CustomTreeTableModel treeTableModel = new CustomTreeTableModel(root);
+        JXTreeTable treeTable = new JXTreeTable(treeTableModel);
+
+        treeTable.getColumnModel().getColumn(0).setPreferredWidth(300);  // Termék/szolgáltatás neve
+        treeTable.getColumnModel().getColumn(1).setPreferredWidth(100);  // Mértékegység
+        treeTable.getColumnModel().getColumn(2).setPreferredWidth(100);  // Mennyiség
+        treeTable.getColumnModel().getColumn(3).setPreferredWidth(100);  // Egységár (nettó)
+        treeTable.getColumnModel().getColumn(4).setPreferredWidth(100);  // Összesen (nettó)
+
+        KoltsegvetesScroll.setViewportView(treeTable);
+    
+           
+    }
+    
+    public void DokBetolt(String almappa) {
+        DefaultTableModel dm = (DefaultTableModel) DokTabla.getModel();
+        String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
+            if(!Munka_mappa.equals("") && !Munka_mappa.isEmpty()) {
+                String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
+                String Palyazat_mappa = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+almappa;
+                //String Elnyert_mappa = FoAblak.one_drive + "Elnyert_munkák/" + General_nev + "/" + Munka_mappa + "/"+ almappa;
+                File f = null;
+                String[] paths;
+                if(!FoAblak.mysql.Leker("general_kivitelezok", "nev", "WHERE id='" + 
+                        FoAblak.mysql.Leker("munkak", "general", "WHERE id='" + MunkaId + "'") + "'")
+                        .toLowerCase().equals("generál kivitelezés")) {
+                    try {
+                        f = new File(Palyazat_mappa);
+                        // Ellenőrizd, hogy a fájl objektum nem null, létezik és könyvtár-e
+                        if (f != null && f.exists() && f.isDirectory()) {
+                            File[] files = f.listFiles();
+                            // Ellenőrizd, hogy a listFiles nem ad vissza null-t
+                            if (files != null) {
+                                for (File file : files) {
+                                    // Ellenőrizd, hogy az aktuális file objektum nem null
+                                    if (file != null) {
+                                        if (file.isDirectory()) {
+                                            // Ha mappa, rekurzívan hívd meg a metódust
+                                            DokBetolt(almappa + file.getName() + "/");
+                                        } else {
+                                            dm.addRow(new Object[]{fajlok_szama, almappa + file.getName(),
+                                                Palyazat_mappa + file.getName(), ""});
+                                        }
+                                        fajlok_szama++;
+                                    }
+                                }
+                            } else {
+                                logger.log(Level.WARNING, "A könyvtár fájl listája null: " + Palyazat_mappa);
+                            }
+                        } else {
+                            logger.log(Level.WARNING, "A fájl objektum nem létezik vagy nem könyvtár: " + Palyazat_mappa);
+                        }
+                    } catch (Exception e) {
+                        logger.log(Level.SEVERE, "Hiba történt", e);
+                    }
+                }
+
+                /*try{      
+                   try{      
+                       f = new File(Elnyert_mappa);
+                       //paths = f.list();
+                       File[] files = f.listFiles();
+                            for(File file : files)
+                            {
+                                if (file.isDirectory()) {
+                                // Ha a fájl egy mappa, rekurzívan hívd meg ezt a metódust
+                                DokBetolt(almappa + file.getName() + "/");
+                            }
+                            else {
+                                    logger.info("Fájl hozzáadás " + almappa+file.getName() + "\r\n");
+                                    dm.addRow(new Object[]{fajlok_szama,almappa+file.getName(),Palyazat_mappa+file.getName(),""});
+                            }
+                             fajlok_szama++;
+                       }
+                    }catch(Exception e){
+                       logger.log(Level.SEVERE, "Hiba történt", e);
+                    }
+                }catch(Exception e){
+                   logger.log(Level.SEVERE, "Hiba történt", e);
+                }*/
+            }
+    }
+
+    @SuppressWarnings("unchecked")
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+
+        jSeparator1 = new javax.swing.JSeparator();
+        NapokScroll = new javax.swing.JScrollPane();
+        NapokL = new javax.swing.JTable();
+        jPanel1 = new javax.swing.JPanel();
+        jLabel1 = new javax.swing.JLabel();
+        jLabel2 = new javax.swing.JLabel();
+        Nev = new javax.swing.JLabel();
+        Cim = new javax.swing.JLabel();
+        jLabel11 = new javax.swing.JLabel();
+        tavolsag = new javax.swing.JLabel();
+        jLabel14 = new javax.swing.JLabel();
+        allapot = new javax.swing.JComboBox();
+        jLabel15 = new javax.swing.JLabel();
+        jLabel16 = new javax.swing.JLabel();
+        jLabel17 = new javax.swing.JLabel();
+        jLabel18 = new javax.swing.JLabel();
+        jLabel19 = new javax.swing.JLabel();
+        jLabel20 = new javax.swing.JLabel();
+        jLabel21 = new javax.swing.JLabel();
+        jLabel22 = new javax.swing.JLabel();
+        jLabel23 = new javax.swing.JLabel();
+        NapokSz = new javax.swing.JLabel();
+        MegtettKm = new javax.swing.JLabel();
+        Elkezdes = new javax.swing.JLabel();
+        Befejezes = new javax.swing.JLabel();
+        Uzemanyag = new javax.swing.JLabel();
+        Emberek = new javax.swing.JLabel();
+        Jarulekok = new javax.swing.JLabel();
+        Anyag = new javax.swing.JLabel();
+        OsszKolt = new javax.swing.JLabel();
+        jLabel3 = new javax.swing.JLabel();
+        jLabel4 = new javax.swing.JLabel();
+        Bevetel = new javax.swing.JLabel();
+        Profit = new javax.swing.JLabel();
+        TablaText = new javax.swing.JLabel();
+        TablazatTart = new javax.swing.JComboBox();
+        gomb2 = new javax.swing.JButton();
+        DokScroll = new javax.swing.JScrollPane();
+        DokTabla = new javax.swing.JTable();
+        AnyagScroll = new javax.swing.JScrollPane();
+        AnyagTabla = new javax.swing.JTable();
+        KivalasBtn = new javax.swing.JLabel();
+        BezarBtn = new javax.swing.JLabel();
+        Alaprajz = new javax.swing.JButton();
+        ParameterekScroll = new javax.swing.JScrollPane();
+        Parameterek = new javax.swing.JTable();
+        KoltsegvetesScroll = new javax.swing.JScrollPane();
+        osszefuzes = new javax.swing.JCheckBox();
+
+        setClosable(true);
+        setIconifiable(true);
+        setMaximizable(true);
+        setResizable(true);
+        setName("MunkaAdatlap"); // NOI18N
+        addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                formMouseClicked(evt);
+            }
+        });
+
+        NapokL.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+
+            },
+            new String [] {
+                "Dátum", "Emberek száma", "Órák száma", "Emberek fiz.", "Használt autó"
+            }
+        ) {
+            boolean[] canEdit = new boolean [] {
+                false, false, false, false, false
+            };
+
+            public boolean isCellEditable(int rowIndex, int columnIndex) {
+                return canEdit [columnIndex];
+            }
+        });
+        NapokL.setRowHeight(25);
+        NapokScroll.setViewportView(NapokL);
+
+        jLabel1.setText("Név:");
+
+        jLabel2.setText("Cím:");
+
+        Nev.setText("jLabel10");
+
+        Cim.setText("jLabel10");
+
+        jLabel11.setText("Távolság:");
+
+        tavolsag.setText("jLabel13");
+
+        jLabel14.setText("Munka fázisa:");
+
+        allapot.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Árajánlatra vár", "Árajánlat elküldve", "Folyamatban", "Befejezve, kifizetetlen", "Befejezve, kifizetett" }));
+        allapot.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                allapotActionPerformed(evt);
+            }
+        });
+
+        jLabel15.setText("Itt dolgozott napok száma:");
+
+        jLabel16.setText("Munka elkezdése:");
+
+        jLabel17.setText("Munka befejezése:");
+
+        jLabel18.setText("Összes megtett km:");
+
+        jLabel19.setText("Üzemanyag költség:");
+
+        jLabel20.setText("Emberek fizetése:");
+
+        jLabel21.setText("Anyag költség:");
+
+        jLabel22.setText("Költség összesen:");
+
+        jLabel23.setText("Járulékos költség:");
+
+        NapokSz.setText("jLabel3");
+
+        MegtettKm.setText("jLabel4");
+
+        Elkezdes.setText("jLabel5");
+
+        Befejezes.setText("jLabel6");
+
+        Uzemanyag.setText("jLabel3");
+
+        Emberek.setText("jLabel4");
+
+        Jarulekok.setText("jLabel5");
+
+        Anyag.setText("jLabel6");
+
+        OsszKolt.setText("jLabel7");
+
+        jLabel3.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
+        jLabel3.setText("Bevétel:");
+
+        jLabel4.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
+        jLabel4.setText("Profit:");
+
+        Bevetel.setText("jLabel5");
+
+        Profit.setText("jLabel5");
+
+        javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
+        jPanel1.setLayout(jPanel1Layout);
+        jPanel1Layout.setHorizontalGroup(
+            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(jLabel14)
+                    .addComponent(jLabel11)
+                    .addComponent(jLabel2)
+                    .addComponent(jLabel1))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(tavolsag)
+                    .addComponent(allapot, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(Nev)
+                    .addComponent(Cim))
+                .addGap(18, 18, 18)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(jLabel15)
+                    .addComponent(jLabel16)
+                    .addComponent(jLabel17)
+                    .addComponent(jLabel18))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(NapokSz)
+                    .addComponent(MegtettKm)
+                    .addComponent(Elkezdes)
+                    .addComponent(Befejezes))
+                .addGap(18, 18, 18)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(jLabel19)
+                    .addComponent(jLabel20)
+                    .addComponent(jLabel21)
+                    .addComponent(jLabel23))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addComponent(Uzemanyag)
+                        .addGap(18, 18, 18)
+                        .addComponent(jLabel22)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(OsszKolt))
+                    .addComponent(Anyag)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(Emberek)
+                            .addComponent(Jarulekok))
+                        .addGap(63, 63, 63)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addComponent(jLabel3)
+                            .addComponent(jLabel4))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(Profit)
+                            .addComponent(Bevetel))))
+                .addContainerGap(156, Short.MAX_VALUE))
+        );
+        jPanel1Layout.setVerticalGroup(
+            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(jPanel1Layout.createSequentialGroup()
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                        .addComponent(jLabel22, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                        .addComponent(OsszKolt))
+                                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                        .addComponent(jLabel19)
+                                        .addComponent(Uzemanyag)))
+                                .addGap(8, 8, 8)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                            .addComponent(jLabel20)
+                                            .addComponent(Emberek))
+                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                            .addComponent(jLabel23)
+                                            .addComponent(Jarulekok)))
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                            .addComponent(jLabel3)
+                                            .addComponent(Bevetel))
+                                        .addGap(8, 8, 8)
+                                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                            .addComponent(jLabel4)
+                                            .addComponent(Profit))))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(jLabel21)
+                                    .addComponent(Anyag)))
+                            .addGroup(jPanel1Layout.createSequentialGroup()
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(jLabel15)
+                                    .addComponent(NapokSz))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(jLabel18)
+                                    .addComponent(MegtettKm))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(jLabel16)
+                                    .addComponent(Elkezdes))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(jLabel17)
+                                    .addComponent(Befejezes))))
+                        .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(Nev)
+                            .addComponent(jLabel1))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(Cim)
+                            .addComponent(jLabel2))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(jLabel11)
+                            .addComponent(tavolsag))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(allapot)
+                            .addComponent(jLabel14, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addContainerGap(23, Short.MAX_VALUE))))
+        );
+
+        TablaText.setFont(new java.awt.Font("Tahoma", 0, 13)); // NOI18N
+        TablaText.setForeground(new java.awt.Color(0, 102, 153));
+        TablaText.setText("Táblázat tartalma:");
+
+        TablazatTart.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Itt dolgozott napok", "Dokumentumok", "Anyag szállítás", "Munka történet", "Anyag/költségvetés kalk." }));
+        TablazatTart.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                TablazatTartActionPerformed(evt);
+            }
+        });
+
+        gomb2.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/03.png"))); // NOI18N
+        gomb2.setText("Új nap");
+        gomb2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                gomb2ActionPerformed(evt);
+            }
+        });
+
+        DokTabla.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+
+            },
+            new String [] {
+                "Ssz.", "Fájl neve", "Mappa elérhetőség", "Dok. típus"
+            }
+        ) {
+            boolean[] canEdit = new boolean [] {
+                false, false, false, true
+            };
+
+            public boolean isCellEditable(int rowIndex, int columnIndex) {
+                return canEdit [columnIndex];
+            }
+        });
+        DokTabla.setRowHeight(25);
+        DokTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                DokTablaMouseClicked(evt);
+            }
+        });
+        DokScroll.setViewportView(DokTabla);
+
+        AnyagTabla.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+
+            },
+            new String [] {
+                "Ssz.", "Termékek száma", "Hozzáadott dátum"
+            }
+        ) {
+            boolean[] canEdit = new boolean [] {
+                false, false, false
+            };
+
+            public boolean isCellEditable(int rowIndex, int columnIndex) {
+                return canEdit [columnIndex];
+            }
+        });
+        AnyagTabla.setRowHeight(25);
+        AnyagTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                AnyagTablaMouseClicked(evt);
+            }
+        });
+        AnyagScroll.setViewportView(AnyagTabla);
+
+        KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png"))); // NOI18N
+        KivalasBtn.setName("Kiválás"); // NOI18N
+        KivalasBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        KivalasBtn.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                KivalasBtnMouseClicked(evt);
+            }
+        });
+
+        BezarBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        BezarBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/bezaro.png"))); // NOI18N
+        BezarBtn.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                BezarBtnMouseClicked(evt);
+            }
+        });
+
+        Alaprajz.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/szerk.png"))); // NOI18N
+        Alaprajz.setText("Alaprajz");
+        Alaprajz.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                AlaprajzActionPerformed(evt);
+            }
+        });
+
+        Parameterek.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+                {"Alapterület(nettó)", null, "nm", "alapterulet"},
+                {"Alaptest szélessége", null, "cm", "alaptest_szelesseg"},
+                {"Alaptest mélysége", null, "cm", "alaptest_melyseg"},
+                {"Alaptest - fővas mérete", null, "mm", "alaptest_fovas_meret"},
+                {"Alaptest - kengyel vas mérete", null, "mm", "alaptest_kengyel_meret"},
+                {"Alaptest - kengyel távolság", null, "cm", "alaptest_kengyel_tav"},
+                {"Zsalukő sormagasság", null, "sor", "zsaluko_magassag"},
+                {"Födém anyaga", null, "", "fodem_anyag"},
+                {"Födém magassága (beton esetén)", null, "cm", "fodem_magassag"},
+                {"Tetőszerkezet", null, "", "teto_szerkezet"},
+                {"Koszorú - fővas mérete", null, "mm", "koszoru_fovas_meret"},
+                {"Koszorú - kengyel vas mérete", null, "mm", "koszoru_kengyel_meret"},
+                {"Koszorú - kengyel távolsága", null, "cm", "koszoru_kengyel_tav"},
+                {"Redőny típusa", null, null, "redony"},
+                {"Lépésálló szigetelés mérete", null, "cm", "lepesallo_meret"},
+                {"Villany közmű a háztól", null, "m", "villany_kozmu"},
+                {"Víz + csatorna közmű a háztól", null, "m", "viz_csatorna_kozmu"},
+                {"Riasztó", null, null, "riaszto"},
+                {"Nyílászárók típusa", null, null, "nyilaszarok"},
+                {"Homlokzati szigetelés mérete", null, "cm", "homlokzati_szigeteles"},
+                {"Lábazati szigetelés mérete", null, "cm", "labazati_szigeteles"},
+                {"Gázkazán típusa", null, "", "kazan"},
+                {"Hőleadó típusa", null, null, "holeado"},
+                {"Födém szigetelés mérete", null, "cm", "fodem_szigeteles"},
+                {"Klíma száma", null, "db", "klima"}
+            },
+            new String [] {
+                "Paraméter", "Mennyiség", "Egység", "Mysql oszlop neve"
+            }
+        ) {
+            boolean[] canEdit = new boolean [] {
+                false, true, false, true
+            };
+
+            public boolean isCellEditable(int rowIndex, int columnIndex) {
+                return canEdit [columnIndex];
+            }
+        });
+        Parameterek.setRowHeight(25);
+        Parameterek.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                ParameterekMouseClicked(evt);
+            }
+        });
+        ParameterekScroll.setViewportView(Parameterek);
+
+        osszefuzes.setSelected(true);
+        osszefuzes.setText("Azonos típusú tételek összefűzése");
+        osszefuzes.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                osszefuzesActionPerformed(evt);
+            }
+        });
+
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
+        getContentPane().setLayout(layout);
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(KoltsegvetesScroll)
+                    .addGroup(layout.createSequentialGroup()
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jSeparator1)
+                            .addGroup(layout.createSequentialGroup()
+                                .addComponent(jPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(BezarBtn)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(KivalasBtn))
+                            .addGroup(layout.createSequentialGroup()
+                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(layout.createSequentialGroup()
+                                        .addComponent(gomb2)
+                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                        .addComponent(Alaprajz))
+                                    .addGroup(layout.createSequentialGroup()
+                                        .addComponent(TablaText)
+                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                        .addComponent(TablazatTart, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                        .addGap(18, 18, 18)
+                                        .addComponent(osszefuzes)))
+                                .addGap(0, 0, Short.MAX_VALUE)))
+                        .addContainerGap())
+                    .addComponent(ParameterekScroll, javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(AnyagScroll)
+                    .addComponent(DokScroll)
+                    .addComponent(NapokScroll)))
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addGroup(layout.createSequentialGroup()
+                        .addContainerGap()
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(KivalasBtn)
+                            .addComponent(BezarBtn))))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(gomb2)
+                    .addComponent(Alaprajz))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jSeparator1, javax.swing.GroupLayout.PREFERRED_SIZE, 10, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(TablaText)
+                    .addComponent(TablazatTart, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(osszefuzes))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(NapokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 235, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(DokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 229, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(AnyagScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 594, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(ParameterekScroll, javax.swing.GroupLayout.DEFAULT_SIZE, 20, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(KoltsegvetesScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 383, javax.swing.GroupLayout.PREFERRED_SIZE))
+        );
+
+        pack();
+    }// </editor-fold>//GEN-END:initComponents
+
+    private void allapotActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_allapotActionPerformed
+        if(AllapotM == 0) {
+            TorlesBelso Kerdes = new TorlesBelso(FoAblak, Nev.getText() + " /" + Cim.getText() + "/", 7, this);
+            Kerdes.show();
+        }
+        else {
+            AllapotM = 0;
+        }
+        AllapotGombok();
+    }//GEN-LAST:event_allapotActionPerformed
+
+    private void gomb2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_gomb2ActionPerformed
+        UjNapiBejegyzes UjNapiBejegyzes = new UjNapiBejegyzes(FoAblak,MunkaId);
+        UjNapiBejegyzes.show();
+    }//GEN-LAST:event_gomb2ActionPerformed
+
+    private void TablazatTartActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_TablazatTartActionPerformed
+        if(TablazatTart.getSelectedIndex() == 0) {
+            TablakRejt();
+            NapokScroll.setVisible(true);
+        }
+        else if(TablazatTart.getSelectedIndex() == 1) {
+            if(FoAblak.one_drive.equals("Nincs")) {
+                FoAblak.Informacio("Nincs hozzárendelt google drive a programhoz, ez a funkció így nem érhető el!");
+            }
+            else {
+                TablakRejt();
+                DokScroll.setVisible(true);
+                //MappaEll();
+                DefaultTableModel dm = (DefaultTableModel) DokTabla.getModel();
+                for (int i = dm.getRowCount() - 1; i >= 0; i--) {
+                    dm.removeRow(i);
+                }
+                DokBetolt("");
+                fajlok_szama = 0;
+            }
+        }
+        else if(TablazatTart.getSelectedIndex() == 2) {
+            TablakRejt();
+            AnyagScroll.setVisible(true);
+        }
+        else if(TablazatTart.getSelectedIndex() == 4) {
+            TablakRejt();
+            Koltsegvetes();
+            KoltsegvetesScroll.setVisible(true);
+            osszefuzes.setVisible(true);
+        }
+        else if(TablazatTart.getSelectedIndex() == 5) {
+            TablakRejt();
+            ParameterekScroll.setVisible(true);
+        }
+        repaint();
+        revalidate();
+    }//GEN-LAST:event_TablazatTartActionPerformed
+
+    private void DokTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_DokTablaMouseClicked
+        if(evt.getClickCount() == 2) {
+            try {
+                File fajl = new File(DokTabla.getValueAt(DokTabla.getSelectedRow(), 2).toString());
+                String fajlNev = fajl.getName(); // Fájl neve elérési út nélkül
+
+                // Ellenőrizzük, hogy van-e kiterjesztés
+                String kiterjesztes = "";
+                int utolsoPont = fajlNev.lastIndexOf('.');
+                if (utolsoPont > 0 && utolsoPont < fajlNev.length() - 1) {
+                    kiterjesztes = fajlNev.substring(utolsoPont + 1); // A pont utáni rész
+                }
+                if (kiterjesztes.toLowerCase().equals("pdf") || kiterjesztes.toLowerCase().equals("png")) {
+                    if(FoAblak.mysql.LekerSzam("rajzok", "WHERE munkaid='"+MunkaId+"' AND fajl_nev='"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1) +"'") == 0) {
+                        FoAblak.mysql.UjAlaprajz(MunkaId, "alaprajz", DokTabla.getValueAt(DokTabla.getSelectedRow(), 1).toString());
+                    }
+                    
+
+                        String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
+                        String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
+                        String eleres = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1);
+                        //String eleres = FajlUrl.getText();
+                        logger.info(eleres);
+                        if(getExtension(eleres).toLowerCase().equals("pdf")) {
+                           eleres = PDFKeppe(eleres);
+                        }
+                        Image image = (Toolkit.getDefaultToolkit().getImage(eleres));
+                        ImageIcon icon = new ImageIcon(image); 
+                        String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"' AND fajl_nev='"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1) +"'"); //Itt kell szűkíteni a típusra később
+                        Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, Rajzid);
+                        ((TervRajz) RajzOlvaso.TervRajzLabel).hosszusag = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+Rajzid+"'"));
+                        ((TervRajz) RajzOlvaso.TervRajzLabel).szelesseg = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+Rajzid+"'"));
+                        RajzOlvaso.show();
+                        RajzOlvaso.OlvasTipus = 0;
+                    
+                }
+                else {
+                    Desktop.getDesktop().open(fajl);
+                }
+            } catch (IOException ex) {
+                Logger.getLogger(MunkaAdatlap.class.getName()).log(Level.SEVERE, null, ex);
+            }
+        }
+    }//GEN-LAST:event_DokTablaMouseClicked
+
+    private void AnyagTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_AnyagTablaMouseClicked
+        if(evt.getClickCount() == 2) {
+            if(AnyagTabla.getValueAt(AnyagTabla.getSelectedRow(), 0).toString().split("Visszahozás").length > 1) {
+                new AnyagVisszaPDF(FoAblak,AnyagTabla.getValueAt(AnyagTabla.getSelectedRow(), 0).toString().split("/")[1]);
+            }
+            else {
+                new AnyagKiPDF(FoAblak,AnyagTabla.getValueAt(AnyagTabla.getSelectedRow(), 0).toString().split("/")[1]);
+            }
+        }
+    }//GEN-LAST:event_AnyagTablaMouseClicked
+
+    private void BezarBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_BezarBtnMouseClicked
+        FoAblak.ValtoAblak.remove(FoAblak.ValtoAblak.getSelectedIndex());
+        if(FoAblak.ValtoAblak.getTabCount() == 0) {
+            FoAblak.ValtoAblak.hide();
+            FoAblak.repaint();
+        }
+    }//GEN-LAST:event_BezarBtnMouseClicked
+
+    private void KivalasBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_KivalasBtnMouseClicked
+        if(KivalasBtn.getName().equals("Kiválás")) {
+            Kivalas();
+            BezarBtn.hide();
+        }
+        else {
+            KivalasBtn.setName("Kiválás");
+            Beill();
+            BezarBtn.show();
+        }
+    }//GEN-LAST:event_KivalasBtnMouseClicked
+
+    private void formMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_formMouseClicked
+        // TODO add your handling code here:
+    }//GEN-LAST:event_formMouseClicked
+
+    public static String getExtension(String filename) {
+        if (filename == null) {
+            return null;
+        }
+        int extensionPos = filename.lastIndexOf('.');
+        int lastUnixPos = filename.lastIndexOf('/');
+        int lastWindowsPos = filename.lastIndexOf('\\');
+        int lastSeparator = Math.max(lastUnixPos, lastWindowsPos);
+
+        int index = lastSeparator > extensionPos ? -1 : extensionPos;
+        if (index == -1) {
+            return "";
+        } else {
+            return filename.substring(index + 1);
+        }
+    }
+    
+     public String PDFKeppe(String eleres) {
+    String sourceDir = eleres; // Pdf fájl elérési útvonala
+    String destinationDir = FoAblak.one_drive + "Temp\\PDFKeppe\\"; // A képek célmappája
+    String fileName = null;
+
+    File sourceFile = new File(sourceDir);
+    File destinationFile = new File(destinationDir);
+    if (!destinationFile.exists()) {
+        destinationFile.mkdir(); // Célmappa létrehozása, ha nem létezik
+        logger.info("Folder Created -> " + destinationFile.getAbsolutePath());
+    }
+
+    if (sourceFile.exists()) {
+        try {
+            logger.info("Images copied to Folder: " + destinationFile.getName());
+
+            // PDF betöltése
+            PDDocument document = Loader.loadPDF(sourceFile);
+
+            // PDF oldalak renderelése képként
+            PDFRenderer pdfRenderer = new PDFRenderer(document);
+            for (int page = 0; page < document.getNumberOfPages(); page++) {
+                BufferedImage bim = pdfRenderer.renderImageWithDPI(page, 250, ImageType.ARGB); // 300 DPI minőség
+
+                // Kép mentése
+                fileName = destinationDir + "page_" + (page + 1) + ".png";
+                ImageIO.write(bim, "png", new File(fileName));
+                logger.info("Image Created -> " + fileName);
+            }
+
+            document.close(); // Dokumentum bezárása
+        } catch (IOException e) {
+            System.err.println("Error occurred: " + e.getMessage());
+        }
+    } else {
+        System.err.println("File not found -> " + sourceFile.getAbsolutePath());
+    }
+
+    return fileName; // Visszaadja a képek mappáját
+}
+    
+    private void AlaprajzActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_AlaprajzActionPerformed
+        try {
+            if(FoAblak.mysql.LekerSzam("rajzok", "WHERE munkaid='"+MunkaId+"'") == 0) {
+                RajzKivalaszt RajzKivalasztas = new RajzKivalaszt(FoAblak,2,MunkaId);  
+                RajzKivalasztas.setSelected(true);
+                RajzKivalasztas.show();
+            }
+            else {
+                String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
+                String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
+                String eleres = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+FoAblak.mysql.Leker("rajzok", "alaprajz", "WHERE munkaid='"+MunkaId+"'");
+                //String eleres = FajlUrl.getText();
+                logger.info(eleres);
+                if(getExtension(eleres).toLowerCase().equals("pdf")) {
+                   eleres = PDFKeppe(eleres);
+                }
+                Image image = (Toolkit.getDefaultToolkit().getImage(eleres));
+                ImageIcon icon = new ImageIcon(image); 
+                String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"'"); //Itt kell szűkíteni a típusra később
+                Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, Rajzid);
+                ((TervRajz) RajzOlvaso.TervRajzLabel).hosszusag = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE munkaid='"+MunkaId+"'"));
+                ((TervRajz) RajzOlvaso.TervRajzLabel).szelesseg = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE munkaid='"+MunkaId+"'"));
+                RajzOlvaso.show();
+                RajzOlvaso.OlvasTipus = 0;
+            }
+            
+            
+        } catch (PropertyVetoException ex) {
+            Logger.getLogger(RajzKivalaszt.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        
+    }//GEN-LAST:event_AlaprajzActionPerformed
+
+    private void ParameterekMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_ParameterekMouseClicked
+        // TODO add your handling code here:
+    }//GEN-LAST:event_ParameterekMouseClicked
+
+    private void osszefuzesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_osszefuzesActionPerformed
+        Koltsegvetes();
+    }//GEN-LAST:event_osszefuzesActionPerformed
+
+    public void Kivalas() {
+        KivalasBtn.setName("Beillesztés");
+        KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
+        //Ablak vizsgálat
+        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        try {
+            setSelected(true);
+        } catch (PropertyVetoException ex) {
+            logger.log(Level.SEVERE, "Hiba történt", ex);
+        }
+        this.setBorder(EredetiBorder);
+        this.setUI(EredetiUI);
+        if(FoAblak.ValtoAblak.getTabCount() == 0) {
+            FoAblak.ValtoAblak.hide();
+        }
+        this.setSize(this.getPreferredSize().width, this.getPreferredSize().height);
+        FoAblak.repaint();
+    }
+    
+    public void Beill() {
+        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
+        KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
+        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
+        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
+        EredetiBorder = this.getBorder();
+        
+        //Termekek.remove(titlePane); 
+        this.setBorder(null);
+        //Termekek.setBorder(eredeti);
+        //Termekek.add(titlePane);
+        if(FoAblak.ValtoAblak.getTabCount() == 0) {
+            FoAblak.ValtoAblak.show();
+        }
+        FoAblak.ValtoAblak.addTab(this.getTitle(), this);
+        FoAblak.ValtoAblak.setSelectedIndex(FoAblak.ValtoAblak.getTabCount()-1);
+        FoAblak.repaint();
+    }
+    
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JButton Alaprajz;
+    public javax.swing.JLabel Anyag;
+    private javax.swing.JScrollPane AnyagScroll;
+    public javax.swing.JTable AnyagTabla;
+    public javax.swing.JLabel Befejezes;
+    public javax.swing.JLabel Bevetel;
+    private javax.swing.JLabel BezarBtn;
+    public javax.swing.JLabel Cim;
+    private javax.swing.JScrollPane DokScroll;
+    public javax.swing.JTable DokTabla;
+    public javax.swing.JLabel Elkezdes;
+    public javax.swing.JLabel Emberek;
+    public javax.swing.JLabel Jarulekok;
+    private javax.swing.JLabel KivalasBtn;
+    private javax.swing.JScrollPane KoltsegvetesScroll;
+    public javax.swing.JLabel MegtettKm;
+    public javax.swing.JTable NapokL;
+    private javax.swing.JScrollPane NapokScroll;
+    public javax.swing.JLabel NapokSz;
+    public javax.swing.JLabel Nev;
+    public javax.swing.JLabel OsszKolt;
+    public javax.swing.JTable Parameterek;
+    private javax.swing.JScrollPane ParameterekScroll;
+    public javax.swing.JLabel Profit;
+    private javax.swing.JLabel TablaText;
+    private javax.swing.JComboBox TablazatTart;
+    public javax.swing.JLabel Uzemanyag;
+    public javax.swing.JComboBox allapot;
+    private javax.swing.JButton gomb2;
+    private javax.swing.JLabel jLabel1;
+    private javax.swing.JLabel jLabel11;
+    private javax.swing.JLabel jLabel14;
+    private javax.swing.JLabel jLabel15;
+    private javax.swing.JLabel jLabel16;
+    private javax.swing.JLabel jLabel17;
+    private javax.swing.JLabel jLabel18;
+    private javax.swing.JLabel jLabel19;
+    private javax.swing.JLabel jLabel2;
+    private javax.swing.JLabel jLabel20;
+    private javax.swing.JLabel jLabel21;
+    private javax.swing.JLabel jLabel22;
+    private javax.swing.JLabel jLabel23;
+    private javax.swing.JLabel jLabel3;
+    private javax.swing.JLabel jLabel4;
+    private javax.swing.JPanel jPanel1;
+    private javax.swing.JSeparator jSeparator1;
+    private javax.swing.JCheckBox osszefuzes;
+    public javax.swing.JLabel tavolsag;
+    // End of variables declaration//GEN-END:variables
+
+    private void TablakRejt() {
+        DokScroll.setVisible(false);
+        NapokScroll.setVisible(false);
+        AnyagScroll.setVisible(false);
+        ParameterekScroll.setVisible(false);
+        KoltsegvetesScroll.setVisible(false);
+        osszefuzes.setVisible(false);
+    }
+}
+class CustomTreeTableModel extends AbstractTreeTableModel {
+
+    private final String[] columnNames = {"Termék/szolg. neve", "M. egység", "Mennyiség", "Egységár (nettó)", "Összesen (nettó)"};
+
+    public CustomTreeTableModel(TreeNode root) {
+        super(root);
+    }
+
+    @Override
+    public int getColumnCount() {
+        return columnNames.length;
+    }
+
+    @Override
+    public String getColumnName(int column) {
+        return columnNames[column];
+    }
+
+    @Override
+    public Object getValueAt(Object node, int column) {
+        DefaultMutableTreeNode treeNode = (DefaultMutableTreeNode) node;
+        Sor Adatok = (Sor) treeNode.getUserObject();
+        switch (column) {
+            case 0:
+                return Adatok.NevLeker(); // Feladat neve
+            case 1:
+                return Adatok.Ertek(); // Készültség (random érték)
+            case 2:
+                return Adatok.Ertek2(); // Határidő (példa)
+            case 3:
+                return Adatok.Ertek3(); // Határidő (példa)
+            case 4:
+                return Adatok.Ertek4(); // Határidő (példa)
+            default:
+                return null;
+        }
+    }
+
+    @Override
+    public Object getChild(Object parent, int index) {
+        return ((DefaultMutableTreeNode) parent).getChildAt(index);
+    }
+
+    @Override
+    public int getChildCount(Object parent) {
+        return ((DefaultMutableTreeNode) parent).getChildCount();
+    }
+
+    @Override
+    public int getIndexOfChild(Object parent, Object child) {
+        return ((DefaultMutableTreeNode) parent).getIndex((TreeNode) child);
+    }
+
+    @Override
+    public boolean isLeaf(Object node) {
+        return ((DefaultMutableTreeNode) node).isLeaf();
+    }
+}
+
+class Sor {
+    String Nev = "";
+    String Ertek = "";
+    String Ertek2 = "";
+    String Ertek3 = "";
+    String Ertek4 = "";
+    public Sor(String nev, String ertek, String ertek2, String ertek3, String ertek4) {
+        Nev = nev;
+        Ertek = ertek;
+        Ertek2 = ertek2;
+        Ertek3 = ertek3;
+        Ertek4 = ertek4;
+    }
+    public String NevLeker() {
+        //logger.info("Visszatérek a névvel: " + Nev + "\r\n");
+        return Nev;
+        
+    }
+    public String Ertek() {
+        return Ertek;
+    }
+    public String Ertek2() {
+        return Ertek2;
+    }
+    public String Ertek3() {
+        return Ertek3;
+    }
+    public String Ertek4() {
+        return Ertek4;
+    }
+    @Override
+    public String toString() {
+        return Nev; // Így mindig a név jelenik meg az első oszlopban.
+    }
+}

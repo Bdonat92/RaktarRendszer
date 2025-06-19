@@ -25,6 +25,7 @@ import MunkaKezeles.ArajanlatIras;
 import MunkaKezeles.GeneralLista;
 import MunkaKezeles.ujGeneral;
 import MunkaKezeles.UjBeszallito;
+import RajzKezeles.Tervezo;
 import TermekKezeles.BeszArak;
 import TermekKezeles.TermekLista;
 import TermekKezeles.UjFoKategoria;
@@ -2120,11 +2121,20 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                     String selectedTitle = ValtoAblak.getTitleAt(selectedIndex);
                     logger.info("Aktuális fül: " + selectedTitle);
 
-                    if ("Rajz olvasó".equals(selectedTitle) && AtadoPanel != null && AtadoPanel2 != null && AtadoPanel3 != null && !JelenlegiPerspektiva.equals("p5")) {
-                        PerspectiveManager.getInstance().loadPerspective("p5");
-                        JelenlegiPerspektiva = "p5";
-                        viewport.setBounds(0, 0, viewport.getBounds().width-40,viewport.getBounds().height);
-                        // Itt írd meg, hogy mit kell tenni, ha a "Rajz olvasó" fül van kiválasztva
+                    if ("Rajz olvasó".equals(selectedTitle) && !JelenlegiPerspektiva.equals("p5")) {
+                        Component component = ValtoAblak.getComponentAt(selectedIndex);
+                       Tervezo ablak = (Tervezo) component;
+                        if(ablak.Tabla != null && ablak.EszkozTarAblak != null && ablak.RajzAlapTarAblak != null) {
+                            
+                            JelenlegiPerspektiva = "p5";
+                            
+                            viewport.setBounds(0, 0, viewport.getBounds().width-40,viewport.getBounds().height);
+                            AtadoPanel  = ablak.Tabla.getContentPane();
+                            AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
+                            AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
+                            PerspectiveManager.getInstance().loadPerspective("p5");
+                            // Itt írd meg, hogy mit kell tenni, ha a "Rajz olvasó" fül van kiválasztva
+                        }
                     } else if(!selectedTitle.equals("Rajz olvasó") && !selectedTitle.equals("Táblázat") && !JelenlegiPerspektiva.equals("p4")) {
                         
                         PerspectiveManager.getInstance().loadPerspective("p4");

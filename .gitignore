@@ -1,0 +1,35 @@
+# Build output
+target/
+**/build/
+*.jar
+!mvnw
+!mvnw.cmd
+
+# Logs and crash dumps
+log/
+*.log
+*.log.*
+*.lck
+hs_err_pid*.log
+
+# Maven
+dependency-reduced-pom.xml
+
+# IDE
+.settings/
+.vscode/
+.idea/
+*.code-workspace
+nb-configuration.xml
+nbactions.xml
+
+# OS
+desktop.ini
+**/desktop.ini
+Thumbs.db
+
+# Android local config (keep source, ignore machine-specific)
+android-voice-client/.gradle/
+android-voice-client/local.properties
+android-voice-client/**/build/
+android-voice-client/.idea/

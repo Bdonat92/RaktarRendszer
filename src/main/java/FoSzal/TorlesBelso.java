@@ -435,16 +435,58 @@ public class TorlesBelso extends javax.swing.JDialog {
 
         }
         else if(Tipus == 15) {
-            
+            String nevRajzelem = FoAblak.mysql.Leker("rajzelem", "nev", "WHERE id='"+LetiltasID+"'");
+            if ("Háttérkép".equals(nevRajzelem)) {
+                FoAblak.Informacio("A „Háttérkép” mappa nem törölhető — ez a megnyitott rajz háttérképe.");
+                dispose();
+                return;
+            }
 
             RajzElem elem = (RajzElem) Ablak;
+            java.util.Set<Integer> ids = new java.util.HashSet<>();
+            java.util.ArrayDeque<Integer> sor = new java.util.ArrayDeque<>();
+            if (LetiltasID > 0) {
+                ids.add(LetiltasID);
+                sor.add(LetiltasID);
+            }
+            if (elem.FoAblak != null) {
+                while (!sor.isEmpty()) {
+                    int aktualis = sor.removeFirst();
+                    for (RajzElem e : elem.FoAblak.Elemek) {
+                        if (e == null || e.getId() <= 0 || e.mappa != aktualis) {
+                            continue;
+                        }
+                        if (ids.add(e.getId())) {
+                            sor.addLast(e.getId());
+                        }
+                    }
+                }
+            }
             elem.Torles(elem.FoAblak,LetiltasID,FoAblak);
-            
-            FoAblak.mysql.AdatTorol("rajzelem", "WHERE id='"+LetiltasID+"'");
-            FoAblak.mysql.AdatTorol("rajzelem", "WHERE mappa='"+LetiltasID+"'");
-            FoAblak.AblakFrissit("RajzOlvasoTabla");
-            FoAblak.AblakFrissit("RajzOlvaso");
-            FoAblak.AblakFrissit("Tervezo");
+            FoAblak.syncSoroltCsoportokForRajz(elem.FoAblak);
+
+            final boolean falMod = elem.FoAblak != null && elem.FoAblak.falNezetMod;
+            final java.util.List<Integer> torlendo = new java.util.ArrayList<>(ids);
+            new javax.swing.SwingWorker<Void, Void>() {
+                @Override
+                protected Void doInBackground() {
+                    for (Integer tid : torlendo) {
+                        if (tid == null || tid <= 0) {
+                            continue;
+                        }
+                        FoAblak.mysql.AdatTorol("rajzelem", "WHERE id='" + tid + "'");
+                        if (falMod) {
+                            RajzKezeles.RajzElemKapcsolatService.deleteByFalNezetElem(FoAblak.mysql, tid);
+                        }
+                    }
+                    return null;
+                }
+
+                @Override
+                protected void done() {
+                    // A rajz már lokálisan frissült; a teljes ablakfrissítés itt feleslegesen blokkolná az EDT-t.
+                }
+            }.execute();
         }
         else if(Tipus == 16) {
             FoAblak.mysql.AdatTorol("archivBe", "WHERE nev='"+Nev+"'");
@@ -472,22 +514,10 @@ public class TorlesBelso extends javax.swing.JDialog {
         }
         else if(Tipus == 19) {
             // Frissítés szükséges
-            try {
-                ProcessBuilder pb = new ProcessBuilder("java", "-jar", "Frissito.jar");
-                pb.inheritIO();
-                Process process = pb.start();
-
-                // Várunk egy rövid ideig, hogy legyen ideje elindulni a frissítőnek
-                Thread.sleep(1000); // 1 másodperc várakozás
-
-                if (process.isAlive()) {
-                    // Ha a frissítő folyamat él, kilépünk
-                    System.exit(0);
-                } else {
-                    logger.log(Level.WARNING, "A frissítési folyamat nem fut, a program folytatódik.");
-                }
-            } catch (Exception ex) {
-                logger.log(Level.WARNING, "Nem sikerült elindítani a frissítést.");
+            if (RuntimeSupport.startUpdaterAndWaitForHealthyStart("Frissito.jar", logger)) {
+                System.exit(0);
+            } else {
+                logger.log(Level.WARNING, "A frissitesi folyamat nem fut, a program folytatodik.");
             }
         }
         hide();
@@ -505,8 +535,6 @@ public class TorlesBelso extends javax.swing.JDialog {
     private void torlesigenBtn1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_torlesigenBtn1ActionPerformed
         // TODO add your handling code here:
     }//GEN-LAST:event_torlesigenBtn1ActionPerformed
-
-
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel TorlesLabel;

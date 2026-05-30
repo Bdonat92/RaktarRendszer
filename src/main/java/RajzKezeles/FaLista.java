@@ -11,6 +11,8 @@ import java.io.IOException;
  * https://stackoverflow.com/questions/4588109/drag-and-drop-nodes-in-jtree
  */
 
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.datatransfer.*;
 import java.sql.*;
 import java.util.*;
@@ -54,37 +56,46 @@ Tervezo AlAblak = null;
     }
 
 public void ListaFrissit() {
-    // 1. Eltároljuk a kinyitott csomópontokat
+    // 1. Eltároljuk a kinyitott csomópontokat és a kijelölést
     Set<String> expandedNodes = getExpandedNodes(tree);
     String selectedNodePath = getSelectedNodePath(tree);
 
-    // 2. Töröljük a fa tartalmát
-    if (AlAblak.gyoker != null) {
-        AlAblak.gyoker.removeAllChildren();
+    // 2. A gyökér node biztosítása (in-memory rebuild — DB-t NEM érintünk).
+    if (AlAblak.gyoker == null) {
+        RajzElem data = new RajzElem(-2, "Projekt rajz", (TervRajz) AlAblak.TervRajzLabel, 0);
+        AlAblak.gyoker = new DefaultMutableTreeNode(data);
     }
-/*
-    // 3. Újra betöltjük az adatokat
 
-    }*/
-    RajzElem data = new RajzElem(0, "Ház elemek",(TervRajz) AlAblak.TervRajzLabel,0);
-    AlAblak.gyoker = new DefaultMutableTreeNode(data);
-    ((TervRajz) AlAblak.TervRajzLabel).Elemek.clear();
-    if (FoAblak.mysql.LekerSzam("rajzelem", "WHERE rajzid='" + RajzID + "'") > 0) {
-        AlAblak.RajzElemek("0", AlAblak.gyoker);
-    }
-    
-    //AlAblak.MappaLeker("0", gyoker);
+    // 3. Memóriából újraépítjük a fa csomópontjait — a kapcsolat-cache-szel együtt (DB query nélkül).
+    AlAblak.rebuildTreeNodesFromMemory(AlAblak.gyoker, AlAblak.getFalKapcsolatCache());
 
-    // 4. Modell frissítése és fa frissítése
+    // 4. Modell frissítése (csak struktúra-változás, nem új gyökér).
     DefaultTreeModel model = (DefaultTreeModel) tree.getModel();
-    model.setRoot(AlAblak.gyoker);
-    model.reload();
+    if (model.getRoot() != AlAblak.gyoker) {
+        model.setRoot(AlAblak.gyoker);
+    }
+    model.reload(AlAblak.gyoker);
 
     // 5. Visszaállítjuk a korábbi állapotot
     restoreExpandedNodes(tree, expandedNodes);
-    restoreSelectedNode(tree, selectedNodePath);
-    
-    
+    boolean sikeresKijeloles = restoreSelectedNode(tree, selectedNodePath);
+    if (!sikeresKijeloles) {
+        tree.clearSelection();
+        if (AlAblak.Tabla != null) {
+            AlAblak.Tabla.torolKivalasztottElemAdatlap();
+        }
+        for (RajzElem elem : ((TervRajz) AlAblak.TervRajzLabel).Elemek) {
+            elem.Kivalasztott = 0;
+        }
+        AlAblak.setHatterSzerkesztesFromTree(null);
+        AlAblak.TervRajzLabel.repaint();
+    }
+    // A háttérkép-elérés (rajzForrasKepAbszolutUtvonal) általában már be van töltve;
+    // ha mégsem, ez maga is gyorsan visszatér.
+    AlAblak.frissitHatterAlapFromDb();
+
+    // 6. Háttérben frissítjük a fal-kapcsolat cache-t — a fa pár ms múlva újra renderelődik a friss adatokkal.
+    AlAblak.aszinkronFrissitFalKapcsolatCache();
 }
 
 // ✅ Segédfüggvények:
@@ -123,8 +134,8 @@ private String getSelectedNodePath(JTree tree) {
 }
 
 // Kiválasztott elem visszaállítása
-private void restoreSelectedNode(JTree tree, String selectedNodeId) {
-    if (selectedNodeId == null) return;
+private boolean restoreSelectedNode(JTree tree, String selectedNodeId) {
+    if (selectedNodeId == null) return false;
 
     DefaultMutableTreeNode root = (DefaultMutableTreeNode) tree.getModel().getRoot();
     DefaultMutableTreeNode nodeToSelect = findNodeById(root, selectedNodeId);
@@ -133,7 +144,9 @@ private void restoreSelectedNode(JTree tree, String selectedNodeId) {
         TreePath path = new TreePath(nodeToSelect.getPath());
         tree.setSelectionPath(path);
         tree.scrollPathToVisible(path);
+        return true;
     }
+    return false;
 }
 
 // 🔍 Segédfüggvény: Megkeresi a csomópontot az ID alapján
@@ -153,6 +166,40 @@ private DefaultMutableTreeNode findNodeById(DefaultMutableTreeNode root, String 
     return null; // Ha nincs találat
 }
 
+public void selectNodeById(String targetId) {
+    if (tree == null || targetId == null) {
+        return;
+    }
+    DefaultMutableTreeNode root = (DefaultMutableTreeNode) tree.getModel().getRoot();
+    DefaultMutableTreeNode nodeToSelect = findNodeById(root, targetId);
+    if (nodeToSelect != null) {
+        TreePath path = new TreePath(nodeToSelect.getPath());
+        tree.setSelectionPath(path);
+        tree.scrollPathToVisible(path);
+    }
+}
+
+public void selectNodeByIds(Set<Integer> ids) {
+    if (tree == null) {
+        return;
+    }
+    tree.clearSelection();
+    if (ids == null || ids.isEmpty()) {
+        return;
+    }
+    DefaultMutableTreeNode root = (DefaultMutableTreeNode) tree.getModel().getRoot();
+    for (Integer id : ids) {
+        if (id == null) {
+            continue;
+        }
+        DefaultMutableTreeNode node = findNodeById(root, String.valueOf(id));
+        if (node != null) {
+            TreePath path = new TreePath(node.getPath());
+            tree.addSelectionPath(path);
+        }
+    }
+}
+
 
     
   public JScrollPane getContent() {
@@ -163,8 +210,41 @@ private DefaultMutableTreeNode findNodeById(DefaultMutableTreeNode root, String 
     tree.setEditable(true); // Az elemek szerkeszthetőek
     tree.setTransferHandler(new TreeTransferHandler(AlAblak));
     tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-   
 
+    final JPopupMenu falKontextusMenu = new JPopupMenu();
+    JMenuItem miFalTukroz = new JMenuItem("Fal tükrözése");
+    miFalTukroz.addActionListener(ev -> AlAblak.tukrozAktualisFal());
+    JMenuItem miFalVonal = new JMenuItem("Falvonal elrejtése / megjelenítése");
+    miFalVonal.addActionListener(ev -> AlAblak.toggleFalVonalLathatosag());
+    falKontextusMenu.add(miFalTukroz);
+    falKontextusMenu.add(miFalVonal);
+    tree.addMouseListener(new MouseAdapter() {
+        private void maybeShowFalMenu(MouseEvent e) {
+            if (!e.isPopupTrigger() && e.getButton() != MouseEvent.BUTTON3) {
+                return;
+            }
+            TreePath path = tree.getPathForLocation(e.getX(), e.getY());
+            if (path == null) {
+                return;
+            }
+            Object uo = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            if (!(uo instanceof RajzElem re) || (re.Tipus != 1 && re.Tipus != 2)) {
+                return;
+            }
+            tree.setSelectionPath(path);
+            falKontextusMenu.show(e.getComponent(), e.getX(), e.getY());
+        }
+
+        @Override
+        public void mousePressed(MouseEvent e) {
+            maybeShowFalMenu(e);
+        }
+
+        @Override
+        public void mouseReleased(MouseEvent e) {
+            maybeShowFalMenu(e);
+        }
+    });
 
 tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
     @Override
@@ -193,12 +273,33 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                     double ossz_terulet = 0.0;
                     double ossz_hossz = 0.0;
                     int a = 0;
+                    int lathatoDb = 0;
+                    int elemDb = 0;
+                    TervRajz rajz = (TervRajz) AlAblak.TervRajzLabel;
+                    // Többes kijelölésnél csak egyszer törlünk, különben csak az utolsó maradna kijelölt.
+                    for (RajzElem elem : rajz.Elemek) {
+                        elem.Kivalasztott = 0;
+                    }
                     for (TreePath path : selectedPaths) {
                         a++;
                         DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) path.getLastPathComponent();
                         if (selectedNode != null) {
                             Object userObject = selectedNode.getUserObject();
-                            if (userObject instanceof RajzElem) {
+                            if (userObject instanceof FalKapcsolatFaBejegyzes kap) {
+                                elemDb++;
+                                AlAblak.Tabla.adatlap.setVisible(true);
+                                AlAblak.Tabla.nev.setText(kap.nev);
+                                AlAblak.Tabla.tipus.setText("Falnézet elem");
+                                AlAblak.Tabla.hosszaPanel.setVisible(true);
+                                AlAblak.Tabla.hossza.setText(kap.meretFelirat);
+                                AlAblak.Tabla.MegjegyzesPanel.setVisible(true);
+                                if (AlAblak.isFalNezetMod()) {
+                                    for (RajzElem fnElem : rajz.Elemek) {
+                                        fnElem.Kivalasztott = fnElem.getId() == kap.falNezetElemId ? 1 : 0;
+                                    }
+                                }
+                                AlAblak.TervRajzLabel.repaint();
+                            } else if (userObject instanceof RajzElem) {
                                 AlAblak.Tabla.hosszaPanel.setVisible(false);
                                 AlAblak.Tabla.hosszaPanel.setVisible(false);
                                 AlAblak.Tabla.magassagPanel.setVisible(false);
@@ -206,8 +307,10 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                                 AlAblak.Tabla.TeruletPanel.setVisible(false);
                                 AlAblak.Tabla.MegjegyzesPanel.setVisible(false);
                                 AlAblak.Tabla.adatlap.setVisible(true);
-                                TervRajz rajz = (TervRajz) AlAblak.TervRajzLabel;
-                                RajzElem selectedElem = (RajzElem) userObject;
+                                RajzElem selectedElem = rajzElemAzElemekben((RajzElem) userObject, rajz);
+                                int[] lathatosag = lathatosagOsszesites(selectedNode, selectedElem);
+                                elemDb += lathatosag[0];
+                                lathatoDb += lathatosag[1];
                                 AlAblak.Tabla.nev.setText(selectedElem.nev);
                                 AlAblak.Tabla.tipus.setText(selectedElem.Tipus_nev);
                                 if(kivalasztott_tipusa == -1 ) {
@@ -216,7 +319,6 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                                 else if(kivalasztott_tipusa != selectedElem.Tipus) {
                                     kivalasztott_tipusa = 10;
                                 }
-                                AlAblak.Tabla.lathato.setSelected(selectedElem.Megjelenit);
                                 if(selectedElem.Tipus == 0) {
                                     
                                 }
@@ -230,13 +332,29 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                                     double hossza = AlAblak.HosszSzamolo(ujX1, ujX2, ujY1, ujY2) * AlAblak.marany;
                                     AlAblak.Tabla.hossza.setText(hossza+" cm");
                                     ossz_hossz = ossz_hossz + hossza;
-                                    if (selectedElem.Tipus == 1) {
+                                    if (selectedElem.Tipus == 1 || selectedElem.Tipus == 2) {
                                         AlAblak.Tabla.magassag.setText(selectedElem.Belm+" cm");
                                         AlAblak.Tabla.magassagPanel.setVisible(true);
+                                        if (AlAblak.EszkozTarAblak != null) {
+                                            AlAblak.EszkozTarAblak.Bm.setText(String.valueOf((int) Math.round(selectedElem.Belm)));
+                                            AlAblak.EszkozTarAblak.magassagpanel.setVisible(true);
+                                        }
+                                    }
+                                    if (selectedElem.Tipus == 1) {
                                         AlAblak.Tabla.TeruletPanel.setVisible(true);
                                         double terulet = (hossza/100)*(selectedElem.Belm/100);
                                         AlAblak.Tabla.terulet.setText(terulet+" nm");
                                         ossz_terulet = ossz_terulet + terulet;
+                                    }
+                                }
+                                else if (selectedElem.Tipus == 4) { // Ikon elem (falnézetben lehet belmagasság)
+                                    if (selectedElem.Belm != null && selectedElem.Belm > 0) {
+                                        AlAblak.Tabla.magassag.setText(selectedElem.Belm + " cm");
+                                        AlAblak.Tabla.magassagPanel.setVisible(true);
+                                        if (AlAblak.EszkozTarAblak != null) {
+                                            AlAblak.EszkozTarAblak.Bm.setText(String.valueOf((int) Math.round(selectedElem.Belm)));
+                                            AlAblak.EszkozTarAblak.magassagpanel.setVisible(true);
+                                        }
                                     }
                                 }
                                 else if (selectedElem.Tipus == 3) { //Téglalap eszköz esetén
@@ -251,10 +369,6 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                                     AlAblak.Tabla.TeruletPanel.setVisible(true);
                                     ossz_terulet = ossz_terulet + terulet;
                                     AlAblak.Tabla.terulet.setText(terulet+" nm");
-                                }
-                                // Kijelölés törlése
-                                for (RajzElem elem : rajz.Elemek) {
-                                    elem.Kivalasztott = 0;
                                 }
                                 logger.info("Kijelölt id: " + selectedElem.getId() + "\r\n");
                                 // Ha az ID 0, minden kijelölés törlése után kilépünk
@@ -272,10 +386,26 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                             
                         }
                     }
+                    if (elemDb == 0) {
+                        AlAblak.Tabla.setLathatoJelolo(false, false, "Látható a rajzon");
+                    } else if (lathatoDb == elemDb) {
+                        AlAblak.Tabla.setLathatoJelolo(true, true, "Látható a rajzon");
+                    } else if (lathatoDb == 0) {
+                        AlAblak.Tabla.setLathatoJelolo(false, true, "Látható a rajzon");
+                    } else {
+                        // Vegyes kijelölés: ne írjunk vissza véletlenül rossz állapotot.
+                        AlAblak.Tabla.setLathatoJelolo(false, true, "Látható a rajzon (vegyes)");
+                    }
+                    AlAblak.frissitFalIkonPozicioSavLathato(false);
                     AlAblak.TervRajzLabel.repaint();
+                    AlAblak.setHatterSzerkesztesFromTree(selectedPaths);
                     if(a > 1) {
                         AlAblak.Tabla.MegjegyzesPanel.setVisible(false);
-                        AlAblak.Tabla.magassagPanel.setVisible(false);
+                        boolean tobbElemBelmagassag = kivalasztott_tipusa == 1 || kivalasztott_tipusa == 2 || kivalasztott_tipusa == 4;
+                        AlAblak.Tabla.magassagPanel.setVisible(tobbElemBelmagassag);
+                        if (AlAblak.EszkozTarAblak != null) {
+                            AlAblak.EszkozTarAblak.magassagpanel.setVisible(tobbElemBelmagassag);
+                        }
                         if(kivalasztott_tipusa == 10) {
                             //Különböző elemek vannak kiválasztva
                             AlAblak.Tabla.nev.setText("Több különböző elem");
@@ -301,6 +431,9 @@ tree.getCellEditor().addCellEditorListener(new CellEditorListener() {
                             }
                         }
                     }
+                } else {
+                    AlAblak.frissitFalIkonPozicioSavLathato(false);
+                    AlAblak.setHatterSzerkesztesFromTree(null);
                 }
             }
         });
@@ -312,8 +445,13 @@ AlAblak.model.addTreeModelListener(new TreeModelListener() {
             DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
             if (selectedNode != null) {
                 //RajzElem ujData = updatedData;
-                RajzElem newData = new RajzElem(updatedData.getId(), selectedNode.toString(), (TervRajz) AlAblak.TervRajzLabel,updatedData.mappa);
-                        //RajzElem oldData = (RajzElem) selectedNode.getUserObject();
+                RajzElem newData = rajzElemAzElemekben(updatedData, (TervRajz) AlAblak.TervRajzLabel);
+                if (newData == null) {
+                    isEditing = false;
+                    return;
+                }
+                String ujNev = selectedNode.toString();
+                newData.nev = ujNev;
                 isEditing = false;
                         selectedNode.setUserObject(newData);
 
@@ -349,19 +487,20 @@ AlAblak.model.addTreeModelListener(new TreeModelListener() {
                     // Ellenőrizzük, hogy az insertedNode RajzElem típusú-e
                     if (insertedNode.getUserObject() instanceof RajzElem) {
                         RajzElem insertedElem = (RajzElem) insertedNode.getUserObject();
-
-                        // Szülő csomópont lekérése
+                        if (insertedElem.getId() <= 0) {
+                            continue;
+                        }
                         DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) insertedNode.getParent();
                         if (parentNode != null && parentNode.getUserObject() instanceof RajzElem) {
                             RajzElem parentElem = (RajzElem) parentNode.getUserObject();
-
-                            // Adatbázis frissítése
-                            FoAblak.mysql.AdatAtir("rajzelem", "mappa", parentElem.getId() + "", "WHERE id='" + insertedElem.getId() + "'");
-                            insertedElem.mappa = parentElem.getId();
+                            int mappaId = FalNezetKoordinata.effektivMappaId(parentElem.getId());
+                            FoAblak.mysql.AdatAtir("rajzelem", "mappa", String.valueOf(mappaId), "WHERE id='" + insertedElem.getId() + "'");
+                            insertedElem.mappa = mappaId;
                             insertedElem.Kivalasztott = 0;
-                            ListaFrissit();
-                            //TervRajzLabel.repaint();
-                            logger.info("Adatbázis frissítve: mappa = " + parentElem.getId() + ", elem ID = " + insertedElem.getId());
+                            RajzElem rajzElem = rajzElemAzElemekben(insertedElem, (TervRajz) AlAblak.TervRajzLabel);
+                            rajzElem.mappa = mappaId;
+                            rajzElem.Kivalasztott = 0;
+                            logger.info("Adatbázis frissítve: mappa = " + mappaId + ", elem ID = " + insertedElem.getId());
                         }
                     }
                 }
@@ -403,6 +542,62 @@ AlAblak.model.addTreeModelListener(new TreeModelListener() {
                 selectElements(rajz, elem.getId()); // Almappák rekurzív bejárása
             }
         }
+    }
+
+    private int[] lathatosagOsszesites(DefaultMutableTreeNode node, RajzElem elem) {
+        if (elem == null || elem.getId() <= 0) {
+            return new int[] {0, 0};
+        }
+        if (elem.Tipus != 0) {
+            return new int[] {1, elem.Megjelenit ? 1 : 0};
+        }
+
+        int[] osszes = lathatosagLeszarmazottElemekbol(node);
+        if (osszes[0] == 0) {
+            return new int[] {1, elem.Megjelenit ? 1 : 0};
+        }
+        return osszes;
+    }
+
+    private RajzElem rajzElemAzElemekben(RajzElem eredeti, TervRajz rajz) {
+        if (eredeti == null || rajz == null) {
+            return eredeti;
+        }
+        for (RajzElem elem : rajz.Elemek) {
+            if (elem != null && elem.getId() == eredeti.getId()) {
+                return elem;
+            }
+        }
+        return eredeti;
+    }
+
+    private int[] lathatosagLeszarmazottElemekbol(DefaultMutableTreeNode node) {
+        int elemDb = 0;
+        int lathatoDb = 0;
+        if (node == null) {
+            return new int[] {0, 0};
+        }
+        Enumeration<?> gyerekek = node.children();
+        while (gyerekek.hasMoreElements()) {
+            Object kov = gyerekek.nextElement();
+            if (!(kov instanceof DefaultMutableTreeNode gyerek)) {
+                continue;
+            }
+            Object uo = gyerek.getUserObject();
+            if (uo instanceof RajzElem gyerekElem && gyerekElem.getId() > 0) {
+                if (gyerekElem.Tipus == 0) {
+                    int[] belso = lathatosagLeszarmazottElemekbol(gyerek);
+                    elemDb += belso[0];
+                    lathatoDb += belso[1];
+                } else {
+                    elemDb++;
+                    if (gyerekElem.Megjelenit) {
+                        lathatoDb++;
+                    }
+                }
+            }
+        }
+        return new int[] {elemDb, lathatoDb};
     }
 
     private void expandTree(JTree tree) {
@@ -521,7 +716,7 @@ private DefaultMutableTreeNode copy(DefaultMutableTreeNode node, HashSet<TreeNod
     // Ellenőrizzük, hogy a userObject RajzElem-e
     if (userObject instanceof RajzElem) {
         RajzElem originalData = (RajzElem) userObject;
-        RajzElem newData = new RajzElem(originalData.getId(), originalData.getName(), (TervRajz) AlAblak.TervRajzLabel,originalData.mappa); // Új RajzElem létrehozása
+        RajzElem newData = rajzElemAzElemekben(originalData);
         copy = new DefaultMutableTreeNode(newData); // Új csomópont a másolt RajzElem-mel
     } else {
         // Ha nem RajzElem, egyszerűen másoljuk az userObject-et
@@ -553,7 +748,22 @@ private DefaultMutableTreeNode copy(DefaultMutableTreeNode node, HashSet<TreeNod
             for(int i = 0; i < nodesToRemove.length; i++) {
                 model.removeNodeFromParent(nodesToRemove[i]);
             }
+            if (AlAblak != null && AlAblak.Tabla != null && AlAblak.Tabla.fa != null) {
+                SwingUtilities.invokeLater(() -> AlAblak.Tabla.fa.ListaFrissit());
+            }
         }
+    }
+
+    private RajzElem rajzElemAzElemekben(RajzElem eredeti) {
+        if (eredeti == null || AlAblak == null || !(AlAblak.TervRajzLabel instanceof TervRajz rajz)) {
+            return eredeti;
+        }
+        for (RajzElem elem : rajz.Elemek) {
+            if (elem != null && elem.getId() == eredeti.getId()) {
+                return elem;
+            }
+        }
+        return eredeti;
     }
 
     public int getSourceActions(JComponent c) {

@@ -21,6 +21,7 @@ import javax.swing.ImageIcon;
 import javax.swing.border.Border;
 import javax.swing.plaf.basic.BasicInternalFrameUI;
 import javax.swing.table.DefaultTableModel;
+import ui.theme.AppTheme;
 
 public class RaktarAdatlapok extends javax.swing.JInternalFrame {
     private static final Logger logger = Logger.getLogger(RaktarAdatlapok.class.getName());
@@ -37,7 +38,6 @@ public class RaktarAdatlapok extends javax.swing.JInternalFrame {
     private static final ImageIcon icon1 = new ImageIcon(RaktarAdatlapok.class.getResource("/Kepek/Menu/arrow_undo.png"));
     KezeloFelulet FoAblak;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     javax.swing.table.DefaultTableModel model1 = new javax.swing.table.DefaultTableModel(
     new Object [][] {
 
@@ -107,6 +107,7 @@ public class RaktarAdatlapok extends javax.swing.JInternalFrame {
     
     public RaktarAdatlapok(KezeloFelulet foAblak, boolean arazott) {
         initComponents();
+        AppTheme.styleFrameTree(this);
         Arazott = arazott;
         setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/16.png")));
         FoAblak = foAblak;
@@ -484,14 +485,7 @@ public class RaktarAdatlapok extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -500,14 +494,8 @@ public class RaktarAdatlapok extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {

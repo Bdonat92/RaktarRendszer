@@ -63,8 +63,8 @@ public class NavInvoiceQuery {
         String signingKey = "b7-8e26-11d3df5e15644UWKI17KN7ZQ";
 
         // Időszak kezdete és vége
-        String dateFrom = "2025-01-01T00:00:00Z";
-        String dateTo = "2025-01-24T23:59:59Z";
+        String dateFrom = "2026-01-01T00:00:00Z";
+        String dateTo = "2026-01-24T23:59:59Z";
 
         // Jelszó hash-elése (SHA-512)
         String passwordHash = hashSHA512(password);

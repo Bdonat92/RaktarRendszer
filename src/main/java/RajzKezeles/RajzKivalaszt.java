@@ -7,6 +7,7 @@ import java.util.logging.SimpleFormatter;
 
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.event.ActionEvent;
 import java.awt.Image;
 import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
@@ -51,6 +52,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import ui.theme.AppTheme;
 
 public class RajzKivalaszt extends javax.swing.JInternalFrame {
     private static final Logger logger = Logger.getLogger(RajzKivalaszt.class.getName());
@@ -67,7 +69,6 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
 
     KezeloFelulet FoAblak;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     File File;
     int Tipus = 0;
     String MunkaId = "";
@@ -76,6 +77,7 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
     public RajzKivalaszt(KezeloFelulet foAblak, int tipus, String id) {
         FoAblak = foAblak;
         initComponents();
+        AppTheme.styleFrameTree(this);
         Indito();
         MunkaId = id;
         Tipus = tipus;
@@ -83,7 +85,22 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
             jLabel4.setText("Ehhez a munkához nem tartozik még alaprajz, töltsd fel.");
             kivalaszt.setVisible(false);
         }
+        if (tipus == 3) {
+            jLabel4.setText("Külső fájl megtekintése — nem kerül automatikusan munkához mentésre.");
+        }
         MappaEll();
+    }
+
+    /** Behúzott / külső fájl útvonala a Megnyitás előtt (abszolút elérési út). */
+    public void setTervrajzUtvonal(String absPath) {
+        if (absPath != null && !absPath.isEmpty()) {
+            FajlUrl.setText(absPath);
+        }
+    }
+
+    /** Ugyanaz, mint a Megnyitás gomb: PDF → kép, majd Tervező (Tipus 2: munkához, Tipus 3: csak nézet). */
+    public void megnyitasBehuzottFajllal() {
+        jButton1ActionPerformed(new ActionEvent(this, ActionEvent.ACTION_PERFORMED, "behuzas"));
     }
     
     public void MappaEll() {
@@ -111,16 +128,16 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
                 Logger.getLogger(RendszerB.class.getName()).log(Level.SEVERE, null, ex);
             }
         }
+        if ((ujHely == null || ujHely.isEmpty()) && Tipus == 3) {
+            ujHely = System.getProperty("java.io.tmpdir");
+            if (!ujHely.endsWith(File.separator)) {
+                ujHely = ujHely + File.separator;
+            }
+        }
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
@@ -276,6 +293,10 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
         String eleres = FajlUrl.getText();
         if(getExtension(eleres).equals("pdf")) {
            eleres = PDFKeppe();
+           if (eleres == null || eleres.isEmpty()) {
+               FoAblak.InfoPanel("Hiba a PDF beolvasás közben.");
+               return;
+           }
         }
         Image image = (Toolkit.getDefaultToolkit().getImage(eleres));
         ImageIcon icon = new ImageIcon(image); 
@@ -316,7 +337,12 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
             //FoAblak.mysql.AdatAtir("munkak", "alaprajz", "alaprajz."+getExtension(eleres), "WHERE id='"+MunkaId+"'");
             FoAblak.mysql.UjAlaprajz(MunkaId, "alaprajz", "alaprajz."+getExtension(eleres));
             String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"' AND alaprajz='"+"alaprajz."+getExtension(eleres)+"'");
-            Tervezo RajzOlvaso = new Tervezo(FoAblak, icon,MunkaId,Rajzid);
+            Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, Rajzid, dest.getAbsolutePath());
+            RajzOlvaso.show();
+            RajzOlvaso.OlvasTipus = kivalaszt.getSelectedIndex();
+        } else if (Tipus == 3) {
+            this.hide();
+            Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, "", "", new File(eleres).getAbsolutePath());
             RajzOlvaso.show();
             RajzOlvaso.OlvasTipus = kivalaszt.getSelectedIndex();
         }
@@ -354,10 +380,18 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
         
     }//GEN-LAST:event_FajlKivalasztasActionPerformed
 
+    private static final float PDF_RENDER_DPI = 180f;
+    
     public String PDFKeppe() {
         String sourceDir = FajlUrl.getText(); // PDF fájl elérési útvonala
         String fileName = null;
-        String destinationDir = ujHely + "/Temp/PDFKeppe/"; // A képek célmappája
+        String root = (ujHely != null && !ujHely.isEmpty())
+                ? ujHely
+                : System.getProperty("java.io.tmpdir") + File.separator;
+        if (!root.endsWith("/") && !root.endsWith("\\")) {
+            root = root + File.separator;
+        }
+        String destinationDir = root + "Temp/PDFKeppe/"; // A képek célmappája
 
         File sourceFile = new File(sourceDir);
         File destinationFile = new File(destinationDir);
@@ -373,24 +407,22 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
             try (PDDocument document = Loader.loadPDF(new RandomAccessReadBufferedFile(sourceFile))) {
                 logger.info("Images copied to Folder: " + destinationFile.getName());
 
-                // PDF oldalak renderelése képként
-                PDFRenderer pdfRenderer = new PDFRenderer(document);
-                for (int page = 0; page < document.getNumberOfPages(); page++) {
-                    // 350 DPI minőségben renderelés
-                    BufferedImage bim = pdfRenderer.renderImageWithDPI(page, 350, ImageType.RGB);
-
-                    // Kép mentése
-                    fileName = destinationDir + "page_" + (page + 1) + ".png";
-                    ImageIO.write(bim, "png", new File(fileName));
-                    logger.info("Image Created -> " + fileName);
+                if (document.getNumberOfPages() == 0) {
+                    logger.warning("A PDF nem tartalmaz oldalakat: " + sourceFile.getAbsolutePath());
+                    return null;
                 }
-
-                document.close(); // PDF dokumentum bezárása
+                
+                // Csak az első oldalt rendereljük, mert ezt használja a rajz alapképként.
+                PDFRenderer pdfRenderer = new PDFRenderer(document);
+                BufferedImage bim = pdfRenderer.renderImageWithDPI(0, PDF_RENDER_DPI, ImageType.RGB);
+                fileName = destinationDir + "page_1.png";
+                ImageIO.write(bim, "png", new File(fileName));
+                logger.info("Image Created -> " + fileName);
             } catch (IOException e) {
-                System.err.println("Error occurred: " + e.getMessage());
+                logger.log(Level.SEVERE, "Hiba a PDF képpé alakítás közben", e);
             }
         } else {
-            System.err.println("File not found -> " + sourceFile.getAbsolutePath());
+            logger.warning("File not found -> " + sourceFile.getAbsolutePath());
         }
 
         return fileName; // Visszaadja a képek mappáját
@@ -399,14 +431,7 @@ public class RajzKivalaszt extends javax.swing.JInternalFrame {
     
     public void Kivalas() {
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER, 0);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder, Integer.valueOf(0));
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }

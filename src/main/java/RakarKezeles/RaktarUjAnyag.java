@@ -50,7 +50,6 @@ import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
-import javax.swing.plaf.basic.BasicInternalFrameUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
@@ -81,7 +80,6 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
     SimpleDateFormat Atalakit = new SimpleDateFormat("yyyy.MM.dd");
     int frissit = 0;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     DefaultTreeModel defaultTreeModel;
     private Timer longPressTimer;
     private boolean longPressTriggered = false;
@@ -336,6 +334,32 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
 
     }
     
+    /**
+     * Új sor hozzáadása NAV számla tételéből.
+     * @param name        termék megnevezése
+     * @param qty         mennyiség
+     * @param unitPrice   nettó egységár
+     */
+    public void addInvoiceRow(String name, double qty, double unitPrice) {
+        DefaultTableModel model = (DefaultTableModel) UjTermekek.getModel();
+        ImageIcon icon = new ImageIcon(getClass().getResource("/Kepek/torol.png"));
+        double netTotal = unitPrice * qty;
+        String qtyStr = String.format("%.2f", qty);
+        String priceStr = String.format("%.2f", unitPrice);
+        String totalStr = String.format("%.2f Ft", netTotal);
+        model.addRow(new Object[]{
+            name,
+            "db",
+            priceStr,
+            priceStr,
+            qtyStr,
+            totalStr,
+            totalStr,
+            icon
+        });
+        int newRow = model.getRowCount() - 1;
+        rowComboItems.put(newRow, new String[]{"db"});
+    }
     
     public void AblakFrissit(int Tipus) {
         if(Tipus == 1) {
@@ -966,6 +990,15 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
                         elotteLeltarValue = rsCheck.getDouble("mennyiseg");
                     }
                 }
+                String sqlOsszesLeltar = "SELECT SUM(mennyiseg) as ossz FROM leltar WHERE termek_nev = ?";
+                PreparedStatement psOsszesLeltar = conn.prepareStatement(sqlOsszesLeltar);
+                psOsszesLeltar.setString(1, termekNev);
+                double teljesKeszlet = 0.0;
+                try (ResultSet rs = psOsszesLeltar.executeQuery()) {
+                    if (rs.next()) {
+                        teljesKeszlet = rs.getDouble("ossz");
+                    }
+                }
 
                 // Raktár történelem rekord beszúrása
                 psInsertRaktar.setInt(1, Funkciok.SzovegSzamma(Tid));
@@ -978,7 +1011,7 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
                 psInsertRaktar.setString(8, String.valueOf(bruttoAr));
                 psInsertRaktar.setString(9, String.valueOf(ossz_netto));
                 psInsertRaktar.setString(10, String.valueOf(ossz_brutto));
-                psInsertRaktar.setString(11, String.valueOf(elotteLeltarValue));
+                psInsertRaktar.setString(11, String.valueOf(teljesKeszlet));
                 psInsertRaktar.setString(12, afa);
                 psInsertRaktar.setInt(13, 0); // munkaId (ha szükséges, itt módosíts!)
                 psInsertRaktar.setString(14, szall_kolt);
@@ -990,13 +1023,13 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
                 double ujKeszlet = elotteLeltarValue + quantityForInventory;
                 // Opcióként először töröljük a régi leltár rekordot (ha szükséges)
                 //FoAblak.mysql.AdatTorol("leltar", "WHERE termek_nev = '" + termekNev + "' AND beszallito = '1'");
-                String deleteSql = 
+                /*String deleteSql = 
                     "DELETE FROM leltar WHERE beszallito = ? AND termek_nev = ?";
                 try (PreparedStatement psDelete = conn.prepareStatement(deleteSql)) {
                     psDelete.setString(1, besz_id);
                     psDelete.setString(2, termekNev);
                     psDelete.executeUpdate();
-                }
+                }*/
                 
                 if (!leltarRecordExists) {
                     psInsertLeltar.setString(1, termekNev);
@@ -1460,15 +1493,7 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         DockingManager.registerDockable(this);
-        //Ablak vizsgálat
-        //FoAblak.TartalomTerulet.add(this);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -1477,16 +1502,8 @@ public class RaktarUjAnyag extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
-        //Termekek.setBorder(eredeti);
-        //Termekek.add(titlePane);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.show();
         }

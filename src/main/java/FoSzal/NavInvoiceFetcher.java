@@ -231,7 +231,7 @@ private static List<InvoiceLine> getInvoiceDetails(String token, String invoiceN
 }
 
     // Lekéri a számlalista XML válaszból Invoice objektumok listáját
-    private static List<Invoice> getInvoices(String token, String dateFrom, String dateTo) throws Exception {
+    public static List<Invoice> getInvoices(String token, String dateFrom, String dateTo) throws Exception {
         String url = BASE_URL + "/queryInvoiceDigest";
         CloseableHttpClient client = HttpClients.createDefault();
         HttpPost httpPost = new HttpPost(url);
@@ -543,7 +543,7 @@ private static String generateQueryInvoiceDataXml(String token, String invoiceNu
 }*/
 
 // Teljes számlaadatok lekérése (XML kérés a NAV séma szerint)
-private static List<InvoiceLine> getInvoiceData(String token, String invoiceNumber) throws Exception {
+public static List<InvoiceLine> getInvoiceData(String token, String invoiceNumber) throws Exception {
     String url = BASE_URL + "/queryInvoiceData";
     CloseableHttpClient client = HttpClients.createDefault();
     HttpPost httpPost = new HttpPost(url);
@@ -742,7 +742,130 @@ public static String getElementTextNS(Element parent, String namespaceURI, Strin
     }
 }
 
+/** Digest row from NAV invoice list response (package-private; shared with NavInvoiceImporter). */
+class Invoice {
+    private final String invoiceNumber;
+    private final String invoiceOperation;
+    private final String invoiceCategory;
+    private final String invoiceIssueDate;
+    private final String supplierTaxNumber;
+    private final String supplierName;
+    private final String customerTaxNumber;
+    private final String customerName;
+    private final String paymentMethod;
+    private final double invoiceNetAmount;
+    private final double invoiceVatAmount;
+    private final String transactionId;
 
+    Invoice(String invoiceNumber, String invoiceOperation, String invoiceCategory, String invoiceIssueDate,
+            String supplierTaxNumber, String supplierName, String customerTaxNumber, String customerName,
+            String paymentMethod, double invoiceNetAmount, double invoiceVatAmount, String transactionId) {
+        this.invoiceNumber = invoiceNumber;
+        this.invoiceOperation = invoiceOperation;
+        this.invoiceCategory = invoiceCategory;
+        this.invoiceIssueDate = invoiceIssueDate;
+        this.supplierTaxNumber = supplierTaxNumber;
+        this.supplierName = supplierName;
+        this.customerTaxNumber = customerTaxNumber;
+        this.customerName = customerName;
+        this.paymentMethod = paymentMethod;
+        this.invoiceNetAmount = invoiceNetAmount;
+        this.invoiceVatAmount = invoiceVatAmount;
+        this.transactionId = transactionId;
+    }
+
+    String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
+    String getInvoiceOperation() {
+        return invoiceOperation;
+    }
+
+    String getInvoiceCategory() {
+        return invoiceCategory;
+    }
+
+    String getInvoiceIssueDate() {
+        return invoiceIssueDate;
+    }
+
+    String getSupplierTaxNumber() {
+        return supplierTaxNumber;
+    }
+
+    String getSupplierName() {
+        return supplierName;
+    }
+
+    String getCustomerTaxNumber() {
+        return customerTaxNumber;
+    }
+
+    String getCustomerName() {
+        return customerName;
+    }
+
+    String getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    double getInvoiceNetAmount() {
+        return invoiceNetAmount;
+    }
+
+    double getInvoiceVatAmount() {
+        return invoiceVatAmount;
+    }
+
+    String getTransactionId() {
+        return transactionId;
+    }
+}
+
+/** One line from NAV queryInvoiceData (package-private; shared with NavInvoiceImporter). */
+class InvoiceLine {
+    private final int lineIndex;
+    private final String productCode;
+    private final String productDescription;
+    private final double quantity;
+    private final double unitPrice;
+    private final double totalAmount;
+
+    InvoiceLine(int lineIndex, String productCode, String productDescription,
+            double quantity, double unitPrice, double totalAmount) {
+        this.lineIndex = lineIndex;
+        this.productCode = productCode;
+        this.productDescription = productDescription;
+        this.quantity = quantity;
+        this.unitPrice = unitPrice;
+        this.totalAmount = totalAmount;
+    }
+
+    int getLineIndex() {
+        return lineIndex;
+    }
+
+    String getProductCode() {
+        return productCode;
+    }
+
+    String getProductDescription() {
+        return productDescription;
+    }
+
+    double getQuantity() {
+        return quantity;
+    }
+
+    double getUnitPrice() {
+        return unitPrice;
+    }
+
+    double getTotalAmount() {
+        return totalAmount;
+    }
+}
 
 class InvoiceTableFrame extends JFrame {
     
@@ -800,77 +923,6 @@ class InvoiceTableFrame extends JFrame {
             frame.setVisible(true);
         });
     }
-}
-
-class Invoice {
-    private String invoiceNumber;
-    private String invoiceOperation;
-    private String invoiceCategory;
-    private String invoiceIssueDate;
-    private String supplierTaxNumber;
-    private String supplierName;
-    private String customerTaxNumber;
-    private String customerName;
-    private String paymentMethod;
-    private double invoiceNetAmount;
-    private double invoiceVatAmount;
-    private String transactionId;
-    
-    public Invoice(String invoiceNumber, String invoiceOperation, String invoiceCategory, String invoiceIssueDate,
-                   String supplierTaxNumber, String supplierName, String customerTaxNumber, String customerName,
-                   String paymentMethod, double invoiceNetAmount, double invoiceVatAmount, String transactionId) {
-        this.invoiceNumber = invoiceNumber;
-        this.invoiceOperation = invoiceOperation;
-        this.invoiceCategory = invoiceCategory;
-        this.invoiceIssueDate = invoiceIssueDate;
-        this.supplierTaxNumber = supplierTaxNumber;
-        this.supplierName = supplierName;
-        this.customerTaxNumber = customerTaxNumber;
-        this.customerName = customerName;
-        this.paymentMethod = paymentMethod;
-        this.invoiceNetAmount = invoiceNetAmount;
-        this.invoiceVatAmount = invoiceVatAmount;
-        this.transactionId = transactionId;
-    }
-    
-    // Getter metódusok
-    public String getInvoiceNumber() { return invoiceNumber; }
-    public String getInvoiceOperation() { return invoiceOperation; }
-    public String getInvoiceCategory() { return invoiceCategory; }
-    public String getInvoiceIssueDate() { return invoiceIssueDate; }
-    public String getSupplierTaxNumber() { return supplierTaxNumber; }
-    public String getSupplierName() { return supplierName; }
-    public String getCustomerTaxNumber() { return customerTaxNumber; }
-    public String getCustomerName() { return customerName; }
-    public String getPaymentMethod() { return paymentMethod; }
-    public double getInvoiceNetAmount() { return invoiceNetAmount; }
-    public double getInvoiceVatAmount() { return invoiceVatAmount; }
-    public String getTransactionId() { return transactionId; }
-}
-class InvoiceLine {
-    private int lineIndex;
-    private String productCode;
-    private String productDescription;
-    private double quantity;
-    private double unitPrice;
-    private double totalAmount;
-    
-    public InvoiceLine(int lineIndex, String productCode, String productDescription,
-                       double quantity, double unitPrice, double totalAmount) {
-        this.lineIndex = lineIndex;
-        this.productCode = productCode;
-        this.productDescription = productDescription;
-        this.quantity = quantity;
-        this.unitPrice = unitPrice;
-        this.totalAmount = totalAmount;
-    }
-    
-    public int getLineIndex() { return lineIndex; }
-    public String getProductCode() { return productCode; }
-    public String getProductDescription() { return productDescription; }
-    public double getQuantity() { return quantity; }
-    public double getUnitPrice() { return unitPrice; }
-    public double getTotalAmount() { return totalAmount; }
 }
 
 class InvoiceMasterDetailFrame extends JFrame {

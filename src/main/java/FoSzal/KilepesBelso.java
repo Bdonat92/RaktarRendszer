@@ -21,7 +21,10 @@ public class KilepesBelso extends javax.swing.JDialog {
 
 
 
+    private final KezeloFelulet foAblak;
+
     public KilepesBelso(KezeloFelulet FoAblak) {
+        this.foAblak = FoAblak;
         initComponents();
         //FoAblak.TartalomTerulet.add(this);
         setLocation(200, 200);
@@ -85,7 +88,11 @@ public class KilepesBelso extends javax.swing.JDialog {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        System.exit(0);
+        if (foAblak != null) {
+            foAblak.KilepesMentessel();
+        } else {
+            System.exit(0);
+        }
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed

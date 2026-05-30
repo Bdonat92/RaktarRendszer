@@ -9,6 +9,7 @@ import Eszkozkezeles.GepjarmuLista;
 import AlkalmazottKezeles.LetiltasokKezeles;
 import AlkalmazottKezeles.ElolegBejegyzes;
 import RakarKezeles.RaktarAdatlapok;
+import RakarKezeles.AiBemondasLista;
 import RajzKezeles.EszkozLista;
 import AlkalmazottKezeles.SzabadsagBejegyzes;
 import AlkalmazottKezeles.Hozzaferesek;
@@ -41,6 +42,7 @@ import Vevok.UjVevo;
 import Vevok.VevokLista;
 import java.util.logging.FileHandler;
 import java.util.logging.SimpleFormatter;
+import RakarKezeles.NavInvoiceQueueFrame;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -49,11 +51,16 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Frame;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Image;
 import java.awt.Insets;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyVetoException;
 import java.io.File;
@@ -66,6 +73,8 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.text.ParseException;
@@ -76,16 +85,22 @@ import java.util.Scanner;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.BorderFactory;
+import javax.swing.border.Border;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
 import javax.swing.JFrame;
 import javax.swing.JInternalFrame;
 import javax.swing.JPanel;
+import javax.swing.JProgressBar;
 import javax.swing.UIManager;
-import org.apache.http.impl.client.DefaultHttpClient;
 import org.flexdock.demos.util.DemoUtility;
+import org.flexdock.docking.Dockable;
+import org.flexdock.docking.DockingPort;
 import org.flexdock.docking.DockableFactory;
 import org.flexdock.docking.DockingConstants;
 import static org.flexdock.docking.DockingConstants.EAST_REGION;
+import static org.flexdock.docking.DockingConstants.CENTER_REGION;
 import static org.flexdock.docking.DockingConstants.SOUTH_REGION;
 import static org.flexdock.docking.DockingConstants.WEST_REGION;
 import org.flexdock.perspective.LayoutSequence;
@@ -97,27 +112,33 @@ import org.flexdock.view.View;
 import org.flexdock.view.Viewport;
 import org.flexdock.docking.DockingManager;
 import org.flexdock.docking.state.PersistenceException;
-import org.flexdock.perspective.actions.OpenPerspectiveAction;
 import org.flexdock.perspective.persist.FilePersistenceHandler;
 import org.flexdock.perspective.persist.PersistenceHandler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.prefs.Preferences;
 import javax.swing.JComponent;
+import javax.swing.JLayeredPane;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
+import javax.swing.JOptionPane;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
+import javax.swing.Timer;
 import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
+import javax.swing.TransferHandler;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.table.JTableHeader;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeCellRenderer;
-import org.apache.maven.artifact.versioning.ComparableVersion;
+import ui.theme.AppTheme;
+import EmailKezeles.EmailKezelo;
 
 
 
@@ -157,7 +178,6 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     int AutoInditas = 0;
     String FajlEleres;
     List<JTabbedPane> ablakok = new ArrayList<>();
-    DefaultHttpClient httpclient;
     
     String MysqlSorok = "";
     int mysqlSor = 0;
@@ -176,6 +196,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     int hossz = 801;
     
     
+    /** FlexDock: {@code new File(System.getProperty("user.home"), "flexdock/perspectives/" + PERSPECTIVE_FILE)} */
     public static String PERSPECTIVE_FILE = "PerspectiveRaktar12.data";
     private static final String MAIN_VIEW = "main.view1";
     private static final String ELEM_TAR = "elem_tar1";
@@ -185,17 +206,63 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     static PerspectiveManager mgr = null;
     final int[] currentTabIndex = { -1 };
 
+    private String currentApplicationVersion() {
+        if (verzio == null || verzio.trim().isEmpty()) {
+            return "100.0.0";
+        }
+        return verzio.trim();
+    }
+
+    private void maybeStartUpdaterAndExit() {
+        String minimumVersion = mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='verzio'");
+        if (!RuntimeSupport.isUpgradeRequired(currentApplicationVersion(), minimumVersion)) {
+            return;
+        }
+        if (RuntimeSupport.startUpdaterAndWaitForHealthyStart("Frissito.jar", logger)) {
+            System.exit(0);
+            return;
+        }
+        logger.log(Level.WARNING, "A frissitesi folyamat nem fut, a program folytatodik.");
+    }
+
     public static final String P4 = "p4";
     private static final String P5 = "p5";
     private static final String P6 = "p6";
+    /** Régi kulcsok (viewport szélesség arány – össze volt keverve a split választó pozíciójával). */
+    private static final String PREF_ALAP_TAR_VIEWPORT_ARANY = "rajz.alap_tar_viewport_arany";
+    private static final String PREF_ELEM_TAR_VIEWPORT_ARANY = "rajz.elem_tar_viewport_arany";
+    /**
+     * FlexDock {@link JSplitPane} választó pozíciója balról (ugyanaz, mint {@link SwingUtility#getDividerProportion}) —
+     * nem ugyanaz, mint panel_szélesség/viewport.
+     */
+    private static final String PREF_ALAP_TAR_SPLIT_PROPORTION = "rajz.alap_tar_split_proportion_v2";
+    private static final String PREF_ELEM_TAR_SPLIT_PROPORTION = "rajz.elem_tar_split_proportion_v2";
+    private static final String ALAP_TAR_VIEW_ID = "ALAP TÁR";
     public static Container AtadoPanel = null;
     public static Container AtadoPanel2 = null;
     public static Container AtadoPanel3 = null;
     public String JelenlegiPerspektiva = "p4";
+    /** Alap p4: csak fülek; rajz (p5): FlexDock {@link #viewport} a tartalomban. */
+    private boolean flexDockUiActive;
+    /** {@link #mainView} üres tartalma, ha {@link #ValtoAblak} nem a dockban van. */
+    private final JPanel flexDockMainPlaceholder = new JPanel();
     CustomTabbedPaneUI Ablak = null;
     Kommunikacio Kommunikacio = null;
     private static int rowHeight = 24; // Alapértelmezett sor magasság
     JPopupMenu popupMenu = new JPopupMenu();
+    public InaktivKileptetes inaktivKileptetes;
+    private LocalAiApiServer localAiApiServer;
+    private JPanel betoltesUvegPanel;
+    private JLabel betoltesUzenetLabel;
+    private JProgressBar betoltesProgressBar;
+    private JMenuItem emailMenuItem;
+    private Timer emailMenuRefreshTimer;
+    private boolean emailSyncFut;
+    private EmailKezelo.IdleWatchHandle emailIdleWatchHandle;
+    private static final Color EMAIL_MENU_ALAP_SZIN = new Color(83, 73, 67);
+    private static final Color EMAIL_MENU_ELEM_ALAP_SZIN = new Color(62, 101, 128);
+    private static final Color EMAIL_MENU_RIASZTAS_SZIN = new Color(185, 28, 28);
+    private static final Color EMAIL_TAB_RIASZTAS_HATTER = new Color(255, 232, 232);
     
     public KezeloFelulet() {
         // Popup menü létrehozása két menüponttal
@@ -215,6 +282,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                         ValtoAblak.removeTabAt(i);
                     }
                 }
+                FrissitTabKontenerLathatosag();
             }
         });
 
@@ -223,36 +291,12 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             @Override
             public void actionPerformed(ActionEvent e) {
                 ValtoAblak.removeAll();
+                FrissitTabKontenerLathatosag();
             }
         });
         
         //BetoltAblak = KisAblak;
-        if(verzio == null || verzio.equals("")) {
-            verzio = "100.0.0";
-        }
-        ComparableVersion Hasznaltverzio = new ComparableVersion(verzio);
-        ComparableVersion MinimumVerzio = new ComparableVersion(mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='verzio'"));
-        
-        if(MinimumVerzio.compareTo(Hasznaltverzio) > 0) {
-            // Frissítés szükséges
-            try {
-                ProcessBuilder pb = new ProcessBuilder("java", "-jar", "Frissito.jar");
-                pb.inheritIO();
-                Process process = pb.start();
-
-                // Várunk egy rövid ideig, hogy legyen ideje elindulni a frissítőnek
-                Thread.sleep(1000); // 1 másodperc várakozás
-
-                if (process.isAlive()) {
-                    // Ha a frissítő folyamat él, kilépünk
-                    System.exit(0);
-                } else {
-                    logger.log(Level.WARNING, "A frissítési folyamat nem fut, a program folytatódik.");
-                }
-            } catch (Exception ex) {
-                logger.log(Level.WARNING, "Nem sikerült elindítani a frissítést.");
-            }
-        }
+        maybeStartUpdaterAndExit();
          try {//com.jtattoo.plaf.smart.smartl
             // Állítsd be a Synthetica Standard LAF-et
             //UIManager.setLookAndFeel("com.jtattoo.plaf.smart.SmartLookAndFeel");
@@ -261,12 +305,27 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             logger.log(Level.WARNING, "Hiba a téma beállítása során.");
             ex.printStackTrace();
         }
-         
+        AppTheme.applyLookAndFeelDefaults();
+
         initComponents();
+        AppTheme.styleFrameTree(this);
+        flexDockMainPlaceholder.setOpaque(false);
+        // A téma kitölti a lap-/desktop konténereket; különben eltűnik a hatter2.png a háttérben.
+        TartalomTerulet.setOpaque(false);
+        ValtoAblak.setOpaque(false);
+        ValtoAblak.setBackground(new Color(0, 0, 0, 0));
+        MozgatoFelulet.moveToBack(hatter_img);
+        initBetoltesUvegPanel();
+        initLocalAiApi();
+        addAiBemondasMenu();
+        addDokumentumAlairasMenu();
+        addEmailKezeloMenu();
+        setupFileDropOnMainWindow();
         Image img = new ImageIcon(getClass().getResource("/Kepek/Database.png")).getImage();
         this.setIconImage(img);
         AblakKozepre(this);
         FajlEllenorzes();
+        mysql.ensureSzerelvenyKeretSeed();
         ablakok.add(ValtoAblak);
 
         Atmeretez();
@@ -299,36 +358,577 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         final long napok = (kulonbseg / (60 * 60 * 1000))/24;
         //new EnaploOfflineFajl();
         
-        
-
-        new SzerverPanel(this);
         //ElolegLeker();
        
 
-        // setup the flexdock configuration
+        // FlexDock (XMLPerspectivesDemo): configureDocking → setContentPane(viewport) → restoreLayout → láthatóság
         configureDocking();
 
-        // create out application frame
         SwingUtility.centerOnScreen(this);
         DemoUtility.setCloseOperation(this);
-        // load the current layout state into the application frame
-        DockingManager.restoreLayout();
-        // now show the frame
         setContentPane(createContentPane());
-        new OpenPerspectiveAction(P4);
+        // Alap nézetben nincs FlexDock a fában — a mentett elrendezés a rajz (p5) fül választásakor töltődik.
+        FrissitTabKontenerLathatosag();
+        getContentPane().revalidate();
+        getContentPane().repaint();
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+            JelenlegiPerspektiva = P4;
+            Atmeretez();
+            FrissitTabKontenerLathatosag();
+        }));
         Kommunikacio = new Kommunikacio(this);
         mysql.AdatTorol("uzenetek", "");
+        inditEmailMenuFigyeles();
+        //NavInvoiceImporter.importInvoices(mysql);
+    }
+
+    private void initLocalAiApi() {
+        try {
+            mysql.initEmailTables();
+            localAiApiServer = new LocalAiApiServer(mysql);
+            logger.info("Publikus mobil API: https://borotakft.hu/raktar-api");
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Publikus API előkészítési hiba", ex);
+        }
+    }
+
+    public LocalAiApiServer getLocalAiApiServer() {
+        return localAiApiServer;
+    }
+
+    private void addAiBemondasMenu() {
+        javax.swing.JMenuItem aiItem = new javax.swing.JMenuItem("AI bemondott tételek");
+        aiItem.addActionListener(evt -> {
+            AiBemondasLista ai = new AiBemondasLista(this);
+            ai.show();
+        });
+        jMenu3.addSeparator();
+        jMenu3.add(aiItem);
+    }
+
+    private void addDokumentumAlairasMenu() {
+        javax.swing.JMenuItem alairItem = new javax.swing.JMenuItem("Dokumentum aláírása…");
+        alairItem.addActionListener(evt -> {
+            try {
+                MunkaKezeles.DokumentumAlairas keret = new MunkaKezeles.DokumentumAlairas(this);
+                keret.show();
+            } catch (Exception ex) {
+                logger.log(Level.SEVERE, "Dokumentum aláírás megnyitása", ex);
+                InfoPanel("Nem sikerült megnyitni az ablakot: " + ex.getMessage());
+            }
+        });
+        jMenu4.addSeparator();
+        jMenu4.add(alairItem);
+    }
+
+    private void addEmailKezeloMenu() {
+        emailMenuItem = new javax.swing.JMenuItem("E-mailek kezelése…");
+        emailMenuItem.addActionListener(evt -> {
+            try {
+                EmailKezelo ep = new EmailKezelo(this);
+                ep.show();
+            } catch (Exception ex) {
+                logger.log(Level.SEVERE, "E-mail ablak", ex);
+                InfoPanel("Nem sikerült megnyitni: " + ex.getMessage());
+            }
+        });
+        jMenu4.add(emailMenuItem);
+    }
+
+    private void inditEmailMenuFigyeles() {
+        frissitEmailMenuJelzes();
+        inditEmailMenuSzinkron();
+        inditEmailIdleFigyelo();
+        emailMenuRefreshTimer = new Timer(180_000, evt -> inditEmailMenuSzinkron());
+        emailMenuRefreshTimer.setRepeats(true);
+        emailMenuRefreshTimer.start();
+    }
+
+    private void inditEmailIdleFigyelo() {
+        if (emailIdleWatchHandle != null) {
+            return;
+        }
+        emailIdleWatchHandle = EmailKezelo.inditEmailIdleFigyelo(this, this::inditEmailMenuSzinkron);
+    }
+
+    private void leallitEmailIdleFigyelo() {
+        if (emailIdleWatchHandle == null) {
+            return;
+        }
+        emailIdleWatchHandle.stop();
+        emailIdleWatchHandle = null;
+    }
+
+    private void inditEmailMenuSzinkron() {
+        if (emailSyncFut) {
+            return;
+        }
+        emailSyncFut = true;
+        EmailKezelo.inditHatterEmailSzinkron(this, () -> {
+            emailSyncFut = false;
+            frissitEmailMenuJelzes();
+            frissitNyitottEmailAblakok();
+        });
+    }
+
+    private void frissitNyitottEmailAblakok() {
+        if (ValtoAblak == null) {
+            return;
+        }
+        for (int i = 0; i < ValtoAblak.getTabCount(); i++) {
+            Component comp = ValtoAblak.getComponentAt(i);
+            if (comp instanceof EmailKezelo) {
+                ((EmailKezelo) comp).frissitListaKivulrol();
+            }
+        }
+    }
+
+    public String getAktualisFelhasznaloNev() {
+        if (ValtoAblak == null || ValtoAblak.getName() == null) {
+            return "";
+        }
+        return ValtoAblak.getName().trim();
+    }
+
+    public void frissitEmailMenuJelzes() {
+        SwingUtilities.invokeLater(() -> frissitEmailMenuJelzes(EmailKezelo.lekerOlvasatlanEmailDarab(this)));
+    }
+
+    private void frissitEmailMenuJelzes(int olvasatlanDb) {
+        if (emailMenuItem == null) {
+            return;
+        }
+        if (olvasatlanDb > 0) {
+            String ujEmailSzoveg = olvasatlanDb + " új e-mail";
+            jMenu4.setText("<html>Munkák <font color='#b91c1c'>(" + ujEmailSzoveg + ")</font></html>");
+            jMenu4.setForeground(EMAIL_MENU_RIASZTAS_SZIN);
+            emailMenuItem.setText("<html>E-mailek kezelése… <font color='#b91c1c'>(" + olvasatlanDb + " új)</font></html>");
+            emailMenuItem.setForeground(EMAIL_MENU_RIASZTAS_SZIN);
+            emailMenuItem.setToolTipText(ujEmailSzoveg + " van a bejövő levelek között.");
+        } else {
+            jMenu4.setText("Munkák");
+            jMenu4.setForeground(EMAIL_MENU_ALAP_SZIN);
+            emailMenuItem.setText("E-mailek kezelése…");
+            emailMenuItem.setForeground(EMAIL_MENU_ELEM_ALAP_SZIN);
+            emailMenuItem.setToolTipText(null);
+        }
+        frissitEmailFulJelzes(olvasatlanDb);
+        if (MenuSav != null) {
+            MenuSav.revalidate();
+            MenuSav.repaint();
+        }
+    }
+
+    private void frissitEmailFulJelzes(int olvasatlanDb) {
+        if (ValtoAblak == null) {
+            return;
+        }
+        for (int i = 0; i < ValtoAblak.getTabCount(); i++) {
+            Component comp = ValtoAblak.getComponentAt(i);
+            if (!(comp instanceof EmailKezelo)) {
+                continue;
+            }
+            if (olvasatlanDb > 0) {
+                ValtoAblak.setTitleAt(i, "E-mailek kezelése (" + olvasatlanDb + " új)");
+                ValtoAblak.setForegroundAt(i, EMAIL_MENU_RIASZTAS_SZIN);
+                ValtoAblak.setBackgroundAt(i, EMAIL_TAB_RIASZTAS_HATTER);
+                ValtoAblak.setToolTipTextAt(i, olvasatlanDb + " olvasatlan e-mail érkezett.");
+            } else {
+                ValtoAblak.setTitleAt(i, "E-mailek kezelése");
+                ValtoAblak.setForegroundAt(i, EMAIL_MENU_ELEM_ALAP_SZIN);
+                ValtoAblak.setBackgroundAt(i, UIManager.getColor("TabbedPane.background"));
+                ValtoAblak.setToolTipTextAt(i, null);
+            }
+        }
+    }
+
+    /**
+     * Behúzott fájlok: másolás munkához vagy megnyitás dokumentum aláírásban.
+     */
+    private void setupFileDropOnMainWindow() {
+        setTransferHandler(new TransferHandler() {
+            @Override
+            public boolean canImport(TransferHandler.TransferSupport support) {
+                return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+            }
+
+            @Override
+            public boolean importData(TransferHandler.TransferSupport support) {
+                if (!canImport(support)) {
+                    return false;
+                }
+                try {
+                    Object td = support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>) td;
+                    KezeloFelulet.this.handleDroppedFiles(files);
+                    return true;
+                } catch (Exception ex) {
+                    logger.log(Level.WARNING, "Fájl behúzás", ex);
+                    return false;
+                }
+            }
+        });
+    }
+
+    private void handleDroppedFiles(List<File> files) {
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        List<File> rendes = new ArrayList<>();
+        for (File f : files) {
+            if (f != null && f.isFile()) {
+                rendes.add(f);
+            }
+        }
+        if (rendes.isEmpty()) {
+            InfoPanel("Nincs érvényes fájl (csak fájlok, nem mappák).");
+            return;
+        }
+        boolean media = fajlAlairashozNyithato(rendes.get(0));
+        String[] opcio = media
+                ? new String[]{"Másolás munka mappájába", "Megnyitás dokumentum aláírásban", "Rajz olvasó", "Mégse"}
+                : new String[]{"Másolás munka mappájába", "Mégse"};
+        int val = JOptionPane.showOptionDialog(this,
+                rendes.size() + " fájl érkezett. Mit tegyünk?",
+                "Behúzott fájlok",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                opcio,
+                opcio[0]);
+        if (!media) {
+            if (val == 1 || val < 0) {
+                return;
+            }
+            if (val == 0) {
+                masolBehuzottFajlokMunkahoz(rendes);
+            }
+            return;
+        }
+        if (val == 3 || val < 0) {
+            return;
+        }
+        if (val == 0) {
+            masolBehuzottFajlokMunkahoz(rendes);
+            return;
+        }
+        File elso = rendes.get(0);
+        if (val == 1) {
+            try {
+                MunkaKezeles.DokumentumAlairas da = new MunkaKezeles.DokumentumAlairas(this);
+                da.show();
+                da.megnyitKulsoFajl(elso);
+                if (rendes.size() > 1) {
+                    InfoPanel("Több fájl érkezett — megnyitva: " + elso.getName() + ". A többit másolhatja munkához.");
+                }
+            } catch (Exception ex) {
+                logger.log(Level.SEVERE, "Dokumentum aláírás behúzás", ex);
+                InfoPanel("Megnyitási hiba: " + ex.getMessage());
+            }
+            return;
+        }
+        if (val == 2) {
+            try {
+                RajzKivalaszt rk = new RajzKivalaszt(this, 3, "");
+                rk.setTervrajzUtvonal(elso.getAbsolutePath());
+                rk.setSelected(true);
+                rk.show();
+                rk.megnyitasBehuzottFajllal();
+                if (rendes.size() > 1) {
+                    InfoPanel("Több fájl érkezett — megnyitva: " + elso.getName() + ". A többit másolhatja munkához.");
+                }
+            } catch (Exception ex) {
+                logger.log(Level.SEVERE, "Rajz olvasó behúzás", ex);
+                InfoPanel("Rajz olvasó megnyitási hiba: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void masolBehuzottFajlokMunkahoz(List<File> rendes) {
+        String mid = FoSzal.MunkaValasztoDialog.showDialog(this, this, "allapot='2'", "Munka — fájlok másolása");
+        if (mid == null || mid.isEmpty()) {
+            return;
+        }
+        String gyoker = FoSzal.Funkciok.munkaGyokerMappa(this, mid);
+        if (gyoker == null) {
+            InfoPanel("Nem sikerült a munka mappa (ellenőrizze a one_drive és munka adatokat).");
+            return;
+        }
+        File celDir = new File(gyoker);
+        try {
+            if (!celDir.isDirectory()) {
+                Files.createDirectories(celDir.toPath());
+            }
+            int ok = 0;
+            for (File src : rendes) {
+                File cel = ujEgyediFajl(celDir, src.getName());
+                Files.copy(src.toPath(), cel.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                ok++;
+            }
+            InfoPanel(ok + " fájl bemásolva:\n" + celDir.getAbsolutePath());
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Másolás munkához", ex);
+            InfoPanel("Másolási hiba: " + ex.getMessage());
+        }
+    }
+
+    private static boolean fajlAlairashozNyithato(File f) {
+        String n = f.getName().toLowerCase();
+        return n.endsWith(".pdf") || n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg")
+                || n.endsWith(".gif") || n.endsWith(".bmp") || n.endsWith(".tif") || n.endsWith(".tiff");
+    }
+
+    private static File ujEgyediFajl(File dir, String nev) {
+        File out = new File(dir, nev);
+        int i = 1;
+        int dot = nev.lastIndexOf('.');
+        String base = dot > 0 ? nev.substring(0, dot) : nev;
+        String ext = dot > 0 ? nev.substring(dot) : "";
+        while (out.exists()) {
+            out = new File(dir, base + "_behuzva_" + i + ext);
+            i++;
+        }
+        return out;
     }
     
-    public JPanel createContentPane() {
-        JPanel contentPane = new BackgroundPanel("g:\\valalatadatbazis2~subversion\\RaktarRendszer\\src\\Kepek\\hatter2.png");
+        public JPanel createContentPane() {
+        JPanel contentPane = new BackgroundPanel();
         contentPane.setLayout(new BorderLayout());
         contentPane.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
         viewport.setOpaque(false);
-        viewport.setBackground(new Color(0, 0, 0, 0)); // Átlátszó háttér
-        contentPane.add(viewport, BorderLayout.CENTER);
-
+        viewport.setBackground(new Color(0, 0, 0, 0));
+        flexDockUiActive = false;
+        contentPane.add(ValtoAblak, BorderLayout.CENTER);
         return contentPane;
+    }
+
+    /** Rajz (p5): FlexDock viewport a keretbe; {@link #ValtoAblak} a perspektíva betöltésekor kerül a main view-ba. */
+    private void ensureP5DockLayout() {
+        if (flexDockUiActive) {
+            return;
+        }
+        Container cp = getContentPane();
+        cp.remove(ValtoAblak);
+        cp.add(viewport, BorderLayout.CENTER);
+        flexDockUiActive = true;
+        cp.revalidate();
+        cp.repaint();
+    }
+
+    /**
+     * {@link RajzKezeles.Tervezo} FlexDock init előtt hívandó: különben {@code loadPerspective(p5)} üres/nem látható viewporton fut.
+     */
+    public void ensureRajzDockUiAttached() {
+        ensureP5DockLayout();
+    }
+
+    public boolean isFlexDockUiActive() {
+        return flexDockUiActive;
+    }
+
+    /**
+     * p4 egyszerű nézet után a {@link #mainView} továbbra is a {@link #flexDockMainPlaceholder}-t tartalmazhatja;
+     * a {@link #ValtoAblak} a főkereten van, de {@code loadPerspective(p5)} nem mindig rakja vissza a központi dockba —
+     * ilyenkor csak az eszköztárak látszanak, a rajz/fülek nem.
+     */
+    private void reattachValtoAblakToMainView() {
+        if (mainView == null) {
+            return;
+        }
+        if (mainView.getContentPane() != ValtoAblak) {
+            mainView.setContentPane(ValtoAblak);
+        }
+        ValtoAblak.setVisible(true);
+    }
+
+    private boolean isValtoAblakDockedIntoViewport() {
+        return ValtoAblak != null
+                && viewport != null
+                && SwingUtilities.isDescendingFrom(ValtoAblak, viewport);
+    }
+
+    public void ensureRajzDockViewportReady(PerspectiveManager pm) {
+        reattachValtoAblakToMainView();
+        frissitRajzDockPanelek();
+        viewport.revalidate();
+        viewport.repaint();
+
+        if (isValtoAblakDockedIntoViewport()) {
+            return;
+        }
+
+        logger.warning("[RajzDock] A ValtoAblak nincs a viewport alatt, p5 layout újraépítése alapnézetből.");
+        if (pm != null) {
+            pm.loadPerspective("p5", (DockingPort) viewport, true);
+        }
+        reattachValtoAblakToMainView();
+        frissitRajzDockPanelek();
+        viewport.revalidate();
+        viewport.repaint();
+        if (!isValtoAblakDockedIntoViewport()) {
+            rebuildRajzDockLayoutManually();
+        }
+        logger.info("[RajzDock] viewport komponensek száma: " + viewport.getComponentCount()
+                + ", docked=" + isValtoAblakDockedIntoViewport());
+    }
+
+    private Dockable ensureRajzDockable(String dockableId) {
+        Dockable existing = DockingManager.getDockable(dockableId);
+        if (existing != null) {
+            return existing;
+        }
+        Component created = new ViewFactory().getDockableComponent(dockableId);
+        if (created instanceof Dockable dockable) {
+            DockingManager.registerDockable(dockable);
+            return dockable;
+        }
+        return DockingManager.getDockable(dockableId);
+    }
+
+    private void rebuildRajzDockLayoutManually() {
+        logger.warning("[RajzDock] Perspektíva helyett kézi dock layout épül.");
+        Dockable main = ensureRajzDockable(MAIN_VIEW);
+        Dockable elem = ensureRajzDockable(ELEM_TAR);
+        Dockable eszkoz = ensureRajzDockable("Eszköz tár");
+        Dockable alap = ensureRajzDockable(ALAP_TAR_VIEW_ID);
+        if (main == null || elem == null || eszkoz == null || alap == null) {
+            logger.warning("[RajzDock] Kézi layout sikertelen: hiányzó dockable.");
+            return;
+        }
+
+        viewport.clear();
+        DockingManager.dock(main, (DockingPort) viewport, CENTER_REGION);
+        DockingManager.dock(elem, main, EAST_REGION, .1f);
+        DockingManager.dock(eszkoz, elem, SOUTH_REGION, .6f);
+        DockingManager.dock(alap, main, WEST_REGION, .065f);
+
+        reattachValtoAblakToMainView();
+        frissitRajzDockPanelek();
+        viewport.revalidate();
+        viewport.repaint();
+    }
+
+    /**
+     * „Kiválás”: lebegő {@link javax.swing.JInternalFrame}-ek a {@link #TartalomTerulet} desktopon jelennek meg.
+     * A konstruktor {@link #setContentPane(createContentPane())} felülírja a NetBeans felületet — a {@code TartalomTerulet}
+     * a régi {@link #MozgatoFelület}-tel együtt árván marad (nem a látható fában), ezért a kiválasztott rajz nem látszott.
+     * Visszahelyezzük a gyökér {@link JLayeredPane}-re a tartalom terület fölé.
+     */
+    public void ensureFloatingDesktopVisible() {
+        JLayeredPane lp = getLayeredPane();
+        if (lp == null) {
+            return;
+        }
+        if (TartalomTerulet.getParent() != lp) {
+            Container old = TartalomTerulet.getParent();
+            if (old != null) {
+                old.remove(TartalomTerulet);
+            }
+            lp.add(TartalomTerulet, JLayeredPane.PALETTE_LAYER);
+        }
+        TartalomTerulet.setVisible(true);
+        updateFloatingDesktopBounds();
+    }
+
+    /** Ha {@link #TartalomTerulet} a layered pane-en van: méret egyezzen a {@link #getContentPane()} méretével. */
+    public void updateFloatingDesktopBounds() {
+        JLayeredPane lp = getLayeredPane();
+        if (lp == null || TartalomTerulet.getParent() != lp) {
+            return;
+        }
+        Container cp = getContentPane();
+        Point origin = SwingUtilities.convertPoint(cp, 0, 0, lp);
+        TartalomTerulet.setBounds(origin.x, origin.y, cp.getWidth(), cp.getHeight());
+    }
+
+    /**
+     * Tab/fül nézet előtt: eltávolítja a {@link JInternalFrame} címsorát és üres szegélyre állítja;
+     * a korábbi szegélyt adja vissza — kiváláskor {@link #mdIFrameLebegore(JInternalFrame, Border, Integer)} visszaállítja.
+     */
+    public static Border mdIFrameKeretEltuntetTabhoz(JInternalFrame frame) {
+        AppTheme.makeInternalFrameFrameless(frame);
+        Border b = frame.getBorder();
+        frame.setBorder(null);
+        return b;
+    }
+
+    /**
+     * Programon belüli lebegő MDI: {@link #ensureFloatingDesktopVisible()}, majd keret UI frissítése.
+     * Tab nézetnél a címsor le volt véve ({@code setNorthPane(null)}); a lebegő nézethez a LAF
+     * {@code updateUI} + {@code updateComponentTreeUI} újratelepíti a címsort, így a keret látszik
+     * és a {@link JDesktopPane} alapértelmezett kezelője a címsornál fogja a húzást.
+     * @param desktopChildIndex ha nem {@code null}: {@code TartalomTerulet.add(frame, DEFAULT_LAYER, index)} (régi háromparaméteres hívások)
+     */
+    public void mdIFrameLebegore(JInternalFrame frame, Border eredetiBorder, Integer desktopChildIndex) {
+        ensureFloatingDesktopVisible();
+        if (desktopChildIndex != null) {
+            TartalomTerulet.add(frame, JLayeredPane.DEFAULT_LAYER, desktopChildIndex.intValue());
+        } else {
+            TartalomTerulet.add(frame, JLayeredPane.DEFAULT_LAYER);
+        }
+        try {
+            frame.setSelected(true);
+        } catch (PropertyVetoException ex) {
+            logger.log(Level.SEVERE, "MDI lebegő megnyitás", ex);
+        }
+        final Border restoredBorder = eredetiBorder;
+        /* Késleltetett UI: add() után a belső keret már a JDesktopPane alatt legyen, különben
+         * a címsor (north pane) gyakran üres marad, és nincs mit fogni a húzáshoz. */
+        SwingUtilities.invokeLater(() -> {
+            try {
+                if (frame.isMaximum()) {
+                    frame.setMaximum(false);
+                }
+            } catch (PropertyVetoException ex) {
+                logger.log(Level.FINE, "MDI lebegő setMaximum(false)", ex);
+            }
+            frame.updateUI();
+            SwingUtilities.updateComponentTreeUI(frame);
+            if (restoredBorder != null) {
+                frame.setBorder(restoredBorder);
+            }
+            frame.revalidate();
+            frame.repaint();
+            TartalomTerulet.revalidate();
+            TartalomTerulet.repaint();
+            FrissitTabKontenerLathatosag();
+        });
+    }
+
+    /** Kétparaméteres {@link javax.swing.JDesktopPane#add(java.awt.Component, Object)} – FlexDock után is. */
+    public void mdIFrameLebegore(JInternalFrame frame, Border eredetiBorder) {
+        mdIFrameLebegore(frame, eredetiBorder, null);
+    }
+
+    /** Vissza alap nézethez: FlexDock kikerül, {@link #ValtoAblak} közvetlenül a háttérpanelen. */
+    private void ensureP4SimpleLayout() {
+        if (!flexDockUiActive) {
+            return;
+        }
+        mentAlapTarSzelAranySzinkron();
+        mentElemTarSzelAranySzinkron();
+        try {
+            if (mainView != null) {
+                mainView.setContentPane(flexDockMainPlaceholder);
+            }
+        } catch (RuntimeException ex) {
+            logger.log(Level.FINE, "mainView placeholder", ex);
+        }
+        Container cp = getContentPane();
+        cp.remove(viewport);
+        cp.add(ValtoAblak, BorderLayout.CENTER);
+        flexDockUiActive = false;
+        // NE loadPerspective(p4): a mentett p4 gyakran üres Layout (<DockingPortNode/>) — eltünteti a tartalmat.
+        PerspectiveManager.getInstance().setCurrentPerspective(P4, false);
+        ValtoAblak.setVisible(true);
+        cp.revalidate();
+        cp.repaint();
+        SwingUtilities.invokeLater(() -> {
+            Atmeretez();
+            getContentPane().revalidate();
+            repaint();
+        });
     }
 
     public JPanel createContentPane2() {
@@ -365,7 +965,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
         // configure the perspective manager
         PerspectiveManager.setFactory(new DemoPerspectiveFactory2());
-        PerspectiveManager.setRestoreFloatingOnLoad(true);
+        // Ha true: induláskor visszajönnek lebegő/teljes dockablakok (pl. eszköztár), ha előzőleg rajz nézetben léptél ki.
+        PerspectiveManager.setRestoreFloatingOnLoad(false);
         PerspectiveManager mgr = PerspectiveManager.getInstance();
         mgr.setCurrentPerspective(P4, true);
 
@@ -383,12 +984,226 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         DockingManager.setAutoPersist(true);
     }
 
+    /**
+     * FlexDock mentés: a {@link #PERSPECTIVE_FILE} főleg a {@link PerspectiveManager#store()} által íródik
+     * (osztók, dock méretek); a {@link DockingManager#storeLayoutModel()} a modellréteget is szinkronizálhatja.
+     */
+    public void mentFlexDockAllapot() {
+        try {
+            if (PerspectiveManager.getInstance().store()) {
+                logger.fine("FlexDock perspektíva fájl mentve.");
+            }
+        } catch (IOException | PersistenceException ex) {
+            logger.log(Level.WARNING, "FlexDock perspektíva mentése sikertelen.", ex);
+        }
+        try {
+            DockingManager.storeLayoutModel();
+        } catch (IOException | PersistenceException ex) {
+            logger.log(Level.WARNING, "FlexDock layout modell mentése sikertelen.", ex);
+        }
+    }
+
+    /**
+     * Ugyanaz a felosztás-geometria, mint {@link org.flexdock.util.DockingUtility#setSplitProportion(Dockable, float)}:
+     * a {@link Dockable} szülő {@link DockingPort}-jának {@link JSplitPane} választója balról (0–1).
+     */
+    private float readDividerProportionForDockable(Dockable d) {
+        if (d == null) {
+            return -1f;
+        }
+        Component comp = d.getComponent();
+        if (comp == null) {
+            return -1f;
+        }
+        Container parent = comp.getParent();
+        if (parent instanceof JTabbedPane) {
+            parent = parent.getParent();
+        }
+        if (!(parent instanceof DockingPort)) {
+            return -1f;
+        }
+        Container grandParent = parent.getParent();
+        if (!(grandParent instanceof JSplitPane)) {
+            return -1f;
+        }
+        return SwingUtility.getDividerProportion((JSplitPane) grandParent);
+    }
+
+    /**
+     * Az „Elem tár” dock a jobb oszlopban van; felette gyakran egy VÍSZSZINTES {@link JSplitPane} választja el a középső
+     * rajzot a jobb oszloptól. A FlexDock közvetlen szülője viszont tipikusan egy FÜGGŐLEGES split (Elem vs Eszköz tár) —
+     * ezért a sima {@link #readDividerProportionForDockable} rossz osztót olvasna.
+     */
+    private JSplitPane findHorizontalSplitForEastColumn(Dockable eastDockable) {
+        Component leaf = eastDockable != null ? eastDockable.getComponent() : null;
+        if (leaf == null) {
+            return null;
+        }
+        for (Container walk = leaf.getParent(); walk != null; walk = walk.getParent()) {
+            if (!(walk instanceof JSplitPane)) {
+                continue;
+            }
+            JSplitPane sp = (JSplitPane) walk;
+            if (sp.getOrientation() != JSplitPane.HORIZONTAL_SPLIT) {
+                continue;
+            }
+            Component right = sp.getRightComponent();
+            if (right != null && SwingUtilities.isDescendingFrom(leaf, right)) {
+                return sp;
+            }
+        }
+        return null;
+    }
+
+    private float readEastColumnDividerProportion(Dockable eastDockable) {
+        JSplitPane sp = findHorizontalSplitForEastColumn(eastDockable);
+        if (sp == null) {
+            return -1f;
+        }
+        return SwingUtility.getDividerProportion(sp);
+    }
+
+    private static float clampAlapSplit(float p) {
+        return Math.min(0.55f, Math.max(0.06f, p));
+    }
+
+    /** Jobb oszlop: keskeny oszlop → választó nagy arány (kb. 0,85–0,98). */
+    private static float clampElemSplit(float p) {
+        return Math.min(0.995f, Math.max(0.35f, p));
+    }
+
+    /** Mentés rajznézetből kilépés előtt – amíg még látszik a dock fa. */
+    private void mentAlapTarSzelAranySzinkron() {
+        Preferences prefs = Preferences.userNodeForPackage(KezeloFelulet.class);
+        Dockable d = DockingManager.getDockable(ALAP_TAR_VIEW_ID);
+        float p = readDividerProportionForDockable(d);
+        if (p >= 0f && !Float.isNaN(p)) {
+            prefs.putFloat(PREF_ALAP_TAR_SPLIT_PROPORTION, clampAlapSplit(p));
+            return;
+        }
+        if (!(d instanceof Component)) {
+            return;
+        }
+        Component c = (Component) d;
+        if (c.getWidth() < 24 || viewport.getWidth() < 48) {
+            return;
+        }
+        float ratio = (float) c.getWidth() / (float) Math.max(1, viewport.getWidth());
+        prefs.putFloat(PREF_ALAP_TAR_SPLIT_PROPORTION, clampAlapSplit(ratio));
+    }
+
+    private void mentElemTarSzelAranySzinkron() {
+        Preferences prefs = Preferences.userNodeForPackage(KezeloFelulet.class);
+        Dockable d = DockingManager.getDockable(ELEM_TAR);
+        float p = readEastColumnDividerProportion(d);
+        if (p >= 0f && !Float.isNaN(p)) {
+            prefs.putFloat(PREF_ELEM_TAR_SPLIT_PROPORTION, clampElemSplit(p));
+            return;
+        }
+        if (!(d instanceof Component)) {
+            return;
+        }
+        Component c = (Component) d;
+        if (c.getWidth() < 24 || viewport.getWidth() < 48) {
+            return;
+        }
+        float ratio = (float) c.getWidth() / (float) Math.max(1, viewport.getWidth());
+        float guess = ratio <= 0.48f ? (1f - ratio) : ratio;
+        prefs.putFloat(PREF_ELEM_TAR_SPLIT_PROPORTION, clampElemSplit(guess));
+    }
+
+    private void applyRajzDockSplitProportionsFromPrefsOnce() {
+        Preferences prefs = Preferences.userNodeForPackage(KezeloFelulet.class);
+        float alap = prefs.getFloat(PREF_ALAP_TAR_SPLIT_PROPORTION, Float.NaN);
+        if (Float.isNaN(alap)) {
+            alap = prefs.getFloat(PREF_ALAP_TAR_VIEWPORT_ARANY, 0.065f);
+        }
+        alap = clampAlapSplit(alap);
+
+        float elem = prefs.getFloat(PREF_ELEM_TAR_SPLIT_PROPORTION, Float.NaN);
+        if (Float.isNaN(elem)) {
+            float leg = prefs.getFloat(PREF_ELEM_TAR_VIEWPORT_ARANY, 0.10f);
+            elem = leg <= 0.48f ? (1f - leg) : leg;
+        }
+        elem = clampElemSplit(elem);
+
+        Dockable dAlap = DockingManager.getDockable(ALAP_TAR_VIEW_ID);
+        if (dAlap != null) {
+            try {
+                DockingManager.setSplitProportion(dAlap, alap);
+            } catch (RuntimeException ex) {
+                logger.log(Level.FINE, "Alap tár osztó arány beállítása sikertelen.", ex);
+            }
+        }
+        Dockable dElem = DockingManager.getDockable(ELEM_TAR);
+        if (dElem != null) {
+            try {
+                JSplitPane eastHoriz = findHorizontalSplitForEastColumn(dElem);
+                if (eastHoriz != null) {
+                    SwingUtility.setSplitDivider(eastHoriz, elem);
+                } else {
+                    DockingManager.setSplitProportion(dElem, elem);
+                }
+            } catch (RuntimeException ex) {
+                logger.log(Level.FINE, "Elem tár osztó arány beállítása sikertelen.", ex);
+            }
+        }
+        viewport.revalidate();
+        viewport.repaint();
+    }
+
+    /**
+     * Többszöri alkalmazás: a {@code loadPerspective(p5)} és az XML-ből visszatöltött osztók néha felülírják az első
+     * {@link DockingManager#setSplitProportion} hívást (még 0×0 méretnél is).
+     */
+    private void scheduleRajzDockSplitProportionsFromPrefs() {
+        int[] delaysMs = { 0, 80, 200, 450 };
+        for (int delay : delaysMs) {
+            Timer t = new Timer(delay, e -> {
+                ((Timer) e.getSource()).stop();
+                applyRajzDockSplitProportionsFromPrefsOnce();
+            });
+            t.setRepeats(false);
+            t.start();
+        }
+        Timer persist = new Timer(480, e -> {
+            ((Timer) e.getSource()).stop();
+            applyRajzDockSplitProportionsFromPrefsOnce();
+            mentFlexDockAllapot();
+        });
+        persist.setRepeats(false);
+        persist.start();
+    }
+
+    /**
+     * Visszaállítja a bal „ALAP TÁR” és a jobb „Elem tár” közötti {@link JSplitPane} választókat a mentett arányok szerint.
+     */
+    public void alkalmazMentettAlapTarSzelArany() {
+        SwingUtilities.invokeLater(this::scheduleRajzDockSplitProportionsFromPrefs);
+    }
+
+
+    public static void EnsureP5Registered() {
+        PerspectiveManager pm = PerspectiveManager.getInstance();
+        if (pm.getPerspective(P5) == null) {
+            logger.info("[EnsureP5Registered] P5 még nincs, factory-ból létrehozzuk");
+            Perspective p5 = new DemoPerspectiveFactory2().getPerspective(P5);
+            if (p5 != null) {
+                pm.add(p5);
+                logger.info("[EnsureP5Registered] P5 hozzáadva");
+            } else {
+                logger.info("[EnsureP5Registered] Factory null-t adott vissza P5-re!");
+            }
+        } else {
+            logger.info("[EnsureP5Registered] P5 már regisztrált");
+        }
+    }
 
     private static class DemoPerspectiveFactory2 implements PerspectiveFactory {
 
         @Override
         public Perspective getPerspective(String persistentId) {
-            logger.info("Getperspective betöltődik\r\n");
+            logger.info("Getperspective betöltődik (id=" + persistentId + ")\r\n");
             if(P4.equals(persistentId)) {
                 return createPerspective1();
             }
@@ -423,7 +1238,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             sequence.add(MAIN_VIEW);
             sequence.add(ELEM_TAR, MAIN_VIEW, EAST_REGION, .1f);
             sequence.add("Eszköz tár", ELEM_TAR, SOUTH_REGION, .6f);
-            sequence.add("ALAP TÁR", MAIN_VIEW, WEST_REGION, .1f);
+            sequence.add(ALAP_TAR_VIEW_ID, MAIN_VIEW, WEST_REGION, .065f);
             logger.info("P5 betöltődik\r\n");
             /*sequence.add(MESSAGE_VIEW, BIRD_VIEW, SOUTH_REGION, .5f);
             sequence.add(PROBLEM_VIEW, MESSAGE_VIEW);
@@ -443,8 +1258,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
         @Override
         public Component getDockableComponent(String dockableId) {
+            logger.info("[ViewFactory] getDockableComponent kérés: " + dockableId);
             if(MAIN_VIEW.equals(dockableId)) {
-                
                 return createMainView();
             }
             if(ELEM_TAR.equals(dockableId)) {
@@ -453,8 +1268,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             if("Eszköz tár".equals(dockableId)) {
                 return createView("Eszköz tár", "Eszköz tár", "msgLog001.png");
             }
-            if("ALAP TÁR".equals(dockableId)) {
-                return createView("ALAP TÁR", "A", "birdView001.png");
+            if(ALAP_TAR_VIEW_ID.equals(dockableId)) {
+                return createView(ALAP_TAR_VIEW_ID, "A", "birdView001.png");
             }
             if(PROBLEM_VIEW.equals(dockableId)) {
                 return createView(PROBLEM_VIEW, "Problems", "problems001.png");
@@ -462,64 +1277,52 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             if(CONSOLE_VIEW.equals(dockableId)) {
                 return createView(CONSOLE_VIEW, "Console", "console001.png");
             }
+            logger.info("[ViewFactory] Ismeretlen ID: " + dockableId);
             return null;
         }
-        
+
         public static View createMainView() {
             mainView = new View(MAIN_VIEW, null, null);
             mainView.setOpaque(false);
             mainView.setBackground(Color.RED);
-            /*JPanel panel = new JPanel();
-            panel.add(MozgatoFelulet);*/
-
-            // 🔹 Engedélyezzük az automatikus méretezést, hogy ne takarja el semmi
-           /* mainView.setTerritoryBlocked(CENTER_REGION, false);*/
             mainView.setTitlebar(null);
-            // 🔹 Hozzáadjuk a tartalmat
             mainView.setContentPane(ValtoAblak);
             logger.info("Main view betöltődik\r\n");
-
             return mainView;
+        }
+
+        /** Rajz megnyitásáig az AtadoPanel* null; a mentett p5 layout restoreLayout() mégis ezeket a view-kat kéri. */
+        private static Container atadoVagyUres(Container c) {
+            if (c != null) {
+                return c;
+            }
+            JPanel ures = new JPanel();
+            ures.setOpaque(false);
+            return ures;
         }
 
         private View createView(String id, String text, String iconName) {
             logger.info("View betöltődik\r\n");
             View view = new View(id, text);
-            //Dodajemy akcje close to tego view
             view.addAction(DockingConstants.CLOSE_ACTION);
             view.addAction(DockingConstants.PIN_ACTION);
 
             if(id.equals(ELEM_TAR)) {
-                view.setContentPane(AtadoPanel);
-                view.setMinimumSize(new Dimension(20, 20));
-                view.setPreferredSize(new Dimension(20, 20));
-                view.setMaximumSize(new Dimension(20, 20));
+                view.setContentPane(atadoVagyUres(AtadoPanel));
+                // Ne állíts preferred/max méretet: a FlexDock az osztóvonallal tárolja a szélességet;
+                // a fix 20×20 / 5×5 korábban felülírta a mentett elrendezést lapváltás és indulás után is.
+                view.setMinimumSize(new Dimension(48, 48));
             }
             else if(id.equals("Eszköz tár")) {
-                view.setContentPane(AtadoPanel2);
-                
+                view.setContentPane(atadoVagyUres(AtadoPanel2));
             }
-            else if (id.equals("ALAP TÁR")) {
-                view.setContentPane(AtadoPanel3);
-
-                // 🔹 Fix méret beállítása
-                view.setMinimumSize(new Dimension(5, 5));
-                view.setPreferredSize(new Dimension(5, 5));
-                view.setMaximumSize(new Dimension(5, 5));
-
-                view.getViewProperties().setDockingEnabled(false); // Dokkolhatóság letiltása
-                //view.getViewProperties().setFloatingEnabled(false); // Úszó mód letiltása
-
-
+            else if (id.equals(ALAP_TAR_VIEW_ID)) {
+                view.setContentPane(atadoVagyUres(AtadoPanel3));
+                view.setMinimumSize(new Dimension(48, 48));
             }
 
-            
-            
             view.setOpaque(false);
             view.setBackground(new Color(0,0,0,0));
-            /*Icon icon = ResourceManager.createIcon("org/flexdock/demos/view/" + iconName);
-            view.setTabIcon(icon);*/
-
             return view;
         }
     }
@@ -558,6 +1361,25 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             RendszerB.show();
             Informacio("Nem létezik a dokumentumok.vallalat fájl!");
         }
+        syncMobilePlanIconsBackground();
+    }
+
+    /** Villamos_icon → borotakft.hu/raktar-api/plan_icons (Android rajznéző). */
+    private void syncMobilePlanIconsBackground() {
+        String base = one_drive == null ? "" : one_drive.trim();
+        if (base.isEmpty() || "Nincs".equalsIgnoreCase(base)) {
+            return;
+        }
+        if (!base.endsWith("\\") && !base.endsWith("/")) {
+            base = base + "\\";
+        }
+        final File iconDir = new File(base + "Kepek\\Villamos_icon");
+        new Thread(() -> {
+            int n = MobileIconSync.syncFolder(iconDir);
+            if (n > 0) {
+                logger.info("Mobil rajz ikon szinkron: " + n + " fájl");
+            }
+        }, "mobile-plan-icon-sync").start();
     }
     
     public void Informacio(String tartalom) {
@@ -854,8 +1676,12 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             os.write(buffer, 0, length);
         }
     } finally {
-        is.close();
-        os.close();
+        if (is != null) {
+            is.close();
+        }
+        if (os != null) {
+            os.close();
+        }
     }
 }
     
@@ -921,10 +1747,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         int y = dim.height;
 
         ablak.setSize(x, y);
-        //hatter_img.setLocation(-80, -160); //1920x1080
-        hatter_img.setLocation(((1920-dim.width)+80)*(-1), ((1080-dim.height)+160)*(-1)); //1360*1024
-        //hatter_img.setLocation(-640, -216); //1360*1024
         MozgatoFelulet.setSize(x,y);
+        hatter_img.setBounds(0, 0, x, y);
         TartalomTerulet.setSize(x-16,y-25);
         ValtoAblak.setSize(x-14,ValtoAblak.getHeight());
     }
@@ -937,7 +1761,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         TartalomTerulet = new javax.swing.JDesktopPane();
         ValtoAblak = new javax.swing.JTabbedPane();
         INFOTXT = new javax.swing.JLabel();
-        hatter_img = new javax.swing.JLabel();
+        hatter_img = new Hatterkep();
         MenuSav = new javax.swing.JMenuBar();
         FajlMenu = new javax.swing.JMenu();
         TeljesKepernyo = new javax.swing.JCheckBoxMenuItem();
@@ -971,6 +1795,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         jSeparator6 = new javax.swing.JPopupMenu.Separator();
         RaktarAdatlapokMenu = new javax.swing.JMenuItem();
         RaktarAdatlapokMenu1 = new javax.swing.JMenuItem();
+        RaktarAdatlapokMenu2 = new javax.swing.JMenuItem();
         jMenu4 = new javax.swing.JMenu();
         MunkakMenu = new javax.swing.JMenuItem();
         ujMunkabtn = new javax.swing.JMenuItem();
@@ -1057,9 +1882,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         MozgatoFelulet.add(TartalomTerulet);
         TartalomTerulet.setBounds(0, 0, 1090, 800);
 
-        hatter_img.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/hatter2.png"))); // NOI18N
         MozgatoFelulet.add(hatter_img);
-        hatter_img.setBounds(-890, -475, 2120, 1240);
+        hatter_img.setBounds(0, 0, 1200, 800);
 
         MenuSav.setBackground(new java.awt.Color(225, 217, 213));
         MenuSav.setFont(new java.awt.Font("Segoe UI", 1, 12)); // NOI18N
@@ -1339,6 +2163,17 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
         });
         jMenu3.add(RaktarAdatlapokMenu1);
+
+        RaktarAdatlapokMenu2.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        RaktarAdatlapokMenu2.setForeground(new java.awt.Color(62, 101, 128));
+        RaktarAdatlapokMenu2.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/page_2_copy.png"))); // NOI18N
+        RaktarAdatlapokMenu2.setText("Számlák");
+        RaktarAdatlapokMenu2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                RaktarAdatlapokMenu2ActionPerformed(evt);
+            }
+        });
+        jMenu3.add(RaktarAdatlapokMenu2);
 
         MenuSav.add(jMenu3);
 
@@ -1771,9 +2606,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             this.setUndecorated(false);
             this.setAlwaysOnTop(false);
             this.setSize(szel,hossz);
-            hatter_img.setLocation(-890, -490);
             AblakKozepre(this);
             MozgatoFelulet.setSize(szel,hossz-51);
+            hatter_img.setBounds(0, 0, MozgatoFelulet.getWidth(), MozgatoFelulet.getHeight());
             TartalomTerulet.setSize(szel-16,hossz-76);
             ValtoAblak.setSize(szel-14,ValtoAblak.getHeight());
             this.show();
@@ -2025,8 +2860,18 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }//GEN-LAST:event_LetiltasokActionPerformed
 
     private void ValtoAblakStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_ValtoAblakStateChanged
-        ValtozottValtoAblak();
+        FrissitTabKontenerLathatosag();
+        // Tabváltáskor csak a panel/dock kapcsolás futna; az adatfa és az eszközfa
+        // teljes újratöltése (DB-lekérdezés!) feleslegesen blokkolja az EDT-t.
+        // A tényleges adatfrissítés ott történik, ahol módosulnak az adatok
+        // (lásd FoAblak.AblakFrissit(...) hívásait), illetve az init pillanatban.
+        kihagyAdatfrissitestKovetkezoTabValtaskor = false;
+        ValtozottValtoAblakGyors();
     }//GEN-LAST:event_ValtoAblakStateChanged
+
+    /** Programatikus tabváltás előtt beállítható: jelenleg már alapból gyors az átkapcsolás,
+     *  ez a flag csak kompatibilitásból marad. */
+    public boolean kihagyAdatfrissitestKovetkezoTabValtaskor = false;
 
     private void EszkozokListajaActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_EszkozokListajaActionPerformed
         EszkozLista EszkozLista = new EszkozLista(this);
@@ -2056,29 +2901,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
     private void RendszerBeallitas1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_RendszerBeallitas1ActionPerformed
         //BetoltAblak = KisAblak;
-        ComparableVersion Hasznaltverzio = new ComparableVersion(verzio);
-        ComparableVersion MinimumVerzio = new ComparableVersion(mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='verzio'"));
-        
-        if(MinimumVerzio.compareTo(Hasznaltverzio) > 0) {
-            // Frissítés szükséges
-            try {
-                ProcessBuilder pb = new ProcessBuilder("java", "-jar", "Frissito.jar");
-                pb.inheritIO();
-                Process process = pb.start();
-
-                // Várunk egy rövid ideig, hogy legyen ideje elindulni a frissítőnek
-                Thread.sleep(1000); // 1 másodperc várakozás
-
-                if (process.isAlive()) {
-                    // Ha a frissítő folyamat él, kilépünk
-                    System.exit(0);
-                } else {
-                    logger.log(Level.WARNING, "A frissítési folyamat nem fut, a program folytatódik.");
-                }
-            } catch (Exception ex) {
-                logger.log(Level.WARNING, "Nem sikerült elindítani a frissítést.");
-            }
-        }
+        maybeStartUpdaterAndExit();
     }//GEN-LAST:event_RendszerBeallitas1ActionPerformed
 
     private void UjAnyagKiMenu1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_UjAnyagKiMenu1ActionPerformed
@@ -2107,6 +2930,11 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     private void ValtoAblakMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_ValtoAblakMouseReleased
         showPopup(evt);
     }//GEN-LAST:event_ValtoAblakMouseReleased
+
+    private void RaktarAdatlapokMenu2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_RaktarAdatlapokMenu2ActionPerformed
+        NavInvoiceQueueFrame frame = new NavInvoiceQueueFrame(this);
+        frame.show();
+    }//GEN-LAST:event_RaktarAdatlapokMenu2ActionPerformed
     private void showPopup(MouseEvent e) {
                 if (e.isPopupTrigger()) {
                     currentTabIndex[0] = ValtoAblak.indexAtLocation(e.getX(), e.getY());
@@ -2115,52 +2943,155 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                     }
                 }
             }
-    public void ValtozottValtoAblak() {
-                int selectedIndex = ValtoAblak.getSelectedIndex();
-                if (selectedIndex != -1) {
-                    String selectedTitle = ValtoAblak.getTitleAt(selectedIndex);
-                    logger.info("Aktuális fül: " + selectedTitle);
+    /** Sorolt szerelvény csoportok újraszámolása a megadott rajzvászonhoz (törlés után). */
+    public void syncSoroltCsoportokForRajz(RajzKezeles.TervRajz rajz) {
+        if (rajz == null) {
+            return;
+        }
+        for (int a = 0; a < ValtoAblak.getTabCount(); a++) {
+            java.awt.Component c = ValtoAblak.getComponentAt(a);
+            if (c instanceof Tervezo t && t.TervRajzLabel == rajz) {
+                t.syncSoroltCsoportok();
+                return;
+            }
+        }
+    }
 
-                    if ("Rajz olvasó".equals(selectedTitle) && !JelenlegiPerspektiva.equals("p5")) {
-                        Component component = ValtoAblak.getComponentAt(selectedIndex);
-                       Tervezo ablak = (Tervezo) component;
-                        if(ablak.Tabla != null && ablak.EszkozTarAblak != null && ablak.RajzAlapTarAblak != null) {
-                            
-                            JelenlegiPerspektiva = "p5";
-                            
-                            viewport.setBounds(0, 0, viewport.getBounds().width-40,viewport.getBounds().height);
-                            AtadoPanel  = ablak.Tabla.getContentPane();
-                            AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
-                            AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
-                            PerspectiveManager.getInstance().loadPerspective("p5");
-                            // Itt írd meg, hogy mit kell tenni, ha a "Rajz olvasó" fül van kiválasztva
-                        }
-                    } else if(!selectedTitle.equals("Rajz olvasó") && !selectedTitle.equals("Táblázat") && !JelenlegiPerspektiva.equals("p4")) {
-                        
-                        PerspectiveManager.getInstance().loadPerspective("p4");
-                        viewport.setBounds(0, 0, viewport.getBounds().width+40,viewport.getBounds().height);
-                        JelenlegiPerspektiva = "p4";
-                        // Itt írd meg, hogy mit kell tenni, ha másik fül van kiválasztva
+    /** A rajz eszköztár View-k tartalmát az aktuális Tervezo panelekre igazítja (fülváltás / reset=false után). */
+    public void frissitRajzDockPanelek() {
+        frissitRajzDockPanel(ELEM_TAR, AtadoPanel);
+        frissitRajzDockPanel("Eszköz tár", AtadoPanel2);
+        frissitRajzDockPanel(ALAP_TAR_VIEW_ID, AtadoPanel3);
+    }
+
+    private static void frissitRajzDockPanel(String dockableId, Container tartalom) {
+        if (tartalom == null) {
+            return;
+        }
+        Dockable d = DockingManager.getDockable(dockableId);
+        if (d instanceof View) {
+            View v = (View) d;
+            Container jelenlegi = v.getContentPane();
+            if (jelenlegi != tartalom) {
+                v.setContentPane(tartalom);
+            }
+        }
+    }
+
+    public void ValtozottValtoAblak() {
+        ValtozottValtoAblak(true);
+    }
+
+    /**
+     * Tabváltás könnyítve: a tartalomkonténereket átkapcsolja, de az adatfa/eszközlista
+     * újratöltését (DB lekérdezés) kihagyja. A célzott adatfrissítést a hívó kódnak kell
+     * elindítania, ha tényleg módosult valami.
+     */
+    public void ValtozottValtoAblakGyors() {
+        ValtozottValtoAblak(false);
+    }
+
+    private void ValtozottValtoAblak(boolean adatfrissitesIs) {
+        RajzKezeles.Tervezo.frissitFalNezetMinimapLathatosagOsszes();
+        int selectedIndex = ValtoAblak.getSelectedIndex();
+        if (selectedIndex == -1) {
+            return;
+        }
+        String selectedTitle = ValtoAblak.getTitleAt(selectedIndex);
+        logger.info("Aktuális fül: " + selectedTitle);
+        Component selectedComponent = ValtoAblak.getComponentAt(selectedIndex);
+        AppTheme.styleFrameTree(selectedComponent);
+
+        if ("Rajz olvasó".equals(selectedTitle)) {
+            if (selectedComponent instanceof Tervezo) {
+                Tervezo ablak = (Tervezo) selectedComponent;
+                logger.info("[ValtozottValtoAblak] Rajz olvasó, Tabla=" + (ablak.Tabla != null) + ", EszkozTar=" + (ablak.EszkozTarAblak != null) + ", RajzAlapTar=" + (ablak.RajzAlapTarAblak != null));
+                if (ablak.Tabla != null && ablak.EszkozTarAblak != null && ablak.RajzAlapTarAblak != null) {
+                    logger.info("[ValtozottValtoAblak] Aktív rajz váltás, tabHash=" + System.identityHashCode(ablak));
+                    // Rajz -> rajz váltáskor is kötelező a tartalomkonténerek cseréje,
+                    // különben a másik rajz listája nem frissül.
+                    AtadoPanel  = ablak.Tabla.getContentPane();
+                    AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
+                    AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
+                    if (adatfrissitesIs) {
+                        ablak.Tabla.AblakFrissit();
+                        ablak.EszkozTarAblak.AblakFrissit();
                     }
+
+                    ensureP5DockLayout();
+
+                    PerspectiveManager pm = PerspectiveManager.getInstance();
+                    if (!"p5".equals(JelenlegiPerspektiva)) {
+                        JelenlegiPerspektiva = "p5";
+                        if ("p5".equals(pm.getCurrentPerspectiveName())) {
+                            pm.setCurrentPerspective(P4, false);
+                        }
+                        pm.loadPerspective("p5", (DockingPort) viewport, false);
+                        logger.info("[ValtozottValtoAblak] loadPerspective p5 (cached layout) vége");
+                    }
+
+                    ensureRajzDockViewportReady(pm);
+                    Atmeretez();
+                    alkalmazMentettAlapTarSzelArany();
                 }
+            }
+        } else if (!"Rajz olvasó".equals(selectedTitle)
+                && !"Táblázat".equals(selectedTitle)
+                && !"p4".equals(JelenlegiPerspektiva)) {
+            ensureP4SimpleLayout();
+            JelenlegiPerspektiva = "p4";
+            Atmeretez();
+            SwingUtilities.invokeLater(() -> mentFlexDockAllapot());
+        }
+    }
+
+    private void FrissitTabKontenerLathatosag() {
+        boolean vanFul = ValtoAblak.getTabCount() > 0;
+        /* Üres fülsor mellett a lebegő MDI ablakok a TartalomTerulet-en vannak — ha csak vanFul alapján
+         * rejtenénk el, eltűnne az utolsó „kivált” ablak is (csak háttérkép látszana). */
+        boolean vanLebegoBelsokeret = TartalomTerulet.getAllFrames().length > 0;
+        TartalomTerulet.setOpaque(false);
+        ValtoAblak.setOpaque(false);
+        ValtoAblak.setBackground(new Color(0, 0, 0, 0));
+        ValtoAblak.setVisible(vanFul);
+        INFOTXT.setVisible(vanFul);
+        TartalomTerulet.setVisible(vanFul || vanLebegoBelsokeret);
+        if (!vanFul) {
+            TartalomTerulet.revalidate();
+            MozgatoFelulet.revalidate();
+        }
+        MozgatoFelulet.repaint();
+        TartalomTerulet.repaint();
+    }
+
+    private void AlkalmazTemaMindenFulre() {
+        for (int i = 0; i < ValtoAblak.getTabCount(); i++) {
+            Component comp = ValtoAblak.getComponentAt(i);
+            AppTheme.styleFrameTree(comp);
+        }
     }
     
     public void Atmeretez() {
         int x = this.getWidth();
         int y = this.getHeight();
-        //logger.info("LEFUTÁTMÉRETEZ\r\n");
-        //this.setSize(x, y);
-        hatter_img.setLocation(-80, -205); //1920x1080
-        viewport.setBounds(0, 0, x-20,y-60); // Ugyanolyan méret, mint a háttér
-        //hatter_img.setLocation(((1920-x)+80)*(-1), (((1080-y)+160)*(-1))-15); //1360*1024
-        //hatter_img.setLocation(-640, -216); //1360*1024
-        MozgatoFelulet.setSize(x,y);
-        if(!TeljesKepernyo.getState()) {
-            TartalomTerulet.setSize(x-16,y-60);
+        // Biztonsági mentés (RaktarRenddszer3): háttér MozgatoFelületen offsetelve; viewport méret külön.
+        hatter_img.setLocation(-80, -205);
+        if (flexDockUiActive) {
+            viewport.setBounds(0, 0, x - 20, y - 60);
         }
-        ValtoAblak.setSize(x-14,y-87);
-        INFOTXT.setLocation(5, y-83);
+        MozgatoFelulet.setSize(x, y);
+        if (!TeljesKepernyo.getState()) {
+            TartalomTerulet.setSize(x - 16, y - 60);
+        }
+        ValtoAblak.setSize(x - 14, y - 87);
+        INFOTXT.setLocation(5, y - 83);
+        AlkalmazTemaMindenFulre();
+        TartalomTerulet.setOpaque(false);
+        ValtoAblak.setOpaque(false);
+        ValtoAblak.setBackground(new Color(0, 0, 0, 0));
+        MozgatoFelulet.moveToBack(hatter_img);
         ValtoAblak.repaint();
+        updateFloatingDesktopBounds();
     }
 
     public static void main(String args[]) {
@@ -2170,9 +3101,19 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             public void run() {
                 //if(System.getProperty("user.name").equals(RaktarGepNev)) {
                     KezeloFelulet Ablak1 = new KezeloFelulet();
-                    KepernyoZarAblak = new KepernyoZar(Ablak1, 1, "");
-                    KepernyoZarAblak.setVisible(true);
-                    new InaktivKileptetes(Ablak1);
+                    if (TrustedDeviceService.isTrustedDevice(Ablak1)) {
+                        String trustedUser = TrustedDeviceService.getTrustedUserName();
+                        if (trustedUser != null && !trustedUser.isEmpty()) {
+                            Ablak1.AlkalmazFelhasznaloBeallitasok(trustedUser);
+                        } else {
+                            Ablak1.Teljes();
+                        }
+                        Ablak1.setVisible(true);
+                    } else {
+                        KepernyoZarAblak = new KepernyoZar(Ablak1, 1, "");
+                        KepernyoZarAblak.setVisible(true);
+                        Ablak1.inaktivKileptetes = new InaktivKileptetes(Ablak1);
+                    }
                 /*}
                 else {
                     Betolto Betolt = new Betolto();
@@ -2337,6 +3278,130 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
             ((JTree) component).setRowHeight(rowHeight);
         }
     }
+
+    public void AlkalmazFelhasznaloBeallitasok(String nev) {
+        ValtoAblak.setName(nev);
+        logger.info("Belépett: " + nev);
+        if (nev.equals("Borota György")) {
+            Teljes();
+            BorotaGyorgy();
+        } else if (nev.equals("Szalai Norbert")) {
+            Teljes();
+            BorotaGyorgy();
+            SzalaiNorbert();
+        } else {
+            Teljes();
+        }
+        TeljesKepernyo.setSelected(true);
+        MappaEll();
+        frissitEmailMenuJelzes();
+        frissitNyitottEmailAblakok();
+    }
+
+    public void KilepesMentessel() {
+        try {
+            if (emailMenuRefreshTimer != null) {
+                emailMenuRefreshTimer.stop();
+            }
+            leallitEmailIdleFigyelo();
+            // Biztosítjuk, hogy a háttérben futó rajz-DB írások befejeződnek a kilépés előtt,
+            // különben elveszhetnek a friss módosítások (UI az új DB-architektúra szerint
+            // nem blokkolt; itt egyszer, kontrolláltan várunk a sor ürítésére).
+            try {
+                RajzKezeles.Tervezo.varjMindenDbIrasBefejezeset(8000);
+            } catch (Exception ignore) { }
+            if (flexDockUiActive) {
+                mentAlapTarSzelAranySzinkron();
+                mentElemTarSzelAranySzinkron();
+                PerspectiveManager pm = PerspectiveManager.getInstance();
+                if (!P4.equals(pm.getCurrentPerspectiveName())) {
+                    pm.loadPerspective(P4, false);
+                }
+                JelenlegiPerspektiva = P4;
+                Atmeretez();
+                viewport.revalidate();
+                viewport.repaint();
+                pm.setCurrentPerspective(P4, true);
+            }
+            mentFlexDockAllapot();
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "Kilépés előtti elrendezésmentés közben hiba történt.", ex);
+        } finally {
+            try {
+                setVisible(false);
+                dispose();
+            } finally {
+                System.exit(0);
+            }
+        }
+    }
+
+    private void initBetoltesUvegPanel() {
+        betoltesUvegPanel = new JPanel(new GridBagLayout());
+        betoltesUvegPanel.setOpaque(true);
+        betoltesUvegPanel.setBackground(new Color(20, 28, 38, 110));
+        betoltesUvegPanel.addMouseListener(new MouseAdapter() {});
+
+        JPanel kartya = new JPanel();
+        kartya.setLayout(new BoxLayout(kartya, BoxLayout.Y_AXIS));
+        kartya.setOpaque(true);
+        kartya.setBackground(new Color(245, 250, 255));
+        kartya.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(new Color(143, 170, 201), 1),
+            BorderFactory.createEmptyBorder(18, 26, 18, 26)
+        ));
+
+        betoltesProgressBar = new JProgressBar();
+        betoltesProgressBar.setIndeterminate(false);
+        betoltesProgressBar.setStringPainted(false);
+        betoltesProgressBar.setPreferredSize(new Dimension(268, 22));
+        betoltesProgressBar.setMaximumSize(new Dimension(340, 24));
+        betoltesProgressBar.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        kartya.add(betoltesProgressBar);
+        kartya.add(Box.createVerticalStrut(14));
+
+        betoltesUzenetLabel = new JLabel("Betöltés folyamatban...");
+        betoltesUzenetLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        betoltesUzenetLabel.setForeground(new Color(30, 44, 60));
+        betoltesUzenetLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        betoltesUzenetLabel.setOpaque(false);
+        kartya.add(betoltesUzenetLabel);
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0;
+        gbc.gridy = 0;
+        gbc.weightx = 1;
+        gbc.weighty = 1;
+        gbc.anchor = GridBagConstraints.CENTER;
+        betoltesUvegPanel.add(kartya, gbc);
+
+        setGlassPane(betoltesUvegPanel);
+        betoltesUvegPanel.setVisible(false);
+    }
+
+    public void MutatBetoltesUzenet(String uzenet) {
+        if (betoltesUvegPanel == null) {
+            return;
+        }
+        betoltesUzenetLabel.setText(uzenet);
+        if (betoltesProgressBar != null) {
+            betoltesProgressBar.setIndeterminate(true);
+        }
+        betoltesUvegPanel.setVisible(true);
+        betoltesUvegPanel.revalidate();
+        betoltesUvegPanel.repaint();
+    }
+
+    public void ElrejtBetoltesUzenet() {
+        if (betoltesUvegPanel == null) {
+            return;
+        }
+        if (betoltesProgressBar != null) {
+            betoltesProgressBar.setIndeterminate(false);
+        }
+        betoltesUvegPanel.setVisible(false);
+    }
     public void SzalaiNorbert() {
         LeltarMenu.setVisible(false);
         RaktarAdatlapokMenu.setVisible(false);
@@ -2425,6 +3490,7 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     private javax.swing.JMenuItem RajzKiolvasBtn;
     private javax.swing.JMenuItem RaktarAdatlapokMenu;
     private javax.swing.JMenuItem RaktarAdatlapokMenu1;
+    private javax.swing.JMenuItem RaktarAdatlapokMenu2;
     private javax.swing.JMenuItem RaktarAdatlapokMenu4;
     private javax.swing.JMenuItem RaktariGepBeMenu;
     private javax.swing.JMenuItem RendelesKMenu;
@@ -2451,7 +3517,7 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     private javax.swing.JMenuItem UjNapBtn2;
     private javax.swing.JMenuItem UjTermekMenu;
     public static javax.swing.JTabbedPane ValtoAblak;
-    public javax.swing.JLabel hatter_img;
+    public Hatterkep hatter_img;
     private javax.swing.JMenu jMenu10;
     private javax.swing.JMenu jMenu11;
     private javax.swing.JMenu jMenu2;

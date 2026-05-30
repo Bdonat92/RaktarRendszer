@@ -48,7 +48,6 @@ import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
-import javax.swing.plaf.basic.BasicInternalFrameUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellRenderer;
@@ -78,7 +77,6 @@ public class RaktarUjAnyagVissza extends javax.swing.JInternalFrame {
     SimpleDateFormat Atalakit = new SimpleDateFormat("yyyy.MM.dd");
     int frissit = 0;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     DefaultTreeModel defaultTreeModel;
     private Timer longPressTimer;
     private boolean longPressTriggered = false;
@@ -802,7 +800,15 @@ public class RaktarUjAnyagVissza extends javax.swing.JInternalFrame {
                                     }
                                 }
                             
-            
+                        String sqlOsszesLeltar = "SELECT SUM(mennyiseg) as ossz FROM leltar WHERE termek_nev = ?";
+                            PreparedStatement psOsszesLeltar = conn.prepareStatement(sqlOsszesLeltar);
+                            psOsszesLeltar.setString(1, termekNev);
+                            double teljesKeszlet = 0.0;
+                            try (ResultSet rs = psOsszesLeltar.executeQuery()) {
+                                if (rs.next()) {
+                                    teljesKeszlet = rs.getDouble("ossz");
+                                }
+                            }
             
                             // 8. Beszúrjuk a raktar_tortenet rekordot a bejövő anyagokra (tipus = 1)
                             String insertSql = "INSERT INTO raktar_tortenet "
@@ -820,7 +826,7 @@ public class RaktarUjAnyagVissza extends javax.swing.JInternalFrame {
                                 ps.setString(8, String.valueOf(bruttoAr));
                                 ps.setString(9, String.valueOf(ossz_netto));
                                 ps.setString(10, String.valueOf(ossz_brutto));
-                                ps.setString(11, String.valueOf(elotteLeltarValue));
+                                ps.setString(11, String.valueOf(teljesKeszlet));
                                 ps.setString(12, afa);
                                 ps.setInt(13, Funkciok.SzovegSzamma(munka));
                                 ps.setString(14, "");
@@ -1252,15 +1258,7 @@ public class RaktarUjAnyagVissza extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         DockingManager.registerDockable(this);
-        //Ablak vizsgálat
-        //FoAblak.TartalomTerulet.add(this);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -1269,16 +1267,8 @@ public class RaktarUjAnyagVissza extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
-        //Termekek.setBorder(eredeti);
-        //Termekek.add(titlePane);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.show();
         }

@@ -1,11 +1,8 @@
 package RajzKezeles;
 
-import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import MunkaKezeles.UjBeszallito;
 import TermekKezeles.TermekLista;
-import TermekKezeles.UjFoKategoria;
-import TermekKezeles.UjTermek;
 import java.util.logging.FileHandler;
 import java.util.logging.SimpleFormatter;
 import java.io.IOException;
@@ -24,6 +21,7 @@ import java.util.Map;
 import java.util.Vector;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.swing.JOptionPane;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
@@ -63,7 +61,29 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     String TermekIdFeltet = "id!='0'";
     int frissit = 0;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
+
+    private static class EszkozFaElem {
+        static final int ROOT = 0;
+        static final int KATEGORIA = 1;
+        static final int ESZKOZ = 2;
+
+        final int tipus;
+        final String id;
+        final String nev;
+        final String kategoriaNev;
+
+        EszkozFaElem(int tipus, String id, String nev, String kategoriaNev) {
+            this.tipus = tipus;
+            this.id = id;
+            this.nev = nev;
+            this.kategoriaNev = kategoriaNev;
+        }
+
+        @Override
+        public String toString() {
+            return nev;
+        }
+    }
     
     
     public EszkozLista(KezeloFelulet foAblak) {
@@ -74,7 +94,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         
         repaint();
         revalidate();
-        Funkciok.TermekListaLeker(FoAblak,AnyagokTabla,"0",0, null);
+        EszkozFaBetolt();
         setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/clipboard_text.png")));
         this.setLocation(100, 30);
         KivalasBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -88,26 +108,23 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                     frissit = 0;
                 }
                 else if(KatFa.getSelectionPaths() != null) {
-                    TreePath[] kivalasztott = KatFa.getSelectionPaths();
-                    String[] SzetBont = kivalasztott[0].toString().substring(1, kivalasztott[0].toString().length()-1).split(", ");
-                    if(SzetBont.length == 1) {
+                    EszkozFaElem elem = kivalasztottFaElem();
+                    if (elem == null || elem.tipus == EszkozFaElem.ROOT) {
                         KatIdFeltet = "id!='0'";
                         TermekIdFeltet = "id!='0'";
                         logger.info("\r\n Lefut egy\r\n");
                     }
-                    else if(SzetBont.length == 2) {
-                        String KatId = FoAblak.mysql.Leker("eszkozkategoriak", "id", "WHERE nev='"+SzetBont[1]+"'");
-                        KatIdFeltet = "kategoria='"+KatId+"'";
+                    else if(elem.tipus == EszkozFaElem.KATEGORIA) {
+                        KatIdFeltet = "kategoria='"+sqlEscape(elem.nev)+"'";
                         TermekIdFeltet = "id!='0'";
                         logger.info("\r\n Lefut k\r\n");
                     }
-                    else if(SzetBont.length == 3) {
-                        String KatId = FoAblak.mysql.Leker("eszkozkategoriak", "id", "WHERE nev='"+SzetBont[1]+"'");
-                        logger.info("Katid: " + SzetBont[1]);
+                    else if(elem.tipus == EszkozFaElem.ESZKOZ) {
+                        logger.info("Katid: " + elem.kategoriaNev);
                         logger.info("\r\n Lefut h\r\n");
-                        KatIdFeltet = "kategoria='"+KatId+"'";
+                        KatIdFeltet = "kategoria='"+sqlEscape(elem.kategoriaNev)+"'";
 
-                        TermekIdFeltet = "nev='"+SzetBont[2]+"'";
+                        TermekIdFeltet = "nev='"+sqlEscape(elem.nev)+"'";
                     }
                 }
             }
@@ -118,11 +135,52 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }
     
     public void AblakFrissit(int Tipus) {
-        if(Tipus == 2) {
-            frissit = 1;
-            Funkciok.TermekListaLeker(FoAblak,AnyagokTabla,"0",0, null);
+        frissit = 1;
+        EszkozFaBetolt();
+        leirasPanel.setVisible(false);
+    }
+
+    public void AblakFrissit() {
+        AblakFrissit(1);
+    }
+
+    private void EszkozFaBetolt() {
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.ROOT, "0", "Eszközök", ""));
+        List<Map<String, Object>> kategoriak = FoAblak.mysql.lekerAdatok(
+                "eszkozkategoriak",
+                Arrays.asList("id", "nev"),
+                "ORDER BY pozicio ASC, nev ASC"
+        );
+        for (Map<String, Object> katRow : kategoriak) {
+            String katId = String.valueOf(katRow.get("id"));
+            String katNev = String.valueOf(katRow.get("nev"));
+            DefaultMutableTreeNode katNode = new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.KATEGORIA, katId, katNev, ""));
+            List<Map<String, Object>> eszkozok = FoAblak.mysql.lekerAdatok(
+                    "eszkozok",
+                    Arrays.asList("id", "nev"),
+                    "WHERE kategoria='" + sqlEscape(katNev) + "' ORDER BY nev ASC"
+            );
+            for (Map<String, Object> eszkozRow : eszkozok) {
+                String eszkozId = String.valueOf(eszkozRow.get("id"));
+                String eszkozNev = String.valueOf(eszkozRow.get("nev"));
+                katNode.add(new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.ESZKOZ, eszkozId, eszkozNev, katNev)));
+            }
+            root.add(katNode);
         }
-        
+        defaultTreeModel = new DefaultTreeModel(root);
+        KatFa.setModel(defaultTreeModel);
+    }
+
+    private EszkozFaElem kivalasztottFaElem() {
+        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) KatFa.getLastSelectedPathComponent();
+        if (selectedNode == null || !(selectedNode.getUserObject() instanceof EszkozFaElem)) {
+            return null;
+        }
+        return (EszkozFaElem) selectedNode.getUserObject();
+    }
+
+    private String sqlEscape(String ertek) {
+        return ertek == null ? "" : ertek.replace("'", "''");
     }
    
     
@@ -133,6 +191,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         jScrollPane2 = new javax.swing.JScrollPane();
         KatFa = new javax.swing.JTree(defaultTreeModel);
         UjKatBtn = new javax.swing.JButton();
+        SzerkKatBtn = new javax.swing.JButton();
         UjTermekBtn = new javax.swing.JButton();
         UjSzallBtn = new javax.swing.JButton();
         leirasPanel = new javax.swing.JPanel();
@@ -163,7 +222,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         setResizable(true);
         setTitle("Eszközök listája");
         setMinimumSize(new java.awt.Dimension(600, 368));
-        setName("TermekLista"); // NOI18N
+        setName("EszkozLista"); // NOI18N
 
         KatFa.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
@@ -182,6 +241,13 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         UjKatBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 UjKatBtnActionPerformed(evt);
+            }
+        });
+
+        SzerkKatBtn.setText("Kategória szerkesztése");
+        SzerkKatBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                SzerkKatBtnActionPerformed(evt);
             }
         });
 
@@ -216,8 +282,18 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         jLabel4.setText("Ikon:");
 
         jButton1.setText("Szerkesztés");
+        jButton1.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton1ActionPerformed(evt);
+            }
+        });
 
         jButton2.setText("Törlés");
+        jButton2.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jButton2ActionPerformed(evt);
+            }
+        });
 
         jLabel5.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Application.png"))); // NOI18N
         jLabel5.setText("Hozzárendelt anyagok");
@@ -369,8 +445,10 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(UjKatBtn)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(SzerkKatBtn)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(UjSzallBtn)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 180, Short.MAX_VALUE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 42, Short.MAX_VALUE)
                                 .addComponent(BezarBtn)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(KivalasBtn)))
@@ -384,6 +462,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                     .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                         .addComponent(UjTermekBtn)
                         .addComponent(UjKatBtn)
+                        .addComponent(SzerkKatBtn)
                         .addComponent(UjSzallBtn))
                     .addComponent(BezarBtn)
                     .addComponent(KivalasBtn))
@@ -392,9 +471,9 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                     .addComponent(Text2)
                     .addComponent(jSeparator1, javax.swing.GroupLayout.PREFERRED_SIZE, 10, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 159, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 159, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(leirasPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(leirasPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap())
         );
 
@@ -402,13 +481,17 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }// </editor-fold>//GEN-END:initComponents
 
     private void UjKatBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_UjKatBtnActionPerformed
-        UjFoKategoria UjFoKategoria = new UjFoKategoria(FoAblak);
-        UjFoKategoria.show();
+        UjEszkozKategoria ujEszkozKategoria = new UjEszkozKategoria(FoAblak);
+        ujEszkozKategoria.show();
     }//GEN-LAST:event_UjKatBtnActionPerformed
 
+    private void SzerkKatBtnActionPerformed(java.awt.event.ActionEvent evt) {
+        kategoriaSzerkesztes();
+    }
+
     private void UjTermekBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_UjTermekBtnActionPerformed
-        UjTermek UjTermek = new UjTermek(FoAblak);
-        UjTermek.show();
+        UjEszkoz ujEszkoz = new UjEszkoz(FoAblak);
+        ujEszkoz.show();
     }//GEN-LAST:event_UjTermekBtnActionPerformed
 
     private void UjSzallBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_UjSzallBtnActionPerformed
@@ -437,21 +520,64 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }//GEN-LAST:event_BezarBtnMouseClicked
 
     private void KatFaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_KatFaMouseClicked
-        
+        if (evt.getClickCount() == 2) {
+            EszkozFaElem elem = kivalasztottFaElem();
+            if (elem != null && elem.tipus == EszkozFaElem.KATEGORIA) {
+                kategoriaSzerkesztes();
+            }
+        }
     }//GEN-LAST:event_KatFaMouseClicked
+
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {
+        EszkozFaElem elem = kivalasztottFaElem();
+        if (elem == null) {
+            return;
+        }
+        if (elem.tipus == EszkozFaElem.KATEGORIA) {
+            kategoriaSzerkesztes();
+            return;
+        }
+        if (elem.tipus != EszkozFaElem.ESZKOZ) {
+            return;
+        }
+        UjEszkoz ujEszkoz = new UjEszkoz(FoAblak, elem.id);
+        ujEszkoz.show();
+    }
+
+    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {
+        EszkozFaElem elem = kivalasztottFaElem();
+        if (elem == null || elem.tipus != EszkozFaElem.ESZKOZ) {
+            return;
+        }
+        int valasz = JOptionPane.showConfirmDialog(
+                this,
+                "Biztosan törlöd ezt az eszközt?\n" + elem.nev,
+                "Eszköz törlés",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE
+        );
+        if (valasz != JOptionPane.YES_OPTION) {
+            return;
+        }
+        FoAblak.mysql.AdatTorol("eszkoz_termekek", "WHERE eszkoz_id='" + elem.id + "'");
+        FoAblak.mysql.AdatTorol("eszkozok", "WHERE id='" + elem.id + "'");
+        leirasPanel.setVisible(false);
+        FoAblak.AblakFrissit("EszkozLista", 1);
+        FoAblak.AblakFrissit("EszkozTar");
+    }
 
     private void KatFaValueChanged(javax.swing.event.TreeSelectionEvent evt) {//GEN-FIRST:event_KatFaValueChanged
         DefaultTableModel model = (DefaultTableModel) AnyagokTabla.getModel();
         model.setRowCount(0);  // Minden sort töröl
-        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) KatFa.getLastSelectedPathComponent();
-        if (selectedNode != null) {
-            if(FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='"+selectedNode.getUserObject().toString()+"'") > 0) {
+        EszkozFaElem elem = kivalasztottFaElem();
+        if (elem != null) {
+            if(elem.tipus == EszkozFaElem.ESZKOZ) {
                 leirasPanel.setVisible(true);
-                nev.setText(selectedNode.getUserObject().toString());
-                kategoria.setText(FoAblak.mysql.Leker("eszkozok", "kategoria", "WHERE nev='"+selectedNode.getUserObject().toString()+"'"));
-                tipus.setText(FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE nev='"+selectedNode.getUserObject().toString()+"'"));
-                String eszkoz_id = FoAblak.mysql.Leker("eszkozok", "id", "WHERE nev='"+selectedNode.getUserObject().toString()+"'");
-                //ikon.setText(FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE nev='"+selectedNode.getUserObject().toString()+"'"));
+                nev.setText(elem.nev);
+                kategoria.setText(FoAblak.mysql.Leker("eszkozok", "kategoria", "WHERE id='"+elem.id+"'"));
+                tipus.setText(FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE id='"+elem.id+"'"));
+                String eszkoz_id = elem.id;
+                ikon.setText(FoAblak.mysql.Leker("eszkozok", "ikon", "WHERE id='"+elem.id+"'"));
                 List<String> oszlopok = Arrays.asList("termek_id", "mennyiseg");
                 String feltetel = "WHERE eszkoz_id='" + eszkoz_id + "'";
                 List<Map<String, Object>> eszkozTermekekData = FoAblak.mysql.lekerAdatok("eszkoz_termekek", oszlopok, feltetel);
@@ -474,18 +600,49 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         }
     }//GEN-LAST:event_KatFaValueChanged
 
+    private void kategoriaSzerkesztes() {
+        EszkozFaElem elem = kivalasztottFaElem();
+        if (elem == null || elem.tipus != EszkozFaElem.KATEGORIA) {
+            FoAblak.InfoPanel("Sikertelen - Jelölj ki egy kategóriát!");
+            return;
+        }
+        String ujNev = JOptionPane.showInputDialog(this, "Új kategórianév:", elem.nev);
+        if (ujNev == null) {
+            return;
+        }
+        ujNev = ujNev.trim();
+        if (ujNev.isEmpty()) {
+            FoAblak.InfoPanel("Sikertelen - Nem adtál meg elnevezést!");
+            return;
+        }
+        if (ujNev.length() > 255) {
+            FoAblak.InfoPanel("Sikertelen - Túl hosszú az elnevezés, max 255 karakter!");
+            return;
+        }
+        if (ujNev.equals(elem.nev)) {
+            return;
+        }
+        if (FoAblak.mysql.LekerSzam("eszkozkategoriak", "WHERE nev='" + sqlEscape(ujNev) + "' AND id!='" + elem.id + "'") > 0) {
+            FoAblak.InfoPanel("Sikertelen - Már létezik ilyen nevű kategória!");
+            return;
+        }
+
+        if (!FoAblak.mysql.EszkozKategoriaAtnevez(elem.id, elem.nev, ujNev)) {
+            FoAblak.InfoPanel("Sikertelen - A kategória módosítása nem sikerült!");
+            return;
+        }
+        FoAblak.InfoPanel("Siker - Kategória módosítva!");
+        leirasPanel.setVisible(false);
+        FoAblak.AblakFrissit("UjEszkoz", 1);
+        FoAblak.AblakFrissit("EszkozLista", 1);
+        FoAblak.AblakFrissit("EszkozTar");
+    }
+
     public void Kivalas() {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            Logger.getLogger(TermekLista.class.getName()).log(Level.SEVERE, null, ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -494,14 +651,8 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
@@ -538,6 +689,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     private javax.swing.JLabel kategoria;
     private javax.swing.JPanel leirasPanel;
     private javax.swing.JLabel nev;
+    private javax.swing.JButton SzerkKatBtn;
     private javax.swing.JLabel tipus;
     // End of variables declaration//GEN-END:variables
 }

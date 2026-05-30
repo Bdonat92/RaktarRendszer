@@ -7,22 +7,35 @@ import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.imageio.ImageIO;
+import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 
 public class TervRajz extends JLabel {
     private static final Logger logger = Logger.getLogger(TervRajz.class.getName());
+    private static final int MOZGATO_IKON_MERET_PX = 18;
+    private static final int MOZGATO_IKON_ELTOLAS_PX = 6;
     static {
         try {
             FileHandler fh = new FileHandler("log/application.log", 5 * 1024 * 1024, 5, true);
@@ -42,15 +55,554 @@ public class TervRajz extends JLabel {
         public int X2 = 0;
         public int Y1 = 0;
         public int Y2 = 0;
+        /** Kapcsolat-görbe rajzolása közben a kontroll pont (folyamatos=6). */
+        public int curveCpX = 0;
+        public int curveCpY = 0;
         public int szelesseg = 25;
         public int hosszusag = 25;
+        public boolean referenciaMeresAktiv = false;
+        public int referenciaMeresX1 = 0;
+        public int referenciaMeresY1 = 0;
+        public int referenciaMeresX2 = 0;
+        public int referenciaMeresY2 = 0;
+        public String referenciaMeresFelirat = "";
         public double Oszto = 1.0;
+        /** Skálázott rajz méret (EredetiW×Oszto) – az elemek koordinátái ehhez igazodnak, nem a JLabel teljes méretéhez. */
+        public int megjelenitettRajzW = 0;
+        public int megjelenitettRajzH = 0;
+        public String ikonAlapMappa = "";
+        public boolean racsLathato = false;
+        public int racsLepes = 25;
+        /** Falnézet vászon (nincs alaprajz PNG háttér). */
+        public boolean falNezetMod = false;
+        public String falNezetCim = "";
+        /** Falnézet BAL/JOBB címke (fali szerelés meta első betűje). */
+        public String falNezetBalCimke = "B";
+        public String falNezetJobbCimke = "J";
+        public double falNezetFalHosszCm = 0;
+        public double falNezetMagassagCm = 0;
+        public double falNezetMarany = 0;
+        public int falVaszonLogW = 0;
+        public int falVaszonLogH = 0;
+        private transient int falLayoutCacheW = -1;
+        private transient int falLayoutCacheH = -1;
+        private transient double falLayoutCacheHosszCm = -1.0;
+        private transient double falLayoutCacheMagassagCm = -1.0;
+        private transient double falLayoutCacheMarany = -1.0;
+        public int falBelsőBal = 8;
+        public int falBelsőFelso = 30;
+        public int falBelsőPadloY = 0;
+
+        public void frissitFalNezetLayout() {
+            if (!falNezetMod || falNezetMarany <= 0) {
+                return;
+            }
+            int ujFalVaszonLogW = FalNezetKoordinata.vaszonLogSzelessegPx(falNezetFalHosszCm, falNezetMarany);
+            int ujFalVaszonLogH = FalNezetKoordinata.vaszonLogMagassagPx(falNezetMagassagCm, falNezetMarany);
+            int cw = getWidth() > 0 ? getWidth() : FalNezetKoordinata.teljesKepSzelesseg(ujFalVaszonLogW);
+            int ch = getHeight() > 0 ? getHeight() : FalNezetKoordinata.teljesKepMagassag(ujFalVaszonLogH);
+            if (falLayoutCacheW == cw
+                    && falLayoutCacheH == ch
+                    && Double.compare(falLayoutCacheHosszCm, falNezetFalHosszCm) == 0
+                    && Double.compare(falLayoutCacheMagassagCm, falNezetMagassagCm) == 0
+                    && Double.compare(falLayoutCacheMarany, falNezetMarany) == 0) {
+                return;
+            }
+            falVaszonLogW = ujFalVaszonLogW;
+            falVaszonLogH = ujFalVaszonLogH;
+            FalNezetKoordinata.FalNezetKitoltoLayout lay = FalNezetKoordinata.szamitKitoltoLayout(
+                    cw, ch, falVaszonLogW, falVaszonLogH);
+            Oszto = lay.oszto;
+            falBelsőBal = lay.belsőBal;
+            falBelsőFelso = lay.belsőFelso;
+            falBelsőPadloY = lay.belsőPadloY;
+            falLayoutCacheW = cw;
+            falLayoutCacheH = ch;
+            falLayoutCacheHosszCm = falNezetFalHosszCm;
+            falLayoutCacheMagassagCm = falNezetMagassagCm;
+            falLayoutCacheMarany = falNezetMarany;
+        }
+
+        public int[] falElemKepKord(RajzElem elem) {
+            if (elem == null) {
+                return new int[] {0, 0, 0, 0};
+            }
+            int iw = Math.max(1, (int) Math.round(elem.EgyenesX2 * Oszto));
+            int ih = Math.max(1, (int) Math.round(elem.EgyenesY2 * Oszto));
+            int sx = FalNezetKoordinata.logXToScreen(elem.EgyenesX1, falBelsőBal, Oszto);
+            int sy = FalNezetKoordinata.logYPadloToScreenTop(elem.EgyenesY1, elem.EgyenesY2, falBelsőPadloY, Oszto);
+            return new int[] {sx, sy, iw, ih};
+        }
+        /** Falnézet elemek jelölései az alaprajzon (töltve: {@link RajzElemKapcsolatService}). */
+        public final List<FalSzinkronJelolo> falSzinkronJelolok = new ArrayList<>();
+        private transient Map<Integer, String> exportFalNezetSorszamok = Map.of();
+        private transient boolean exportFalIranyCimkekMindig = false;
+        private transient boolean exportFalIranyCimkekLathatok = true;
+        /** Opcionális kép a szerkezeti rajz alatt (Háttérkép mappa → ertek útvonal). */
+        private transient BufferedImage hatterAlapRaster = null;
+        private transient String hatterAlapUtvonalCache = "";
+        /** Ecset/radír: a betöltött kép másolata natív felbontásban (ARGB); null = nincs nyitott pixel szerkesztés. */
+        private transient BufferedImage hatterSzerkesztettRaster = null;
+        /** Gyors megjelenítési cache az aktuális komponensmérethez, hogy ecset közben ne kelljen minden frame-ben újraskálázni. */
+        private transient BufferedImage hatterMegjelenitesiCache = null;
+        private transient int hatterMegjelenitesiCacheSzelesseg = -1;
+        private transient int hatterMegjelenitesiCacheMagassag = -1;
+        private transient int hatterMegjelenitesiForrasSzelesseg = -1;
+        private transient int hatterMegjelenitesiForrasMagassag = -1;
+        /** Photoshop-szerű körvonal előnézet ecsethez/radírhoz. */
+        private transient boolean hatterEcsetKurzorLatszik = false;
+        private transient boolean hatterEcsetKurzorRadir = false;
+        private transient int hatterEcsetKurzorCx = -1;
+        private transient int hatterEcsetKurzorCy = -1;
+        private transient float hatterEcsetKurzorMeretPx = 18f;
+
+        public boolean kijelolesDobozAktiv = false;
+        public int kijelolesX1 = 0;
+        public int kijelolesY1 = 0;
+        public int kijelolesX2 = 0;
+        public int kijelolesY2 = 0;
         //Gyári szín lista
         public ArrayList<Color> Szinek = new ArrayList<Color>();
         public ArrayList<String> SzinekN = new ArrayList<String>();
         
         //Lista az elemekről
         public ArrayList<RajzElem> Elemek = new ArrayList<RajzElem>();
+
+        private static final Map<String, BufferedImage> IKON_FORRAS_GYORS = new ConcurrentHashMap<>();
+
+        public void invalidateIkonKirajzolasGyorsitotarak() {
+            for (RajzElem e : Elemek) {
+                if (e != null) {
+                    e.ikonKirajzolasGyorsitotarTorol();
+                }
+            }
+        }
+
+        public void setMegjelenitettRajzMeret(int w, int h) {
+            megjelenitettRajzW = Math.max(0, w);
+            megjelenitettRajzH = Math.max(0, h);
+            invalidateHatterMegjelenitesiCache();
+        }
+
+        public BufferedImage exportTeljesRajzKep(Set<Integer> exportTipusok,
+                Map<Integer, String> falNezetSorszamok, boolean falIranyCimkekMindig,
+                boolean falIranyCimkekLathatok) {
+            return exportTeljesRajzKep(exportTipusok, falNezetSorszamok, falIranyCimkekMindig,
+                    falIranyCimkekLathatok, 1.0);
+        }
+
+        public BufferedImage exportTeljesRajzKep(Set<Integer> exportTipusok,
+                Map<Integer, String> falNezetSorszamok, boolean falIranyCimkekMindig,
+                boolean falIranyCimkekLathatok, double exportScale) {
+            int w = Math.max(1, falNezetMod ? getWidth() : rajzKoordinataSzelesseg());
+            int h = Math.max(1, falNezetMod ? getHeight() : rajzKoordinataMagassag());
+            if (falNezetMod) {
+                frissitFalNezetLayout();
+                w = Math.max(w, FalNezetKoordinata.teljesKepSzelesseg(falVaszonLogW));
+                h = Math.max(h, FalNezetKoordinata.teljesKepMagassag(falVaszonLogH));
+            }
+            double skala = Math.max(1.0, exportScale);
+            int kepW = Math.max(1, (int) Math.ceil(w * skala));
+            int kepH = Math.max(1, (int) Math.ceil(h * skala));
+
+            Dimension regiMeret = getSize();
+            Map<Integer, String> regiSorszamok = exportFalNezetSorszamok;
+            boolean regiIrany = exportFalIranyCimkekMindig;
+            boolean regiIranyLathatok = exportFalIranyCimkekLathatok;
+            List<Boolean> regiLathatosag = new ArrayList<>(Elemek.size());
+            for (RajzElem elem : Elemek) {
+                regiLathatosag.add(elem != null ? elem.Megjelenit : Boolean.FALSE);
+                if (elem != null && elem.Megjelenit && exportTipusok != null && !exportTipusok.isEmpty()
+                        && !exportTipusok.contains(elem.Tipus)) {
+                    elem.Megjelenit = false;
+                }
+            }
+            exportFalNezetSorszamok = falNezetSorszamok != null ? falNezetSorszamok : Map.of();
+            exportFalIranyCimkekMindig = falIranyCimkekMindig;
+            exportFalIranyCimkekLathatok = falIranyCimkekLathatok;
+            try {
+                setSize(w, h);
+                BufferedImage kep = new BufferedImage(kepW, kepH, BufferedImage.TYPE_INT_RGB);
+                Graphics2D g2 = kep.createGraphics();
+                g2.setColor(Color.WHITE);
+                g2.fillRect(0, 0, kepW, kepH);
+                if (skala != 1.0) {
+                    g2.scale(skala, skala);
+                }
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                paint(g2);
+                g2.dispose();
+                return kep;
+            } finally {
+                for (int i = 0; i < Elemek.size() && i < regiLathatosag.size(); i++) {
+                    RajzElem elem = Elemek.get(i);
+                    if (elem != null) {
+                        elem.Megjelenit = regiLathatosag.get(i);
+                    }
+                }
+                exportFalNezetSorszamok = regiSorszamok;
+                exportFalIranyCimkekMindig = regiIrany;
+                exportFalIranyCimkekLathatok = regiIranyLathatok;
+                setSize(regiMeret);
+            }
+        }
+
+        /** Elemek és vonalak koordináta-tere (nem a görgető viewport szélessége). */
+        public int rajzKoordinataSzelesseg() {
+            if (falNezetMod) {
+                return Math.max(1, getWidth());
+            }
+            if (megjelenitettRajzW > 0) {
+                return megjelenitettRajzW;
+            }
+            Icon ic = getIcon();
+            if (ic != null && ic.getIconWidth() > 0) {
+                return ic.getIconWidth();
+            }
+            return Math.max(1, getWidth());
+        }
+
+        public int rajzKoordinataMagassag() {
+            if (falNezetMod) {
+                return Math.max(1, getHeight());
+            }
+            if (megjelenitettRajzH > 0) {
+                return megjelenitettRajzH;
+            }
+            Icon ic = getIcon();
+            if (ic != null && ic.getIconHeight() > 0) {
+                return ic.getIconHeight();
+            }
+            return Math.max(1, getHeight());
+        }
+
+        public void ikonForrasGyorsitotarUrit() {
+            IKON_FORRAS_GYORS.clear();
+        }
+
+        /** Háttérréteg-jelölő típusok (rajzelem.tipus): a szerkezeti elemek alá, de a szerkesztő háttérképe fölé rajzolva. */
+        public static final int TIPUS_HATTER_VONAL = 30;
+        public static final int TIPUS_HATTER_TEGLALAP = 31;
+        public static final int TIPUS_HATTER_KOR = 32;
+        public static final int TIPUS_HATTER_SZOVEG = 33;
+
+        public void setHatterAlapUtvonal(String utvonal) {
+            hatterAlapUtvonalCache = utvonal == null ? "" : utvonal.trim();
+            hatterAlapRaster = null;
+            hatterSzerkesztettRaster = null;
+            invalidateHatterMegjelenitesiCache();
+            if (hatterAlapUtvonalCache.isEmpty()) {
+                return;
+            }
+            try {
+                File f = new File(hatterAlapUtvonalCache);
+                if (f.isFile()) {
+                    hatterAlapRaster = ImageIO.read(f);
+                }
+            } catch (IOException ex) {
+                logger.log(Level.WARNING, "Háttérkép betöltés sikertelen: " + hatterAlapUtvonalCache, ex);
+            }
+        }
+
+        public String getHatterAlapUtvonalCache() {
+            return hatterAlapUtvonalCache;
+        }
+
+        public boolean vanHatterAlapKep() {
+            return hatterAlapRaster != null;
+        }
+
+        public void discardHatterPixelSzerkesztes() {
+            hatterSzerkesztettRaster = null;
+            invalidateHatterMegjelenitesiCache();
+        }
+
+        /** Előállítja a szerkeszthető másolatot ecsethez/radírhoz (natív képméret, ARGB). */
+        public void ensureHatterSzerkesztettRaster() {
+            if (hatterAlapRaster == null) {
+                return;
+            }
+            if (hatterSzerkesztettRaster != null
+                    && hatterSzerkesztettRaster.getWidth() == hatterAlapRaster.getWidth()
+                    && hatterSzerkesztettRaster.getHeight() == hatterAlapRaster.getHeight()) {
+                return;
+            }
+            int w = hatterAlapRaster.getWidth();
+            int h = hatterAlapRaster.getHeight();
+            BufferedImage uj = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = uj.createGraphics();
+            g.drawImage(hatterAlapRaster, 0, 0, null);
+            g.dispose();
+            hatterSzerkesztettRaster = uj;
+            invalidateHatterMegjelenitesiCache();
+        }
+
+        private void invalidateHatterMegjelenitesiCache() {
+            hatterMegjelenitesiCache = null;
+            hatterMegjelenitesiCacheSzelesseg = -1;
+            hatterMegjelenitesiCacheMagassag = -1;
+            hatterMegjelenitesiForrasSzelesseg = -1;
+            hatterMegjelenitesiForrasMagassag = -1;
+        }
+
+        private boolean ervenyesHatterMegjelenitesiCache(BufferedImage src) {
+            return src != null
+                    && hatterMegjelenitesiCache != null
+                    && hatterMegjelenitesiCacheSzelesseg == rajzKoordinataSzelesseg()
+                    && hatterMegjelenitesiCacheMagassag == rajzKoordinataMagassag()
+                    && hatterMegjelenitesiForrasSzelesseg == src.getWidth()
+                    && hatterMegjelenitesiForrasMagassag == src.getHeight();
+        }
+
+        private void ensureHatterMegjelenitesiCache() {
+            BufferedImage src = hatterMegjelenitendoRaster();
+            int cw = rajzKoordinataSzelesseg();
+            int ch = rajzKoordinataMagassag();
+            if (src == null || cw <= 0 || ch <= 0) {
+                invalidateHatterMegjelenitesiCache();
+                return;
+            }
+            if (ervenyesHatterMegjelenitesiCache(src)) {
+                return;
+            }
+            BufferedImage uj = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = uj.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+            g.drawImage(src, 0, 0, cw, ch, null);
+            g.dispose();
+            hatterMegjelenitesiCache = uj;
+            hatterMegjelenitesiCacheSzelesseg = cw;
+            hatterMegjelenitesiCacheMagassag = ch;
+            hatterMegjelenitesiForrasSzelesseg = src.getWidth();
+            hatterMegjelenitesiForrasMagassag = src.getHeight();
+        }
+
+        private Rectangle szamolHatterEcsetDirtyTerulet(int ix1, int iy1, int ix2, int iy2, float vastagsagPx) {
+            BufferedImage src = hatterMegjelenitendoRaster();
+            if (src == null || rajzKoordinataSzelesseg() <= 0 || rajzKoordinataMagassag() <= 0) {
+                return null;
+            }
+            float sx = rajzKoordinataSzelesseg() / (float) src.getWidth();
+            float sy = rajzKoordinataMagassag() / (float) src.getHeight();
+            int cx1 = Math.round(ix1 * sx);
+            int cy1 = Math.round(iy1 * sy);
+            int cx2 = Math.round(ix2 * sx);
+            int cy2 = Math.round(iy2 * sy);
+            int padX = Math.max(4, (int) Math.ceil((vastagsagPx * sx) / 2f) + 4);
+            int padY = Math.max(4, (int) Math.ceil((vastagsagPx * sy) / 2f) + 4);
+            Rectangle dirty = new Rectangle(
+                    Math.min(cx1, cx2) - padX,
+                    Math.min(cy1, cy2) - padY,
+                    Math.abs(cx1 - cx2) + padX * 2 + 1,
+                    Math.abs(cy1 - cy2) + padY * 2 + 1
+            );
+            return dirty.intersection(new Rectangle(0, 0, rajzKoordinataSzelesseg(), rajzKoordinataMagassag()));
+        }
+
+        private Rectangle hatterEcsetKurzorBounds() {
+            if (!hatterEcsetKurzorLatszik) {
+                return null;
+            }
+            BufferedImage src = hatterMegjelenitendoRaster();
+            if (src == null || rajzKoordinataSzelesseg() <= 0 || rajzKoordinataMagassag() <= 0) {
+                return null;
+            }
+            float sx = rajzKoordinataSzelesseg() / (float) src.getWidth();
+            float sy = rajzKoordinataMagassag() / (float) src.getHeight();
+            int w = Math.max(8, Math.round(hatterEcsetKurzorMeretPx * sx));
+            int h = Math.max(8, Math.round(hatterEcsetKurzorMeretPx * sy));
+            return new Rectangle(
+                    hatterEcsetKurzorCx - (w / 2) - 3,
+                    hatterEcsetKurzorCy - (h / 2) - 3,
+                    w + 6,
+                    h + 6
+            );
+        }
+
+        private void repaintKurzorTerulet(Rectangle regi, Rectangle uj) {
+            if (regi == null && uj == null) {
+                return;
+            }
+            Rectangle repaintRect = regi;
+            if (repaintRect == null) {
+                repaintRect = uj;
+            } else if (uj != null) {
+                repaintRect = repaintRect.union(uj);
+            }
+            if (repaintRect != null) {
+                repaint(repaintRect.x, repaintRect.y, repaintRect.width, repaintRect.height);
+            }
+        }
+
+        public void setHatterEcsetKurzor(int cx, int cy, float meretPx, boolean radir) {
+            Rectangle regi = hatterEcsetKurzorBounds();
+            hatterEcsetKurzorLatszik = true;
+            hatterEcsetKurzorCx = cx;
+            hatterEcsetKurzorCy = cy;
+            hatterEcsetKurzorMeretPx = Math.max(1f, meretPx);
+            hatterEcsetKurzorRadir = radir;
+            Rectangle uj = hatterEcsetKurzorBounds();
+            repaintKurzorTerulet(regi, uj);
+        }
+
+        public void clearHatterEcsetKurzor() {
+            Rectangle regi = hatterEcsetKurzorBounds();
+            hatterEcsetKurzorLatszik = false;
+            hatterEcsetKurzorCx = -1;
+            hatterEcsetKurzorCy = -1;
+            repaintKurzorTerulet(regi, null);
+        }
+
+        /** Rajzcímke (cx,cy) → háttérkép pixel (ix,iy). */
+        public void komponensbolKepKoordinata(int cx, int cy, int[] outIxIy) {
+            BufferedImage src = hatterSzerkesztettRaster != null ? hatterSzerkesztettRaster : hatterAlapRaster;
+            if (src == null) {
+                outIxIy[0] = 0;
+                outIxIy[1] = 0;
+                return;
+            }
+            int iw = src.getWidth();
+            int ih = src.getHeight();
+            int cw = Math.max(1, rajzKoordinataSzelesseg());
+            int ch = Math.max(1, rajzKoordinataMagassag());
+            int ix = (int) ((long) cx * iw / cw);
+            int iy = (int) ((long) cy * ih / ch);
+            outIxIy[0] = Math.max(0, Math.min(iw - 1, ix));
+            outIxIy[1] = Math.max(0, Math.min(ih - 1, iy));
+        }
+
+        /**
+         * Ecset vagy radír vonal a háttérképen (képkordinátákban).
+         * @param radir {@code AlphaComposite.DST_OUT} maszkolt „lyukasztás” (PNG átlátszóság); egyébként színes ecset.
+         */
+        public Rectangle hatterEcsetSzakasz(int ix1, int iy1, int ix2, int iy2, Color szin, boolean radir, float vastagsagPx) {
+            ensureHatterSzerkesztettRaster();
+            if (hatterSzerkesztettRaster == null) {
+                return null;
+            }
+            boolean voltErvenyesCache = ervenyesHatterMegjelenitesiCache(hatterSzerkesztettRaster);
+            Graphics2D g = hatterSzerkesztettRaster.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (radir) {
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.DST_OUT, 1f));
+                g.setColor(new Color(0, 0, 0, 255));
+            } else {
+                g.setComposite(AlphaComposite.SrcOver);
+                g.setColor(szin != null ? szin : Color.BLACK);
+            }
+            g.setStroke(new BasicStroke(vastagsagPx, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawLine(ix1, iy1, ix2, iy2);
+            g.dispose();
+            Rectangle dirty = szamolHatterEcsetDirtyTerulet(ix1, iy1, ix2, iy2, vastagsagPx);
+            if (voltErvenyesCache) {
+                float sx = rajzKoordinataSzelesseg() / (float) hatterSzerkesztettRaster.getWidth();
+                float sy = rajzKoordinataMagassag() / (float) hatterSzerkesztettRaster.getHeight();
+                Graphics2D gc = hatterMegjelenitesiCache.createGraphics();
+                gc.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (radir) {
+                    gc.setComposite(AlphaComposite.getInstance(AlphaComposite.DST_OUT, 1f));
+                    gc.setColor(new Color(0, 0, 0, 255));
+                } else {
+                    gc.setComposite(AlphaComposite.SrcOver);
+                    gc.setColor(szin != null ? szin : Color.BLACK);
+                }
+                gc.setStroke(new BasicStroke(
+                        Math.max(1f, vastagsagPx * Math.max(sx, sy)),
+                        BasicStroke.CAP_ROUND,
+                        BasicStroke.JOIN_ROUND));
+                gc.drawLine(
+                        Math.round(ix1 * sx),
+                        Math.round(iy1 * sy),
+                        Math.round(ix2 * sx),
+                        Math.round(iy2 * sy));
+                gc.dispose();
+            } else {
+                invalidateHatterMegjelenitesiCache();
+            }
+            return dirty;
+        }
+
+        /** Kirajzolandó háttér: szerkesztett másolat vagy az eredeti fájl. */
+        private BufferedImage hatterMegjelenitendoRaster() {
+            return hatterSzerkesztettRaster != null ? hatterSzerkesztettRaster : hatterAlapRaster;
+        }
+
+        /** Mobil előnézet: ecsettel szerkesztett / alap háttér (eredeti képpontban). */
+        public BufferedImage exportHatterMegjelenitendoRaster() {
+            return hatterMegjelenitendoRaster();
+        }
+
+        /** Alaprajz megjelenítési skálában (log×Oszto), ugyanaz mint a paintComponent háttér. */
+        public BufferedImage exportMegjelenitettHatterRaster() {
+            ensureHatterMegjelenitesiCache();
+            if (hatterMegjelenitesiCache != null) {
+                return hatterMegjelenitesiCache;
+            }
+            BufferedImage src = hatterMegjelenitendoRaster();
+            int cw = rajzKoordinataSzelesseg();
+            int ch = rajzKoordinataMagassag();
+            if (src == null || cw <= 0 || ch <= 0) {
+                return null;
+            }
+            BufferedImage uj = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = uj.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(src, 0, 0, cw, ch, null);
+            g.dispose();
+            return uj;
+        }
+
+        /**
+         * A megjelenített háttérkép másolata (ecset/radír visszavonáshoz).
+         * @return ARGB másolat; ha nincs háttérkép, {@code null}
+         */
+        public BufferedImage masolHatterMegjelenitendoRaster() {
+            BufferedImage src = hatterMegjelenitendoRaster();
+            if (src == null) {
+                return null;
+            }
+            BufferedImage dst = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = dst.createGraphics();
+            g.drawImage(src, 0, 0, null);
+            g.dispose();
+            return dst;
+        }
+
+        public boolean vanHatterNyitottPixelSzerkesztes() {
+            return hatterSzerkesztettRaster != null;
+        }
+
+        public BufferedImage getHatterSzerkesztettRasterRef() {
+            return hatterSzerkesztettRaster;
+        }
+
+        private static boolean hatterTipus(int t) {
+            return t >= TIPUS_HATTER_VONAL && t <= TIPUS_HATTER_SZOVEG;
+        }
+
+        private static boolean hatterRajzElem(RajzElem e) {
+            if (e == null) {
+                return false;
+            }
+            return hatterTipus(e.Tipus) && !RajzSegedvonal.isSegedvonal(e);
+        }
+
+        private BufferedImage gyorsIkonForrasBetoltes(String ikonRef) {
+            String alap = ikonAlapMappa == null ? "" : ikonAlapMappa;
+            String ref = ikonRef == null ? "" : ikonRef;
+            String key = alap + "\0" + ref;
+            BufferedImage img = IKON_FORRAS_GYORS.get(key);
+            if (img != null) {
+                return img;
+            }
+            BufferedImage uj = betoltIkonKepFajlbol(ikonRef);
+            if (uj != null) {
+                IKON_FORRAS_GYORS.put(key, uj);
+            }
+            return uj;
+        }
         
         public TervRajz(int width) {
             this.width = width;
@@ -136,13 +688,266 @@ public class TervRajz extends JLabel {
             double tolerancia = 5.0; // Ekkora távolságon belül elfogadjuk a kattintást
 
             for (RajzElem elem : this.Elemek) {
-                double X1 = elem.EgyenesX1 * Oszto;
-                double Y1 = elem.EgyenesY1 * Oszto;
-                double X2 = elem.EgyenesX2 * Oszto;
-                double Y2 = elem.EgyenesY2 * Oszto;
+                if (elem == null || !elem.Megjelenit || elem.getId() <= 0) {
+                    continue;
+                }
+                if (hatterRajzElem(elem)) {
+                    continue;
+                }
+                if (elem.Tipus == 1 || elem.Tipus == 2) {
+                    double X1;
+                    double Y1;
+                    double X2;
+                    double Y2;
+                    if (falNezetMod) {
+                        frissitFalNezetLayout();
+                        X1 = FalNezetKoordinata.logXToScreen(elem.EgyenesX1, falBelsőBal, Oszto);
+                        Y1 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY1, falBelsőPadloY, Oszto);
+                        X2 = FalNezetKoordinata.logXToScreen(elem.EgyenesX2, falBelsőBal, Oszto);
+                        Y2 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY2, falBelsőPadloY, Oszto);
+                    } else {
+                        X1 = elem.EgyenesX1 * Oszto;
+                        Y1 = elem.EgyenesY1 * Oszto;
+                        X2 = elem.EgyenesX2 * Oszto;
+                        Y2 = elem.EgyenesY2 * Oszto;
+                    }
+                    if (pontKozelebbVanEgyeneshez(x, y, X1, Y1, X2, Y2, tolerancia)) {
+                        vissza = elem;
+                    }
+                } else if (elem.Tipus == 3) {
+                    int rx1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    int ry1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    int rx2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                    int ry2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    Rectangle teglalap = new Rectangle(Math.min(rx1, rx2), Math.min(ry1, ry2), Math.abs(rx1 - rx2), Math.abs(ry1 - ry2));
+                    if (teglalap.contains(x, y)) {
+                        vissza = elem;
+                    }
+                } else if (elem.Tipus == 4) {
+                    int ix;
+                    int iy;
+                    int iw;
+                    int ih;
+                    if (falNezetMod) {
+                        int[] fk = falElemKepKord(elem);
+                        ix = fk[0];
+                        iy = fk[1];
+                        iw = fk[2];
+                        ih = fk[3];
+                    } else {
+                        ix = (int) Math.round(elem.EgyenesX1 * Oszto);
+                        iy = (int) Math.round(elem.EgyenesY1 * Oszto);
+                        iw = (int) Math.round(elem.EgyenesX2 * Oszto);
+                        ih = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    }
+                    Rectangle ikon = new Rectangle(ix, iy, Math.max(1, iw), Math.max(1, ih));
+                    if (ikon.contains(x, y)) {
+                        vissza = elem;
+                    }
+                } else if (elem.Tipus == 5 || elem.Tipus == 6) {
+                    int ix;
+                    int iy;
+                    int iw;
+                    int ih;
+                    if (falNezetMod) {
+                        int[] fk = falElemKepKord(elem);
+                        ix = fk[0];
+                        iy = fk[1];
+                        iw = fk[2];
+                        ih = fk[3];
+                    } else {
+                        ix = (int) Math.round(elem.EgyenesX1 * Oszto);
+                        iy = (int) Math.round(elem.EgyenesY1 * Oszto);
+                        iw = (int) Math.round(elem.EgyenesX2 * Oszto);
+                        ih = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    }
+                    Rectangle jelolo = new Rectangle(ix, iy, Math.max(1, iw), Math.max(1, ih));
+                    if (jelolo.contains(x, y)) {
+                        vissza = elem;
+                    }
+                }
+            }
+            return vissza;
+        }
 
-                if (pontKozelebbVanEgyeneshez(x, y, X1, Y1, X2, Y2, tolerancia)) {
-                    vissza = elem; // Ha több elem is van, az utolsót adja vissza
+        private boolean mozgathatoRajzElemTipus(RajzElem elem) {
+            return elem != null
+                    && elem.getId() > 0
+                    && elem.Megjelenit
+                    && !hatterRajzElem(elem)
+                    && RajzElemKapcsolatService.isSzinkronizalhatoTipus(elem.Tipus);
+        }
+
+        public Rectangle elemKeretKepben(RajzElem elem) {
+            if (!mozgathatoRajzElemTipus(elem)) {
+                return null;
+            }
+            if (elem.Tipus == 1 || elem.Tipus == 2) {
+                int x1;
+                int y1;
+                int x2;
+                int y2;
+                if (falNezetMod) {
+                    frissitFalNezetLayout();
+                    x1 = FalNezetKoordinata.logXToScreen(elem.EgyenesX1, falBelsőBal, Oszto);
+                    y1 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY1, falBelsőPadloY, Oszto);
+                    x2 = FalNezetKoordinata.logXToScreen(elem.EgyenesX2, falBelsőBal, Oszto);
+                    y2 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY2, falBelsőPadloY, Oszto);
+                } else {
+                    x1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    y1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    x2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                    y2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                }
+                int pad = 8;
+                int rx = Math.min(x1, x2) - pad;
+                int ry = Math.min(y1, y2) - pad;
+                int rw = Math.max(1, Math.abs(x1 - x2) + pad * 2);
+                int rh = Math.max(1, Math.abs(y1 - y2) + pad * 2);
+                return new Rectangle(rx, ry, rw, rh);
+            }
+            if (elem.Tipus == 3) {
+                int rx1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                int ry1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                int rx2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                int ry2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                return new Rectangle(Math.min(rx1, rx2), Math.min(ry1, ry2),
+                        Math.max(1, Math.abs(rx1 - rx2)), Math.max(1, Math.abs(ry1 - ry2)));
+            }
+            if (elem.Tipus == 4 || elem.Tipus == 5 || elem.Tipus == 6) {
+                int ix;
+                int iy;
+                int iw;
+                int ih;
+                if (falNezetMod) {
+                    int[] fk = falElemKepKord(elem);
+                    ix = fk[0];
+                    iy = fk[1];
+                    iw = fk[2];
+                    ih = fk[3];
+                } else {
+                    ix = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    iy = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    iw = (int) Math.round(elem.EgyenesX2 * Oszto);
+                    ih = (int) Math.round(elem.EgyenesY2 * Oszto);
+                }
+                return new Rectangle(ix, iy, Math.max(1, iw), Math.max(1, ih));
+            }
+            return null;
+        }
+
+        private RajzElem egyKijeloltMozgathatoElem() {
+            RajzElem talalat = null;
+            for (RajzElem elem : Elemek) {
+                if (!mozgathatoRajzElemTipus(elem) || elem.Kivalasztott != 1) {
+                    continue;
+                }
+                if (talalat != null) {
+                    return null;
+                }
+                talalat = elem;
+            }
+            return talalat;
+        }
+
+        public Rectangle kijeloltElemMozgatoIkonRect() {
+            RajzElem elem = egyKijeloltMozgathatoElem();
+            if (elem == null) {
+                return null;
+            }
+            Rectangle keret = elemKeretKepben(elem);
+            if (keret == null) {
+                return null;
+            }
+            int x = keret.x + keret.width - MOZGATO_IKON_MERET_PX / 2;
+            int y = keret.y - MOZGATO_IKON_MERET_PX - MOZGATO_IKON_ELTOLAS_PX;
+            return new Rectangle(x, y, MOZGATO_IKON_MERET_PX, MOZGATO_IKON_MERET_PX);
+        }
+
+        public RajzElem LekerMozgatoIkonElem(int x, int y) {
+            Rectangle ikon = kijeloltElemMozgatoIkonRect();
+            if (ikon == null || !ikon.contains(x, y)) {
+                return null;
+            }
+            return egyKijeloltMozgathatoElem();
+        }
+
+        private void rajzolMozgatoIkon(Graphics2D g2d) {
+            Rectangle ikon = kijeloltElemMozgatoIkonRect();
+            if (ikon == null) {
+                return;
+            }
+            int cx = ikon.x + ikon.width / 2;
+            int cy = ikon.y + ikon.height / 2;
+            int radius = Math.max(6, ikon.width / 2 - 1);
+
+            g2d.setColor(new Color(33, 33, 33, 210));
+            g2d.fillOval(cx - radius, cy - radius, radius * 2, radius * 2);
+            g2d.setColor(new Color(255, 255, 255, 230));
+            g2d.setStroke(new BasicStroke(1.6f));
+            g2d.drawOval(cx - radius, cy - radius, radius * 2, radius * 2);
+
+            int s = Math.max(4, radius - 3);
+            g2d.drawLine(cx - s, cy, cx + s, cy);
+            g2d.drawLine(cx, cy - s, cx, cy + s);
+            g2d.fillPolygon(new int[] {cx - s - 3, cx - s, cx - s}, new int[] {cy, cy - 2, cy + 2}, 3);
+            g2d.fillPolygon(new int[] {cx + s + 3, cx + s, cx + s}, new int[] {cy, cy - 2, cy + 2}, 3);
+            g2d.fillPolygon(new int[] {cx, cx - 2, cx + 2}, new int[] {cy - s - 3, cy - s, cy - s}, 3);
+            g2d.fillPolygon(new int[] {cx, cx - 2, cx + 2}, new int[] {cy + s + 3, cy + s, cy + s}, 3);
+        }
+
+        /** Csak háttérréteg-elemek (tipus 30–33), felülről lefelé (utolsó = legfelül). */
+        public RajzElem LekerHatterElem(int x, int y) {
+            RajzElem vissza = null;
+            double tolerancia = 5.0;
+            for (int i = Elemek.size() - 1; i >= 0; i--) {
+                RajzElem elem = Elemek.get(i);
+                if (elem == null || !elem.Megjelenit || elem.getId() <= 0 || !hatterRajzElem(elem)) {
+                    continue;
+                }
+                if (elem.Tipus == TIPUS_HATTER_VONAL) {
+                    double X1 = elem.EgyenesX1 * Oszto;
+                    double Y1 = elem.EgyenesY1 * Oszto;
+                    double X2 = elem.EgyenesX2 * Oszto;
+                    double Y2 = elem.EgyenesY2 * Oszto;
+                    if (pontKozelebbVanEgyeneshez(x, y, X1, Y1, X2, Y2, tolerancia)) {
+                        vissza = elem;
+                        break;
+                    }
+                } else if (elem.Tipus == TIPUS_HATTER_TEGLALAP || elem.Tipus == TIPUS_HATTER_KOR) {
+                    int rx1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    int ry1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    int rx2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                    int ry2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    int rx = Math.min(rx1, rx2);
+                    int ry = Math.min(ry1, ry2);
+                    int rw = Math.abs(rx1 - rx2);
+                    int rh = Math.abs(ry1 - ry2);
+                    if (elem.Tipus == TIPUS_HATTER_TEGLALAP) {
+                        if (new Rectangle(rx, ry, Math.max(1, rw), Math.max(1, rh)).contains(x, y)) {
+                            vissza = elem;
+                            break;
+                        }
+                    } else {
+                        Rectangle b = new Rectangle(rx, ry, Math.max(1, rw), Math.max(1, rh));
+                        if (b.contains(x, y)) {
+                            vissza = elem;
+                            break;
+                        }
+                    }
+                } else if (elem.Tipus == TIPUS_HATTER_SZOVEG) {
+                    float fs = (float) Math.max(8.0, elem.Belm != null ? elem.Belm : 14.0);
+                    int tx = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    int ty = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    String s = elem.nev != null ? elem.nev : "";
+                    Font f = getFont().deriveFont(fs);
+                    FontMetrics fm = getFontMetrics(f);
+                    int tw = Math.max(20, fm.stringWidth(s));
+                    int th = Math.max(10, fm.getHeight());
+                    if (new Rectangle(tx, ty - fm.getAscent(), tw, th).contains(x, y)) {
+                        vissza = elem;
+                        break;
+                    }
                 }
             }
             return vissza;
@@ -179,33 +984,232 @@ public class TervRajz extends JLabel {
         
         @Override
         protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-            g.setColor(Color.RED);
+            /* Háttér bal felső sarokban, skálázott rajzméretben – ne super.paintComponent (központosított ikon elcsúszna). */
             Graphics2D g2d = (Graphics2D) g;
+            if (falNezetMod) {
+                frissitFalNezetLayout();
+                g2d.setColor(new Color(248, 248, 252));
+                g2d.fillRect(0, 0, getWidth(), getHeight());
+                int vw = Math.max(1, (int) Math.round(falVaszonLogW * Oszto));
+                int vh = Math.max(1, (int) Math.round(falVaszonLogH * Oszto));
+                if (falBelsőPadloY > falBelsőFelso) {
+                    vh = falBelsőPadloY - falBelsőFelso;
+                }
+                g2d.setColor(new Color(160, 160, 175));
+                g2d.setStroke(new BasicStroke(2f));
+                g2d.drawRect(falBelsőBal, falBelsőFelso, vw, vh);
+                g2d.setStroke(new BasicStroke(3f));
+                g2d.setColor(new Color(120, 120, 135));
+                g2d.drawLine(falBelsőBal, falBelsőPadloY, falBelsőBal + vw, falBelsőPadloY);
+                g2d.drawLine(falBelsőBal + vw, falBelsőFelso, falBelsőBal + vw, falBelsőPadloY);
+                int jobbX = falBelsőBal + vw;
+                g2d.setFont(g2d.getFont().deriveFont(Font.PLAIN, 10f));
+                g2d.setColor(new Color(192, 57, 43));
+                g2d.drawString("J0", jobbX - 14, falBelsőPadloY + 14);
+                g2d.drawString("0", jobbX - 8, falBelsőPadloY - 4);
+                int midY = (falBelsőFelso + falBelsőPadloY) / 2;
+                if (exportFalIranyCimkekLathatok) {
+                    g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 12f));
+                    g2d.drawString(falNezetBalCimke != null ? falNezetBalCimke : "B", falBelsőBal + 4, midY);
+                    g2d.drawString(falNezetJobbCimke != null ? falNezetJobbCimke : "J", jobbX - 12, midY);
+                }
+                if (falNezetCim != null && !falNezetCim.isEmpty()) {
+                    g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 13f));
+                    g2d.setColor(new Color(70, 70, 90));
+                    int cimY = Math.max(FalNezetKoordinata.VASZON_SZELESSEG_MARGO + 14, falBelsőFelso - 6);
+                    g2d.drawString("Falnézet – " + falNezetCim, falBelsőBal, cimY);
+                }
+            } else {
+                int rw = rajzKoordinataSzelesseg();
+                int rh = rajzKoordinataMagassag();
+                ensureHatterMegjelenitesiCache();
+                if (hatterMegjelenitesiCache != null) {
+                    g2d.drawImage(hatterMegjelenitesiCache, 0, 0, rw, rh, null);
+                } else {
+                    Icon ic = getIcon();
+                    if (ic != null) {
+                        ic.paintIcon(this, g, 0, 0);
+                    }
+                }
+            }
+            g.setColor(Color.RED);
             // Anti-aliasing bekapcsolása a simább megjelenésért
             g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (racsLathato) {
+                int leptek = Math.max(10, (int) Math.round(racsLepes * Oszto));
+                g2d.setColor(new Color(140, 140, 140, 90));
+                g2d.setStroke(new BasicStroke(1));
+                for (int x = 0; x < getWidth(); x += leptek) {
+                    g2d.drawLine(x, 0, x, getHeight());
+                }
+                for (int y = 0; y < getHeight(); y += leptek) {
+                    g2d.drawLine(0, y, getWidth(), y);
+                }
+            }
+            if (kijelolesDobozAktiv) {
+                int x = Math.min(kijelolesX1, kijelolesX2);
+                int y = Math.min(kijelolesY1, kijelolesY2);
+                int w = Math.abs(kijelolesX1 - kijelolesX2);
+                int h = Math.abs(kijelolesY1 - kijelolesY2);
+                g2d.setColor(new Color(52, 152, 219, 60));
+                g2d.fillRect(x, y, w, h);
+                g2d.setColor(new Color(41, 128, 185, 180));
+                g2d.setStroke(new BasicStroke(1.5f));
+                g2d.drawRect(x, y, w, h);
+            }
+
+                /* Háttérréteg vektorok (a szerkezeti rajz fölött, ház elemek alatt) */
+                for (int a = 0; a < Elemek.size(); a++) {
+                    RajzElem he = Elemek.get(a);
+                    if (he == null || !he.Megjelenit || !hatterRajzElem(he)) {
+                        continue;
+                    }
+                    Color hz = he.Szin != null ? he.Szin : Color.DARK_GRAY;
+                    if (he.Tipus == TIPUS_HATTER_VONAL) {
+                        int ujX1 = (int) Math.round(he.EgyenesX1 * Oszto);
+                        int ujY1 = (int) Math.round(he.EgyenesY1 * Oszto);
+                        int ujX2 = (int) Math.round(he.EgyenesX2 * Oszto);
+                        int ujY2 = (int) Math.round(he.EgyenesY2 * Oszto);
+                        g2d.setStroke(new BasicStroke(2f));
+                        g2d.setColor(hz);
+                        g2d.drawLine(ujX1, ujY1, ujX2, ujY2);
+                    } else if (he.Tipus == TIPUS_HATTER_TEGLALAP) {
+                        int ujX1 = (int) Math.round(he.EgyenesX1 * Oszto);
+                        int ujY1 = (int) Math.round(he.EgyenesY1 * Oszto);
+                        int ujX2 = (int) Math.round(he.EgyenesX2 * Oszto);
+                        int ujY2 = (int) Math.round(he.EgyenesY2 * Oszto);
+                        int rx = Math.min(ujX1, ujX2);
+                        int ry = Math.min(ujY1, ujY2);
+                        int rw = Math.abs(ujX1 - ujX2);
+                        int rh = Math.abs(ujY1 - ujY2);
+                        g2d.setStroke(new BasicStroke(2f));
+                        g2d.setColor(hz);
+                        g2d.drawRect(rx, ry, rw, rh);
+                        if (he.Kivalasztott == 1) {
+                            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.25f));
+                            g2d.fillRect(rx, ry, rw, rh);
+                            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
+                        }
+                    } else if (he.Tipus == TIPUS_HATTER_KOR) {
+                        int ujX1 = (int) Math.round(he.EgyenesX1 * Oszto);
+                        int ujY1 = (int) Math.round(he.EgyenesY1 * Oszto);
+                        int ujX2 = (int) Math.round(he.EgyenesX2 * Oszto);
+                        int ujY2 = (int) Math.round(he.EgyenesY2 * Oszto);
+                        int rx = Math.min(ujX1, ujX2);
+                        int ry = Math.min(ujY1, ujY2);
+                        int rw = Math.abs(ujX1 - ujX2);
+                        int rh = Math.abs(ujY1 - ujY2);
+                        g2d.setStroke(new BasicStroke(2f));
+                        g2d.setColor(hz);
+                        g2d.drawOval(rx, ry, rw, rh);
+                        if (he.Kivalasztott == 1) {
+                            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.2f));
+                            g2d.fillOval(rx, ry, rw, rh);
+                            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
+                        }
+                    } else if (he.Tipus == TIPUS_HATTER_SZOVEG) {
+                        float fs = (float) Math.max(8.0, he.Belm != null ? he.Belm : 14.0);
+                        int tx = (int) Math.round(he.EgyenesX1 * Oszto);
+                        int ty = (int) Math.round(he.EgyenesY1 * Oszto);
+                        g2d.setColor(hz);
+                        g2d.setFont(g2d.getFont().deriveFont(Font.PLAIN, fs));
+                        String s = he.nev != null ? he.nev : "";
+                        g2d.drawString(s, tx, ty);
+                    }
+                }
 
                 for(int a = 0; a < Elemek.size(); a++) {
                     if(Elemek.get(a).Megjelenit) {
-                        if((Elemek.get(a).Tipus == 1 || Elemek.get(a).Tipus == 2) && Elemek.get(a).Megjelenit) {
-                            // Az eredeti háttérképről származó koordináták
+                        if (hatterRajzElem(Elemek.get(a))) {
+                            continue;
+                        }
+                        if (RajzSegedvonal.isSegedvonal(Elemek.get(a)) && Elemek.get(a).Megjelenit) {
+                            int eredetiX1 = Elemek.get(a).EgyenesX1;
+                            int eredetiY1 = Elemek.get(a).EgyenesY1;
+                            int eredetiX2 = Elemek.get(a).EgyenesX2;
+                            int eredetiY2 = Elemek.get(a).EgyenesY2;
+                            int ujX1;
+                            int ujY1;
+                            int ujX2;
+                            int ujY2;
+                            if (falNezetMod) {
+                                frissitFalNezetLayout();
+                                ujX1 = FalNezetKoordinata.logXToScreen(eredetiX1, falBelsőBal, Oszto);
+                                ujY1 = FalNezetKoordinata.logYPadloToScreen(eredetiY1, falBelsőPadloY, Oszto);
+                                ujX2 = FalNezetKoordinata.logXToScreen(eredetiX2, falBelsőBal, Oszto);
+                                ujY2 = FalNezetKoordinata.logYPadloToScreen(eredetiY2, falBelsőPadloY, Oszto);
+                            } else {
+                                ujX1 = (int) Math.round(eredetiX1 * Oszto);
+                                ujY1 = (int) Math.round(eredetiY1 * Oszto);
+                                ujX2 = (int) Math.round(eredetiX2 * Oszto);
+                                ujY2 = (int) Math.round(eredetiY2 * Oszto);
+                            }
+                            float[] dash = {8f, 6f};
+                            Stroke eredetiStroke = g2d.getStroke();
+                            g2d.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+                            g2d.setColor(new Color(127, 140, 141));
+                            g2d.drawLine(ujX1, ujY1, ujX2, ujY2);
+                            g2d.setStroke(eredetiStroke);
+                        } else if (RajzKapcsolatVonal.isKapcsolatVonal(Elemek.get(a)) && Elemek.get(a).Megjelenit) {
+                            RajzElem ke = Elemek.get(a);
+                            int sX = (int) Math.round(ke.EgyenesX1 * Oszto);
+                            int sY = (int) Math.round(ke.EgyenesY1 * Oszto);
+                            int eX = (int) Math.round(ke.EgyenesX2 * Oszto);
+                            int eY = (int) Math.round(ke.EgyenesY2 * Oszto);
+                            int[] cp = RajzKapcsolatVonal.parseControlPoint(ke.Tipus_nev);
+                            int cpX = cp != null ? (int) Math.round(cp[0] * Oszto) : (sX + eX) / 2;
+                            int cpY = cp != null ? (int) Math.round(cp[1] * Oszto) : (sY + eY) / 2;
+                            float[] dash = {7f, 5f};
+                            Stroke eredetiStroke = g2d.getStroke();
+                            g2d.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                            g2d.setColor(ke.Szin != null ? ke.Szin : new Color(155, 89, 182));
+                            java.awt.geom.QuadCurve2D.Float qc = new java.awt.geom.QuadCurve2D.Float(sX, sY, cpX, cpY, eX, eY);
+                            g2d.draw(qc);
+                            g2d.setStroke(eredetiStroke);
+                            if (ke.Kivalasztott == 1) {
+                                g2d.setColor(new Color(243, 156, 18));
+                                g2d.fillOval(sX - 4, sY - 4, 8, 8);
+                                g2d.fillOval(eX - 4, eY - 4, 8, 8);
+                                g2d.drawLine(sX, sY, cpX, cpY);
+                                g2d.drawLine(eX, eY, cpX, cpY);
+                                g2d.drawOval(cpX - 4, cpY - 4, 8, 8);
+                            }
+                        } else if((Elemek.get(a).Tipus == 1 || Elemek.get(a).Tipus == 2) && Elemek.get(a).Megjelenit) {
                             int eredetiX1 = Elemek.get(a).EgyenesX1;
                             int eredetiY1 = Elemek.get(a).EgyenesY1;
                             int eredetiX2 = Elemek.get(a).EgyenesX2;
                             int eredetiY2 = Elemek.get(a).EgyenesY2;
 
-                            // Új koordináták kiszámítása az aktuális nagyítás szerint
-                            int ujX1 = (int) Math.round(eredetiX1 * Oszto);
-                            int ujY1 = (int) Math.round(eredetiY1 * Oszto);
-                            int ujX2 = (int) Math.round(eredetiX2 * Oszto);
-                            int ujY2 = (int) Math.round(eredetiY2 * Oszto);
+                            int ujX1;
+                            int ujY1;
+                            int ujX2;
+                            int ujY2;
+                            if (falNezetMod) {
+                                frissitFalNezetLayout();
+                                ujX1 = FalNezetKoordinata.logXToScreen(eredetiX1, falBelsőBal, Oszto);
+                                ujY1 = FalNezetKoordinata.logYPadloToScreen(eredetiY1, falBelsőPadloY, Oszto);
+                                ujX2 = FalNezetKoordinata.logXToScreen(eredetiX2, falBelsőBal, Oszto);
+                                ujY2 = FalNezetKoordinata.logYPadloToScreen(eredetiY2, falBelsőPadloY, Oszto);
+                            } else {
+                                ujX1 = (int) Math.round(eredetiX1 * Oszto);
+                                ujY1 = (int) Math.round(eredetiY1 * Oszto);
+                                ujX2 = (int) Math.round(eredetiX2 * Oszto);
+                                ujY2 = (int) Math.round(eredetiY2 * Oszto);
+                            }
 
                             // Vonalkirajzolás az új koordinátákkal
                             
                             
-                            g2d.setStroke(new BasicStroke(3));
-                            g2d.setColor(Elemek.get(a).Szin);
-                            g2d.drawLine(ujX1, ujY1, ujX2, ujY2);
+                            RajzElem vonalElem = Elemek.get(a);
+                            boolean falVonal = PlanWallRules.isFalVonal(vonalElem);
+                            boolean vonalLathato = !falVonal
+                                    || !PlanWallRules.hasFalMeta(PlanWallRules.elemErtek(vonalElem))
+                                    || PlanWallRules.isVonalLathato(vonalElem);
+                            if (vonalLathato) {
+                                g2d.setStroke(new BasicStroke(3));
+                                g2d.setColor(Elemek.get(a).Szin);
+                                g2d.drawLine(ujX1, ujY1, ujX2, ujY2);
+                            }
                             
                             if(Elemek.get(a).Kivalasztott == 1) {
                                 // Feltételezzük, hogy ujX1, ujY1, ujX2, ujY2 a vonal végpontjai.
@@ -278,36 +1282,36 @@ public class TervRajz extends JLabel {
                             
                             g2d.setStroke(new BasicStroke(3));
                             g.setColor(Elemek.get(a).Szin);
-                            int hossz1 = ujX1 -ujX2;
-                            if (hossz1 < 0) {
-                                hossz1 = hossz1 * (-1);
-                            }
-
-                            int hossz2 = ujY1 - ujY2;
-                            if (hossz2 < 0) {
-                                hossz2 = hossz2 * (-1);
-                            }
-                            g2d.drawRect(ujX1, ujY1, hossz1, hossz2);
+                            int rx = Math.min(ujX1, ujX2);
+                            int ry = Math.min(ujY1, ujY2);
+                            int rw = Math.abs(ujX1 - ujX2);
+                            int rh = Math.abs(ujY1 - ujY2);
+                            g2d.drawRect(rx, ry, rw, rh);
                             if(Elemek.get(a).Kivalasztott == 1) {
                                 g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.5f));
-                                g2d.fillRect(ujX1, ujY1, hossz1, hossz2);
+                                g2d.fillRect(rx, ry, rw, rh);
                                 g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1f));
                             }
                             
                         }
                         else if(Elemek.get(a).Tipus == 4) {//Ikon elem
-                            int eredetiX1 = Elemek.get(a).EgyenesX1;
-                            int eredetiY1 = Elemek.get(a).EgyenesY1;
-                            int eredetiX2 = Elemek.get(a).EgyenesX2;
-                            int eredetiY2 = Elemek.get(a).EgyenesY2;
-
-                            // Új koordináták kiszámítása az aktuális nagyítás szerint
-                            int ujX1 = (int) Math.round(eredetiX1 * Oszto);
-                            int ujY1 = (int) Math.round(eredetiY1 * Oszto);
-                            int szelessegI = (int) Math.round(eredetiX2 * Oszto);
-                            int hosszusagI = (int) Math.round(eredetiY2 * Oszto);
+                            RajzElem ikonElem = Elemek.get(a);
+                            int ujX1;
+                            int ujY1;
+                            int szelessegI = (int) Math.round(ikonElem.EgyenesX2 * Oszto);
+                            int hosszusagI = (int) Math.round(ikonElem.EgyenesY2 * Oszto);
+                            if (falNezetMod) {
+                                int[] fk = falElemKepKord(ikonElem);
+                                ujX1 = fk[0];
+                                ujY1 = fk[1];
+                                szelessegI = fk[2];
+                                hosszusagI = fk[3];
+                            } else {
+                                ujX1 = (int) Math.round(ikonElem.EgyenesX1 * Oszto);
+                                ujY1 = (int) Math.round(ikonElem.EgyenesY1 * Oszto);
+                            }
                             
-                            if (Elemek.get(a).Kivalasztott == 1) {
+                            if (ikonElem.Kivalasztott == 1) {
                                 // Az ikon határai
                                 int borderPadding = 5; // Extra térköz a kijelöléshez
                                 int rectX = ujX1 - borderPadding;
@@ -335,22 +1339,60 @@ public class TervRajz extends JLabel {
 
                                 g2d.setStroke(originalStroke); // Visszaállítjuk az eredeti stroke-ot
                             }
-                            //g.setColor(Elemek.get(a).Szin);
-                            
-                            //logger.info(icon.getImage()+"\r\n");
-                            BufferedImage img = null;
-                            try {
-                                img = ImageIO.read(getClass().getResource("/Kepek/Villamos_icon/101.png"));
-                                BufferedImage nagyobbKep = atmeretez(img, szelessegI, hosszusagI);
-                                BufferedImage szinezettKep = this.arnyaltAtszinez(nagyobbKep, Elemek.get(a).Szin);
-                                g2d.drawImage(szinezettKep, ujX1, ujY1, null);
-                            } catch (IOException ex) {
-                                Logger.getLogger(TervRajz.class.getName()).log(Level.SEVERE, null, ex);
+                            int szinRgb = ikonElem.Szin != null ? ikonElem.Szin.getRGB() : 0;
+                            boolean ujIkonKep = ikonElem.ikonKirajzolasGyorsitotar == null
+                                    || ikonElem.ikonGyorsOszto != Oszto
+                                    || ikonElem.ikonGyorsW != szelessegI || ikonElem.ikonGyorsH != hosszusagI
+                                    || ikonElem.ikonGyorsSzinRgb != szinRgb
+                                    || !Objects.equals(ikonElem.ikonGyorsTipusNev, ikonElem.Tipus_nev);
+                            if (ujIkonKep) {
+                                BufferedImage img = gyorsIkonForrasBetoltes(ikonElem.Tipus_nev);
+                                if (img != null && ikonElem.Szin != null && szelessegI > 0 && hosszusagI > 0) {
+                                    BufferedImage nagyobbKep = atmeretez(img, szelessegI, hosszusagI);
+                                    ikonElem.ikonKirajzolasGyorsitotar = this.arnyaltAtszinez(nagyobbKep, ikonElem.Szin);
+                                    ikonElem.ikonGyorsOszto = Oszto;
+                                    ikonElem.ikonGyorsW = szelessegI;
+                                    ikonElem.ikonGyorsH = hosszusagI;
+                                    ikonElem.ikonGyorsSzinRgb = szinRgb;
+                                    ikonElem.ikonGyorsTipusNev = ikonElem.Tipus_nev;
+                                } else {
+                                    ikonElem.ikonKirajzolasGyorsitotar = null;
+                                }
                             }
-
-
-                            g2d.drawImage(this.atmeretez(img, szelessegI, hosszusagI), ujX1, ujY1, null);
-                            logger.info("lefut rajz\r\n");
+                            if (ikonElem.ikonKirajzolasGyorsitotar != null) {
+                                g2d.drawImage(ikonElem.ikonKirajzolasGyorsitotar, ujX1, ujY1, null);
+                            }
+                        }
+                        else if(Elemek.get(a).Tipus == 5 || Elemek.get(a).Tipus == 6) {
+                            int ujX1;
+                            int ujY1;
+                            int szelessegI = Math.max(18, (int) Math.round(Elemek.get(a).EgyenesX2 * Oszto));
+                            int hosszusagI = Math.max(18, (int) Math.round(Elemek.get(a).EgyenesY2 * Oszto));
+                            if (falNezetMod) {
+                                int[] fk = falElemKepKord(Elemek.get(a));
+                                ujX1 = fk[0];
+                                ujY1 = fk[1];
+                                szelessegI = fk[2];
+                                hosszusagI = fk[3];
+                            } else {
+                                ujX1 = (int) Math.round(Elemek.get(a).EgyenesX1 * Oszto);
+                                ujY1 = (int) Math.round(Elemek.get(a).EgyenesY1 * Oszto);
+                            }
+                            Color jeloloSzin = (Elemek.get(a).Tipus == 5) ? new Color(52, 152, 219) : new Color(243, 156, 18);
+                            g2d.setColor(jeloloSzin);
+                            g2d.fillOval(ujX1, ujY1, szelessegI, hosszusagI);
+                            g2d.setColor(Color.WHITE);
+                            g2d.setStroke(new BasicStroke(2f));
+                            g2d.drawOval(ujX1, ujY1, szelessegI, hosszusagI);
+                            g2d.setColor(Color.WHITE);
+                            g2d.setFont(g2d.getFont().deriveFont(java.awt.Font.BOLD, Math.max(12f, szelessegI * 0.6f)));
+                            String jel = Elemek.get(a).Tipus == 5 ? "i" : "!";
+                            g2d.drawString(jel, ujX1 + (szelessegI / 3), ujY1 + (hosszusagI * 2 / 3));
+                            if (Elemek.get(a).Kivalasztott == 1) {
+                                g2d.setColor(Color.BLACK);
+                                g2d.setStroke(new BasicStroke(1.5f));
+                                g2d.drawRect(ujX1 - 3, ujY1 - 3, szelessegI + 6, hosszusagI + 6);
+                            }
                         }
                         
                         /*
@@ -379,40 +1421,487 @@ public class TervRajz extends JLabel {
                         }*/
                     }
                 }
+            rajzolMozgatoIkon(g2d);
             
             g.setColor(Color.BLUE);
             if(folyamatos == 1) {
                 g.drawLine(X1, Y1, X2, Y2);
+                if (falNezetMod && falNezetMarany > 0) {
+                    rajzolFalNezetVonalMeretKep(g2d, X1, Y1, X2, Y2, true);
+                }
+            }
+            if (folyamatos == 5) {
+                // Kapcsolat-vonal előnézet: szaggatott egyenes
+                Stroke eredeti = g2d.getStroke();
+                float[] dash = {7f, 5f};
+                g2d.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                g2d.setColor(new Color(155, 89, 182));
+                g2d.drawLine(X1, Y1, X2, Y2);
+                g2d.setStroke(eredeti);
+            }
+            if (folyamatos == 6) {
+                // Kapcsolat-vonal előnézet: szaggatott kvadratikus Bezier kontroll-ponttal
+                Stroke eredeti = g2d.getStroke();
+                float[] dash = {7f, 5f};
+                g2d.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                g2d.setColor(new Color(155, 89, 182));
+                java.awt.geom.QuadCurve2D.Float qc = new java.awt.geom.QuadCurve2D.Float(
+                        X1, Y1, curveCpX, curveCpY, X2, Y2);
+                g2d.draw(qc);
+                g2d.setStroke(eredeti);
+                // Halvány segéd-vonal a kontroll-pontig (Photoshop-szerű támasz).
+                g2d.setColor(new Color(155, 89, 182, 120));
+                g2d.drawLine(X1, Y1, curveCpX, curveCpY);
+                g2d.drawLine(X2, Y2, curveCpX, curveCpY);
+                g2d.setColor(new Color(155, 89, 182));
+                g2d.fillOval(curveCpX - 4, curveCpY - 4, 8, 8);
             }
             if(folyamatos == 2) {
-                int hossz1 = X1 - X2;
-                if (hossz1 < 0) {
-                    hossz1 = hossz1 * (-1);
-                }
-
-                int hossz2 = Y1 - Y2;
-                if (hossz2 < 0) {
-                    hossz2 = hossz2 * (-1);
-                }
-                g.drawRect(X1, Y1, hossz1, hossz2);
+                int rx = Math.min(X1, X2);
+                int ry = Math.min(Y1, Y2);
+                int rw = Math.abs(X1 - X2);
+                int rh = Math.abs(Y1 - Y2);
+                g.drawRect(rx, ry, rw, rh);
             }
-            if(folyamatos == 3) {
-                //logger.info(icon.getImage()+"\r\n");
-                BufferedImage img = null;
-                try {
-                    img = ImageIO.read(getClass().getResource("/Kepek/Villamos_icon/101.png"));
-                } catch (IOException ex) {
-                    Logger.getLogger(TervRajz.class.getName()).log(Level.SEVERE, null, ex);
-                }
-
-                BufferedImage uj = new BufferedImage(img.getWidth(), img.getHeight(),
-                        BufferedImage.TRANSLUCENT);
-                //Graphics2D graphics = img.createGraphics();
-                //Color newColor =  Elemek.get(a).Szin;
-                //graphics.setXORMode(newColor);
-                g2d.drawImage(this.atmeretez(img, szelesseg, hosszusag), X1, Y1, null);
+            if(folyamatos == 4) {
+                int rx = Math.min(X1, X2);
+                int ry = Math.min(Y1, Y2);
+                int rw = Math.abs(X1 - X2);
+                int rh = Math.abs(Y1 - Y2);
+                g2d.setColor(Color.BLUE);
+                g2d.drawOval(rx, ry, rw, rh);
             }
-            g.dispose();
+            if(folyamatos == 3 && icon != null && icon.getIconWidth() > 0) {
+                Image img = icon.getImage();
+                int sw = Math.max(1, (int) Math.round(szelesseg * Oszto));
+                int sh = Math.max(1, (int) Math.round(hosszusag * Oszto));
+                g2d.drawImage(img, X1, Y1, sw, sh, null);
+                if (falNezetMod && falNezetMarany > 0) {
+                    frissitFalNezetLayout();
+                    int lh = Math.max(1, (int) Math.round(hosszusag));
+                    int lw = Math.max(1, (int) Math.round(szelesseg));
+                    int screenBottom = Y1 + sh;
+                    double lx = FalNezetKoordinata.screenToLogX(X1 + sw / 2, falBelsőBal, Oszto);
+                    double yPadlo = FalNezetKoordinata.screenBottomToLogYPadlo(
+                            Y1 + sh / 2, falBelsőPadloY, Oszto);
+                    int[] tl = FalMeretSzamitas.logTopLeftFromCenter(lx, yPadlo, lw, lh);
+                    rajzolFalNezetCadMeretLogikai(g2d, tl[0], tl[1], lw, lh, true);
+                }
+            }
+            if (falNezetMod) {
+                rajzolFalNezetCadMeretek(g2d);
+            } else {
+                if (!falSzinkronJelolok.isEmpty()) {
+                    rajzolFalSzinkronJelolok(g2d);
+                }
+                rajzolFaliSzerelésWallLabels(g2d);
+            }
+            rajzolReferenciaMeres(g2d);
+            Rectangle kurzor = hatterEcsetKurzorBounds();
+            if (kurzor != null) {
+                int ix = kurzor.x + 3;
+                int iy = kurzor.y + 3;
+                int iw = Math.max(2, kurzor.width - 6);
+                int ih = Math.max(2, kurzor.height - 6);
+                Stroke eredetiStroke = g2d.getStroke();
+                g2d.setColor(new Color(255, 255, 255, 220));
+                g2d.setStroke(new BasicStroke(1.5f));
+                g2d.drawOval(ix, iy, iw, ih);
+                g2d.setColor(hatterEcsetKurzorRadir ? new Color(231, 76, 60, 180) : new Color(52, 152, 219, 180));
+                g2d.drawOval(ix - 1, iy - 1, iw + 2, ih + 2);
+                g2d.setStroke(eredetiStroke);
+            }
+        }
+
+        private void rajzolReferenciaMeres(Graphics2D g2d) {
+            if (!referenciaMeresAktiv || referenciaMeresFelirat == null || referenciaMeresFelirat.isBlank()) {
+                return;
+            }
+            Stroke eredetiStroke = g2d.getStroke();
+            Color eredetiSzin = g2d.getColor();
+            Font eredetiFont = g2d.getFont();
+            float[] dash = {6f, 5f};
+            g2d.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+            g2d.setColor(new Color(46, 134, 193, 220));
+            g2d.drawLine(referenciaMeresX1, referenciaMeresY1, referenciaMeresX2, referenciaMeresY2);
+            g2d.setStroke(new BasicStroke(2f));
+            g2d.fillOval(referenciaMeresX1 - 4, referenciaMeresY1 - 4, 8, 8);
+            g2d.drawOval(referenciaMeresX2 - 4, referenciaMeresY2 - 4, 8, 8);
+
+            Font labelFont = eredetiFont.deriveFont(Font.BOLD, 12f);
+            g2d.setFont(labelFont);
+            FontMetrics fm = g2d.getFontMetrics();
+            int tx = (referenciaMeresX1 + referenciaMeresX2) / 2 + 8;
+            int ty = (referenciaMeresY1 + referenciaMeresY2) / 2 - 8;
+            int tw = fm.stringWidth(referenciaMeresFelirat) + 10;
+            int th = fm.getHeight() + 4;
+            g2d.setColor(new Color(255, 255, 255, 230));
+            g2d.fillRoundRect(tx - 5, ty - fm.getAscent() - 2, tw, th, 8, 8);
+            g2d.setColor(new Color(46, 134, 193));
+            g2d.drawString(referenciaMeresFelirat, tx, ty);
+            g2d.setStroke(eredetiStroke);
+            g2d.setColor(eredetiSzin);
+            g2d.setFont(eredetiFont);
+        }
+
+        private void rajzolFalSzinkronJelolok(Graphics2D g2d) {
+            Stroke eredeti = g2d.getStroke();
+            Font eredetiFont = g2d.getFont();
+            for (FalSzinkronJelolo jel : falSzinkronJelolok) {
+                if (jel.falNezetTipus != 4) {
+                    continue;
+                }
+                int iw = falSzinkronIkonMeret(jel);
+                int ih = iw;
+                BufferedImage img = jel.iconRef != null && !jel.iconRef.isBlank()
+                        ? gyorsIkonForrasBetoltes(jel.iconRef) : null;
+                g2d.setColor(new Color(255, 255, 255, 230));
+                g2d.fillOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                if (img != null) {
+                    g2d.drawImage(img, jel.screenX - iw / 2, jel.screenY - ih / 2, iw, ih, null);
+                } else {
+                    g2d.setColor(new Color(41, 128, 185));
+                    g2d.fillOval(jel.screenX - iw / 2, jel.screenY - ih / 2, iw, ih);
+                }
+                g2d.setColor(new Color(44, 62, 80));
+                g2d.drawOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                String felirat = jel.meretFelirat != null && !jel.meretFelirat.isEmpty()
+                        ? jel.meretFelirat : "";
+                if (!felirat.isEmpty() && iw >= 10) {
+                    g2d.setFont(g2d.getFont().deriveFont(Font.PLAIN, Math.max(7f, Math.min(9f, iw - 3f))));
+                    FontMetrics fm = g2d.getFontMetrics();
+                    int sorszam = falSzinkronFeliratSorszam(jel);
+                    boolean felul = sorszam % 2 == 0;
+                    int tw = fm.stringWidth(felirat);
+                    int tx = jel.screenX - tw / 2;
+                    int ty = felul
+                            ? jel.screenY - ih / 2 - 4
+                            : jel.screenY + ih / 2 + fm.getAscent() + 4;
+                    int hatterX = tx - 3;
+                    int hatterY = ty - fm.getAscent() - 2;
+                    int hatterW = tw + 6;
+                    int hatterH = fm.getHeight() + 3;
+                    g2d.setColor(new Color(255, 255, 255, 220));
+                    g2d.fillRoundRect(hatterX, hatterY, hatterW, hatterH, 6, 6);
+                    g2d.setColor(new Color(44, 62, 80));
+                    g2d.drawString(felirat, tx, ty);
+                }
+            }
+            g2d.setStroke(eredeti);
+            g2d.setFont(eredetiFont);
+        }
+
+        private int falSzinkronFeliratSorszam(FalSzinkronJelolo jel) {
+            int sorszam = 0;
+            for (FalSzinkronJelolo masik : falSzinkronJelolok) {
+                if (masik == jel) {
+                    return sorszam;
+                }
+                if (masik.falNezetTipus == 4
+                        && masik.falElemId == jel.falElemId
+                        && Objects.equals(masik.pozicioOldal, jel.pozicioOldal)) {
+                    sorszam++;
+                }
+            }
+            return sorszam;
+        }
+
+        /**
+         * Alaprajzi falnézet ikonok automatikus mérete: sorolt szerelvényeknél a
+         * képernyőn látható ikon nem lehet nagyobb, mint a legközelebbi szomszéd távolsága.
+         */
+        private int falSzinkronIkonMeret(FalSzinkronJelolo jel) {
+            if (jel == null) {
+                return 22;
+            }
+            if (jel.alaprajzJeloloMeretPx > 0) {
+                return Math.max(8, jel.alaprajzJeloloMeretPx);
+            }
+            final int alapMeret = 22;
+            final int minLathatoMeret = 14;
+            double legkozelebbiNegyzetTav = Double.MAX_VALUE;
+            for (FalSzinkronJelolo masik : falSzinkronJelolok) {
+                if (masik == jel || masik.falNezetTipus != 4 || masik.falElemId != jel.falElemId) {
+                    continue;
+                }
+                int dx = Math.abs(masik.screenX - jel.screenX);
+                int dy = Math.abs(masik.screenY - jel.screenY);
+                double tav = Math.max(dx, dy);
+                if (tav > 0.0 && tav < legkozelebbiNegyzetTav) {
+                    legkozelebbiNegyzetTav = tav;
+                }
+            }
+            if (legkozelebbiNegyzetTav == Double.MAX_VALUE) {
+                return alapMeret;
+            }
+            int meret = (int) Math.floor(legkozelebbiNegyzetTav) - 2;
+            return Math.max(minLathatoMeret, Math.min(alapMeret, meret));
+        }
+
+        /**
+         * Falvonal: egy B a kezdővégén (bal oldal), egy J a másik végén (jobb oldal).
+         * Csak kijelölt falnál (alaprajz). Irány (x1,y1)→(x2,y2); tükrözéskor a végpontok cserélődnek.
+         */
+        private void rajzolFaliSzerelésWallLabels(Graphics2D g2d) {
+            double offset = Math.max(20, 28 / Math.max(0.08, Oszto));
+            Font eredeti = g2d.getFont();
+            float betumeret = (float) Math.min(15, Math.max(11, 12 * Oszto));
+            Font cimkeFont = g2d.getFont().deriveFont(Font.BOLD, betumeret);
+            g2d.setFont(cimkeFont);
+            for (RajzElem elem : Elemek) {
+                if (!PlanWallRules.isFalVonal(elem)) {
+                    continue;
+                }
+                String sorszam = exportFalNezetSorszamok.get(elem.getId());
+                boolean vanSorszam = sorszam != null && !sorszam.isBlank();
+                boolean iranyCimkeLathato = exportFalIranyCimkekLathatok
+                        && (elem.Kivalasztott == 1 || exportFalIranyCimkekMindig);
+                if (!iranyCimkeLathato && !vanSorszam) {
+                    continue;
+                }
+                PlanWallRules.FalOldalMeta meta = PlanWallRules.parseFalMeta(PlanWallRules.elemErtek(elem));
+                int sx1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                int sy1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                int sx2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                int sy2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                double[] pos = PlanWallRules.wallFacingEndpointLabels(sx1, sy1, sx2, sy2, offset);
+                if (iranyCimkeLathato) {
+                    rajzolFalOldalCimke(g2d, PlanWallRules.facingStartBetu(meta), (float) pos[0], (float) pos[1]);
+                    rajzolFalOldalCimke(g2d, PlanWallRules.facingEndBetu(meta), (float) pos[2], (float) pos[3]);
+                }
+                if (vanSorszam) {
+                    rajzolFalNezetSorszam(g2d, sorszam, (sx1 + sx2) / 2f, (sy1 + sy2) / 2f);
+                }
+            }
+            g2d.setFont(eredeti);
+        }
+
+        private void rajzolFalNezetSorszam(Graphics2D g2d, String sorszam, float cx, float cy) {
+            Font regi = g2d.getFont();
+            g2d.setFont(regi.deriveFont(Font.BOLD, Math.max(12f, (float) (13f * Math.max(0.8, Oszto)))));
+            FontMetrics fm = g2d.getFontMetrics();
+            int tw = fm.stringWidth(sorszam);
+            int th = fm.getHeight();
+            int pad = 5;
+            int x = Math.round(cx - tw / 2f);
+            int y = Math.round(cy - th / 2f);
+            g2d.setColor(new Color(255, 255, 255, 235));
+            g2d.fillRoundRect(x - pad, y - pad, tw + pad * 2, th + pad * 2, 10, 10);
+            g2d.setColor(new Color(41, 128, 185));
+            g2d.drawRoundRect(x - pad, y - pad, tw + pad * 2, th + pad * 2, 10, 10);
+            g2d.setColor(new Color(192, 57, 43));
+            g2d.drawString(sorszam, x, y + fm.getAscent());
+            g2d.setFont(regi);
+        }
+
+        private void rajzolFalOldalCimke(Graphics2D g2d, String cimke, float cx, float cy) {
+            FontMetrics fm = g2d.getFontMetrics();
+            int tw = fm.stringWidth(cimke);
+            int th = fm.getHeight();
+            int pad = 4;
+            int rx = (int) (cx - tw / 2f - pad);
+            int ry = (int) (cy - th / 2f - pad);
+            int rw = tw + pad * 2;
+            int rh = th + pad;
+            g2d.setColor(new Color(255, 255, 255, 235));
+            g2d.fillRoundRect(rx, ry, rw, rh, 8, 8);
+            g2d.setColor(new Color(41, 128, 185));
+            g2d.drawRoundRect(rx, ry, rw, rh, 8, 8);
+            g2d.setColor(new Color(192, 57, 43));
+            g2d.drawString(cimke, cx - tw / 2f, cy + fm.getAscent() / 2f - 2f);
+        }
+
+        /** CAD-szerű méretek a falnézet vászonon (bal/jobb perem + padlótól). */
+        private void rajzolFalNezetCadMeretek(Graphics2D g2d) {
+            if (falNezetMarany <= 0 || falNezetFalHosszCm <= 0 || falNezetMagassagCm <= 0) {
+                return;
+            }
+            int cadMeretSav = 0;
+            for (RajzElem elem : Elemek) {
+                if (elem == null || !elem.Megjelenit || elem.getId() <= 0) {
+                    continue;
+                }
+                if (!RajzElemKapcsolatService.isSzinkronizalhatoTipus(elem.Tipus)) {
+                    continue;
+                }
+                if (elem.Tipus == 1 || elem.Tipus == 2) {
+                    rajzolFalNezetVonalMeret(g2d, elem, false);
+                } else if (elem.Tipus == 4) {
+                    int lw = Math.max(1, elem.EgyenesX2);
+                    int lh = Math.max(1, elem.EgyenesY2);
+                    rajzolFalNezetCadMeretLogikai(g2d, elem.EgyenesX1, elem.EgyenesY1, lw, lh, false, cadMeretSav++);
+                } else if (elem.Tipus == 5 || elem.Tipus == 6) {
+                    int lw = Math.max(1, elem.EgyenesX2);
+                    int lh = Math.max(1, elem.EgyenesY2);
+                    rajzolFalNezetCadMeretLogikai(g2d, elem.EgyenesX1, elem.EgyenesY1, lw, lh, false, cadMeretSav++);
+                }
+            }
+        }
+
+        /** Vonal (tipus 1–2): hossz cm a logikai végpontokból, nem ikon-szerű CAD. */
+        private void rajzolFalNezetVonalMeret(Graphics2D g2d, RajzElem elem, boolean elohnezeti) {
+            if (elem == null || falNezetMarany <= 0) {
+                return;
+            }
+            double hosszCm = RajzCmSzamitas.logicalHosszCm(
+                    elem.EgyenesX1, elem.EgyenesY1, elem.EgyenesX2, elem.EgyenesY2, 1.0, falNezetMarany);
+            frissitFalNezetLayout();
+            int sx1 = FalNezetKoordinata.logXToScreen(elem.EgyenesX1, falBelsőBal, Oszto);
+            int sy1 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY1, falBelsőPadloY, Oszto);
+            int sx2 = FalNezetKoordinata.logXToScreen(elem.EgyenesX2, falBelsőBal, Oszto);
+            int sy2 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY2, falBelsőPadloY, Oszto);
+            int mx = (sx1 + sx2) / 2;
+            int my = (sy1 + sy2) / 2;
+            Font eredetiFont = g2d.getFont();
+            g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 11f));
+            g2d.setColor(elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
+            g2d.drawString(Math.round(hosszCm) + " cm", mx + 8, my - 6);
+            g2d.setFont(eredetiFont);
+        }
+
+        private void rajzolFalNezetVonalMeretKep(Graphics2D g2d, int sx1, int sy1, int sx2, int sy2, boolean elohnezeti) {
+            if (falNezetMarany <= 0) {
+                return;
+            }
+            frissitFalNezetLayout();
+            double lx1 = FalNezetKoordinata.screenToLogX(sx1, falBelsőBal, Oszto);
+            double ly1 = FalNezetKoordinata.screenBottomToLogYPadlo(sy1, falBelsőPadloY, Oszto);
+            double lx2 = FalNezetKoordinata.screenToLogX(sx2, falBelsőBal, Oszto);
+            double ly2 = FalNezetKoordinata.screenBottomToLogYPadlo(sy2, falBelsőPadloY, Oszto);
+            double hosszCm = RajzCmSzamitas.logicalHosszCm(lx1, ly1, lx2, ly2, 1.0, falNezetMarany);
+            int mx = (sx1 + sx2) / 2;
+            int my = (sy1 + sy2) / 2;
+            Font eredetiFont = g2d.getFont();
+            g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 11f));
+            g2d.setColor(elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
+            g2d.drawString(Math.round(hosszCm) + " cm", mx + 8, my - 6);
+            g2d.setFont(eredetiFont);
+        }
+
+        private void rajzolFalNezetCadMeretLogikai(Graphics2D g2d, int xLog, int yPadlo, int w, int h, boolean elohnezeti) {
+            rajzolFalNezetCadMeretLogikai(g2d, xLog, yPadlo, w, h, elohnezeti, -1);
+        }
+
+        private void rajzolFalNezetCadMeretLogikai(Graphics2D g2d, int xLog, int yPadlo, int w, int h,
+                boolean elohnezeti, int meretSav) {
+            if (falNezetMarany <= 0 || falNezetFalHosszCm <= 0 || falNezetMagassagCm <= 0) {
+                return;
+            }
+            frissitFalNezetLayout();
+            double cxLog = xLog + w / 2.0;
+            double cyPadloLog = yPadlo + h / 2.0;
+            FalElemMeret meret = FalMeretSzamitas.szamolKozep(
+                    cxLog, cyPadloLog, falNezetFalHosszCm, falNezetMagassagCm, falNezetMarany, Oszto);
+            int cx = FalNezetKoordinata.logXToScreen((int) Math.round(cxLog), falBelsőBal, Oszto);
+            int cy = FalNezetKoordinata.logYPadloToScreen((int) Math.round(cyPadloLog), falBelsőPadloY, Oszto);
+            int cyTop = FalNezetKoordinata.logYPadloToScreenTop(yPadlo, h, falBelsőPadloY, Oszto);
+
+            int balX = falBelsőBal;
+            int jobbX = falBelsőBal + (int) Math.round(falVaszonLogW * Oszto);
+            int padloY = falBelsőPadloY;
+            float[] dash = {5f, 4f};
+            Stroke eredeti = g2d.getStroke();
+            Font eredetiFont = g2d.getFont();
+            g2d.setFont(g2d.getFont().deriveFont(Font.PLAIN, 11f));
+            Color meretSzin = elohnezeti ? new Color(41, 128, 185) : new Color(52, 73, 94);
+            g2d.setColor(meretSzin);
+
+            int peremX = FalMeretSzamitas.OLDAL_JOBB.equals(meret.pozicioOldal) ? jobbX : balX;
+            int sav = elohnezeti || meretSav < 0 ? 0 : meretSav;
+            int savIrany = sav % 2 == 0 ? -1 : 1;
+            int savTav = 28 + (sav / 2) * 24;
+            int dimY = cy + savIrany * savTav;
+            if (dimY > padloY - 20) {
+                dimY = cy - savTav - 24;
+            }
+            if (dimY < falBelsőFelso + 16) {
+                dimY = cy + savTav + 24;
+            }
+
+            g2d.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+            g2d.setColor(meretSzin);
+            g2d.drawLine(peremX, dimY, cx, dimY);
+            g2d.drawLine(cx, dimY, cx, cy);
+            g2d.setStroke(new BasicStroke(1.2f));
+            g2d.drawLine(peremX, dimY - 4, peremX, dimY + 4);
+            g2d.drawLine(cx, dimY - 4, cx, dimY + 4);
+            String hSzoveg = Math.round(meret.pozicioPeremCm) + " cm";
+            int hTx = Math.min(peremX, cx) + Math.abs(cx - peremX) / 2 - 14;
+            rajzolFalNezetMeretSzoveg(g2d, hSzoveg, hTx, dimY - 6, meretSzin);
+
+            int xIrany = sav % 2 == 0 ? -1 : 1;
+            int dimX = cx + xIrany * (34 + (sav / 2) * 26);
+            if (dimX < balX + 20) {
+                dimX = cx + 34 + (sav / 2) * 26;
+            }
+            if (dimX > jobbX - 20) {
+                dimX = cx - 34 - (sav / 2) * 26;
+            }
+            g2d.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+            g2d.setColor(meretSzin);
+            g2d.drawLine(dimX, padloY, dimX, cy);
+            g2d.setStroke(new BasicStroke(1.2f));
+            g2d.drawLine(dimX - 4, padloY, dimX + 4, padloY);
+            g2d.drawLine(dimX - 4, cy, dimX + 4, cy);
+            String vSzoveg = Math.round(meret.magassagPadloCm) + " cm";
+            rajzolFalNezetMeretSzoveg(g2d, vSzoveg, dimX + 6, (padloY + cy) / 2 + 4, meretSzin);
+
+            g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
+            g2d.setColor(elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
+            rajzolFalNezetMeretSzoveg(g2d, meret.meretFelirat, cx + 8, cy - 6,
+                    elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
+            g2d.setStroke(eredeti);
+            g2d.setFont(eredetiFont);
+        }
+
+        private void rajzolFalNezetMeretSzoveg(Graphics2D g2d, String szoveg, int x, int baseline, Color szin) {
+            if (szoveg == null || szoveg.isEmpty()) {
+                return;
+            }
+            FontMetrics fm = g2d.getFontMetrics();
+            int w = fm.stringWidth(szoveg);
+            int h = fm.getHeight();
+            g2d.setColor(new Color(255, 255, 255, 230));
+            g2d.fillRoundRect(x - 3, baseline - fm.getAscent() - 2, w + 6, h + 3, 6, 6);
+            g2d.setColor(szin);
+            g2d.drawString(szoveg, x, baseline);
+        }
+
+        private BufferedImage betoltIkonKepFajlbol(String ikonRef) {
+            try {
+                if (ikonRef != null && !ikonRef.isEmpty()) {
+                    if (ikonRef.startsWith("file:")) {
+                        File f = new File(ikonRef.substring(5));
+                        if (f.exists()) {
+                            return ImageIO.read(f);
+                        }
+                    } else if (ikonRef.contains("\\") || ikonRef.contains("/")) {
+                        File f = new File(ikonRef);
+                        if (f.exists()) {
+                            return ImageIO.read(f);
+                        }
+                    } else {
+                        if (ikonAlapMappa != null && !ikonAlapMappa.trim().isEmpty()) {
+                            String base = ikonAlapMappa.trim();
+                            if (!base.endsWith("\\") && !base.endsWith("/")) {
+                                base = base + "\\";
+                            }
+                            File f = new File(base + ikonRef + ".png");
+                            if (f.exists()) {
+                                return ImageIO.read(f);
+                            }
+                        }
+                        java.net.URL res = getClass().getResource("/Kepek/Villamos_icon/" + ikonRef + ".png");
+                        if (res != null) {
+                            return ImageIO.read(res);
+                        }
+                    }
+                }
+                return ImageIO.read(getClass().getResource("/Kepek/Villamos_icon/101.png"));
+            } catch (IOException ex) {
+                Logger.getLogger(TervRajz.class.getName()).log(Level.SEVERE, null, ex);
+                return null;
+            }
         }
         
         private BufferedImage arnyaltAtszinez(BufferedImage eredeti, Color ujSzin) {
@@ -467,6 +1956,88 @@ public class TervRajz extends JLabel {
             g.setColor(Color.BLACK);
             g.drawLine(0, 0, getWidth(), getHeight());
             g.dispose();
+        }
+
+        public Set<Integer> elemekADobozban(Rectangle doboz) {
+            Set<Integer> talalatok = new HashSet<>();
+            for (RajzElem elem : Elemek) {
+                if (elem == null || !elem.Megjelenit || elem.getId() == 0) {
+                    continue;
+                }
+                if (elem.Tipus == 1 || elem.Tipus == 2) {
+                    int x1;
+                    int y1;
+                    int x2;
+                    int y2;
+                    if (falNezetMod) {
+                        frissitFalNezetLayout();
+                        x1 = FalNezetKoordinata.logXToScreen(elem.EgyenesX1, falBelsőBal, Oszto);
+                        y1 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY1, falBelsőPadloY, Oszto);
+                        x2 = FalNezetKoordinata.logXToScreen(elem.EgyenesX2, falBelsőBal, Oszto);
+                        y2 = FalNezetKoordinata.logYPadloToScreen(elem.EgyenesY2, falBelsőPadloY, Oszto);
+                    } else {
+                        x1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                        y1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                        x2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                        y2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    }
+                    if (doboz.intersectsLine(x1, y1, x2, y2) || doboz.contains(x1, y1) || doboz.contains(x2, y2)) {
+                        talalatok.add(elem.getId());
+                    }
+                } else if (elem.Tipus == 3) {
+                    int rx1 = (int) Math.round(elem.EgyenesX1 * Oszto);
+                    int ry1 = (int) Math.round(elem.EgyenesY1 * Oszto);
+                    int rx2 = (int) Math.round(elem.EgyenesX2 * Oszto);
+                    int ry2 = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    Rectangle teglalap = new Rectangle(Math.min(rx1, rx2), Math.min(ry1, ry2), Math.abs(rx1 - rx2), Math.abs(ry1 - ry2));
+                    if (doboz.intersects(teglalap) || doboz.contains(teglalap)) {
+                        talalatok.add(elem.getId());
+                    }
+                } else if (elem.Tipus == 4) {
+                    int ix;
+                    int iy;
+                    int iw;
+                    int ih;
+                    if (falNezetMod) {
+                        int[] fk = falElemKepKord(elem);
+                        ix = fk[0];
+                        iy = fk[1];
+                        iw = fk[2];
+                        ih = fk[3];
+                    } else {
+                        ix = (int) Math.round(elem.EgyenesX1 * Oszto);
+                        iy = (int) Math.round(elem.EgyenesY1 * Oszto);
+                        iw = (int) Math.round(elem.EgyenesX2 * Oszto);
+                        ih = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    }
+                    Rectangle ikon = new Rectangle(ix, iy, Math.max(1, iw), Math.max(1, ih));
+                    if (doboz.intersects(ikon) || doboz.contains(ikon)) {
+                        talalatok.add(elem.getId());
+                    }
+                } else if (elem.Tipus == 5 || elem.Tipus == 6) {
+                    int ix;
+                    int iy;
+                    int iw;
+                    int ih;
+                    if (falNezetMod) {
+                        int[] fk = falElemKepKord(elem);
+                        ix = fk[0];
+                        iy = fk[1];
+                        iw = fk[2];
+                        ih = fk[3];
+                    } else {
+                        ix = (int) Math.round(elem.EgyenesX1 * Oszto);
+                        iy = (int) Math.round(elem.EgyenesY1 * Oszto);
+                        iw = (int) Math.round(elem.EgyenesX2 * Oszto);
+                        ih = (int) Math.round(elem.EgyenesY2 * Oszto);
+                    }
+                    Rectangle jelolo = new Rectangle(ix, iy, Math.max(1, iw), Math.max(1, ih));
+                    if (doboz.intersects(jelolo) || doboz.contains(jelolo)) {
+                        talalatok.add(elem.getId());
+                    }
+                }
+            }
+            return talalatok;
         }
 
 }

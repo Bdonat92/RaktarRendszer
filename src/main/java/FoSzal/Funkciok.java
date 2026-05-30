@@ -12,6 +12,7 @@ import java.util.logging.Logger;
 import java.util.logging.Level;
 import java.util.logging.FileHandler;
 import java.util.logging.SimpleFormatter;
+import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,6 +26,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +49,7 @@ import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 
 public class Funkciok {
     private static final Logger logger = Logger.getLogger(Funkciok.class.getName());
@@ -927,6 +930,100 @@ public class Funkciok {
         }
 
         KatFa.setModel(new DefaultTreeModel(rootNode));
+    }
+
+    /**
+     * A munkák listája ablakban használt fa szerkezet alapján kiolvassa a kijelölt munka azonosítóját.
+     * @see MunkaKezeles.MunkaLista — ugyanaz a TreePath logika
+     */
+    public static String munkaIdFaKivalasztasbol(KezeloFelulet FoAblak, TreePath path) {
+        if (path == null || FoAblak == null) {
+            return null;
+        }
+        String raw = path.toString();
+        if (raw.length() < 2) {
+            return null;
+        }
+        String[] SzetBont = raw.substring(1, raw.length() - 1).split(", ");
+        try {
+            if (SzetBont.length == 3 && "Egyéni megrendelők".equals(SzetBont[1])) {
+                String nev = SzetBont[2].replace("'", "''");
+                return FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='" + nev + "' AND general='2'");
+            }
+            if (SzetBont.length == 3 && "Generál kivitelezés".equals(SzetBont[1])) {
+                String gid = FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='Generál kivitelezés'");
+                String nev = SzetBont[2].replace("'", "''");
+                return FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='" + nev + "' AND general='" + gid + "'");
+            }
+            if (SzetBont.length == 4) {
+                String gnev = SzetBont[2].replace("'", "''");
+                String mnev = SzetBont[3].replace("'", "''");
+                String generalId = FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='" + gnev + "'");
+                return FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='" + mnev + "' AND general='" + generalId + "'");
+            }
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "munkaIdFaKivalasztasbol", ex);
+        }
+        return null;
+    }
+
+    /** Munka gyökérmappa (one_drive/Munkák/general/munka/), vagy null ha nincs drive / adat. */
+    public static String munkaGyokerMappa(KezeloFelulet foAblak, String munkaId) {
+        if (munkaId == null || munkaId.isEmpty() || foAblak == null) {
+            return null;
+        }
+        if ("Nincs".equals(foAblak.one_drive) || foAblak.one_drive == null || foAblak.one_drive.isEmpty()) {
+            return null;
+        }
+        try {
+            String escId = munkaId.replace("'", "''");
+            String munkaMappa = foAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='" + escId + "'");
+            String generalId = foAblak.mysql.Leker("munkak", "general", "WHERE id='" + escId + "'");
+            String generalMappa = foAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='" + generalId.replace("'", "''") + "'");
+            if (munkaMappa == null || munkaMappa.isEmpty() || generalMappa == null || generalMappa.isEmpty()) {
+                return null;
+            }
+            String base = foAblak.one_drive;
+            if (!base.endsWith("\\") && !base.endsWith("/")) {
+                base = base + "/";
+            }
+            return base + "Munkák/" + generalMappa + "/" + munkaMappa + "/";
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "munkaGyokerMappa", ex);
+            return null;
+        }
+    }
+
+    /** Aláírás képek mappája a Drive gyökér alatt ({@code one_drive/Aláírások}). */
+    public static String alairasokMappa(KezeloFelulet fo) {
+        if (fo == null || fo.one_drive == null || fo.one_drive.isEmpty() || "Nincs".equals(fo.one_drive)) {
+            return null;
+        }
+        String base = fo.one_drive;
+        if (!base.endsWith("\\") && !base.endsWith("/")) {
+            base = base + "/";
+        }
+        return base + "Aláírások";
+    }
+
+    /**
+     * Lehetséges aláírás-mappák: {@code one_drive/Aláírások}, és ha a Drive út a projekt almappája
+     * (pl. …/RaktarRendszerMaven), akkor a szülő könyvtár {@code …/Borota KFT/Aláírások} is.
+     */
+    public static List<File> alairasokMappaKeres(KezeloFelulet fo) {
+        LinkedHashSet<File> dirs = new LinkedHashSet<>();
+        String primary = alairasokMappa(fo);
+        if (primary != null) {
+            dirs.add(new File(primary));
+        }
+        if (fo != null && fo.one_drive != null && !fo.one_drive.trim().isEmpty() && !"Nincs".equals(fo.one_drive)) {
+            File od = new File(fo.one_drive.trim());
+            File parent = od.getParentFile();
+            if (parent != null) {
+                dirs.add(new File(parent, "Aláírások"));
+            }
+        }
+        return new ArrayList<>(dirs);
     }
 
 

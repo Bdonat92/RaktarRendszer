@@ -238,21 +238,26 @@ public class MunkaKivalasztas extends javax.swing.JDialog {
     }//GEN-LAST:event_KatFa1MousePressed
 
     private void KatFa1MouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_KatFa1MouseReleased
-        Object selectedNode = KatFa1.getLastSelectedPathComponent();
-        if (selectedNode != null) {
-            DefaultMutableTreeNode node = (DefaultMutableTreeNode) selectedNode;
-            // Ha a csomópont nem levél (tehát mappa), akkor nyissuk ki
+        TreePath pathUnder = KatFa1.getClosestPathForLocation(evt.getX(), evt.getY());
+        if (pathUnder != null) {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) pathUnder.getLastPathComponent();
             if (!node.isLeaf()) {
-                // A node útvonalának kinyitása:
-                TreePath path = new TreePath(node.getPath());
-                KatFa1.expandPath(path);
+                KatFa1.expandPath(pathUnder);
+                if (longPressTimer != null && longPressTimer.isRunning()) {
+                    longPressTimer.stop();
+                }
+                return;
             }
         }
         if (longPressTimer != null && longPressTimer.isRunning()) {
             longPressTimer.stop();
         }
-        if (evt.getClickCount() == 2 && !longPressTriggered && KatFa1.getSelectionPaths() != null) {
-            MentesGomb(null);
+        if (!longPressTriggered && evt.getClickCount() == 1 && pathUnder != null) {
+            DefaultMutableTreeNode leafNode = (DefaultMutableTreeNode) pathUnder.getLastPathComponent();
+            if (leafNode.isLeaf()) {
+                KatFa1.setSelectionPath(pathUnder);
+                MentesGomb(null);
+            }
         }
     }//GEN-LAST:event_KatFa1MouseReleased
     

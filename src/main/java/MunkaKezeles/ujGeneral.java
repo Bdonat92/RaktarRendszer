@@ -18,7 +18,6 @@ import javax.swing.plaf.basic.BasicInternalFrameUI;
 public class ujGeneral extends javax.swing.JInternalFrame {
     KezeloFelulet FoAblak;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     AthuzhatoLista ValPanel;
     
     public ujGeneral(KezeloFelulet ablak) {
@@ -266,14 +265,7 @@ public class ujGeneral extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            ex.printStackTrace();
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -282,14 +274,8 @@ public class ujGeneral extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {

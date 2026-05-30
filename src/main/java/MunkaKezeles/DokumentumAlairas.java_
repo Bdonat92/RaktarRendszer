@@ -1,0 +1,819 @@
+package MunkaKezeles;
+
+import FoSzal.KezeloFelulet;
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.logging.FileHandler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import javax.imageio.ImageIO;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
+import javax.swing.ImageIcon;
+import javax.swing.JInternalFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.border.Border;
+import javax.swing.border.TitledBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import ui.theme.AppTheme;
+
+/**
+ * Dokumentum megnyitása (PDF vagy kép), aláírás és bélyegző ráhelyezése, PDF-be mentés.
+ */
+public class DokumentumAlairas extends JInternalFrame {
+
+    private static final Logger logger = Logger.getLogger(DokumentumAlairas.class.getName());
+
+    static {
+        try {
+            FileHandler fh = new FileHandler("log/application.log", 5 * 1024 * 1024, 5, true);
+            fh.setFormatter(new SimpleFormatter());
+            logger.addHandler(fh);
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Logger FileHandler hiba", e);
+        }
+    }
+
+    /** Render és export DPI — egységesen kezeljük a lapméretet PDF-ben. */
+    private static final float RENDER_DPI = 144f;
+
+    private final KezeloFelulet foAblak;
+
+    private final List<BufferedImage> lapKepek = new ArrayList<>();
+    private final List<List<Overlay>> raszokOldalankent = new ArrayList<>();
+
+    private int aktivOldal = 0;
+    private Overlay kivalasztott = null;
+
+    private BufferedImage alairasSablon;
+    private BufferedImage belyegzoSablon;
+
+    private final RajzPanel rajzPanel = new RajzPanel();
+    private final JLabel statuszLabel = new JLabel("Nyisson meg dokumentumot.");
+    private final JLabel oldalLabel = new JLabel("—");
+    private final JSpinner meretSzazalek = new JSpinner(new SpinnerNumberModel(100, 15, 400, 5));
+    private final JComboBox<MunkaElem> munkaCombo = new JComboBox<>();
+    private final JLabel kivalasBtn = new JLabel();
+    private final JLabel bezarBtn = new JLabel();
+
+    private boolean meretSpinnerProgram = false;
+
+    private Border eredetiBorder = null;
+
+    private String utolsoBaseNev = "dokumentum";
+
+    /** Ha true, a lapok PDF renderelésből származnak — exportnál DPI-hez igazítjuk a pontméretet. */
+    private boolean lapokPdfBol;
+
+    private static final class Overlay {
+        final BufferedImage kep;
+        double x;
+        double y;
+        double w;
+        double h;
+
+        Overlay(BufferedImage kep, double x, double y, double w, double h) {
+            this.kep = kep;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+        }
+
+        boolean talalt(double ix, double iy) {
+            return ix >= x && iy >= y && ix <= x + w && iy <= y + h;
+        }
+    }
+
+    private static final class MunkaElem {
+        final String id;
+        final String felirat;
+
+        MunkaElem(String id, String felirat) {
+            this.id = id;
+            this.felirat = felirat;
+        }
+
+        @Override
+        public String toString() {
+            return felirat;
+        }
+    }
+
+    public DokumentumAlairas(KezeloFelulet foAblak) {
+        super("Dokumentum aláírása", true, true, true, true);
+        this.foAblak = foAblak;
+
+        setSize(1100, 720);
+        setLocation(80, 60);
+        setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/16.png")));
+
+        JPanel felso = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+
+        JButton btnMegnyit = new JButton("Dokumentum megnyitása…");
+        JButton btnAlairasBetolt = new JButton("Aláírás kép betöltése…");
+        JButton btnBelyegzoBetolt = new JButton("Bélyegző kép betöltése…");
+        JButton btnAlairasBeszur = new JButton("Aláírás beszúrása");
+        JButton btnBelyegzoBeszur = new JButton("Bélyegző beszúrása");
+        JButton btnTorles = new JButton("Kijelölt törlése");
+        JButton btnPdf = new JButton("Mentés PDF-be…");
+        JButton btnMunkahoz = new JButton("Mentés a munka mappájába");
+
+        JButton btnElozo = new JButton("◄ Oldal");
+        JButton btnKov = new JButton("Oldal ►");
+
+        felso.add(btnMegnyit);
+        felso.add(btnAlairasBetolt);
+        felso.add(btnBelyegzoBetolt);
+        felso.add(btnAlairasBeszur);
+        felso.add(btnBelyegzoBeszur);
+        felso.add(btnTorles);
+        felso.add(btnPdf);
+        felso.add(new JLabel(" | "));
+        felso.add(btnElozo);
+        felso.add(oldalLabel);
+        felso.add(btnKov);
+        felso.add(new JLabel(" | Méret %:"));
+        felso.add(meretSzazalek);
+        felso.add(Box.createHorizontalGlue());
+
+        kivalasBtn.setIcon(new ImageIcon(getClass().getResource("/Kepek/kival.png")));
+        kivalasBtn.setName("Kiválás");
+        kivalasBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        kivalasBtn.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        kivalasBtn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if ("Kiválás".equals(kivalasBtn.getName())) {
+                    Kivalas();
+                    bezarBtn.setVisible(false);
+                } else {
+                    kivalasBtn.setName("Kiválás");
+                    Beill();
+                    bezarBtn.setVisible(true);
+                }
+            }
+        });
+
+        bezarBtn.setIcon(new ImageIcon(getClass().getResource("/Kepek/bezaro.png")));
+        bezarBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        bezarBtn.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
+        bezarBtn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                bezaras();
+            }
+        });
+        felso.add(kivalasBtn);
+        felso.add(bezarBtn);
+
+        JPanel also = new JPanel(new BorderLayout(6, 4));
+        also.setBorder(new TitledBorder(BorderFactory.createEtchedBorder(), "Munkához mentés (opcionális)"));
+        JPanel munkaSor = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        munkaSor.add(new JLabel("Munka:"));
+        munkaCombo.setPreferredSize(new Dimension(420, 26));
+        munkaSor.add(munkaCombo);
+        munkaSor.add(btnMunkahoz);
+        also.add(munkaSor, BorderLayout.CENTER);
+        also.add(statuszLabel, BorderLayout.SOUTH);
+
+        btnMegnyit.addActionListener(this::megnyitas);
+        btnAlairasBetolt.addActionListener(e -> sablonBetolt(true));
+        btnBelyegzoBetolt.addActionListener(e -> sablonBetolt(false));
+        btnAlairasBeszur.addActionListener(e -> sablonBeszur(true));
+        btnBelyegzoBeszur.addActionListener(e -> sablonBeszur(false));
+        btnTorles.addActionListener(e -> kivalasztottTorlese());
+        btnPdf.addActionListener(e -> mentesPdf(false));
+        btnMunkahoz.addActionListener(e -> mentesPdf(true));
+        btnElozo.addActionListener(e -> oldalValtas(-1));
+        btnKov.addActionListener(e -> oldalValtas(1));
+
+        meretSzazalek.getModel().addChangeListener(this::meretValtozott);
+
+        toltsMunkakat();
+
+        rajzPanel.setBackground(new Color(245, 245, 245));
+        rajzPanel.setFocusable(true);
+
+        setLayout(new BorderLayout());
+        add(felso, BorderLayout.NORTH);
+        add(new JScrollPane(rajzPanel), BorderLayout.CENTER);
+        add(also, BorderLayout.SOUTH);
+
+        AppTheme.styleFrameTree(this);
+        Beill();
+    }
+
+    public void Kivalas() {
+        kivalasBtn.setName("Beillesztés");
+        kivalasBtn.setIcon(new ImageIcon(getClass().getResource("/Kepek/beill.png")));
+        foAblak.mdIFrameLebegore(this, eredetiBorder);
+        if (KezeloFelulet.ValtoAblak.getTabCount() == 0) {
+            KezeloFelulet.ValtoAblak.setVisible(false);
+        }
+        setSize(getPreferredSize().width, getPreferredSize().height);
+        foAblak.repaint();
+    }
+
+    public void Beill() {
+        kivalasBtn.setIcon(new ImageIcon(getClass().getResource("/Kepek/kival.png")));
+        eredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
+        if (KezeloFelulet.ValtoAblak.getTabCount() == 0) {
+            KezeloFelulet.ValtoAblak.setVisible(true);
+        }
+        KezeloFelulet.ValtoAblak.addTab(getTitle(), this);
+        KezeloFelulet.ValtoAblak.setSelectedIndex(KezeloFelulet.ValtoAblak.getTabCount() - 1);
+        bezarBtn.setVisible(true);
+        foAblak.repaint();
+    }
+
+    private void bezaras() {
+        if (getParent() == KezeloFelulet.ValtoAblak) {
+            KezeloFelulet.ValtoAblak.remove(this);
+            if (KezeloFelulet.ValtoAblak.getTabCount() == 0) {
+                KezeloFelulet.ValtoAblak.setVisible(false);
+            }
+        }
+        dispose();
+        foAblak.repaint();
+    }
+
+    private void toltsMunkakat() {
+        munkaCombo.removeAllItems();
+        munkaCombo.addItem(new MunkaElem(null, "— Nincs kiválasztva —"));
+        try (Connection conn = foAblak.mysql.getConnection()) {
+            String sql = "SELECT id, munkanev, munkacime FROM munkak ORDER BY munkanev ASC";
+            try (PreparedStatement ps = conn.prepareStatement(sql);
+                    ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String id = rs.getString("id");
+                    String nev = rs.getString("munkanev");
+                    String cim = rs.getString("munkacime");
+                    String felirat = nev + " — " + cim;
+                    munkaCombo.addItem(new MunkaElem(id, felirat));
+                }
+            }
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "Munkák betöltése sikertelen", ex);
+        }
+    }
+
+    private void megnyitas(ActionEvent e) {
+        JFileChooser fc = new JFileChooser();
+        fc.setAcceptAllFileFilterUsed(false);
+        fc.addChoosableFileFilter(new FileNameExtensionFilter("PDF és képek", "pdf", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff"));
+        fc.addChoosableFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
+        fc.addChoosableFileFilter(new FileNameExtensionFilter("Képek", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File f = fc.getSelectedFile();
+        megnyitKulsoFajl(f);
+    }
+
+    public void megnyitKulsoFajl(File f) {
+        if (f == null) {
+            return;
+        }
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        SwingWorker<Void, Void> munka = new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                betoltFajl(f);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setCursor(Cursor.getDefaultCursor());
+                try {
+                    get();
+                } catch (Exception ex) {
+                    logger.log(Level.SEVERE, "Dokumentum betöltés", ex);
+                    Throwable r = ex.getCause() != null ? ex.getCause() : ex;
+                    foAblak.InfoPanel("Betöltési hiba: " + r.getMessage());
+                    statuszLabel.setText("Hiba a betöltéskor.");
+                    return;
+                }
+                kivalasztott = null;
+                aktivOldal = 0;
+                SwingUtilities.invokeLater(() -> {
+                    rajzPanel.invalidateMeret();
+                    rajzPanel.fitNagyitas();
+                    rajzPanel.repaint();
+                    frissitOldalFelirat();
+                    statuszLabel.setText("Betöltve: " + f.getName());
+                });
+            }
+        };
+        munka.execute();
+    }
+
+    private void betoltFajl(File f) throws Exception {
+        String nev = f.getName();
+        String ext = "";
+        int p = nev.lastIndexOf('.');
+        if (p > 0) {
+            ext = nev.substring(p + 1).toLowerCase();
+        }
+        utolsoBaseNev = p > 0 ? nev.substring(0, p) : nev;
+
+        List<BufferedImage> ujLapok = new ArrayList<>();
+        lapokPdfBol = "pdf".equals(ext);
+        if ("pdf".equals(ext)) {
+            try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBufferedFile(f))) {
+                PDFRenderer renderer = new PDFRenderer(doc);
+                int n = doc.getNumberOfPages();
+                for (int i = 0; i < n; i++) {
+                    BufferedImage bim = renderer.renderImageWithDPI(i, RENDER_DPI, ImageType.ARGB);
+                    ujLapok.add(bim);
+                }
+            }
+        } else {
+            BufferedImage bi = ImageIO.read(f);
+            if (bi == null) {
+                throw new IllegalArgumentException("A kép formátuma nem támogatott (ImageIO).");
+            }
+            ujLapok.add(bi);
+        }
+
+        synchronized (lapKepek) {
+            lapKepek.clear();
+            raszokOldalankent.clear();
+            lapKepek.addAll(ujLapok);
+            for (int i = 0; i < lapKepek.size(); i++) {
+                raszokOldalankent.add(new ArrayList<>());
+            }
+        }
+    }
+
+    private void sablonBetolt(boolean alairas) {
+        JFileChooser fc = new JFileChooser();
+        fc.addChoosableFileFilter(new FileNameExtensionFilter("Képek", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try {
+            BufferedImage bi = ImageIO.read(fc.getSelectedFile());
+            if (bi == null) {
+                foAblak.InfoPanel("Nem sikerült beolvasni a képet.");
+                return;
+            }
+            if (alairas) {
+                alairasSablon = masolatArgb(bi);
+                statuszLabel.setText("Aláírás sablon betöltve.");
+            } else {
+                belyegzoSablon = masolatArgb(bi);
+                statuszLabel.setText("Bélyegző sablon betöltve.");
+            }
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Sablon betöltés", ex);
+            foAblak.InfoPanel("Hiba: " + ex.getMessage());
+        }
+    }
+
+    private void sablonBeszur(boolean alairas) {
+        BufferedImage sablon = alairas ? alairasSablon : belyegzoSablon;
+        if (sablon == null) {
+            foAblak.InfoPanel(alairas ? "Előbb töltse be az aláírás képét." : "Előbb töltse be a bélyegző képét.");
+            return;
+        }
+        BufferedImage lap = getAktivLap();
+        if (lap == null) {
+            foAblak.InfoPanel("Előbb nyisson meg dokumentumot.");
+            return;
+        }
+        BufferedImage uj = masolatArgb(sablon);
+        double maxSzel = lap.getWidth() * 0.35;
+        double maxMag = lap.getHeight() * 0.35;
+        double arany = Math.min(maxSzel / uj.getWidth(), maxMag / uj.getHeight());
+        if (arany > 1) {
+            arany = 1;
+        }
+        double w = uj.getWidth() * arany;
+        double h = uj.getHeight() * arany;
+        double x = (lap.getWidth() - w) / 2;
+        double y = (lap.getHeight() - h) / 2;
+        Overlay o = new Overlay(uj, x, y, w, h);
+        raszokOldalankent.get(aktivOldal).add(o);
+        kivalasztott = o;
+        meretSpinnerFrissit(o);
+        rajzPanel.repaint();
+    }
+
+    private BufferedImage getAktivLap() {
+        if (aktivOldal < 0 || aktivOldal >= lapKepek.size()) {
+            return null;
+        }
+        return lapKepek.get(aktivOldal);
+    }
+
+    private void kivalasztottTorlese() {
+        if (kivalasztott == null) {
+            return;
+        }
+        raszokOldalankent.get(aktivOldal).remove(kivalasztott);
+        kivalasztott = null;
+        rajzPanel.repaint();
+    }
+
+    private void oldalValtas(int delta) {
+        if (lapKepek.isEmpty()) {
+            return;
+        }
+        int uj = aktivOldal + delta;
+        if (uj < 0 || uj >= lapKepek.size()) {
+            return;
+        }
+        aktivOldal = uj;
+        kivalasztott = null;
+        rajzPanel.fitNagyitas();
+        rajzPanel.repaint();
+        frissitOldalFelirat();
+    }
+
+    private void frissitOldalFelirat() {
+        if (lapKepek.isEmpty()) {
+            oldalLabel.setText("—");
+        } else {
+            oldalLabel.setText((aktivOldal + 1) + " / " + lapKepek.size());
+        }
+    }
+
+    private void meretValtozott(javax.swing.event.ChangeEvent e) {
+        if (meretSpinnerProgram || kivalasztott == null) {
+            return;
+        }
+        int sz = ((Number) meretSzazalek.getValue()).intValue();
+        alkalmazSzazalek(kivalasztott, sz);
+        rajzPanel.repaint();
+    }
+
+    private void meretSpinnerFrissit(Overlay o) {
+        meretSpinnerProgram = true;
+        try {
+            double natW = o.kep.getWidth();
+            int sz = (int) Math.round(100.0 * (o.w / natW));
+            if (sz < 15) {
+                sz = 15;
+            }
+            if (sz > 400) {
+                sz = 400;
+            }
+            meretSzazalek.setValue(sz);
+        } finally {
+            meretSpinnerProgram = false;
+        }
+    }
+
+    private static void alkalmazSzazalek(Overlay o, int szazalek) {
+        double natW = o.kep.getWidth();
+        double natH = o.kep.getHeight();
+        double kozepX = o.x + o.w / 2;
+        double kozepY = o.y + o.h / 2;
+        double f = szazalek / 100.0;
+        o.w = natW * f;
+        o.h = natH * f;
+        o.x = kozepX - o.w / 2;
+        o.y = kozepY - o.h / 2;
+    }
+
+    private void mentesPdf(boolean munkaMappaba) {
+        if (lapKepek.isEmpty()) {
+            foAblak.InfoPanel("Nincs megnyitott dokumentum.");
+            return;
+        }
+        if ("Nincs".equals(foAblak.one_drive) && munkaMappaba) {
+            foAblak.InfoPanel("Nincs beállítva Google Drive / dokumentum hely — előbb a beállításokban.");
+            return;
+        }
+
+        File cel;
+        if (munkaMappaba) {
+            MunkaElem m = (MunkaElem) munkaCombo.getSelectedItem();
+            if (m == null || m.id == null) {
+                foAblak.InfoPanel("Válasszon munkát a mentéshez.");
+                return;
+            }
+            String mappa = munkaGyokerMappa(m.id);
+            if (mappa == null) {
+                foAblak.InfoPanel("Nem sikerült meghatározni a munka mappáját.");
+                return;
+            }
+            File dir = new File(mappa);
+            if (!dir.exists()) {
+                int ok = JOptionPane.showConfirmDialog(this,
+                        "A mappa nem létezik: létrehozzuk?\n" + dir.getAbsolutePath(),
+                        "Mappa",
+                        JOptionPane.YES_NO_OPTION);
+                if (ok != JOptionPane.YES_OPTION) {
+                    return;
+                }
+                if (!dir.mkdirs()) {
+                    foAblak.InfoPanel("Nem sikerült létrehozni a mappát.");
+                    return;
+                }
+            }
+            String ts = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+            cel = new File(dir, biztonsagosFajlnev("Alairt_" + utolsoBaseNev + "_" + ts + ".pdf"));
+        } else {
+            JFileChooser fc = new JFileChooser();
+            fc.setSelectedFile(new File(biztonsagosFajlnev("Alairt_" + utolsoBaseNev + ".pdf")));
+            fc.addChoosableFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
+            if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+                return;
+            }
+            cel = fc.getSelectedFile();
+            String path = cel.getAbsolutePath();
+            if (!path.toLowerCase().endsWith(".pdf")) {
+                cel = new File(path + ".pdf");
+            }
+        }
+
+        try {
+            exportPdf(cel);
+            statuszLabel.setText("Elmentve: " + cel.getAbsolutePath());
+            foAblak.InfoPanel("PDF elmentve:\n" + cel.getAbsolutePath());
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "PDF mentés", ex);
+            foAblak.InfoPanel("Mentési hiba: " + ex.getMessage());
+        }
+    }
+
+    private String munkaGyokerMappa(String munkaId) {
+        try {
+            String munkaMappa = foAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='" + munkaId + "'");
+            String generalId = foAblak.mysql.Leker("munkak", "general", "WHERE id='" + munkaId + "'");
+            String generalMappa = foAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='" + generalId + "'");
+            if (munkaMappa == null || generalMappa == null || foAblak.one_drive == null) {
+                return null;
+            }
+            return foAblak.one_drive + "Munkák/" + generalMappa + "/" + munkaMappa + "/";
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "Munka mappa", ex);
+            return null;
+        }
+    }
+
+    private static String biztonsagosFajlnev(String nev) {
+        return nev.replaceAll("[\\\\/:*?\"<>|]", "_");
+    }
+
+    private BufferedImage osszerakOldal(int pageIndex) {
+        BufferedImage alap = lapKepek.get(pageIndex);
+        BufferedImage out = new BufferedImage(alap.getWidth(), alap.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.drawImage(alap, 0, 0, null);
+        g.setComposite(AlphaComposite.SrcOver);
+        for (Overlay o : raszokOldalankent.get(pageIndex)) {
+            g.drawImage(o.kep, (int) Math.round(o.x), (int) Math.round(o.y),
+                    (int) Math.round(o.w), (int) Math.round(o.h), null);
+        }
+        g.dispose();
+        return out;
+    }
+
+    private void exportPdf(File cel) throws Exception {
+        try (PDDocument doc = new PDDocument()) {
+            for (int i = 0; i < lapKepek.size(); i++) {
+                BufferedImage lapImg = osszerakOldal(i);
+                float wPt;
+                float hPt;
+                if (lapokPdfBol) {
+                    wPt = lapImg.getWidth() * 72f / RENDER_DPI;
+                    hPt = lapImg.getHeight() * 72f / RENDER_DPI;
+                } else {
+                    wPt = lapImg.getWidth();
+                    hPt = lapImg.getHeight();
+                }
+                PDPage page = new PDPage(new PDRectangle(wPt, hPt));
+                doc.addPage(page);
+                PDImageXObject xobj = LosslessFactory.createFromImage(doc, lapImg);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    cs.drawImage(xobj, 0, 0, wPt, hPt);
+                }
+            }
+            doc.save(cel);
+        }
+    }
+
+    private static BufferedImage masolatArgb(BufferedImage src) {
+        BufferedImage dst = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = dst.createGraphics();
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+        return dst;
+    }
+
+    private final class RajzPanel extends JPanel {
+
+        private double nagyitas = 1;
+        private double offsetX;
+        private double offsetY;
+        private boolean huzas;
+        private double huzasDeltaX;
+        private double huzasDeltaY;
+
+        RajzPanel() {
+            MouseAdapter ma = new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    requestFocusInWindow();
+                    Point2D img = kepernyoTolap(e.getX(), e.getY());
+                    if (img == null) {
+                        return;
+                    }
+                    double ix = img.getX();
+                    double iy = img.getY();
+                    List<Overlay> lista = raszokOldalankent.get(aktivOldal);
+                    kivalasztott = null;
+                    for (int i = lista.size() - 1; i >= 0; i--) {
+                        Overlay o = lista.get(i);
+                        if (o.talalt(ix, iy)) {
+                            kivalasztott = o;
+                            huzas = true;
+                            huzasDeltaX = ix - o.x;
+                            huzasDeltaY = iy - o.y;
+                            meretSpinnerFrissit(o);
+                            repaint();
+                            return;
+                        }
+                    }
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    huzas = false;
+                }
+
+                @Override
+                public void mouseDragged(MouseEvent e) {
+                    if (!huzas || kivalasztott == null) {
+                        return;
+                    }
+                    Point2D img = kepernyoTolap(e.getX(), e.getY());
+                    if (img == null) {
+                        return;
+                    }
+                    kivalasztott.x = img.getX() - huzasDeltaX;
+                    kivalasztott.y = img.getY() - huzasDeltaY;
+                    repaint();
+                }
+            };
+            addMouseListener(ma);
+            addMouseMotionListener(ma);
+
+            addMouseWheelListener((MouseWheelEvent e) -> {
+                if (kivalasztott == null) {
+                    return;
+                }
+                int notches = e.getWheelRotation();
+                int sz = ((Number) meretSzazalek.getValue()).intValue();
+                sz -= notches * 5;
+                sz = Math.max(15, Math.min(400, sz));
+                meretSzazalek.setValue(sz);
+            });
+
+            addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.VK_DELETE) {
+                        kivalasztottTorlese();
+                    }
+                }
+            });
+        }
+
+        private Point2D.Double kepernyoTolap(int sx, int sy) {
+            BufferedImage lap = getAktivLap();
+            if (lap == null) {
+                return null;
+            }
+            double ix = (sx - offsetX) / nagyitas;
+            double iy = (sy - offsetY) / nagyitas;
+            return new Point2D.Double(ix, iy);
+        }
+
+        void invalidateMeret() {
+            nagyitas = 1;
+            offsetX = 0;
+            offsetY = 0;
+        }
+
+        void fitNagyitas() {
+            BufferedImage lap = getAktivLap();
+            if (lap == null) {
+                return;
+            }
+            int pw = Math.max(100, getWidth());
+            int ph = Math.max(100, getHeight());
+            nagyitas = Math.min((pw - 32.0) / lap.getWidth(), (ph - 32.0) / lap.getHeight());
+            if (nagyitas <= 0 || Double.isInfinite(nagyitas)) {
+                nagyitas = 1;
+            }
+            offsetX = (pw - lap.getWidth() * nagyitas) / 2;
+            offsetY = (ph - lap.getHeight() * nagyitas) / 2;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            BufferedImage lap = getAktivLap();
+            if (lap == null) {
+                return new Dimension(640, 480);
+            }
+            fitNagyitas();
+            int w = (int) Math.ceil(lap.getWidth() * nagyitas + 40);
+            int h = (int) Math.ceil(lap.getHeight() * nagyitas + 40);
+            return new Dimension(w, h);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            BufferedImage lap = getAktivLap();
+            if (lap == null) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setColor(Color.GRAY);
+                g2.drawString("Nyisson meg PDF-et vagy képet.", 24, 48);
+                g2.dispose();
+                return;
+            }
+
+            fitNagyitas();
+
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            int dx = (int) Math.round(offsetX);
+            int dy = (int) Math.round(offsetY);
+            int dw = (int) Math.round(lap.getWidth() * nagyitas);
+            int dh = (int) Math.round(lap.getHeight() * nagyitas);
+            g2.drawImage(lap, dx, dy, dw, dh, null);
+
+            g2.setComposite(AlphaComposite.SrcOver);
+            for (Overlay o : raszokOldalankent.get(aktivOldal)) {
+                int ox = (int) Math.round(dx + o.x * nagyitas);
+                int oy = (int) Math.round(dy + o.y * nagyitas);
+                int ow = (int) Math.round(o.w * nagyitas);
+                int oh = (int) Math.round(o.h * nagyitas);
+                g2.drawImage(o.kep, ox, oy, ow, oh, null);
+                if (o == kivalasztott) {
+                    g2.setColor(new Color(0, 120, 215));
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.drawRect(ox, oy, ow, oh);
+                }
+            }
+            g2.dispose();
+        }
+    }
+}

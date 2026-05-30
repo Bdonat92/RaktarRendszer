@@ -1,4 +1,5 @@
 package TermekKezeles;
+import ui.theme.AppTheme;
 
 import FoSzal.Funkciok;
 import FoSzal.Funkciok.Category;
@@ -53,7 +54,6 @@ public class TermekLista extends javax.swing.JInternalFrame {
     String TermekIdFeltet = "t.id!='0'";
     int frissit = 0;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     
     
     public TermekLista(KezeloFelulet foAblak) {
@@ -474,14 +474,7 @@ public class TermekLista extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            Logger.getLogger(TermekLista.class.getName()).log(Level.SEVERE, null, ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -490,9 +483,8 @@ public class TermekLista extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
+        AppTheme.makeInternalFrameFrameless(this);
         //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
         EredetiBorder = this.getBorder();
         

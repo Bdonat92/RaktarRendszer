@@ -1,4 +1,5 @@
 package RakarKezeles;
+import ui.theme.AppTheme;
 
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
@@ -82,7 +83,6 @@ public class RaktarUjAnyagEladas extends javax.swing.JInternalFrame {
     Calendar DatumF = Calendar.getInstance();
     SimpleDateFormat Atalakit = new SimpleDateFormat("yyyy-MM-dd");
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
 
     
     int frissit = 0;
@@ -1204,20 +1204,26 @@ public class RaktarUjAnyagEladas extends javax.swing.JInternalFrame {
                 // Lekérdezzük a leltári adatokat a termékhez (beszállító és aktuális készlet)
                 String besz_id = FoAblak.mysql.Leker("beszallitok", "id", "WHERE Nev='Borota KFT'");  // alapértelmezett érték
                 double leltarMenny = 0;
+                double OsszleltarMenny = 0;
                 String leltarId = "";
                 {
-                    String sql = "SELECT id, beszallito, mennyiseg FROM leltar WHERE termek_nev = ? LIMIT 1";
+                    String sql = "SELECT id, beszallito, mennyiseg FROM leltar WHERE termek_nev = ?";
                     try (PreparedStatement ps = conn.prepareStatement(sql)) {
                         ps.setString(1, termekNev);
                         try (ResultSet rs = ps.executeQuery()) {
-                            if (rs.next()) {
-                                besz_id = rs.getString("beszallito");
-                                leltarMenny = rs.getDouble("mennyiseg");
-                                leltarId = rs.getString("id");
+                            while (rs.next()) {
+                                // Csak az első ID-t és beszállítót mentsd el, ha kell
+                                if (leltarId.isEmpty()) {
+                                    besz_id = rs.getString("beszallito");
+                                    leltarMenny = rs.getDouble("mennyiseg");
+                                    leltarId = rs.getString("id");
+                                }
+                                OsszleltarMenny += rs.getDouble("mennyiseg");
                             }
                         }
                     }
                 }
+
                 // Ha nincs leltári rekord, akkor beszúrjuk
                 if (leltarId.isEmpty()) {
                     String insertSql = "INSERT INTO leltar(termek_nev, mennyiseg, beszallito) VALUES(?, ?, ?)";
@@ -1264,7 +1270,7 @@ public class RaktarUjAnyagEladas extends javax.swing.JInternalFrame {
                         ps.setString(8, String.valueOf(bruttoValue));
                         ps.setDouble(9, ossz_netto);
                         ps.setDouble(10, ossz_brutto);
-                        ps.setString(11, String.valueOf(leltarMenny));
+                        ps.setString(11, String.valueOf(OsszleltarMenny));
                         ps.setString(12, afa);
                         ps.setString(13, munka);
                         ps.setString(14, FoAblak.ValtoAblak.getName());
@@ -1626,14 +1632,7 @@ public class RaktarUjAnyagEladas extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -1642,9 +1641,8 @@ public class RaktarUjAnyagEladas extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
+        AppTheme.makeInternalFrameFrameless(this);
         //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
         EredetiBorder = this.getBorder();
         

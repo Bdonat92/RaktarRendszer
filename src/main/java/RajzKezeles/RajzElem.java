@@ -9,7 +9,9 @@ import java.io.IOException;
 
 
 import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.List;
 
 public class RajzElem {
     private static final Logger logger = Logger.getLogger(RajzElem.class.getName());
@@ -43,14 +45,29 @@ public class RajzElem {
         int Kivalasztott = 0;
         //int Megjelenit = 0;
         public TervRajz FoAblak;
+
+        /** Ikon elemek kirajzolásának gyorsítótára (nem perzisztált). */
+        transient BufferedImage ikonKirajzolasGyorsitotar;
+        transient double ikonGyorsOszto = -1;
+        transient int ikonGyorsW = -1;
+        transient int ikonGyorsH = -1;
+        transient int ikonGyorsSzinRgb = Integer.MIN_VALUE;
+        transient String ikonGyorsTipusNev = null;
+
+        public void ikonKirajzolasGyorsitotarTorol() {
+            ikonKirajzolasGyorsitotar = null;
+            ikonGyorsOszto = -1;
+            ikonGyorsW = -1;
+            ikonGyorsH = -1;
+            ikonGyorsSzinRgb = Integer.MIN_VALUE;
+            ikonGyorsTipusNev = null;
+        }
         
         public RajzElem(int tipus, int x, int y, Color szin, TervRajz ablak, int Mappa) {
             Tipus = tipus;
             EgyenesX1 = x;
             EgyenesY1 = y;
             FoAblak = ablak;
-            sorszam = FoAblak.Elemek.size();
-            FoAblak.Elemek.add(this);
             mappa = Mappa;
             Szin = szin;
             sorszam = FoAblak.Elemek.size();
@@ -89,23 +106,23 @@ public class RajzElem {
             FoAblak = ablak;
             sorszam = FoAblak.Elemek.size();
             FoAblak.Elemek.add(this);
-            logger.info(x1 + " - " + x2 + " - " + y1 + " - " + y2 + " - " + FoAblak.Elemek.size() + "\r\n");
     }
     
     public void Torles(TervRajz Ablak, int id, KezeloFelulet NagyAblak) {
         logger.info("Törlés " + FoAblak.Elemek.size() + "\r\n");
-        FoAblak.Elemek.remove(this);
-        logger.info("Törlés " + FoAblak.Elemek.size() + "\r\n");
-        FoAblak.repaint();
-        
-        for (RajzElem elem : Ablak.Elemek) {
+        Ablak.Elemek.remove(this);
+        logger.info("Törlés " + Ablak.Elemek.size() + "\r\n");
+
+        List<RajzElem> torlendoGyerekek = new ArrayList<>();
+        for (RajzElem elem : new ArrayList<>(Ablak.Elemek)) {
             if (elem.mappa == id) {  // Ha az elem közvetlenül ebben a mappában van
-                Torles(FoAblak, elem.getId(),NagyAblak); // Almappák rekurzív bejárása
-                //FoAblak.mysql.AdatAtir("rajzelem", "megjelenit", megjelenit+"", "WHERE id='"+elem.getId()+"' OR mappa='"+elem.getId()+"'");
-                NagyAblak.mysql.AdatTorol("rajzelem", "WHERE id='"+elem.getId()+"'");
-                NagyAblak.mysql.AdatTorol("rajzelem", "WHERE mappa='"+elem.getId()+"'");
+                torlendoGyerekek.add(elem);
             }
         }
+        for (RajzElem elem : torlendoGyerekek) {
+            elem.Torles(Ablak, elem.getId(), NagyAblak); // Almappák rekurzív bejárása
+        }
+        Ablak.repaint();
     }
     
     public String toString() {

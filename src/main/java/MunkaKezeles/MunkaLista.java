@@ -16,6 +16,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import javax.swing.JTextField;
 import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
@@ -43,10 +47,10 @@ public class MunkaLista extends javax.swing.JInternalFrame {
     KezeloFelulet FoAblak;
     String feltetel = "";
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     DefaultTreeModel defaultTreeModel;
     List MunkaLista = new ArrayList();
     Map<String, Object> Munkaadatok = null;
+    private long utolsoNaptarNyitas = 0L;
     
     public MunkaLista(KezeloFelulet ablak)
     {
@@ -54,9 +58,11 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/page_white_stack.png")));
         FoAblak = ablak;
         Beill();
-        Funkciok.MunkaListaLeker(FoAblak, KatFa, "allapot >= '0'");
+        MunkaFazis.setSelectedIndex(3);
+        FrissitSzurovel();
         LeirasPanel.setVisible(false);
         MunkaIdTxt.setVisible(false);
+        KotesNaptarMezokre();
         KatFa.addTreeSelectionListener(new TreeSelectionListener() {
             
             public void valueChanged(TreeSelectionEvent e) {
@@ -142,7 +148,7 @@ public class MunkaLista extends javax.swing.JInternalFrame {
             for (int i = MunkaLista.size() - 1; i >= 0; i--) {
                 MunkaLista.remove(i);
             }
-            Funkciok.MunkaListaLeker(FoAblak, KatFa, "allapot >= '0'");
+            FrissitSzurovel();
         }
     }
     
@@ -150,7 +156,140 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         for (int i = MunkaLista.size() - 1; i >= 0; i--) {
             MunkaLista.remove(i);
         }
-        Funkciok.MunkaListaLeker(FoAblak, KatFa, "allapot >= '0'");
+        FrissitSzurovel();
+    }
+
+    private static String escapeSqlLike(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("'", "''").trim();
+    }
+
+    private Integer parsePozitivSzam(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(text.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private String aktualisFeltetelOsszeallit() {
+        List<String> feltetelek = new ArrayList<>();
+        feltetelek.add("allapot >= '0'");
+
+        String munkaNev = escapeSqlLike(MunkaNev.getText());
+        if (!munkaNev.isEmpty()) {
+            feltetelek.add("munkanev LIKE '%" + munkaNev + "%'");
+        }
+
+        String munkaCim = escapeSqlLike(MunkaCim.getText());
+        if (!munkaCim.isEmpty()) {
+            feltetelek.add("munkacime LIKE '%" + munkaCim + "%'");
+        }
+
+        Integer tavMin = parsePozitivSzam(Tavolsag1.getText());
+        if (tavMin != null) {
+            feltetelek.add("munkatav >= " + tavMin);
+        }
+
+        Integer tavMax = parsePozitivSzam(Tavolsag2.getText());
+        if (tavMax != null) {
+            feltetelek.add("munkatav <= " + tavMax);
+        }
+
+        String hozzaTol = escapeSqlLike(HozzaDatum1.getText());
+        if (!hozzaTol.isEmpty()) {
+            feltetelek.add("hozzaDatum >= '" + hozzaTol + "'");
+        }
+
+        String hozzaIg = escapeSqlLike(HozzaDatum2.getText());
+        if (!hozzaIg.isEmpty()) {
+            feltetelek.add("hozzaDatum <= '" + hozzaIg + "'");
+        }
+
+        Integer napMin = parsePozitivSzam(Napok1.getText());
+        if (napMin != null) {
+            feltetelek.add("napok >= " + napMin);
+        }
+
+        Integer napMax = parsePozitivSzam(Napok2.getText());
+        if (napMax != null) {
+            feltetelek.add("napok <= " + napMax);
+        }
+
+        String elkezdveTol = escapeSqlLike(Elkezdve1.getText());
+        if (!elkezdveTol.isEmpty()) {
+            feltetelek.add("elkezdve >= '" + elkezdveTol + "'");
+        }
+
+        String elkezdveIg = escapeSqlLike(Elkezdve2.getText());
+        if (!elkezdveIg.isEmpty()) {
+            feltetelek.add("elkezdve <= '" + elkezdveIg + "'");
+        }
+
+        String befejezveTol = escapeSqlLike(Befejezve1.getText());
+        if (!befejezveTol.isEmpty()) {
+            feltetelek.add("befejezve >= '" + befejezveTol + "'");
+        }
+
+        String befejezveIg = escapeSqlLike(Befejezve2.getText());
+        if (!befejezveIg.isEmpty()) {
+            feltetelek.add("befejezve <= '" + befejezveIg + "'");
+        }
+
+        int allapotIndex = MunkaFazis.getSelectedIndex() - 1;
+        if (allapotIndex >= 0) {
+            feltetelek.add("allapot = '" + allapotIndex + "'");
+        }
+
+        return String.join(" AND ", feltetelek);
+    }
+
+    private void FrissitSzurovel() {
+        feltetel = aktualisFeltetelOsszeallit();
+        Funkciok.MunkaListaLeker(FoAblak, KatFa, feltetel);
+    }
+
+    private void KotesNaptarMezokre() {
+        List<JTextField> datumMezok = Arrays.asList(
+                HozzaDatum1, HozzaDatum2,
+                Elkezdve1, Elkezdve2,
+                Befejezve1, Befejezve2
+        );
+        for (JTextField mezo : datumMezok) {
+            mezo.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    NyitNaptar(mezo);
+                }
+            });
+            mezo.addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent e) {
+                    NyitNaptar(mezo);
+                }
+            });
+        }
+    }
+
+    private void NyitNaptar(JTextField celMezo) {
+        long most = System.currentTimeMillis();
+        if (most - utolsoNaptarNyitas < 200) {
+            return;
+        }
+        utolsoNaptarNyitas = most;
+        Naptar naptar = new Naptar(FoAblak, celMezo);
+        naptar.show();
+        FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        try {
+            naptar.setSelected(true);
+        } catch (PropertyVetoException ex) {
+            logger.log(Level.SEVERE, "Hiba történt", ex);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -942,297 +1081,59 @@ public class MunkaLista extends javax.swing.JInternalFrame {
     }//GEN-LAST:event_Befejezve2MouseClicked
 
     private void MunkaNevKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_MunkaNevKeyReleased
-        if(MunkaNev.getText().isEmpty()) {
-            if(feltetel.split("munkanev").length > 1) {
-                int szama = feltetel.split("munkanev LIKE '%")[1].indexOf("%");
-                String ujfeltetel = feltetel.split("munkanev")[0] + "munkanev != '' " + feltetel.split("munkanev LIKE '%")[1].substring(szama+2);
-                feltetel = ujfeltetel;
-            }
-        }
-        else{
-            if(feltetel.equals("")) {
-                feltetel = " AND munkanev LIKE '%"+MunkaNev.getText()+"%'";
-            }
-            else if(feltetel.split("munkanev").length > 1) {
-                int szama = feltetel.split("munkanev LIKE '%")[1].indexOf("%");
-                String ujfeltetel = feltetel.split("munkanev")[0] + "munkanev LIKE '%"+MunkaNev.getText()+"%'" + feltetel.split("munkanev LIKE '%")[1].substring(szama+2);
-                feltetel = ujfeltetel;
-            }
-            else {
-                feltetel += " AND munkanev LIKE '%"+MunkaNev.getText()+"%'";
-            }
-        }
         AblakFrissit();
     }//GEN-LAST:event_MunkaNevKeyReleased
 
     private void MunkaCimKeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_MunkaCimKeyReleased
-        if(feltetel.equals("")) {
-            feltetel = " AND munkacime LIKE '%"+MunkaCim.getText()+"%'";
-        }
-        else if(feltetel.split("munkacime").length > 1) {
-            int szama = feltetel.split("munkacime LIKE '%")[1].indexOf("%");
-            String ujfeltetel = feltetel.split("munkacime")[0] + "munkacime LIKE '%"+MunkaCim.getText()+"%'" + feltetel.split("munkacime LIKE '%")[1].substring(szama+2);
-            feltetel = ujfeltetel;
-        }
-        else {
-            feltetel += " AND munkacime LIKE '%"+MunkaCim.getText()+"%'";
-        }
         AblakFrissit();
     }//GEN-LAST:event_MunkaCimKeyReleased
 
     private void Tavolsag1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Tavolsag1KeyReleased
-        String tartalom = Tavolsag1.getText();
-        if(Tavolsag1.getText().equals("")) {
-            tartalom = "0";
-        }
-        if(feltetel.equals("")) {
-            feltetel = " AND munkatav >= "+tartalom+" ";
-        }
-        else if(feltetel.split("munkatav >= ").length > 1) {
-            int szama = feltetel.split("munkatav >= ")[1].indexOf(" ");
-            String ujfeltetel = feltetel.split("munkatav >= ")[0] + "munkatav >= "+tartalom + feltetel.split("munkatav >= ")[1].substring(szama);
-            feltetel = ujfeltetel;
-        }
-        else {
-            feltetel += " AND munkatav >= "+tartalom+" ";
-        }
         AblakFrissit();
     }//GEN-LAST:event_Tavolsag1KeyReleased
 
     private void Tavolsag2KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Tavolsag2KeyReleased
-        String tartalom = Tavolsag2.getText();
-        if(Tavolsag2.getText().equals("")) {
-            tartalom = "10000";
-        }
-        if(feltetel.equals("")) {
-            feltetel = " AND munkatav <= "+tartalom + " ";
-        }
-        else if(feltetel.split("munkatav <= ").length > 1) {
-            int szama = feltetel.split("munkatav <= ")[1].indexOf(" ");
-            String ujfeltetel = feltetel.split("munkatav <= ")[0] + "munkatav <= "+tartalom + feltetel.split("munkatav <= ")[1].substring(szama);
-            feltetel = ujfeltetel;
-        }
-        else {
-            feltetel += " AND munkatav <= "+tartalom+" ";
-        }
         AblakFrissit();
     }//GEN-LAST:event_Tavolsag2KeyReleased
 
     public void FeltetelBovites(JTextField mezo, String neve, int tipus) {
-        if(mezo.getText().length() > 3) {
-            if(tipus == 1) {
-                if(feltetel.equals("")) {
-                    feltetel = " AND "+neve+" >= '"+mezo.getText()+"'";
-                }
-                else if(feltetel.split(neve+" >= '").length > 1) {
-                    int szama = feltetel.split(neve+" >= '")[1].indexOf("'");
-                    String ujfeltetel = feltetel.split(neve+" >= '")[0] + neve + " >= '"+mezo.getText()+"'" + feltetel.split(neve+" >= '")[1].substring(szama+1);
-                    feltetel = ujfeltetel;
-                }
-                else {
-                    feltetel += " AND "+neve+" >= '"+mezo.getText()+"'";
-                }
-            }
-            else if(tipus == 2) {
-                if(feltetel.equals("")) {
-                    feltetel = " AND "+neve+" <= '"+mezo.getText()+"'";
-                }
-                else if(feltetel.split(neve+" <= '").length > 1) {
-                    int szama = feltetel.split(neve+" <= '")[1].indexOf("'");
-                    String ujfeltetel = feltetel.split(neve+" <= '")[0] + neve + " <= '"+mezo.getText()+"'" + feltetel.split(neve+" <= '")[1].substring(szama+1);
-                    feltetel = ujfeltetel;
-                }
-                else {
-                    feltetel += " AND "+neve+" <= '"+mezo.getText()+"'";
-                }
-            }
-            else if(tipus == 3) {
-                if(feltetel.split(neve+" >= '").length > 1) {
-                    int szama = feltetel.split(neve+" >= '")[1].indexOf("'");
-                    String ujfeltetel = feltetel.split(neve+" >= '")[0] + feltetel.split(neve+" >= '")[1].substring(szama+1);
-                    feltetel = ujfeltetel;
-                }
-            }
-            else if(tipus == 4) {
-                if(feltetel.split(neve+" <= '").length > 1) {
-                    int szama = feltetel.split(neve+" <= '")[1].indexOf("'");
-                    String ujfeltetel = feltetel.split(neve+" <= '")[0] + feltetel.split(neve+" <= '")[1].substring(szama+1);
-                    feltetel = ujfeltetel;
-                }
-            }
-            AblakFrissit();
-        }
+        AblakFrissit();
     }
     
     private void HozzaDatum1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_HozzaDatum1KeyReleased
-        HozzaDatum1.setText("");
-        if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_HozzaDatum1KeyReleased
 
     private void HozzaDatum2KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_HozzaDatum2KeyReleased
-        HozzaDatum2.setText("");
-        if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_HozzaDatum2KeyReleased
 
     private void Elkezdve1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Elkezdve1KeyReleased
-        Elkezdve1.setText("");
-        if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_Elkezdve1KeyReleased
 
     private void Elkezdve2KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Elkezdve2KeyReleased
-        Elkezdve2.setText("");
-                if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_Elkezdve2KeyReleased
 
     private void Befejezve1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Befejezve1KeyReleased
-        Befejezve1.setText("");
-        if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_Befejezve1KeyReleased
 
     private void Befejezve2KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Befejezve2KeyReleased
-        Befejezve2.setText("");
-        if(evt.getKeyCode() != 8) {
-            Naptar naptar = new Naptar(FoAblak,Elkezdve1);
-            naptar.show();
-            FoAblak.TartalomTerulet.add(naptar, javax.swing.JLayeredPane.DEFAULT_LAYER);
-            try {
-                naptar.setSelected(true);
-            } catch (PropertyVetoException ex) {
-                logger.log(Level.SEVERE, "Hiba történt", ex);
-            }
-        }
+        AblakFrissit();
     }//GEN-LAST:event_Befejezve2KeyReleased
 
     private void Napok1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Napok1KeyReleased
-        String tartalom = Napok1.getText();
-        if(Napok1.getText().equals("")) {
-            tartalom = "0";
-        }
-        if(feltetel.equals("")) {
-            feltetel = " AND napok >= "+tartalom+" ";
-        }
-        else if(feltetel.split("napok >= ").length > 1) {
-            int szama = feltetel.split("napok >= ")[1].indexOf(" ");
-            String ujfeltetel = feltetel.split("napok >= ")[0] + "napok >= "+tartalom + feltetel.split("napok >= ")[1].substring(szama);
-            feltetel = ujfeltetel;
-        }
-        else {
-            feltetel += " AND napok >= "+tartalom+" ";
-        }
         AblakFrissit();
     }//GEN-LAST:event_Napok1KeyReleased
 
     private void Napok2KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_Napok2KeyReleased
-        String tartalom = Napok2.getText();
-        if(Napok2.getText().equals("")) {
-            tartalom = "10000";
-        }
-        if(feltetel.equals("")) {
-            feltetel = " AND napok <= "+tartalom + " ";
-        }
-        else if(feltetel.split("napok <= ").length > 1) {
-            int szama = feltetel.split("napok <= ")[1].indexOf(" ");
-            String ujfeltetel = feltetel.split("napok <= ")[0] + "napok <= "+tartalom + feltetel.split("napok <= ")[1].substring(szama);
-            feltetel = ujfeltetel;
-        }
-        else {
-            feltetel += " AND napok <= "+tartalom+" ";
-        }
         AblakFrissit();
     }//GEN-LAST:event_Napok2KeyReleased
 
     private void MunkaFazisActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_MunkaFazisActionPerformed
-        int ertek = MunkaFazis.getSelectedIndex() - 1;
-        
-        if(ertek != -1) {
-            if(feltetel.equals("")) {
-                feltetel = " AND allapot='"+ertek + "' ";
-            }
-            else if(feltetel.split("allapot='").length > 1) {
-                int szama = feltetel.split("allapot='")[1].indexOf("'")+1;
-                String ujfeltetel = feltetel.split("allapot='")[0] + "allapot='"+ertek + feltetel.split("allapot='")[1].substring(szama)+"'";
-                logger.info("ez a régi: " + feltetel.split("allapot='")[0] + " - " + feltetel.split("allapot='")[1].substring(szama)+ "\r\n");
-                feltetel = ujfeltetel;
-            }
-            else {
-                feltetel += " AND allapot='"+ertek+"' ";
-            }
-        }
-        else {
-            if(feltetel.split(" AND allapot='").length > 1) {
-                if(feltetel.length() < 20) {
-                    feltetel = "";
-                }
-                else {
-                    int szama = feltetel.split(" AND allapot='")[1].indexOf("'")+1;
-                    String ujfeltetel = feltetel.split(" AND allapot='")[0] + feltetel.split(" AND allapot='")[1].substring(szama+1);
-                    feltetel = ujfeltetel;
-                }
-            }
-            else if(feltetel.split("AND allapot='").length > 1) {
-                if(feltetel.length() < 20) {
-                    feltetel = "";
-                }
-                else {
-                    int szama = feltetel.split("AND allapot='")[1].indexOf("'")+1;
-                    String ujfeltetel = "";
-                    if(feltetel.split("AND allapot='")[1].substring(szama).length() > 3) {
-                        ujfeltetel = feltetel.split("AND allapot='")[0] + "AND " + feltetel.split("AND allapot='")[1].substring(szama+6);
-                    }
-                    else {
-                        ujfeltetel = "";
-                    }
-                    feltetel = ujfeltetel;
-                }
-            }
-        }
         AblakFrissit();
-        logger.info(feltetel + " \r\n");
     }//GEN-LAST:event_MunkaFazisActionPerformed
 
     private void BezarBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_BezarBtnMouseClicked
@@ -1295,14 +1196,7 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -1311,14 +1205,8 @@ public class MunkaLista extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {

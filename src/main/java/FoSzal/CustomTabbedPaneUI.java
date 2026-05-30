@@ -12,6 +12,7 @@ import javax.swing.*;
 import javax.swing.plaf.*;
 import javax.swing.plaf.basic.*;
 import javax.swing.text.View;
+import ui.theme.AppTheme;
 
 public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
     private static final Logger logger = Logger.getLogger(CustomTabbedPaneUI.class.getName());
@@ -43,9 +44,9 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
     @Override
     protected void installDefaults() {
         super.installDefaults();
-        selectColor = new Color(115, 183, 202);
+        selectColor = AppTheme.ACCENT_SOFT;
         //shadow = null;
-        deSelectColor = new Color(145, 206, 215);
+        deSelectColor = new Color(230, 238, 248);
         selectedTabPadInsets = new Insets(0,0,0,0);
         tabInsets = new Insets(0,0,0,26);//,hossza,magasság
         tabAreaInsets.right = anchoCarpetas;
@@ -123,7 +124,7 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
             case RIGHT:
                 xp = new int[]{x, x, x + w - 2, x + w - 2, x};
                 yp = new int[]{y, y + h - 3, y + h - 3, y, y};
-                gradientShadow = new GradientPaint(x, y, new Color(115, 183, 202), x, y + h, new Color(153, 186, 243));
+                gradientShadow = new GradientPaint(x, y, AppTheme.ACCENT_SOFT, x, y + h, new Color(197, 218, 241));
                 break;
             case BOTTOM:
                 xp = new int[]{x, x, x + 3, x + w - inclTab - 6, x + w - inclTab - 2, x + w - inclTab, x + w - 3, x};
@@ -137,7 +138,7 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
                 yp = new int[]{y + h, y, y, y, y + 1, y, y + h, y + h};
                 xb = x+w-1;
                 yb = y;
-                gradientShadow = new GradientPaint(0, 0, new Color(115, 183, 202), 5, y + h / 2, new Color(115, 183, 202));
+                gradientShadow = new GradientPaint(0, 0, AppTheme.ACCENT_SOFT, 5, y + h / 2, AppTheme.ACCENT_SOFT);
                 break;
         }
         // ;
@@ -148,10 +149,10 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
         } else {
             if (tabPane.isEnabled() && tabPane.isEnabledAt(tabIndex)) {
                 g2D.setColor(deSelectColor);
-                GradientPaint gradientShadowTmp = new GradientPaint(0, 0, new Color(145, 206, 215), 5, y + h / 2, new Color(145, 206, 215));
+                GradientPaint gradientShadowTmp = new GradientPaint(0, 0, deSelectColor, 5, y + h / 2, deSelectColor);
                 g2D.setPaint(gradientShadowTmp);
             } else {
-                GradientPaint gradientShadowTmp = new GradientPaint(0, 0, new Color(145, 206, 215), 5, y + 15 + h / 2, new Color(145, 206, 215));
+                GradientPaint gradientShadowTmp = new GradientPaint(0, 0, deSelectColor, 5, y + 15 + h / 2, deSelectColor);
                 g2D.setPaint(gradientShadowTmp);
             }
         }
@@ -161,26 +162,26 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
         if (runCount > 1) {
             //g2D.setColor(hazAlfa(getRunForTab(tabPane.getTabCount(), tabIndex) - 1));
             if (isSelected) {
-            g2D.setColor(new Color(115, 183, 202));
+            g2D.setColor(AppTheme.ACCENT_SOFT);
             }
             else {
-                g2D.setColor(new Color(145, 206, 215));
+                g2D.setColor(deSelectColor);
             }
             
             g2D.fill(shape);
         }
         g2D.fill(shape);
-        g2D.setColor(new Color(73,128,143));
-        g2D.setPaint(new GradientPaint(0, 0, new Color(73,128,143), 5, y + h / 2, new Color(73,128,143)));
+        g2D.setColor(new Color(129, 156, 186));
+        g2D.setPaint(new GradientPaint(0, 0, new Color(129, 156, 186), 5, y + h / 2, new Color(129, 156, 186)));
         g2D.drawLine(xb, yb, xb, yb+26);
-        g2D.setColor(new Color(121,167,179));
-        g2D.setPaint(new GradientPaint(0, 0, new Color(121,167,179), 5, y + h / 2, new Color(121,167,179)));
+        g2D.setColor(new Color(181, 201, 226));
+        g2D.setPaint(new GradientPaint(0, 0, new Color(181, 201, 226), 5, y + h / 2, new Color(181, 201, 226)));
         g2D.drawLine(xb-1, yb, xb-1, yb+26);
     }
 
     @Override
     protected void paintText(Graphics g, int tabPlacement, Font font, FontMetrics metrics, int tabIndex, String title, Rectangle textRect, boolean isSelected) {
-        font = new Font("Arial", Font.BOLD, 12);
+        font = new Font("Segoe UI", Font.BOLD, 12);
         
         //super.paintText(g, tabPlacement, font, metrics, tabIndex, title, textRect, isSelected);
         g.setFont(font);
@@ -193,10 +194,10 @@ public class CustomTabbedPaneUI extends BasicTabbedPaneUI {
             int mnemIndex = tabPane.getDisplayedMnemonicIndexAt(tabIndex);
             if (tabPane.isEnabled() && tabPane.isEnabledAt(tabIndex)) {
                 if(isSelected) {
-                    g.setColor(new Color(1,44,56));
+                    g.setColor(AppTheme.TEXT_PRIMARY);
                 }
                 else {
-                    g.setColor(new Color(72,141,169));
+                    g.setColor(AppTheme.TEXT_SECONDARY);
                 }
                 //g.setColor(tabPane.getForegroundAt(tabIndex));
                 BasicGraphicsUtils.drawStringUnderlineCharAt(g, title, mnemIndex, textRect.x , textRect.y + metrics.getAscent() );

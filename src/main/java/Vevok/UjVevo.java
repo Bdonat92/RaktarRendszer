@@ -1,4 +1,5 @@
 package Vevok;
+import ui.theme.AppTheme;
 
 import AlkalmazottKezeles.*;
 import FoSzal.KezeloFelulet;
@@ -29,7 +30,6 @@ public class UjVevo extends javax.swing.JInternalFrame {
 
     KezeloFelulet FoAblak = null;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
 
     public UjVevo(KezeloFelulet ablak) 
     {
@@ -184,14 +184,7 @@ public class UjVevo extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -200,9 +193,8 @@ public class UjVevo extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
+        AppTheme.makeInternalFrameFrameless(this);
         //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
         EredetiBorder = this.getBorder();
         

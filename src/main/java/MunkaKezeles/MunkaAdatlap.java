@@ -3,7 +3,12 @@ package MunkaKezeles;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import RajzKezeles.RajzKivalaszt;
+import RajzKezeles.SoroltCsoportService;
 import RajzKezeles.TervRajz;
+import MunkaKezeles.RajzKoltsegvetesService.AlaprajzCsoport;
+import MunkaKezeles.RajzKoltsegvetesService.AnyagCache;
+import MunkaKezeles.RajzKoltsegvetesService.EszkozTermekSor;
+import MunkaKezeles.RajzKoltsegvetesService.TermekInfo;
 import RajzKezeles.Tervezo;
 import FoSzal.TorlesBelso;
 import RakarKezeles.AnyagKiPDF;
@@ -14,8 +19,6 @@ import java.util.logging.SimpleFormatter;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Desktop;
-import java.awt.Image;
-import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.beans.PropertyVetoException;
 import java.io.File;
@@ -29,7 +32,9 @@ import java.util.Calendar;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Scanner;
+import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.imageio.ImageIO;
@@ -37,6 +42,7 @@ import javax.swing.DefaultCellEditor;
 import javax.swing.ImageIcon;
 import javax.swing.JComboBox;
 import javax.swing.JTable;
+import javax.swing.SwingWorker;
 import javax.swing.border.Border;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -53,6 +59,8 @@ import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.jdesktop.swingx.JXTreeTable;
 import org.jdesktop.swingx.treetable.AbstractTreeTableModel;
+import ui.components.MunkaAdatlapNezetValaszto;
+import ui.theme.AppTheme;
 
 public class MunkaAdatlap extends javax.swing.JInternalFrame {
     private static final Logger logger = Logger.getLogger(MunkaAdatlap.class.getName());
@@ -72,7 +80,6 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     int SzabadsagokV = 0;
     int AllapotM = 0;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     String MunkaId = "";
     int fajlok_szama = 0;
     
@@ -80,6 +87,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         FoAblak = foAblak;
         MunkaId = MunkaID;
         initComponents();
+        AppTheme.styleFrameTree(this);
         TablakRejt();
         NapokScroll.setVisible(true);
         
@@ -477,6 +485,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         }
         if(Funkciok.SzovegSzamma(Munkaadatok.get("general").toString()) == 25) {
             TablazatTart.addItem("Ház paraméterei");
+            tablazatNezetValaszto.rebuild();
         }
         Uzemanyag.setText(FoAblak.SzamAtir(FoAblak.tizedesjegyD(UzemanyagK)) + " Ft");
         Emberek.setText(FoAblak.SzamAtir((double)EmberekFiz) + " Ft");
@@ -766,228 +775,264 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     }
     
     public void Koltsegvetes() {
-        DefaultMutableTreeNode root = new DefaultMutableTreeNode(new Sor("Alap","","","",""));
-        // Lekérdezzük az összes rajz rekordot a munkaid alapján
-        List<Map<String, Object>> rajzokRecords = FoAblak.mysql.lekerAdatok(
-            "rajzok",
-            Arrays.asList("fajl_nev", "id", "marany", "nagyitas"),
-            "WHERE munkaid='" + MunkaId + "'"
-        );
-        int c = 1;
-        // Iterálunk az egyes rajzokon
-        for (Map<String, Object> rajzRec : rajzokRecords) {
-            logger.info("Rajz id: " + MunkaId + "\r\n");
-            String fajl_nev = rajzRec.get("fajl_nev").toString();
-            String Rid = rajzRec.get("id").toString();
+        FoAblak.mysql.ensureSzerelvenyKeretSeed();
+        AnyagCache anyagCache = RajzKoltsegvetesService.betoltAnyagCache(FoAblak.mysql);
+        List<AlaprajzCsoport> csoportok = RajzKoltsegvetesService.betoltAlaprajzCsoportok(FoAblak.mysql, MunkaId);
 
-            // Számoljuk ki az arányt (marany) a nagyítás alapján
-            double marany = 0.0;
-            double maranyS = Funkciok.SzovegDoublera(rajzRec.get("marany").toString());
-            if (maranyS != 0.0) {
-                double nagyitas = Funkciok.SzovegDoublera(rajzRec.get("nagyitas").toString());
-                double kulonbseg = nagyitas / 100;
-                marany = maranyS * kulonbseg;
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode(new Sor("Alap", "", "", "", ""));
+
+        for (AlaprajzCsoport csoport : csoportok) {
+            DefaultMutableTreeNode rajz = new DefaultMutableTreeNode(
+                    new Sor("\"" + csoport.fajlNev + "\" nevű rajz", "", "", "", ""));
+            root.add(rajz);
+
+            Sor utolso_sor = null;
+            DefaultMutableTreeNode tetel = null;
+
+            for (Map<String, Object> elem : csoport.elemek) {
+                String ertek = elem.get("ertek") != null ? elem.get("ertek").toString() : "";
+                String enev = elem.get("nev") != null ? elem.get("nev").toString() : "";
+                int tipus = Funkciok.SzovegSzamma(elem.get("tipus").toString());
+                if (tipus == 0 && SoroltCsoportService.isSoroltCsoportErtek(ertek)) {
+                    continue;
+                }
+                double Belm = Funkciok.SzovegDoublera(elem.get("belmagassag").toString());
+                String egyseg = "fm";
+                double mennyiseg = 0.0;
+
+                if (tipus == 1 || tipus == 2) {
+                    int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
+                    int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
+                    int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
+                    int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
+                    double hossza = HosszSzamolo(ujX1, ujX2, ujY1, ujY2) * csoport.marany;
+                    if (tipus == 1) {
+                        mennyiseg = (hossza / 100) * (Belm / 100);
+                        egyseg = "nm";
+                    } else {
+                        egyseg = "cm";
+                        mennyiseg = hossza;
+                    }
+                } else if (tipus == 3) {
+                    egyseg = "nm";
+                    int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
+                    int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
+                    int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
+                    int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
+                    double szelesseg = Math.abs(ujX2 - ujX1) * csoport.marany / 100;
+                    double magassag = Math.abs(ujY2 - ujY1) * csoport.marany / 100;
+                    mennyiseg = szelesseg * magassag;
+                } else if (tipus == 4) {
+                    egyseg = "db";
+                    mennyiseg = 1;
+                }
+
+                String osszefuzesKulcs = osszefuzes.isSelected() ? ertek : enev;
+                Sor jelenlegiSor;
+                if (utolso_sor == null || !utolso_sor.NevLeker().equals(osszefuzesKulcs) || !osszefuzes.isSelected()) {
+                    String nevToUse = osszefuzes.isSelected() ? ertek : enev;
+                    jelenlegiSor = new Sor(nevToUse, egyseg, String.valueOf(mennyiseg), "", "");
+                    tetel = new DefaultMutableTreeNode(jelenlegiSor);
+                    rajz.add(tetel);
+                } else {
+                    jelenlegiSor = utolso_sor;
+                    utolso_sor.Ertek2 = String.valueOf(Funkciok.SzovegDoublera(utolso_sor.Ertek2) + mennyiseg);
+                }
+
+                String eszkozNevKeres = (tipus == 4) ? enev : ertek;
+                koltsegvetesAnyagHozzaad(tetel, anyagCache, eszkozNevKeres, mennyiseg,
+                        utolso_sor, jelenlegiSor, osszefuzesKulcs, ertek);
+                utolso_sor = jelenlegiSor;
             }
 
-            // Csak akkor dolgozzuk fel a rajzot, ha létezik hozzá rajzelem rekord
-            if (FoAblak.mysql.LekerSzam("rajzelem", "WHERE rajzid='" + Rid + "'") > 0) {
-                DefaultMutableTreeNode rajz = new DefaultMutableTreeNode(
-                    new Sor("\"" + fajl_nev + "\" nevű rajz", "", "", "", "")
-                );
-                root.add(rajz);
-
-                Sor utolso_sor = null;
-                Sor jelenlegiSor = null;
-                DefaultMutableTreeNode tetel = null;
-
-                // Lekérdezzük az adott rajzhoz tartozó rajzelem rekordokat, ertek alapján csökkenő sorrendben
-                List<Map<String, Object>> rajzelemRecords = FoAblak.mysql.lekerAdatok(
-                    "rajzelem",
-                    Arrays.asList("ertek", "nev", "tipus", "belmagassag", "x1", "y1", "x2", "y2"),
-                    "WHERE rajzid='" + Rid + "' ORDER BY ertek DESC"
-                );
-
-                for (Map<String, Object> elem : rajzelemRecords) {
-                    String ertek = elem.get("ertek").toString();
-                    String enev = elem.get("nev").toString();
-                    int tipus = Funkciok.SzovegSzamma(elem.get("tipus").toString());
-                    double Belm = Funkciok.SzovegDoublera(elem.get("belmagassag").toString());
-                    String egyseg = "fm";
-                    double mennyiseg = 0.0;
-
-                    if (tipus == 1 || tipus == 2) {
-                        int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
-                        int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
-                        int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
-                        int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
-                        double hossza = HosszSzamolo(ujX1, ujX2, ujY1, ujY2) * marany;
-                        if (tipus == 1) { // Egyenes eszköz magassággal
-                            mennyiseg = (hossza / 100) * (Belm / 100);
-                            egyseg = "nm";
-                        } else if (tipus == 2) { // Egyenes eszköz magasság nélkül
-                            egyseg = "cm";
-                            mennyiseg = hossza;
-                        }
-                    } else if (tipus == 3) { // Téglalap eszköz
-                        egyseg = "nm";
-                        int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
-                        int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
-                        int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
-                        int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
-                        double szelesseg = Math.abs(ujX2 - ujX1) * marany / 100;
-                        double magassag = Math.abs(ujY2 - ujY1) * marany / 100;
-                        mennyiseg = szelesseg * magassag;
-                    } else if (tipus == 4) { // Ikon eszköz
-                        egyseg = "db";
-                        mennyiseg = 1;
-                    }
-
-                    // Ha nincs előző rekord vagy az eltérő, illetve ha az összefűzés nincs bekapcsolva,
-                    // akkor új rekordot hozunk létre, különben frissítjük a meglévőt
-                    if (utolso_sor == null || !utolso_sor.NevLeker().equals(ertek) || !osszefuzes.isSelected()) {
-                        String nevToUse = osszefuzes.isSelected() ? ertek : enev;
-                        jelenlegiSor = new Sor(nevToUse, egyseg, String.valueOf(mennyiseg), "", "");
-                        tetel = new DefaultMutableTreeNode(jelenlegiSor);
-                        rajz.add(tetel);
-                    } else {
-                        utolso_sor.Ertek2 = String.valueOf(Funkciok.SzovegDoublera(utolso_sor.Ertek2) + mennyiseg);
-                    }
-
-                    // Az eszköz azonosító lekérése az eszkozok táblából a név alapján
-                    String eszkoz_id = FoAblak.mysql.Leker("eszkozok", "id", "WHERE nev='" + ertek + "'");
-                    // Lekérdezzük az eszkoz_termekek rekordokat az adott eszkoz_id alapján
-                    List<Map<String, Object>> eszkozTermekekRecords = FoAblak.mysql.lekerAdatok(
-                        "eszkoz_termekek",
-                        Arrays.asList("termek_id", "mennyiseg"),
-                        "WHERE eszkoz_id='" + eszkoz_id + "'"
-                    );
-                    for (Map<String, Object> termekRec : eszkozTermekekRecords) {
-                        String termek_id = termekRec.get("termek_id").toString();
-                        double tmennyiseg = Funkciok.SzovegDoublera(termekRec.get("mennyiseg").toString());
-                        String termek_nev = FoAblak.mysql.Leker("termekek", "nev", "WHERE id='" + termek_id + "'");
-                        String tegyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termek_id + "'");
-                        double tegysegar = 0.0;
-                        if (FoAblak.mysql.LekerSzam("termek_arak", "WHERE termekid='" + termek_id + "' AND netto_ar > '0'") > 0) {
-                            tegysegar = Funkciok.SzovegDoublera(FoAblak.mysql.Leker("termek_arak", "netto_ar", "WHERE termekid='" + termek_id + "' AND netto_ar > '0'"));
-                        }
-                        double osszesen = tmennyiseg * tegysegar;
-
-                        // Ha az utolsó rekord egyezik és az összefűzés engedélyezett, akkor az adott gyermekelemet frissítjük
-                        if (utolso_sor != null && utolso_sor.NevLeker().equals(ertek) && osszefuzes.isSelected()) {
-                            boolean found = false;
-                            for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
-                                DefaultMutableTreeNode childNode = (DefaultMutableTreeNode) children.nextElement();
-                                Sor childSor = (Sor) childNode.getUserObject();
-                                if (childSor.NevLeker().equals(termek_nev)) {
-                                    double ujMennyiseg = Funkciok.SzovegDoublera(childSor.Ertek2) + tmennyiseg;
-                                    double ujOsszesen = Funkciok.SzovegDoublera(childSor.Ertek4.replace(" Ft", "")) + osszesen;
-                                    childSor.Ertek2 = String.valueOf(ujMennyiseg);
-                                    childSor.Ertek4 = String.valueOf(ujOsszesen) + " Ft";
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found) {
-                                DefaultMutableTreeNode termekNode = new DefaultMutableTreeNode(
-                                    new Sor(termek_nev, tegyseg, String.valueOf(tmennyiseg * mennyiseg), tegysegar + " Ft", osszesen + " Ft")
-                                );
-                                tetel.add(termekNode);
-                            }
-                        } else {
-                            DefaultMutableTreeNode termekNode = new DefaultMutableTreeNode(
-                                new Sor(termek_nev, tegyseg, String.valueOf(tmennyiseg * mennyiseg), tegysegar + " Ft", osszesen + " Ft")
-                            );
-                            tetel.add(termekNode);
-                        }
-                    }
-                    c++;
-                    utolso_sor = jelenlegiSor;
+            Map<Integer, Integer> keretek = RajzKoltsegvetesService.szamolKeretDarabok(csoport.elemek);
+            for (Entry<Integer, Integer> keret : keretek.entrySet()) {
+                if (keret.getValue() != null && keret.getValue() > 0) {
+                    koltsegvetesKeretHozzaad(rajz, anyagCache, keret.getKey(), keret.getValue());
                 }
             }
         }
 
-        // Felépítjük és megjelenítjük a tree table-t
         CustomTreeTableModel treeTableModel = new CustomTreeTableModel(root);
         JXTreeTable treeTable = new JXTreeTable(treeTableModel);
 
-        treeTable.getColumnModel().getColumn(0).setPreferredWidth(300);  // Termék/szolgáltatás neve
-        treeTable.getColumnModel().getColumn(1).setPreferredWidth(100);  // Mértékegység
-        treeTable.getColumnModel().getColumn(2).setPreferredWidth(100);  // Mennyiség
-        treeTable.getColumnModel().getColumn(3).setPreferredWidth(100);  // Egységár (nettó)
-        treeTable.getColumnModel().getColumn(4).setPreferredWidth(100);  // Összesen (nettó)
+        treeTable.getColumnModel().getColumn(0).setPreferredWidth(300);
+        treeTable.getColumnModel().getColumn(1).setPreferredWidth(100);
+        treeTable.getColumnModel().getColumn(2).setPreferredWidth(100);
+        treeTable.getColumnModel().getColumn(3).setPreferredWidth(100);
+        treeTable.getColumnModel().getColumn(4).setPreferredWidth(100);
 
         KoltsegvetesScroll.setViewportView(treeTable);
-    
-           
     }
-    
-    public void DokBetolt(String almappa) {
-        DefaultTableModel dm = (DefaultTableModel) DokTabla.getModel();
-        String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
-            if(!Munka_mappa.equals("") && !Munka_mappa.isEmpty()) {
-                String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
-                String Palyazat_mappa = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+almappa;
-                //String Elnyert_mappa = FoAblak.one_drive + "Elnyert_munkák/" + General_nev + "/" + Munka_mappa + "/"+ almappa;
-                File f = null;
-                String[] paths;
-                if(!FoAblak.mysql.Leker("general_kivitelezok", "nev", "WHERE id='" + 
-                        FoAblak.mysql.Leker("munkak", "general", "WHERE id='" + MunkaId + "'") + "'")
-                        .toLowerCase().equals("generál kivitelezés")) {
-                    try {
-                        f = new File(Palyazat_mappa);
-                        // Ellenőrizd, hogy a fájl objektum nem null, létezik és könyvtár-e
-                        if (f != null && f.exists() && f.isDirectory()) {
-                            File[] files = f.listFiles();
-                            // Ellenőrizd, hogy a listFiles nem ad vissza null-t
-                            if (files != null) {
-                                for (File file : files) {
-                                    // Ellenőrizd, hogy az aktuális file objektum nem null
-                                    if (file != null) {
-                                        if (file.isDirectory()) {
-                                            // Ha mappa, rekurzívan hívd meg a metódust
-                                            DokBetolt(almappa + file.getName() + "/");
-                                        } else {
-                                            dm.addRow(new Object[]{fajlok_szama, almappa + file.getName(),
-                                                Palyazat_mappa + file.getName(), ""});
-                                        }
-                                        fajlok_szama++;
-                                    }
-                                }
-                            } else {
-                                logger.log(Level.WARNING, "A könyvtár fájl listája null: " + Palyazat_mappa);
-                            }
-                        } else {
-                            logger.log(Level.WARNING, "A fájl objektum nem létezik vagy nem könyvtár: " + Palyazat_mappa);
-                        }
-                    } catch (Exception e) {
-                        logger.log(Level.SEVERE, "Hiba történt", e);
+
+    private void koltsegvetesAnyagHozzaad(DefaultMutableTreeNode tetel, AnyagCache cache,
+            String eszkozNev, double elemMennyiseg, Sor utolsoSor, Sor jelenlegiSor,
+            String osszefuzesKulcs, String ertek) {
+        String eszkozId = cache.eszkozId(eszkozNev);
+        if (eszkozId == null || eszkozId.isEmpty()) {
+            return;
+        }
+        for (EszkozTermekSor termekRec : cache.eszkozTermekek(eszkozId)) {
+            TermekInfo termek = cache.termek(termekRec.termekId);
+            if (termek == null) {
+                continue;
+            }
+            double tmennyiseg = termekRec.mennyiseg;
+            double osszesen = tmennyiseg * termek.nettoAr * elemMennyiseg;
+
+            if (utolsoSor != null && utolsoSor.NevLeker().equals(osszefuzesKulcs) && osszefuzes.isSelected()) {
+                boolean found = false;
+                for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
+                    DefaultMutableTreeNode childNode = (DefaultMutableTreeNode) children.nextElement();
+                    Sor childSor = (Sor) childNode.getUserObject();
+                    if (childSor.NevLeker().equals(termek.nev)) {
+                        double ujMennyiseg = Funkciok.SzovegDoublera(childSor.Ertek2) + tmennyiseg * elemMennyiseg;
+                        double ujOsszesen = Funkciok.SzovegDoublera(childSor.Ertek4.replace(" Ft", "")) + osszesen;
+                        childSor.Ertek2 = String.valueOf(ujMennyiseg);
+                        childSor.Ertek4 = String.valueOf(ujOsszesen) + " Ft";
+                        found = true;
+                        break;
                     }
                 }
-
-                /*try{      
-                   try{      
-                       f = new File(Elnyert_mappa);
-                       //paths = f.list();
-                       File[] files = f.listFiles();
-                            for(File file : files)
-                            {
-                                if (file.isDirectory()) {
-                                // Ha a fájl egy mappa, rekurzívan hívd meg ezt a metódust
-                                DokBetolt(almappa + file.getName() + "/");
-                            }
-                            else {
-                                    logger.info("Fájl hozzáadás " + almappa+file.getName() + "\r\n");
-                                    dm.addRow(new Object[]{fajlok_szama,almappa+file.getName(),Palyazat_mappa+file.getName(),""});
-                            }
-                             fajlok_szama++;
-                       }
-                    }catch(Exception e){
-                       logger.log(Level.SEVERE, "Hiba történt", e);
-                    }
-                }catch(Exception e){
-                   logger.log(Level.SEVERE, "Hiba történt", e);
-                }*/
+                if (!found) {
+                    tetel.add(new DefaultMutableTreeNode(new Sor(
+                            termek.nev, termek.egyseg,
+                            String.valueOf(tmennyiseg * elemMennyiseg),
+                            termek.nettoAr + " Ft", osszesen + " Ft")));
+                }
+            } else {
+                tetel.add(new DefaultMutableTreeNode(new Sor(
+                        termek.nev, termek.egyseg,
+                        String.valueOf(tmennyiseg * elemMennyiseg),
+                        termek.nettoAr + " Ft", osszesen + " Ft")));
             }
+        }
+    }
+
+    private void koltsegvetesKeretHozzaad(DefaultMutableTreeNode rajz, AnyagCache cache, int meret, int darab) {
+        String keretNev = SoroltCsoportService.keretEszkozNev(meret);
+        Sor sor = new Sor(keretNev, "db", String.valueOf(darab), "", "");
+        DefaultMutableTreeNode tetel = new DefaultMutableTreeNode(sor);
+        rajz.add(tetel);
+
+        String eszkozId = cache.eszkozId(keretNev);
+        if (eszkozId == null || eszkozId.isEmpty()) {
+            return;
+        }
+        for (EszkozTermekSor termekRec : cache.eszkozTermekek(eszkozId)) {
+            TermekInfo termek = cache.termek(termekRec.termekId);
+            if (termek == null) {
+                continue;
+            }
+            double menny = termekRec.mennyiseg * darab;
+            double osszesen = menny * termek.nettoAr;
+            tetel.add(new DefaultMutableTreeNode(new Sor(
+                    termek.nev, termek.egyseg,
+                    String.valueOf(menny),
+                    termek.nettoAr + " Ft", osszesen + " Ft")));
+        }
+    }
+    
+    private String oneDriveAlapUtvonal() {
+        if (FoAblak == null || FoAblak.one_drive == null) {
+            return "";
+        }
+        String base = FoAblak.one_drive.trim();
+        if (base.isEmpty() || "Nincs".equalsIgnoreCase(base)) {
+            return "";
+        }
+        if (!base.endsWith("\\") && !base.endsWith("/")) {
+            base = base + "/";
+        }
+        return base;
+    }
+
+    private java.util.List<File> munkaDokJeloltMappak(String almappa) {
+        java.util.List<File> jeloltek = new java.util.ArrayList<>();
+        String base = oneDriveAlapUtvonal();
+        if (base.isEmpty() || MunkaId == null || MunkaId.isEmpty()) {
+            return jeloltek;
+        }
+        String escMunkaId = MunkaId.replace("'", "''");
+        String munkaMappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='" + escMunkaId + "'");
+        String generalId = FoAblak.mysql.Leker("munkak", "general", "WHERE id='" + escMunkaId + "'");
+        String generalNev = FoAblak.mysql.Leker("general_kivitelezok", "nev", "WHERE id='" + generalId + "'");
+        String generalMappa = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='" + generalId + "'");
+        if (munkaMappa == null || munkaMappa.isEmpty()) {
+            return jeloltek;
+        }
+
+        String rel = almappa == null ? "" : almappa;
+        if (generalNev != null && generalNev.equalsIgnoreCase("Generál kivitelezés")) {
+            if (generalMappa != null && !generalMappa.isEmpty()) {
+                jeloltek.add(new File(base + generalMappa + "/Generál_kivitelezés/" + munkaMappa + "/" + rel));
+                jeloltek.add(new File(base + generalMappa + "/Generál kivitelezés/" + munkaMappa + "/" + rel));
+                jeloltek.add(new File(base + generalMappa + "/Generál_kivitelezés/" + rel));
+                jeloltek.add(new File(base + generalMappa + "/Generál kivitelezés/" + rel));
+            }
+            jeloltek.add(new File(base + "Generál_kivitelezés/" + munkaMappa + "/" + rel));
+            jeloltek.add(new File(base + "Generál kivitelezés/" + munkaMappa + "/" + rel));
+        }
+        if (generalMappa != null && !generalMappa.isEmpty()) {
+            jeloltek.add(new File(base + "Munkák/" + generalMappa + "/" + munkaMappa + "/" + rel));
+        }
+        return jeloltek;
+    }
+
+    private File keresDokMappa(String almappa) {
+        java.util.List<File> jeloltek = munkaDokJeloltMappak(almappa);
+        for (File jelolt : jeloltek) {
+            if (jelolt != null && jelolt.exists() && jelolt.isDirectory()) {
+                return jelolt;
+            }
+        }
+        return null;
+    }
+
+    private String keresDokFajlUtvonal(String relativFajlNev) {
+        java.util.List<File> jeloltek = munkaDokJeloltMappak("");
+        for (File jelolt : jeloltek) {
+            if (jelolt == null) {
+                continue;
+            }
+            File fajl = new File(jelolt, relativFajlNev);
+            if (fajl.exists() && fajl.isFile()) {
+                return fajl.getAbsolutePath();
+            }
+        }
+        return null;
+    }
+
+    public void DokBetolt(String almappa) {
+        DefaultTableModel dm = (DefaultTableModel) DokTabla.getModel();
+        File mappa = keresDokMappa(almappa);
+        if (mappa == null) {
+            logger.log(Level.WARNING, "Nem található dokumentum mappa a munkához: " + MunkaId + " / " + almappa);
+            return;
+        }
+        try {
+            File[] files = mappa.listFiles();
+            if (files == null) {
+                logger.log(Level.WARNING, "A könyvtár fájl listája null: " + mappa.getAbsolutePath());
+                return;
+            }
+            for (File file : files) {
+                if (file == null) {
+                    continue;
+                }
+                if ("desktop.ini".equalsIgnoreCase(file.getName())) {
+                    continue;
+                }
+                if (file.isDirectory()) {
+                    DokBetolt(almappa + file.getName() + "/");
+                } else {
+                    dm.addRow(new Object[]{fajlok_szama, almappa + file.getName(), file.getAbsolutePath(), ""});
+                }
+                fajlok_szama++;
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Hiba történt", e);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -1028,7 +1073,6 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         jLabel4 = new javax.swing.JLabel();
         Bevetel = new javax.swing.JLabel();
         Profit = new javax.swing.JLabel();
-        TablaText = new javax.swing.JLabel();
         TablazatTart = new javax.swing.JComboBox();
         gomb2 = new javax.swing.JButton();
         DokScroll = new javax.swing.JScrollPane();
@@ -1271,16 +1315,14 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                         .addContainerGap(23, Short.MAX_VALUE))))
         );
 
-        TablaText.setFont(new java.awt.Font("Tahoma", 0, 13)); // NOI18N
-        TablaText.setForeground(new java.awt.Color(0, 102, 153));
-        TablaText.setText("Táblázat tartalma:");
-
         TablazatTart.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Itt dolgozott napok", "Dokumentumok", "Anyag szállítás", "Munka történet", "Anyag/költségvetés kalk." }));
         TablazatTart.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 TablazatTartActionPerformed(evt);
             }
         });
+        tablazatNezetValaszto = new MunkaAdatlapNezetValaszto(TablazatTart);
+        TablazatTart.setVisible(false);
 
         gomb2.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/03.png"))); // NOI18N
         gomb2.setText("Új nap");
@@ -1437,15 +1479,13 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(KivalasBtn))
                             .addGroup(layout.createSequentialGroup()
-                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                                     .addGroup(layout.createSequentialGroup()
                                         .addComponent(gomb2)
                                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                         .addComponent(Alaprajz))
                                     .addGroup(layout.createSequentialGroup()
-                                        .addComponent(TablaText)
-                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                        .addComponent(TablazatTart, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                        .addComponent(tablazatNezetValaszto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                                         .addGap(18, 18, 18)
                                         .addComponent(osszefuzes)))
                                 .addGap(0, 0, Short.MAX_VALUE)))
@@ -1473,8 +1513,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 .addComponent(jSeparator1, javax.swing.GroupLayout.PREFERRED_SIZE, 10, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(TablaText)
-                    .addComponent(TablazatTart, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(tablazatNezetValaszto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(osszefuzes))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(NapokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 235, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -1549,7 +1588,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     private void DokTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_DokTablaMouseClicked
         if(evt.getClickCount() == 2) {
             try {
-                File fajl = new File(DokTabla.getValueAt(DokTabla.getSelectedRow(), 2).toString());
+                String eleres = DokTabla.getValueAt(DokTabla.getSelectedRow(), 2).toString();
+                File fajl = new File(eleres);
                 String fajlNev = fajl.getName(); // Fájl neve elérési út nélkül
 
                 // Ellenőrizzük, hogy van-e kiterjesztés
@@ -1562,24 +1602,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                     if(FoAblak.mysql.LekerSzam("rajzok", "WHERE munkaid='"+MunkaId+"' AND fajl_nev='"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1) +"'") == 0) {
                         FoAblak.mysql.UjAlaprajz(MunkaId, "alaprajz", DokTabla.getValueAt(DokTabla.getSelectedRow(), 1).toString());
                     }
-                    
-
-                        String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
-                        String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
-                        String eleres = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1);
-                        //String eleres = FajlUrl.getText();
-                        logger.info(eleres);
-                        if(getExtension(eleres).toLowerCase().equals("pdf")) {
-                           eleres = PDFKeppe(eleres);
-                        }
-                        Image image = (Toolkit.getDefaultToolkit().getImage(eleres));
-                        ImageIcon icon = new ImageIcon(image); 
-                        String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"' AND fajl_nev='"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1) +"'"); //Itt kell szűkíteni a típusra később
-                        Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, Rajzid);
-                        ((TervRajz) RajzOlvaso.TervRajzLabel).hosszusag = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+Rajzid+"'"));
-                        ((TervRajz) RajzOlvaso.TervRajzLabel).szelesseg = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+Rajzid+"'"));
-                        RajzOlvaso.show();
-                        RajzOlvaso.OlvasTipus = 0;
+                    String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"' AND fajl_nev='"+DokTabla.getValueAt(DokTabla.getSelectedRow(), 1) +"'"); //Itt kell szűkíteni a típusra később
+                    MegnyitRajzotBetoltesJelzessel(eleres, Rajzid);
                     
                 }
                 else {
@@ -1590,6 +1614,51 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
             }
         }
     }//GEN-LAST:event_DokTablaMouseClicked
+
+    private void MegnyitRajzotBetoltesJelzessel(String eleres, String rajzid) {
+        FoAblak.MutatBetoltesUzenet("Tervrajz betöltése folyamatban...");
+        final String[] megnyitottKepUtvonal = new String[1];
+        new SwingWorker<ImageIcon, Void>() {
+            @Override
+            protected ImageIcon doInBackground() {
+                String veglegesEleres = eleres;
+                logger.info(veglegesEleres);
+                if (getExtension(veglegesEleres).toLowerCase().equals("pdf")) {
+                    veglegesEleres = PDFKeppe(veglegesEleres);
+                }
+                megnyitottKepUtvonal[0] = veglegesEleres != null ? veglegesEleres : "";
+                try {
+                    BufferedImage image = ImageIO.read(new File(veglegesEleres));
+                    if (image == null) {
+                        throw new IOException("A kép beolvasása null eredményt adott: " + veglegesEleres);
+                    }
+                    return new ImageIcon(image);
+                } catch (IOException ex) {
+                    logger.log(Level.SEVERE, "A rajzkép betöltése sikertelen: " + veglegesEleres, ex);
+                    return null;
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ImageIcon icon = get();
+                    if (icon == null) {
+                        return;
+                    }
+                    Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, rajzid, megnyitottKepUtvonal[0]);
+                    ((TervRajz) RajzOlvaso.TervRajzLabel).hosszusag = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+rajzid+"'"));
+                    ((TervRajz) RajzOlvaso.TervRajzLabel).szelesseg = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE id='"+rajzid+"'"));
+                    RajzOlvaso.show();
+                    RajzOlvaso.OlvasTipus = 0;
+                } catch (InterruptedException | ExecutionException ex) {
+                    Logger.getLogger(MunkaAdatlap.class.getName()).log(Level.SEVERE, null, ex);
+                } finally {
+                    FoAblak.ElrejtBetoltesUzenet();
+                }
+            }
+        }.execute();
+    }
 
     private void AnyagTablaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_AnyagTablaMouseClicked
         if(evt.getClickCount() == 2) {
@@ -1658,6 +1727,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     if (sourceFile.exists()) {
         try {
             logger.info("Images copied to Folder: " + destinationFile.getName());
+            String baseName = sourceFile.getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+            long unique = System.nanoTime();
 
             // PDF betöltése
             PDDocument document = Loader.loadPDF(sourceFile);
@@ -1668,7 +1739,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 BufferedImage bim = pdfRenderer.renderImageWithDPI(page, 250, ImageType.ARGB); // 300 DPI minőség
 
                 // Kép mentése
-                fileName = destinationDir + "page_" + (page + 1) + ".png";
+                fileName = destinationDir + baseName + "_" + unique + "_page_" + (page + 1) + ".png";
                 ImageIO.write(bim, "png", new File(fileName));
                 logger.info("Image Created -> " + fileName);
             }
@@ -1692,22 +1763,13 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 RajzKivalasztas.show();
             }
             else {
-                String Munka_mappa = FoAblak.mysql.Leker("munkak", "mappa_nev", "WHERE id='"+MunkaId+"'");
-                String General_nev = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE id='"+FoAblak.mysql.Leker("munkak", "general", "WHERE id='"+MunkaId+"'")+"'");
-                String eleres = FoAblak.one_drive + "Munkák/" + General_nev + "/" + Munka_mappa + "/"+FoAblak.mysql.Leker("rajzok", "alaprajz", "WHERE munkaid='"+MunkaId+"'");
-                //String eleres = FajlUrl.getText();
-                logger.info(eleres);
-                if(getExtension(eleres).toLowerCase().equals("pdf")) {
-                   eleres = PDFKeppe(eleres);
+                String alaprajzRelativ = FoAblak.mysql.Leker("rajzok", "alaprajz", "WHERE munkaid='"+MunkaId+"'");
+                String eleres = keresDokFajlUtvonal(alaprajzRelativ);
+                if (eleres == null || eleres.isEmpty()) {
+                    eleres = oneDriveAlapUtvonal() + alaprajzRelativ;
                 }
-                Image image = (Toolkit.getDefaultToolkit().getImage(eleres));
-                ImageIcon icon = new ImageIcon(image); 
                 String Rajzid = FoAblak.mysql.Leker("rajzok", "id", "WHERE munkaid='"+MunkaId+"'"); //Itt kell szűkíteni a típusra később
-                Tervezo RajzOlvaso = new Tervezo(FoAblak, icon, MunkaId, Rajzid);
-                ((TervRajz) RajzOlvaso.TervRajzLabel).hosszusag = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE munkaid='"+MunkaId+"'"));
-                ((TervRajz) RajzOlvaso.TervRajzLabel).szelesseg = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("rajzok", "ikon_meret", "WHERE munkaid='"+MunkaId+"'"));
-                RajzOlvaso.show();
-                RajzOlvaso.OlvasTipus = 0;
+                MegnyitRajzotBetoltesJelzessel(eleres, Rajzid);
             }
             
             
@@ -1729,14 +1791,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -1745,14 +1800,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
@@ -1788,8 +1837,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     public javax.swing.JTable Parameterek;
     private javax.swing.JScrollPane ParameterekScroll;
     public javax.swing.JLabel Profit;
-    private javax.swing.JLabel TablaText;
     private javax.swing.JComboBox TablazatTart;
+    private MunkaAdatlapNezetValaszto tablazatNezetValaszto;
     public javax.swing.JLabel Uzemanyag;
     public javax.swing.JComboBox allapot;
     private javax.swing.JButton gomb2;

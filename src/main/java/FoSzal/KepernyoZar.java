@@ -42,6 +42,7 @@ public class KepernyoZar extends JPanel {
     KezeloFelulet FoAblak = null;
     JFrame frame = new JFrame("Bejelentkező");
     String AlkId;
+    private JCheckBox trustedDeviceCheck;
 
     public KepernyoZar(KezeloFelulet Foablak, int Inditas, String AlkID) {
         Image img = new ImageIcon(getClass().getResource("/Kepek/Database.png")).getImage();
@@ -56,6 +57,15 @@ public class KepernyoZar extends JPanel {
         
         frame.add(this);
         frame.setVisible(true);
+        
+        setLayout(null);
+        trustedDeviceCheck = new JCheckBox("Eszkoz megjegyzese biztonsagos eszkozkent");
+        trustedDeviceCheck.setOpaque(false);
+        trustedDeviceCheck.setForeground(Color.DARK_GRAY);
+        trustedDeviceCheck.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        trustedDeviceCheck.setBounds(40, Math.max(40, frame.getHeight() - 90), 420, 30);
+        trustedDeviceCheck.setVisible(Indito == 1);
+        add(trustedDeviceCheck);
         
         addMouseListener(new MouseAdapter() {
             @Override
@@ -123,23 +133,16 @@ public class KepernyoZar extends JPanel {
                     FoAblak.setExtendedState(JFrame.MAXIMIZED_BOTH);
                     FoAblak.setVisible(true);
                     String nev = FoAblak.mysql.Leker("alkalmazottak", "Nev", "WHERE jelkod='"+JelkodString+"'");
-                    FoAblak.ValtoAblak.setName(nev);
-                    logger.info("Belépett: " +nev);
-                    if(FoAblak.mysql.Leker("alkalmazottak", "Nev", "WHERE jelkod='"+JelkodString+"'").equals("Borota György")) {
-                        FoAblak.Teljes();
-                        FoAblak.BorotaGyorgy();
-                    }
-                    else if(FoAblak.mysql.Leker("alkalmazottak", "Nev", "WHERE jelkod='"+JelkodString+"'").equals("Szalai Norbert")) {
-                        FoAblak.Teljes();
-                            FoAblak.BorotaGyorgy();
-                            FoAblak.SzalaiNorbert();
+                    FoAblak.AlkalmazFelhasznaloBeallitasok(nev);
+                    if (trustedDeviceCheck != null && trustedDeviceCheck.isSelected()) {
+                        TrustedDeviceService.saveTrustedDevice(nev);
+                        if (FoAblak.inaktivKileptetes != null) {
+                            FoAblak.inaktivKileptetes.stop();
+                            FoAblak.inaktivKileptetes = null;
                         }
-                    else {
-                        FoAblak.Teljes();
                     }
                     FoAblak.TeljesKepernyo.setSelected(true);
                     frame.dispose();
-                    FoAblak.MappaEll();
                 }
                 else if(Indito == 2) {
                     int egyezo = 0;
@@ -172,7 +175,9 @@ public class KepernyoZar extends JPanel {
                                     szulo.add(kf);
                                 }
                                 FoAblak.ValtoAblak = kf;
-                                FoAblak.mainView.setContentPane(kf);
+                                if (FoAblak.mainView != null) {
+                                    FoAblak.mainView.setContentPane(kf);
+                                }
                                 szulo.revalidate();
                                 szulo.repaint();
                             }
@@ -225,7 +230,9 @@ public class KepernyoZar extends JPanel {
                             szulo.add(ujValtoAblak);
                             ujValtoAblak.addChangeListener(new javax.swing.event.ChangeListener() {
                                 public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                                    FoAblak.mainView.setContentPane(FoAblak.ValtoAblak);
+                                    if (FoAblak.mainView != null) {
+                                        FoAblak.mainView.setContentPane(FoAblak.ValtoAblak);
+                                    }
                                     FoAblak.ValtozottValtoAblak();
                                 }
                             });
@@ -233,8 +240,11 @@ public class KepernyoZar extends JPanel {
                             
                             FoAblak.ValtoAblak = ujValtoAblak;
 
-                            PerspectiveManager.getInstance().loadPerspective("p4");
-                            FoAblak.viewport.setBounds(0, 0, FoAblak.viewport.getBounds().width+40,FoAblak.viewport.getBounds().height);
+                            // NE loadPerspective("p4"): mentett p4 üres lehet — eltünteti a fő nézetet. Logikai állapot + méret elég.
+                            PerspectiveManager.getInstance().setCurrentPerspective("p4", false);
+                            if (FoAblak.isFlexDockUiActive()) {
+                                FoAblak.viewport.setBounds(0, 0, FoAblak.viewport.getBounds().width + 40, FoAblak.viewport.getBounds().height);
+                            }
                             FoAblak.JelenlegiPerspektiva = "p4";
                             //logger.info("MAIN_VIEW tartalma: " + FoAblak.mainView.getContentPane()+"\r\n");
                             FoAblak.ablakok.add(ujValtoAblak);
@@ -305,6 +315,9 @@ public class KepernyoZar extends JPanel {
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
+        if (trustedDeviceCheck != null) {
+            trustedDeviceCheck.setBounds(40, getHeight() - 70, 460, 30);
+        }
         int cellWidth = getWidth() / SIZE;
         int cellHeight = getHeight() / SIZE;
         Graphics2D g2 = (Graphics2D) g;

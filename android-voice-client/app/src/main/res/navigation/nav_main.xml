@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/nav_main"
+    app:startDestination="@id/nav_dashboard">
+
+    <fragment
+        android:id="@+id/nav_dashboard"
+        android:name="hu.borota.voiceclient.ui.DashboardFragment"
+        android:label="@string/title_dashboard"
+        tools:layout="@layout/fragment_dashboard" />
+
+    <navigation
+        android:id="@+id/jobs_nav_graph"
+        app:startDestination="@id/jobsListFragment">
+
+        <fragment
+            android:id="@+id/jobsListFragment"
+            android:name="hu.borota.voiceclient.ui.JobsListFragment"
+            android:label="@string/title_jobs"
+            tools:layout="@layout/fragment_jobs_list">
+            <action
+                android:id="@+id/action_jobsList_to_jobDetail"
+                app:destination="@id/jobDetailFragment" />
+        </fragment>
+
+        <fragment
+            android:id="@+id/jobDetailFragment"
+            android:name="hu.borota.voiceclient.ui.JobDetailFragment"
+            android:label="@string/title_job_detail">
+            <argument
+                android:name="jobId"
+                app:argType="integer" />
+        </fragment>
+    </navigation>
+
+    <fragment
+        android:id="@+id/nav_inventory"
+        android:name="hu.borota.voiceclient.ui.InventoryFragment"
+        android:label="@string/title_inventory"
+        tools:layout="@layout/fragment_inventory" />
+
+    <fragment
+        android:id="@+id/nav_voice"
+        android:name="hu.borota.voiceclient.ui.VoiceFragment"
+        android:label="@string/title_voice"
+        tools:layout="@layout/fragment_voice" />
+
+    <fragment
+        android:id="@+id/nav_review"
+        android:name="hu.borota.voiceclient.ui.ReviewFragment"
+        android:label="@string/title_review"
+        tools:layout="@layout/fragment_review" />
+
+    <fragment
+        android:id="@+id/nav_settings"
+        android:name="hu.borota.voiceclient.ui.SettingsFragment"
+        android:label="@string/title_settings"
+        tools:layout="@layout/fragment_settings" />
+</navigation>

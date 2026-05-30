@@ -44,11 +44,11 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
 
     KezeloFelulet FoAblak;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     Tervezo AlAblak2;
     Vector columnNames = new Vector();
     Vector tabla_adatok = new Vector();
     FaLista fa = null;
+    private boolean lathatoFrissitesFolyamatban = false;
     
     public RajzOlvasoTabla(KezeloFelulet foAblak, Tervezo kisAblak) {
         FoAblak = foAblak;
@@ -67,13 +67,7 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
@@ -105,8 +99,11 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
     
     public void Indito() {
         setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/ajtok.png")));
-        Beill();
-        Kivalas();
+        // Beill();
+        // Kivalas();
+        jScrollPane2.setBorder(javax.swing.BorderFactory.createTitledBorder("Rajzelemek"));
+        adatlap.setBorder(javax.swing.BorderFactory.createTitledBorder("Kiválasztott elem adatai"));
+        lathato.setText("Látható a rajzon");
     }
 
     @SuppressWarnings("unchecked")
@@ -453,19 +450,71 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
     }//GEN-LAST:event_Plusz1ActionPerformed
 
     private void MinuszActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_MinuszActionPerformed
-        /*Txt.setText("Kattints a törölni kívánt szakaszra.");
-        allapot = 11;*/
-        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) fa.tree.getLastSelectedPathComponent();
-        if (selectedNode != null) {
-            RajzElem elem = (RajzElem) selectedNode.getUserObject();;
-            TorlesBelso torles = new TorlesBelso(FoAblak,elem.getName(),15);
+        TreePath[] selectedPaths = fa.tree.getSelectionPaths();
+        if (selectedPaths == null || selectedPaths.length == 0) {
+            return;
+        }
+        java.util.List<RajzElem> torlendo = new java.util.ArrayList<>();
+        for (TreePath path : selectedPaths) {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
+            if (node == null || !(node.getUserObject() instanceof RajzElem)) {
+                continue;
+            }
+            RajzElem elem = (RajzElem) node.getUserObject();
+            if (elem.getId() <= 0) {
+                continue;
+            }
+            if (elem.getId() == AlAblak2.hatterMappaId) {
+                FoAblak.Informacio("A „Háttérkép” mappa nem törölhető — ez a megnyitott rajz háttérképe.");
+                continue;
+            }
+            boolean szuloIsKijelolt = false;
+            for (TreePath p2 : selectedPaths) {
+                DefaultMutableTreeNode n2 = (DefaultMutableTreeNode) p2.getLastPathComponent();
+                if (n2 != null && n2.getUserObject() instanceof RajzElem) {
+                    RajzElem szulo = (RajzElem) n2.getUserObject();
+                    if (szulo.getId() > 0 && elem.mappa == szulo.getId()) {
+                        szuloIsKijelolt = true;
+                        break;
+                    }
+                }
+            }
+            if (!szuloIsKijelolt) {
+                torlendo.add(elem);
+            }
+        }
+        if (torlendo.isEmpty()) {
+            return;
+        }
+        if (torlendo.size() == 1) {
+            RajzElem elem = torlendo.get(0);
+            TorlesBelso torles = new TorlesBelso(FoAblak, elem.getName(), 15);
             DockingManager.registerDockable(torles);
-            //DockingManager.display((Dockable) torles);
             torles.Ablak = elem;
             torles.LetiltasID = elem.getId();
             torles.show();
-            logger.info("Törlés " + elem.getId() + "\r\n");
+            return;
         }
+        String uzenet = "Biztos törölni akarod a kijelölt " + torlendo.size() + " elemet (és az almappáikat)?";
+        if (javax.swing.JOptionPane.showConfirmDialog(AlAblak2, uzenet, "Törlés",
+                javax.swing.JOptionPane.YES_NO_OPTION) != javax.swing.JOptionPane.YES_OPTION) {
+            return;
+        }
+        java.util.Set<Integer> gyokerek = new java.util.HashSet<>();
+        for (RajzElem elem : torlendo) {
+            if (elem != null && elem.getId() > 0) {
+                gyokerek.add(elem.getId());
+            }
+        }
+        java.util.Set<Integer> ids = gyujtRajzElemFaIds(gyokerek);
+        for (RajzElem elem : torlendo) {
+            if (elem != null && elem.getId() > 0) {
+                elem.Torles((TervRajz) AlAblak2.TervRajzLabel, elem.getId(), FoAblak);
+            }
+        }
+        fa.tree.clearSelection();
+        torolRajzElemeketAdatbazisbanAszinkron(ids);
+        AlAblak2.TervRajzLabel.repaint();
     }//GEN-LAST:event_MinuszActionPerformed
 
     private void jLabel1MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_jLabel1MouseClicked
@@ -498,28 +547,108 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
     }//GEN-LAST:event_jLabel1MouseClicked
 
     private void lathatoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_lathatoActionPerformed
-        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) fa.tree.getLastSelectedPathComponent();
-                if(selectedNode != null) {
-                    RajzElem kivalasztott = (RajzElem) selectedNode.getUserObject();
-                    if(lathato.isSelected()) {
-                        Lathatosag((TervRajz) this.AlAblak2.TervRajzLabel, kivalasztott.getId(), true, 1);
-                        //FoAblak.mysql.AdatAtir("rajzelem", "szin", "1", "WHERE id='"+kiv_id+"' OR mappa='"+kiv_id+"'");
-                        fa.ListaFrissit();
-                        AlAblak2.TervRajzLabel.repaint();
-                        kivalasztott.Megjelenit = true;
-                    }
-                    else {
-                        Lathatosag((TervRajz) this.AlAblak2.TervRajzLabel, kivalasztott.getId(), false, 0);
-                        //FoAblak.mysql.AdatAtir("rajzelem", "szin", "1", "WHERE id='"+kiv_id+"' OR mappa='"+kiv_id+"'");
-                        fa.ListaFrissit();
-                        AlAblak2.TervRajzLabel.repaint();   
-                        kivalasztott.Megjelenit = false;
-                    }
-                    
-                    
-                }
+        if (lathatoFrissitesFolyamatban) {
+            return;
+        }
+        TreePath[] selectedPaths = fa.tree.getSelectionPaths();
+        if (selectedPaths == null || selectedPaths.length == 0) {
+            return;
+        }
+        boolean ujLathatosag = lathato.isSelected();
+        int ujDbErtek = ujLathatosag ? 1 : 0;
+        TervRajz rajz = (TervRajz) this.AlAblak2.TervRajzLabel;
+        for (TreePath path : selectedPaths) {
+            DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) path.getLastPathComponent();
+            if (selectedNode == null || !(selectedNode.getUserObject() instanceof RajzElem)) {
+                continue;
+            }
+            RajzElem kivalasztott = (RajzElem) selectedNode.getUserObject();
+            Lathatosag(rajz, kivalasztott.getId(), ujLathatosag, ujDbErtek);
+            kivalasztott.Megjelenit = ujLathatosag;
+        }
+        fa.ListaFrissit();
+        AlAblak2.TervRajzLabel.repaint();
         
     }//GEN-LAST:event_lathatoActionPerformed
+
+    public void setLathatoJelolo(Boolean allapot, boolean engedelyezett, String cimke) {
+        lathatoFrissitesFolyamatban = true;
+        if (allapot != null) {
+            lathato.setSelected(allapot);
+        }
+        lathato.setEnabled(engedelyezett);
+        lathato.setText(cimke);
+        lathatoFrissitesFolyamatban = false;
+    }
+
+    public void torolKivalasztottElemAdatlap() {
+        adatlap.setVisible(false);
+        hosszaPanel.setVisible(false);
+        magassagPanel.setVisible(false);
+        TeruletPanel.setVisible(false);
+        MegjegyzesPanel.setVisible(false);
+        nev.setText("Név");
+        tipus.setText("Típus");
+        hossza.setText("");
+        magassag.setText("");
+        terulet.setText("");
+        megjegyzes.setText("");
+        szin_kod.setText("0,0,0");
+        setLathatoJelolo(false, false, "Látható a rajzon");
+    }
+
+    private java.util.Set<Integer> gyujtRajzElemFaIds(java.util.Set<Integer> gyokerIds) {
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        if (gyokerIds == null || gyokerIds.isEmpty()) {
+            return ids;
+        }
+        TervRajz rajz = (TervRajz) AlAblak2.TervRajzLabel;
+        java.util.ArrayDeque<Integer> sor = new java.util.ArrayDeque<>();
+        for (Integer id : gyokerIds) {
+            if (id != null && id > 0 && ids.add(id)) {
+                sor.add(id);
+            }
+        }
+        while (!sor.isEmpty()) {
+            int aktualis = sor.removeFirst();
+            for (RajzElem e : rajz.Elemek) {
+                if (e == null || e.getId() <= 0 || e.mappa != aktualis) {
+                    continue;
+                }
+                if (ids.add(e.getId())) {
+                    sor.addLast(e.getId());
+                }
+            }
+        }
+        return ids;
+    }
+
+    private void torolRajzElemeketAdatbazisbanAszinkron(java.util.Set<Integer> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        java.util.List<Integer> torlendo = new java.util.ArrayList<>(ids);
+        new javax.swing.SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                for (Integer tid : torlendo) {
+                    if (tid == null || tid <= 0) {
+                        continue;
+                    }
+                    FoAblak.mysql.AdatTorol("rajzelem", "WHERE id='" + tid + "'");
+                    if (AlAblak2 != null && AlAblak2.isFalNezetMod()) {
+                        RajzElemKapcsolatService.deleteByFalNezetElem(FoAblak.mysql, tid);
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                // A rajz és a fa már lokálisan frissült; a teljes ablakfrissítés itt feleslegesen megakasztaná a munkát.
+            }
+        }.execute();
+    }
 
     private void Plusz2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_Plusz2ActionPerformed
         String nev = "Mappa";
@@ -554,14 +683,7 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
     
     public void Kivalas() {
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER, 0);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder, Integer.valueOf(0));
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }

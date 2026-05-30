@@ -2,6 +2,7 @@ package RajzKezeles;
 
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
+import FoSzal.MobileIconSync;
 import java.util.logging.Logger;
 import java.util.logging.Level;
 import java.util.logging.FileHandler;
@@ -15,10 +16,14 @@ import java.awt.FlowLayout;
 import java.awt.Image;
 import java.beans.PropertyVetoException;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import javax.swing.JFileChooser;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.Icon;
@@ -26,6 +31,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JComboBox;
 import javax.swing.JTable;
 import javax.swing.UIManager;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.border.Border;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -56,11 +62,32 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
     String Feltetel = "";
     JTable tabla;
     Border EredetiBorder = null;
-    BasicInternalFrameUI EredetiUI = null;
     List TermekLista = new ArrayList();;
     DefaultMutableTreeNode termekek;
     int frissit = 0;
     JComboBox<Ikon> comboBox;
+    private String feltoltottIkonPath = null;
+    private boolean szerkesztesMod = false;
+    private String szerkesztettEszkozId = null;
+    private String eredetiEszkozNev = null;
+    private final Map<String, String> termekIdByNev = new HashMap<>();
+
+    private static class AnyagFaElem {
+        final String id;
+        final String nev;
+        final boolean termek;
+
+        AnyagFaElem(String id, String nev, boolean termek) {
+            this.id = id;
+            this.nev = nev;
+            this.termek = termek;
+        }
+
+        @Override
+        public String toString() {
+            return nev;
+        }
+    }
     
     public UjEszkoz(KezeloFelulet ablak)  {
         initComponents();
@@ -69,7 +96,7 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
         FoAblak = ablak;
         KategoriaLista();
         
-        Funkciok.TermekKategoriaListaLeker(FoAblak,KatFa1,false);
+        AnyagFaBetolt();
         IkonPanel.setLayout(new FlowLayout());
         IkonPanel.setPreferredSize(new Dimension(220, 50));
         IkonPanel.setMaximumSize(new Dimension(220, 50));
@@ -77,7 +104,7 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
         IkonPanel.setVisible(false);
 
 // Ikonok betöltése
-List<Ikon> ikonLista = loadIconsFromFolder("g:\\valalatadatbazis2~subversion\\RaktarRendszer\\src\\Kepek\\Villamos_icon");
+List<Ikon> ikonLista = loadIconsFromFolder(getIkonMappaPath());
 
 // Ha nincs ikon, adjunk hozzá egy üzenetet
 if (ikonLista.isEmpty()) {
@@ -90,6 +117,9 @@ comboBox.setRenderer(new IconComboBoxRenderer());
 comboBox.setPreferredSize(new Dimension(180, 30));
 
 IkonPanel.add(comboBox);
+javax.swing.JButton ikonFeltoltesBtn = new javax.swing.JButton("Ikon feltöltése");
+ikonFeltoltesBtn.addActionListener(e -> ikonFeltoltes());
+IkonPanel.add(ikonFeltoltesBtn);
 IkonPanel.revalidate();
 IkonPanel.repaint();
 
@@ -114,30 +144,148 @@ eszkoz.addActionListener(evt -> {
                         frissit = 0;
                     }
                     else if(KatFa1.getSelectionPaths() != null) {
-                        TreePath[] kivalasztott = KatFa1.getSelectionPaths();
-                        String[] SzetBont = kivalasztott[0].toString().substring(1, kivalasztott[0].toString().length()-1).split(", ");
+                        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) KatFa1.getLastSelectedPathComponent();
+                        if (selectedNode == null) {
+                            return;
+                        }
+                        Object obj = selectedNode.getUserObject();
+                        if (!(obj instanceof AnyagFaElem)) {
+                            return;
+                        }
+                        AnyagFaElem elem = (AnyagFaElem) obj;
+                        if (!elem.termek) {
+                            return;
+                        }
+                        String termekNev = elem.nev;
                         int szerepel = 0;
-                        
-                        if(SzetBont.length == 3) {
-                            String termekNev = SzetBont[2];
-                            for(int a = 0; a < KellTermekek.getRowCount(); a++) {
-                                if(KellTermekek.getValueAt(a, 0).equals(termekNev)) {
-                                    a = KellTermekek.getRowCount();
-                                    FoAblak.Informacio("Ez a termék már szerepel a táblázatban!");
-                                    szerepel = 1;
-                                }
+                        for(int a = 0; a < KellTermekek.getRowCount(); a++) {
+                            if(KellTermekek.getValueAt(a, 0).equals(termekNev)) {
+                                a = KellTermekek.getRowCount();
+                                FoAblak.Informacio("Ez a termék már szerepel a táblázatban!");
+                                szerepel = 1;
                             }
-                            if (szerepel == 0) {
-                                    DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
-                                    ImageIcon icon = new javax.swing.ImageIcon(getClass().getResource("/Kepek/torol.png"));
-                                    model.addRow(new Object[]{termekNev, FoAblak.mysql.Leker("termekek", "egyseg", "WHERE nev='"+termekNev+"'"), "0", icon});
-                            }
+                        }
+                        if (szerepel == 0) {
+                            DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
+                            ImageIcon icon = new javax.swing.ImageIcon(getClass().getResource("/Kepek/torol.png"));
+                            termekIdByNev.put(termekNev, elem.id);
+                            model.addRow(new Object[]{termekNev, FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='"+elem.id+"'"), "0", icon});
                         }
                     }
                 }
             }
         });
         Beill();
+    }
+
+    public UjEszkoz(KezeloFelulet ablak, String eszkozId) {
+        this(ablak);
+        szerkesztesMod = true;
+        szerkesztettEszkozId = eszkozId;
+        setTitle("Eszköz szerkesztése");
+        frissitTabCim();
+        MentesBtn.setText("Módosítás mentése");
+        betoltSzerkeszteshez();
+    }
+
+    private void betoltSzerkeszteshez() {
+        if (szerkesztettEszkozId == null || szerkesztettEszkozId.trim().isEmpty()) {
+            FoAblak.InfoPanel("Sikertelen - Nem található a szerkesztendő eszköz.");
+            return;
+        }
+        List<Map<String, Object>> eszkozAdatok = FoAblak.mysql.lekerAdatok(
+                "eszkozok",
+                Arrays.asList("id", "nev", "kategoria", "tipus", "ikon"),
+                "WHERE id='" + szerkesztettEszkozId + "' LIMIT 1"
+        );
+        if (eszkozAdatok.isEmpty()) {
+            FoAblak.InfoPanel("Sikertelen - Nem található a szerkesztendő eszköz.");
+            return;
+        }
+
+        Map<String, Object> row = eszkozAdatok.get(0);
+        String eszkozNev = ertek(row, "nev");
+        String kategoria = ertek(row, "kategoria");
+        String tipus = ertek(row, "tipus");
+        String ikon = ertek(row, "ikon");
+
+        eredetiEszkozNev = eszkozNev;
+        nev.setText(eszkozNev);
+        setTitle("Eszköz szerkesztése - " + eszkozNev);
+        frissitTabCim();
+        if (!kategoriaComboTartalmaz(kategoria)) {
+            kategoriaLista.addItem(kategoria);
+        }
+        kategoriaLista.setSelectedItem(kategoria);
+        eszkoz.setSelectedItem(tipus);
+        if ("Ikon".equals(tipus)) {
+            IkonPanel.setVisible(true);
+            ikonKivalaszt(ikon);
+        } else {
+            IkonPanel.setVisible(false);
+        }
+
+        DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
+        model.setRowCount(0);
+        termekIdByNev.clear();
+        List<Map<String, Object>> anyagok = FoAblak.mysql.lekerAdatok(
+                "eszkoz_termekek",
+                Arrays.asList("termek_id", "mennyiseg"),
+                "WHERE eszkoz_id='" + szerkesztettEszkozId + "'"
+        );
+        ImageIcon torlesIkon = new javax.swing.ImageIcon(getClass().getResource("/Kepek/torol.png"));
+        for (Map<String, Object> anyag : anyagok) {
+            String termekId = ertek(anyag, "termek_id");
+            String termekNev = FoAblak.mysql.Leker("termekek", "nev", "WHERE id='" + termekId + "'");
+            String egyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termekId + "'");
+            String mennyiseg = ertek(anyag, "mennyiseg");
+            termekIdByNev.put(termekNev, termekId);
+            model.addRow(new Object[]{termekNev, egyseg, mennyiseg, torlesIkon});
+        }
+    }
+
+    private String ertek(Map<String, Object> row, String kulcs) {
+        Object value = row.get(kulcs);
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private boolean kategoriaComboTartalmaz(String kategoria) {
+        for (int i = 0; i < kategoriaLista.getItemCount(); i++) {
+            Object item = kategoriaLista.getItemAt(i);
+            if (item != null && item.toString().equals(kategoria)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void ikonKivalaszt(String ikonNev) {
+        if (ikonNev == null || ikonNev.trim().isEmpty() || comboBox == null) {
+            return;
+        }
+        for (int i = 0; i < comboBox.getItemCount(); i++) {
+            if (ikonNev.equals(comboBox.getItemAt(i).toString())) {
+                comboBox.setSelectedIndex(i);
+                return;
+            }
+        }
+        Ikon ikonElem = new Ikon(ikonNev, UIManager.getIcon("OptionPane.informationIcon"));
+        comboBox.addItem(ikonElem);
+        comboBox.setSelectedItem(ikonElem);
+    }
+
+    private String sqlEscape(String ertek) {
+        return ertek == null ? "" : ertek.replace("'", "''");
+    }
+
+    private void frissitTabCim() {
+        if (FoAblak == null || FoAblak.ValtoAblak == null) {
+            return;
+        }
+        int tabIndex = FoAblak.ValtoAblak.indexOfComponent(this);
+        if (tabIndex >= 0) {
+            FoAblak.ValtoAblak.setTitleAt(tabIndex, getTitle());
+        }
     }
     private static List<Ikon> loadIconsFromFolder(String folderPath) {
         List<Ikon> ikonLista = new ArrayList<>();
@@ -164,11 +312,102 @@ eszkoz.addActionListener(evt -> {
 
         return ikonLista;
     }
+
+    private String getIkonMappaPath() {
+        String base = FoAblak.one_drive == null ? "" : FoAblak.one_drive.trim();
+        if (base.isEmpty() || "Nincs".equalsIgnoreCase(base)) {
+            return "";
+        }
+        if (!base.isEmpty() && !base.endsWith("\\") && !base.endsWith("/")) {
+            base = base + "\\";
+        }
+        return base + "Kepek\\Villamos_icon";
+    }
+
+    /** Ikon másolása a Villamos_icon mappába + feltöltés a mobil API-ra; visszaadja a DB-ben tárolt kulcsot. */
+    private String normalizeAndPublishIcon(String ikonNev) {
+        if (ikonNev == null || ikonNev.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            File source;
+            String key;
+            if (ikonNev.regionMatches(true, 0, "file:", 0, 5)) {
+                source = new File(ikonNev.substring(5));
+                key = MobileIconSync.sanitizeKey(source.getName());
+                if (key.isEmpty()) {
+                    key = MobileIconSync.sanitizeKey(nev.getText());
+                }
+            } else {
+                key = MobileIconSync.sanitizeKey(ikonNev);
+                String folder = getIkonMappaPath();
+                if (folder.isEmpty()) {
+                    source = null;
+                } else {
+                    source = new File(folder, key + ".png");
+                }
+            }
+            if (key.isEmpty()) {
+                return ikonNev;
+            }
+            String folder = getIkonMappaPath();
+            if (ikonNev.regionMatches(true, 0, "file:", 0, 5) && source != null && source.isFile() && !folder.isEmpty()) {
+                File destDir = new File(folder);
+                destDir.mkdirs();
+                File dest = new File(destDir, key + ".png");
+                Files.copy(source.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                source = dest;
+            }
+            if (source != null && source.isFile()) {
+                MobileIconSync.uploadPng(source, key);
+            }
+            return key;
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "Ikon publikálás mobilra", ex);
+            return ikonNev.startsWith("file:") ? MobileIconSync.sanitizeKey(ikonNev) : ikonNev;
+        }
+    }
+
+    private void ikonFeltoltes() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Ikon kép kiválasztása");
+        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setFileFilter(new FileNameExtensionFilter("Kép fájlok", "png", "jpg", "jpeg", "gif", "webp"));
+        int result = chooser.showOpenDialog(this);
+        if (result != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        if (file == null || !file.exists()) {
+            return;
+        }
+        ImageIcon rawIcon = new ImageIcon(file.getAbsolutePath());
+        Image img = rawIcon.getImage().getScaledInstance(24, 24, Image.SCALE_SMOOTH);
+        Ikon uj = new Ikon("[Feltöltött] " + file.getName(), new ImageIcon(img));
+        comboBox.addItem(uj);
+        comboBox.setSelectedItem(uj);
+        feltoltottIkonPath = file.getAbsolutePath();
+    }
    
     public void AblakFrissit(int Tipus) {
         if(Tipus == 1) {
+            Object kivalasztott = kategoriaLista.getSelectedItem();
+            if (szerkesztesMod && szerkesztettEszkozId != null) {
+                String aktualis = FoAblak.mysql.Leker("eszkozok", "kategoria", "WHERE id='" + szerkesztettEszkozId + "'");
+                if (aktualis != null && !aktualis.isEmpty()) {
+                    kivalasztott = aktualis;
+                }
+            }
             kategoriaLista.removeAllItems();
             KategoriaLista();
+            if (kivalasztott != null) {
+                String kategoria = kivalasztott.toString();
+                if (!kategoriaComboTartalmaz(kategoria)) {
+                    kategoriaLista.addItem(kategoria);
+                }
+                kategoriaLista.setSelectedItem(kategoria);
+            }
+            AnyagFaBetolt();
         }
         else if(Tipus == 2) {
             Feltetel = "";
@@ -213,6 +452,62 @@ eszkoz.addActionListener(evt -> {
             kategoriaLista.addItem(kategoria);
         }
 
+    }
+
+    private void AnyagFaBetolt() {
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode(new AnyagFaElem("0", "Anyagok", false));
+        List<Map<String, Object>> kategoriak = FoAblak.mysql.lekerAdatok(
+                "kategoriak",
+                Arrays.asList("id", "nev", "fomappa"),
+                "ORDER BY pozicio ASC, nev ASC"
+        );
+        Map<String, DefaultMutableTreeNode> katNodeMap = new HashMap<>();
+        katNodeMap.put("0", root);
+
+        // Több körös építés, hogy a szülő-gyerek kategóriák biztosan felépüljenek.
+        int biztonsagiKor = 0;
+        boolean valtozott = true;
+        while (valtozott && biztonsagiKor < 10) {
+            biztonsagiKor++;
+            valtozott = false;
+            for (Map<String, Object> kat : kategoriak) {
+                String id = String.valueOf(kat.get("id"));
+                String nev = String.valueOf(kat.get("nev"));
+                String fomappa = String.valueOf(kat.get("fomappa"));
+                if (katNodeMap.containsKey(id)) {
+                    continue;
+                }
+                DefaultMutableTreeNode parent = katNodeMap.get(fomappa);
+                if (parent != null) {
+                    DefaultMutableTreeNode node = new DefaultMutableTreeNode(new AnyagFaElem(id, nev, false));
+                    parent.add(node);
+                    katNodeMap.put(id, node);
+                    valtozott = true;
+                }
+            }
+        }
+
+        List<Map<String, Object>> termekek = FoAblak.mysql.lekerAdatok(
+                "termekek",
+                Arrays.asList("id", "nev", "kategoria"),
+                "ORDER BY nev ASC"
+        );
+        for (Map<String, Object> termek : termekek) {
+            String termekId = String.valueOf(termek.get("id"));
+            String termekNev = String.valueOf(termek.get("nev"));
+            String katId = String.valueOf(termek.get("kategoria"));
+            DefaultMutableTreeNode katNode = katNodeMap.get(katId);
+            if (katNode != null) {
+                katNode.add(new DefaultMutableTreeNode(new AnyagFaElem(termekId, termekNev, true)));
+            } else {
+                root.add(new DefaultMutableTreeNode(new AnyagFaElem(termekId, termekNev, true)));
+            }
+        }
+        KatFa1.setModel(new DefaultTreeModel(root));
+        for (int i = KatFa1.getRowCount() - 1; i >= 1; i--) {
+            KatFa1.collapseRow(i);
+        }
+        KatFa1.expandRow(0);
     }
     
     @SuppressWarnings("unchecked")
@@ -453,37 +748,108 @@ eszkoz.addActionListener(evt -> {
     }//GEN-LAST:event_UjkategBtnActionPerformed
 
     private void MentesBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_MentesBtnActionPerformed
-        if(nev.getText().equals("")) {
+        if (KellTermekek.isEditing()) {
+            KellTermekek.getCellEditor().stopCellEditing();
+        }
+        String eszkozNev = nev.getText().trim().replaceAll("ő", "ö");
+        if(eszkozNev.equals("")) {
             FoAblak.InfoPanel("Sikertelen - Nem adtad meg a termék nevét!");
         }
-        else if(nev.getText().length() > 255) {
+        else if(eszkozNev.length() > 255) {
             FoAblak.InfoPanel("Sikertelen - Túl hosszú az elnevezés, max 255 karakter!");
         }
-        else if(FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='"+nev.getText()+"'") > 0) {
+        else if(letezoEszkozNev(eszkozNev)) {
             FoAblak.InfoPanel("Sikertelen - Már létezik ilyen elnevezésű termék!");
         }
         else if(kategoriaLista.getSelectedItem() == null) {
             FoAblak.InfoPanel("Sikertelen - Nincs hozzárendelve kategória!");
         }
         else {
-            String ikon_nev = "";
-            if(eszkoz.getSelectedItem().equals("Ikon")) {
-                ikon_nev = comboBox.getSelectedItem().toString();
+            String ikon_nev = aktualisIkonNev();
+            if (szerkesztesMod) {
+                eszkozModosit(eszkozNev, ikon_nev);
+            } else {
+                long Eszkozid = FoAblak.mysql.UjEszkoz(eszkozNev,kategoriaLista.getSelectedItem().toString(),eszkoz.getSelectedItem().toString(),ikon_nev);
+                eszkozAnyagokMentese(Eszkozid+"");
+                FoAblak.InfoPanel("Siker - Termék sikeresen hozzáadva!");
+                nev.setText("");
             }
-            long Eszkozid = FoAblak.mysql.UjEszkoz(nev.getText().replaceAll("ő", "ö"),kategoriaLista.getSelectedItem().toString(),eszkoz.getSelectedItem().toString(),ikon_nev);
-            for(int a = 0; a < KellTermekek.getRowCount(); a++) {
-                FoAblak.mysql.UjEszkozTermek(Eszkozid+"",FoAblak.mysql.Leker("termekek", "id", "WHERE nev='"+KellTermekek.getValueAt(a, 0)+"'"),KellTermekek.getValueAt(a, 2).toString());
-            }
-            
-            
-            FoAblak.InfoPanel("Siker - Termék sikeresen hozzáadva!");
+
             FoAblak.AblakFrissit("Rajz olvasó",2);
             FoAblak.AblakFrissit("Tervezo",2);
             FoAblak.AblakFrissit("EszkozLista",1);
-            nev.setText("");
+            FoAblak.AblakFrissit("EszkozTar");
             
         }
     }//GEN-LAST:event_MentesBtnActionPerformed
+
+    private boolean letezoEszkozNev(String eszkozNev) {
+        String feltetel = "WHERE nev='" + sqlEscape(eszkozNev) + "'";
+        if (szerkesztesMod && szerkesztettEszkozId != null) {
+            feltetel += " AND id!='" + szerkesztettEszkozId + "'";
+        }
+        return FoAblak.mysql.LekerSzam("eszkozok", feltetel) > 0;
+    }
+
+    private String aktualisIkonNev() {
+        String ikon_nev = "";
+        if(eszkoz.getSelectedItem().equals("Ikon")) {
+            if (comboBox.getSelectedItem() != null && comboBox.getSelectedItem().toString().startsWith("[Feltöltött] ")
+                    && feltoltottIkonPath != null) {
+                ikon_nev = "file:" + feltoltottIkonPath;
+            } else if (comboBox.getSelectedItem() != null) {
+                ikon_nev = comboBox.getSelectedItem().toString();
+            }
+            ikon_nev = normalizeAndPublishIcon(ikon_nev);
+        }
+        return ikon_nev;
+    }
+
+    private void eszkozModosit(String eszkozNev, String ikonNev) {
+        boolean sikeres = FoAblak.mysql.EszkozModosit(
+                szerkesztettEszkozId,
+                eszkozNev,
+                kategoriaLista.getSelectedItem().toString(),
+                eszkoz.getSelectedItem().toString(),
+                ikonNev,
+                eszkozAnyagokAdatok(),
+                eredetiEszkozNev
+        );
+        if (!sikeres) {
+            FoAblak.InfoPanel("Sikertelen - Az eszköz módosítása nem sikerült!");
+            return;
+        }
+        eredetiEszkozNev = eszkozNev;
+        nev.setText(eszkozNev);
+        setTitle("Eszköz szerkesztése - " + eszkozNev);
+        frissitTabCim();
+        FoAblak.InfoPanel("Siker - Eszköz módosítva!");
+    }
+
+    private void eszkozAnyagokMentese(String eszkozId) {
+        for (String[] anyag : eszkozAnyagokAdatok()) {
+            FoAblak.mysql.UjEszkozTermek(eszkozId, anyag[0], anyag[1]);
+        }
+    }
+
+    private List<String[]> eszkozAnyagokAdatok() {
+        List<String[]> anyagok = new ArrayList<>();
+        for(int a = 0; a < KellTermekek.getRowCount(); a++) {
+            Object termekNev = KellTermekek.getValueAt(a, 0);
+            Object mennyiseg = KellTermekek.getValueAt(a, 2);
+            if (termekNev == null || mennyiseg == null) {
+                continue;
+            }
+            String termekId = termekIdByNev.get(termekNev.toString());
+            if (termekId == null || termekId.isEmpty()) {
+                termekId = FoAblak.mysql.Leker("termekek", "id", "WHERE nev='"+sqlEscape(termekNev.toString())+"'");
+            }
+            if (!termekId.isEmpty()) {
+                anyagok.add(new String[]{termekId, mennyiseg.toString()});
+            }
+        }
+        return anyagok;
+    }
 
     private void eszkozActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_eszkozActionPerformed
         if(eszkoz.getSelectedItem().equals("Ikon")) {
@@ -515,7 +881,7 @@ eszkoz.addActionListener(evt -> {
     }//GEN-LAST:event_KivalasBtnMouseClicked
 
     private void KellTermekekMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_KellTermekekMouseClicked
-        if(evt.getClickCount() == 2 && KellTermekek.getSelectedColumn() == 4) {
+        if(evt.getClickCount() == 2 && KellTermekek.getSelectedColumn() == 3) {
             DefaultTableModel dm = (DefaultTableModel) KellTermekek.getModel();
             dm.removeRow(KellTermekek.getSelectedRow());
         }
@@ -525,14 +891,7 @@ eszkoz.addActionListener(evt -> {
         KivalasBtn.setName("Beillesztés");
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/beill.png")));
         //Ablak vizsgálat
-        FoAblak.TartalomTerulet.add(this, javax.swing.JLayeredPane.DEFAULT_LAYER);
-        try {
-            setSelected(true);
-        } catch (PropertyVetoException ex) {
-            logger.log(Level.SEVERE, "Hiba történt", ex);
-        }
-        this.setBorder(EredetiBorder);
-        this.setUI(EredetiUI);
+        FoAblak.mdIFrameLebegore(this, EredetiBorder);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {
             FoAblak.ValtoAblak.hide();
         }
@@ -541,14 +900,8 @@ eszkoz.addActionListener(evt -> {
     }
     
     public void Beill() {
-        EredetiUI =  (BasicInternalFrameUI) this.getUI(); 
         KivalasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/kival.png")));
-        ((BasicInternalFrameUI) this.getUI()).setNorthPane(null);
-        //((BasicInternalFrameUI) Termekek.getUI()).setNorthPane(null);  
-        EredetiBorder = this.getBorder();
-        
-        //Termekek.remove(titlePane); 
-        this.setBorder(null);
+        EredetiBorder = KezeloFelulet.mdIFrameKeretEltuntetTabhoz(this);
         //Termekek.setBorder(eredeti);
         //Termekek.add(titlePane);
         if(FoAblak.ValtoAblak.getTabCount() == 0) {

@@ -1,12 +1,15 @@
 package MunkaKezeles;
 
 import FoSzal.Funkciok;
+import FoSzal.MobileIconSync;
 import FoSzal.Mysql;
+import RajzKezeles.PlanWallRules;
 import RajzKezeles.SoroltCsoportService;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,7 +46,9 @@ public final class RajzKoltsegvetesService {
 
     public static final class AnyagCache {
         private final Map<String, String> eszkozNevToId = new HashMap<>();
+        private final Map<String, String> ikonKulcsToEszkozNev = new HashMap<>();
         private final Map<String, List<EszkozTermekSor>> eszkozIdToTermekek = new HashMap<>();
+        private final Map<String, Set<Integer>> eszkozIdToKeretMeretek = new HashMap<>();
         private final Map<String, TermekInfo> termekById = new HashMap<>();
 
         public String eszkozId(String nev) {
@@ -51,6 +56,60 @@ public final class RajzKoltsegvetesService {
                 return "";
             }
             return eszkozNevToId.getOrDefault(nev, "");
+        }
+
+        /**
+         * Eszköztár-beli kanonikus név: ikonnál ikonfájl alapján is keres (átnevezett rajzelemekhez).
+         */
+        public String eszkozNevFelold(Map<String, Object> elem) {
+            if (elem == null) {
+                return "";
+            }
+            String nev = elem.get("nev") != null ? String.valueOf(elem.get("nev")).trim() : "";
+            String ertek = elem.get("ertek") != null ? String.valueOf(elem.get("ertek")).trim() : "";
+            int tipus = elem.get("tipus") != null ? Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus"))) : 0;
+
+            if (tipus == 4) {
+                String byIkon = ikonEszkozNev(ertek);
+                if (!byIkon.isEmpty()) {
+                    return byIkon;
+                }
+                if (!nev.isEmpty() && !eszkozId(nev).isEmpty()) {
+                    return nev;
+                }
+                return nev;
+            }
+
+            if (PlanWallRules.hasFalMeta(ertek)) {
+                return nev;
+            }
+            if (!ertek.isEmpty()) {
+                return ertek;
+            }
+            return nev;
+        }
+
+        void regisztralIkon(String ikon, String eszkozNev) {
+            if (ikon == null || eszkozNev == null || ikon.isBlank() || eszkozNev.isBlank()) {
+                return;
+            }
+            String nev = eszkozNev.trim();
+            regisztralIkonKulcs(RajzKoltsegvetesService.ikonKulcs(ikon), nev);
+            regisztralIkonKulcs(RajzKoltsegvetesService.ikonFajlNev(ikon), nev);
+            String sanitized = MobileIconSync.sanitizeKey(ikon);
+            if (!sanitized.isEmpty()) {
+                regisztralIkonKulcs(sanitized.toLowerCase(), nev);
+            }
+        }
+
+        private void regisztralIkonKulcs(String kulcs, String eszkozNev) {
+            if (kulcs == null || kulcs.isEmpty() || eszkozNev == null || eszkozNev.isEmpty()) {
+                return;
+            }
+            ikonKulcsToEszkozNev.putIfAbsent(kulcs, eszkozNev);
+            if (kulcs.endsWith(".png")) {
+                ikonKulcsToEszkozNev.putIfAbsent(kulcs.substring(0, kulcs.length() - 4), eszkozNev);
+            }
         }
 
         public List<EszkozTermekSor> eszkozTermekek(String eszkozId) {
@@ -66,6 +125,72 @@ public final class RajzKoltsegvetesService {
             }
             return termekById.get(termekId);
         }
+
+        /** Az eszköz anyaglistájában szerepel-e adott méretű szerelvénykeret (pl. „1-es szerelvénykeret”). */
+        public boolean eszkozIgenyelKeretMeretet(String eszkozNev, int meret) {
+            if (eszkozNev == null || eszkozNev.isBlank()) {
+                return false;
+            }
+            String eszkozId = eszkozId(eszkozNev);
+            if (eszkozId.isEmpty()) {
+                return false;
+            }
+            Set<Integer> meretek = eszkozIdToKeretMeretek.get(eszkozId);
+            if (meretek == null || meretek.isEmpty()) {
+                return false;
+            }
+            int m = Math.max(1, Math.min(5, meret));
+            return meretek.contains(m);
+        }
+
+        /** Az eszköz anyaglistájában szerepel-e legalább egy szerelvénykeret (1–5-ös). */
+        public boolean eszkozIgenyelBarmilyenKeretet(String eszkozNev) {
+            if (eszkozNev == null || eszkozNev.isBlank()) {
+                return false;
+            }
+            String eszkozId = eszkozId(eszkozNev);
+            if (eszkozId.isEmpty()) {
+                return false;
+            }
+            Set<Integer> meretek = eszkozIdToKeretMeretek.get(eszkozId);
+            return meretek != null && !meretek.isEmpty();
+        }
+
+        void regisztralKeretMeret(String eszkozId, int meret) {
+            if (eszkozId == null || eszkozId.isBlank()) {
+                return;
+            }
+            eszkozIdToKeretMeretek
+                    .computeIfAbsent(eszkozId, k -> new HashSet<>())
+                    .add(Math.max(1, Math.min(5, meret)));
+        }
+
+        private String ikonEszkozNev(String ikonRef) {
+            if (ikonRef == null || ikonRef.isBlank()) {
+                return "";
+            }
+            String[] probak = {
+                RajzKoltsegvetesService.ikonKulcs(ikonRef),
+                RajzKoltsegvetesService.ikonFajlNev(ikonRef),
+                MobileIconSync.sanitizeKey(ikonRef).toLowerCase()
+            };
+            for (String kulcs : probak) {
+                if (kulcs == null || kulcs.isEmpty()) {
+                    continue;
+                }
+                String nev = ikonKulcsToEszkozNev.get(kulcs);
+                if (nev != null && !nev.isEmpty()) {
+                    return nev;
+                }
+                if (kulcs.endsWith(".png")) {
+                    nev = ikonKulcsToEszkozNev.get(kulcs.substring(0, kulcs.length() - 4));
+                    if (nev != null && !nev.isEmpty()) {
+                        return nev;
+                    }
+                }
+            }
+            return "";
+        }
     }
 
     public static final class AlaprajzCsoport {
@@ -76,13 +201,195 @@ public final class RajzKoltsegvetesService {
         public final List<Map<String, Object>> elemek = new ArrayList<>();
     }
 
+    /** Kalkulált mennyiség egy rajzelemhez (egység + érték). */
+    public static final class ElemMennyiseg {
+        public final double mennyiseg;
+        public final String egyseg;
+
+        ElemMennyiseg(double mennyiseg, String egyseg) {
+            this.mennyiseg = mennyiseg;
+            this.egyseg = egyseg == null ? "db" : egyseg;
+        }
+    }
+
+    /**
+     * Költségvetésbe bevett eszköz: fal/vonal/téglalap/ikon (tipus 1–4).
+     * Kihagyja a segédvonalakat, háttérréteget, szöveget, kapcsolatot és jelölőket.
+     */
+    public static boolean koltsegvetesEszkozElem(Map<String, Object> elem) {
+        if (elem == null || elem.get("tipus") == null) {
+            return false;
+        }
+        String ertek = elem.get("ertek") != null ? String.valueOf(elem.get("ertek")).trim() : "";
+        if (PlanWallRules.hasFalMeta(ertek)) {
+            return false;
+        }
+        int tipus = Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus")));
+        return tipus >= 1 && tipus <= 4;
+    }
+
+    /** Összefűzött mód: eszköztár-beli típusnév (pl. „Lámpa”, nem a rajzon átnevezett). */
+    public static String koltsegvetesOsszefuzesKulcs(Map<String, Object> elem, AnyagCache cache) {
+        if (cache == null) {
+            return "";
+        }
+        return cache.eszkozNevFelold(elem);
+    }
+
+    /** Külön tételek mód: rajzon megjelenő elemnév. */
+    public static String koltsegvetesRajzElemNev(Map<String, Object> elem) {
+        if (elem == null) {
+            return "";
+        }
+        String nev = elem.get("nev") != null ? String.valueOf(elem.get("nev")).trim() : "";
+        if (!nev.isEmpty()) {
+            return nev;
+        }
+        String ertek = elem.get("ertek") != null ? String.valueOf(elem.get("ertek")).trim() : "";
+        return ertek;
+    }
+
+    public static String koltsegvetesEszkozKeresNev(Map<String, Object> elem, AnyagCache cache) {
+        return koltsegvetesOsszefuzesKulcs(elem, cache);
+    }
+
+    private static String ikonKulcs(String ikon) {
+        if (ikon == null) {
+            return "";
+        }
+        String s = ikon.trim();
+        if (s.regionMatches(true, 0, "file:", 0, 5)) {
+            s = s.substring(5).trim();
+        }
+        return s.replace('\\', '/').toLowerCase();
+    }
+
+    private static String ikonFajlNev(String ikon) {
+        String kulcs = ikonKulcs(ikon);
+        if (kulcs.isEmpty()) {
+            return "";
+        }
+        int slash = kulcs.lastIndexOf('/');
+        return slash >= 0 ? kulcs.substring(slash + 1) : kulcs;
+    }
+
+    /**
+     * Összefűzött módban: több eszköz nyomvonalának gyerek eleme (pl. kábel gégecső alatt).
+     */
+    public static boolean osszevontNyomvonalGyerek(Map<String, Object> elem,
+            Map<Integer, Map<String, Object>> elemById) {
+        if (elem == null || elemById == null) {
+            return false;
+        }
+        int mappa = Funkciok.SzovegSzamma(String.valueOf(elem.get("mappa")));
+        if (mappa <= 0) {
+            return false;
+        }
+        Map<String, Object> parent = elemById.get(mappa);
+        if (parent == null || !koltsegvetesEszkozElem(parent)) {
+            return false;
+        }
+        int pTipus = Funkciok.SzovegSzamma(String.valueOf(parent.get("tipus")));
+        return pTipus >= 1 && pTipus <= 3;
+    }
+
+    /**
+     * Mappa-alá rendelt eszköz (pl. gégecső alatti kábel) – csak külön tételek módban fa-gyerek.
+     */
+    public static boolean gyerekEszkozElem(Map<String, Object> elem,
+            Map<Integer, Map<String, Object>> elemById) {
+        return osszevontNyomvonalGyerek(elem, elemById);
+    }
+
+    public static Map<Integer, Map<String, Object>> elemIndex(List<Map<String, Object>> elemek) {
+        Map<Integer, Map<String, Object>> elemById = new HashMap<>();
+        if (elemek == null) {
+            return elemById;
+        }
+        for (Map<String, Object> elem : elemek) {
+            if (elem == null || elem.get("id") == null) {
+                continue;
+            }
+            int id = Funkciok.SzovegSzamma(String.valueOf(elem.get("id")));
+            if (id > 0) {
+                elemById.put(id, elem);
+            }
+        }
+        return elemById;
+    }
+
+    public static Map<Integer, List<Map<String, Object>>> gyerekEszkozMap(
+            List<Map<String, Object>> eszkozok, Map<Integer, Map<String, Object>> elemById) {
+        Map<Integer, List<Map<String, Object>>> gyerekek = new HashMap<>();
+        for (Map<String, Object> elem : eszkozok) {
+            if (!gyerekEszkozElem(elem, elemById)) {
+                continue;
+            }
+            int mappa = Funkciok.SzovegSzamma(String.valueOf(elem.get("mappa")));
+            gyerekek.computeIfAbsent(mappa, k -> new ArrayList<>()).add(elem);
+        }
+        return gyerekek;
+    }
+
+    public static ElemMennyiseg szamolMennyiseg(Map<String, Object> elem, double marany) {
+        if (elem == null) {
+            return new ElemMennyiseg(0.0, "db");
+        }
+        int tipus = Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus")));
+        double belm = elem.get("belmagassag") != null
+                ? Funkciok.SzovegDoublera(String.valueOf(elem.get("belmagassag"))) : 0.0;
+
+        if (tipus == 1 || tipus == 2) {
+            int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("x1"))));
+            int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("y1"))));
+            int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("x2"))));
+            int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("y2"))));
+            double hossza = vonalHossz(ujX1, ujX2, ujY1, ujY2) * marany;
+            if (tipus == 1) {
+                return new ElemMennyiseg((hossza / 100.0) * (belm / 100.0), "nm");
+            }
+            return new ElemMennyiseg(hossza, "cm");
+        }
+        if (tipus == 3) {
+            int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("x1"))));
+            int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("y1"))));
+            int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("x2"))));
+            int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(String.valueOf(elem.get("y2"))));
+            double szelesseg = Math.abs(ujX2 - ujX1) * marany / 100.0;
+            double magassag = Math.abs(ujY2 - ujY1) * marany / 100.0;
+            return new ElemMennyiseg(szelesseg * magassag, "nm");
+        }
+        if (tipus == 4) {
+            return new ElemMennyiseg(1.0, "db");
+        }
+        return new ElemMennyiseg(0.0, "db");
+    }
+
+    private static double vonalHossz(int x1, int x2, int y1, int y2) {
+        int xnegyzet = (x2 - x1) * (x2 - x1);
+        int ynegyzet = (y2 - y1) * (y2 - y1);
+        return Math.sqrt(xnegyzet + ynegyzet);
+    }
+
     public static AnyagCache betoltAnyagCache(Mysql mysql) {
         AnyagCache cache = new AnyagCache();
-        List<Map<String, Object>> eszkozok = mysql.lekerAdatok("eszkozok", List.of("id", "nev"), "");
+        List<Map<String, Object>> eszkozok = mysql.lekerAdatok("eszkozok", List.of("id", "nev", "ikon"), "");
         for (Map<String, Object> row : eszkozok) {
             if (row.get("nev") != null && row.get("id") != null) {
-                cache.eszkozNevToId.put(String.valueOf(row.get("nev")), String.valueOf(row.get("id")));
+                String eszkozNev = String.valueOf(row.get("nev")).trim();
+                cache.eszkozNevToId.put(eszkozNev, String.valueOf(row.get("id")));
+                if (row.get("ikon") != null) {
+                    cache.regisztralIkon(String.valueOf(row.get("ikon")), eszkozNev);
+                }
             }
+        }
+        List<Map<String, Object>> termekek = mysql.lekerAdatok("termekek", List.of("id", "nev", "egyseg"), "");
+        for (Map<String, Object> row : termekek) {
+            String id = String.valueOf(row.get("id"));
+            cache.termekById.put(id, new TermekInfo(
+                    String.valueOf(row.get("nev")),
+                    String.valueOf(row.get("egyseg")),
+                    0.0));
         }
         List<Map<String, Object>> kapcsolatok = mysql.lekerAdatok(
                 "eszkoz_termekek", List.of("eszkoz_id", "termek_id", "mennyiseg"), "");
@@ -93,14 +400,13 @@ public final class RajzKoltsegvetesService {
             cache.eszkozIdToTermekek
                     .computeIfAbsent(eszkozId, k -> new ArrayList<>())
                     .add(new EszkozTermekSor(termekId, menny));
-        }
-        List<Map<String, Object>> termekek = mysql.lekerAdatok("termekek", List.of("id", "nev", "egyseg"), "");
-        for (Map<String, Object> row : termekek) {
-            String id = String.valueOf(row.get("id"));
-            cache.termekById.put(id, new TermekInfo(
-                    String.valueOf(row.get("nev")),
-                    String.valueOf(row.get("egyseg")),
-                    0.0));
+            TermekInfo termek = cache.termekById.get(termekId);
+            if (termek != null) {
+                Integer keretMeret = keretMeretTermekNevbol(termek.nev);
+                if (keretMeret != null) {
+                    cache.regisztralKeretMeret(eszkozId, keretMeret);
+                }
+            }
         }
         List<Map<String, Object>> arak = mysql.lekerAdatok(
                 "termek_arak", List.of("termekid", "netto_ar"), "WHERE netto_ar > '0'");
@@ -229,11 +535,12 @@ public final class RajzKoltsegvetesService {
     }
 
     /**
-     * Sorolt csoportok → N-es keret; önálló ikonok (nem sorolt mappában) → 1-es keret.
+     * Sorolt csoportok → N-es keret (ha van bármilyen keret az eszköz anyaglistájában);
+     * önálló ikonok → 1-es keret, ha az anyaglistában szerepel az 1-es szerelvénykeret.
      */
-    public static Map<Integer, Integer> szamolKeretDarabok(List<Map<String, Object>> elemek) {
+    public static Map<Integer, Integer> szamolKeretDarabok(List<Map<String, Object>> elemek, AnyagCache cache) {
         Map<Integer, Integer> darab = new HashMap<>();
-        if (elemek == null || elemek.isEmpty()) {
+        if (elemek == null || elemek.isEmpty() || cache == null) {
             return darab;
         }
         Set<Integer> soroltCsoportIds = new HashSet<>();
@@ -246,23 +553,58 @@ public final class RajzKoltsegvetesService {
                     soroltCsoportIds.add(id);
                 }
                 SoroltCsoportService.CsoportMeta meta = SoroltCsoportService.parseCsoportMeta(ertek);
-                if (meta != null) {
+                if (meta != null && csoportIgenyelKeretet(elemek, id, cache)) {
                     darab.merge(meta.meret, 1, Integer::sum);
                 }
             }
         }
         for (Map<String, Object> elem : elemek) {
             int tipus = Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus")));
-            if (tipus != 4) {
+            if (tipus != 4 || !koltsegvetesEszkozElem(elem)) {
                 continue;
             }
             int mappa = Funkciok.SzovegSzamma(String.valueOf(elem.get("mappa")));
             if (mappa > 0 && soroltCsoportIds.contains(mappa)) {
                 continue;
             }
-            darab.merge(1, 1, Integer::sum);
+            String eszkozNev = cache.eszkozNevFelold(elem);
+            if (cache.eszkozIgenyelKeretMeretet(eszkozNev, 1)) {
+                darab.merge(1, 1, Integer::sum);
+            }
         }
         return darab;
+    }
+
+    private static boolean csoportIgenyelKeretet(List<Map<String, Object>> elemek, int csoportId,
+            AnyagCache cache) {
+        if (csoportId <= 0) {
+            return false;
+        }
+        for (Map<String, Object> elem : elemek) {
+            if (Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus"))) != 4) {
+                continue;
+            }
+            if (Funkciok.SzovegSzamma(String.valueOf(elem.get("mappa"))) != csoportId) {
+                continue;
+            }
+            String eszkozNev = cache.eszkozNevFelold(elem);
+            if (cache.eszkozIgenyelBarmilyenKeretet(eszkozNev)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Integer keretMeretTermekNevbol(String termekNev) {
+        if (termekNev == null || termekNev.isBlank()) {
+            return null;
+        }
+        for (int i = 1; i <= 5; i++) {
+            if (SoroltCsoportService.keretEszkozNev(i).equalsIgnoreCase(termekNev.trim())) {
+                return i;
+            }
+        }
+        return null;
     }
 
     private static double szamoltMarany(Map<String, Object> rajzRec) {

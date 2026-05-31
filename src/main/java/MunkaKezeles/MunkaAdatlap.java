@@ -8,6 +8,7 @@ import RajzKezeles.TervRajz;
 import MunkaKezeles.RajzKoltsegvetesService.AlaprajzCsoport;
 import MunkaKezeles.RajzKoltsegvetesService.AnyagCache;
 import MunkaKezeles.RajzKoltsegvetesService.EszkozTermekSor;
+import MunkaKezeles.RajzKoltsegvetesService.ElemMennyiseg;
 import MunkaKezeles.RajzKoltsegvetesService.TermekInfo;
 import RajzKezeles.Tervezo;
 import FoSzal.TorlesBelso;
@@ -27,9 +28,11 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -786,66 +789,14 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                     new Sor("\"" + csoport.fajlNev + "\" nevű rajz", "", "", "", ""));
             root.add(rajz);
 
-            Sor utolso_sor = null;
-            DefaultMutableTreeNode tetel = null;
-
-            for (Map<String, Object> elem : csoport.elemek) {
-                String ertek = elem.get("ertek") != null ? elem.get("ertek").toString() : "";
-                String enev = elem.get("nev") != null ? elem.get("nev").toString() : "";
-                int tipus = Funkciok.SzovegSzamma(elem.get("tipus").toString());
-                if (tipus == 0 && SoroltCsoportService.isSoroltCsoportErtek(ertek)) {
-                    continue;
-                }
-                double Belm = Funkciok.SzovegDoublera(elem.get("belmagassag").toString());
-                String egyseg = "fm";
-                double mennyiseg = 0.0;
-
-                if (tipus == 1 || tipus == 2) {
-                    int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
-                    int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
-                    int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
-                    int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
-                    double hossza = HosszSzamolo(ujX1, ujX2, ujY1, ujY2) * csoport.marany;
-                    if (tipus == 1) {
-                        mennyiseg = (hossza / 100) * (Belm / 100);
-                        egyseg = "nm";
-                    } else {
-                        egyseg = "cm";
-                        mennyiseg = hossza;
-                    }
-                } else if (tipus == 3) {
-                    egyseg = "nm";
-                    int ujX1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x1").toString()));
-                    int ujY1 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y1").toString()));
-                    int ujX2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("x2").toString()));
-                    int ujY2 = (int) Math.round(Funkciok.SzovegSzamma(elem.get("y2").toString()));
-                    double szelesseg = Math.abs(ujX2 - ujX1) * csoport.marany / 100;
-                    double magassag = Math.abs(ujY2 - ujY1) * csoport.marany / 100;
-                    mennyiseg = szelesseg * magassag;
-                } else if (tipus == 4) {
-                    egyseg = "db";
-                    mennyiseg = 1;
-                }
-
-                String osszefuzesKulcs = osszefuzes.isSelected() ? ertek : enev;
-                Sor jelenlegiSor;
-                if (utolso_sor == null || !utolso_sor.NevLeker().equals(osszefuzesKulcs) || !osszefuzes.isSelected()) {
-                    String nevToUse = osszefuzes.isSelected() ? ertek : enev;
-                    jelenlegiSor = new Sor(nevToUse, egyseg, String.valueOf(mennyiseg), "", "");
-                    tetel = new DefaultMutableTreeNode(jelenlegiSor);
-                    rajz.add(tetel);
-                } else {
-                    jelenlegiSor = utolso_sor;
-                    utolso_sor.Ertek2 = String.valueOf(Funkciok.SzovegDoublera(utolso_sor.Ertek2) + mennyiseg);
-                }
-
-                String eszkozNevKeres = (tipus == 4) ? enev : ertek;
-                koltsegvetesAnyagHozzaad(tetel, anyagCache, eszkozNevKeres, mennyiseg,
-                        utolso_sor, jelenlegiSor, osszefuzesKulcs, ertek);
-                utolso_sor = jelenlegiSor;
+            Map<Integer, Map<String, Object>> elemById = RajzKoltsegvetesService.elemIndex(csoport.elemek);
+            if (osszefuzes.isSelected()) {
+                koltsegvetesOsszefuzve(rajz, csoport, anyagCache, elemById);
+            } else {
+                koltsegvetesKulonTetelek(rajz, csoport, anyagCache, elemById);
             }
 
-            Map<Integer, Integer> keretek = RajzKoltsegvetesService.szamolKeretDarabok(csoport.elemek);
+            Map<Integer, Integer> keretek = RajzKoltsegvetesService.szamolKeretDarabok(csoport.elemek, anyagCache);
             for (Entry<Integer, Integer> keret : keretek.entrySet()) {
                 if (keret.getValue() != null && keret.getValue() > 0) {
                     koltsegvetesKeretHozzaad(rajz, anyagCache, keret.getKey(), keret.getValue());
@@ -865,9 +816,85 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         KoltsegvetesScroll.setViewportView(treeTable);
     }
 
-    private void koltsegvetesAnyagHozzaad(DefaultMutableTreeNode tetel, AnyagCache cache,
-            String eszkozNev, double elemMennyiseg, Sor utolsoSor, Sor jelenlegiSor,
-            String osszefuzesKulcs, String ertek) {
+    /** Azonos típusú tételek összefűzése: eszköztár-beli név szerint, mennyiség map-ben összesítve. */
+    private void koltsegvetesOsszefuzve(DefaultMutableTreeNode rajz, AlaprajzCsoport csoport,
+            AnyagCache anyagCache, Map<Integer, Map<String, Object>> elemById) {
+        Map<String, Sor> sorByKulcs = new LinkedHashMap<>();
+        Map<String, DefaultMutableTreeNode> nodeByKulcs = new LinkedHashMap<>();
+
+        for (Map<String, Object> elem : csoport.elemek) {
+            if (!RajzKoltsegvetesService.koltsegvetesEszkozElem(elem)) {
+                continue;
+            }
+            if (RajzKoltsegvetesService.osszevontNyomvonalGyerek(elem, elemById)) {
+                continue;
+            }
+
+            String kulcs = RajzKoltsegvetesService.koltsegvetesOsszefuzesKulcs(elem, anyagCache);
+            if (kulcs.isEmpty()) {
+                continue;
+            }
+            ElemMennyiseg mm = RajzKoltsegvetesService.szamolMennyiseg(elem, csoport.marany);
+
+            Sor sor = sorByKulcs.get(kulcs);
+            if (sor == null) {
+                sor = new Sor(kulcs, mm.egyseg, String.valueOf(mm.mennyiseg), "", "");
+                DefaultMutableTreeNode tetel = new DefaultMutableTreeNode(sor);
+                rajz.add(tetel);
+                sorByKulcs.put(kulcs, sor);
+                nodeByKulcs.put(kulcs, tetel);
+            } else {
+                sor.Ertek2 = String.valueOf(Funkciok.SzovegDoublera(sor.Ertek2) + mm.mennyiseg);
+            }
+
+            koltsegvetesAnyagHozzaadOsszesitve(nodeByKulcs.get(kulcs), anyagCache, kulcs, mm.mennyiseg);
+        }
+    }
+
+    /** Külön tételek: rajz szerinti elnevezés, összevont nyomvonal gyerekek mappa alatt. */
+    private void koltsegvetesKulonTetelek(DefaultMutableTreeNode rajz, AlaprajzCsoport csoport,
+            AnyagCache anyagCache, Map<Integer, Map<String, Object>> elemById) {
+        List<Map<String, Object>> eszkozok = new ArrayList<>();
+        for (Map<String, Object> elem : csoport.elemek) {
+            if (RajzKoltsegvetesService.koltsegvetesEszkozElem(elem)) {
+                eszkozok.add(elem);
+            }
+        }
+        Map<Integer, List<Map<String, Object>>> gyerekek =
+                RajzKoltsegvetesService.gyerekEszkozMap(eszkozok, elemById);
+
+        for (Map<String, Object> elem : eszkozok) {
+            if (RajzKoltsegvetesService.gyerekEszkozElem(elem, elemById)) {
+                continue;
+            }
+            koltsegvetesElemSor(rajz, elem, csoport.marany, anyagCache, gyerekek, elemById);
+        }
+    }
+
+    private void koltsegvetesElemSor(DefaultMutableTreeNode parentNode, Map<String, Object> elem, double marany,
+            AnyagCache anyagCache, Map<Integer, List<Map<String, Object>>> gyerekek,
+            Map<Integer, Map<String, Object>> elemById) {
+        String rajzNev = RajzKoltsegvetesService.koltsegvetesRajzElemNev(elem);
+        int elemId = Funkciok.SzovegSzamma(String.valueOf(elem.get("id")));
+        ElemMennyiseg mm = RajzKoltsegvetesService.szamolMennyiseg(elem, marany);
+
+        Sor sor = new Sor(rajzNev, mm.egyseg, String.valueOf(mm.mennyiseg), "", "");
+        DefaultMutableTreeNode tetel = new DefaultMutableTreeNode(sor);
+        parentNode.add(tetel);
+
+        String eszkozNevKeres = RajzKoltsegvetesService.koltsegvetesEszkozKeresNev(elem, anyagCache);
+        koltsegvetesAnyagHozzaad(tetel, anyagCache, eszkozNevKeres, mm.mennyiseg);
+
+        List<Map<String, Object>> alElemek = gyerekek.get(elemId);
+        if (alElemek != null) {
+            for (Map<String, Object> gyerek : alElemek) {
+                koltsegvetesElemSor(tetel, gyerek, marany, anyagCache, gyerekek, elemById);
+            }
+        }
+    }
+
+    private void koltsegvetesAnyagHozzaadOsszesitve(DefaultMutableTreeNode tetel, AnyagCache cache,
+            String eszkozNev, double elemMennyiseg) {
         String eszkozId = cache.eszkozId(eszkozNev);
         if (eszkozId == null || eszkozId.isEmpty()) {
             return;
@@ -880,32 +907,45 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
             double tmennyiseg = termekRec.mennyiseg;
             double osszesen = tmennyiseg * termek.nettoAr * elemMennyiseg;
 
-            if (utolsoSor != null && utolsoSor.NevLeker().equals(osszefuzesKulcs) && osszefuzes.isSelected()) {
-                boolean found = false;
-                for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
-                    DefaultMutableTreeNode childNode = (DefaultMutableTreeNode) children.nextElement();
-                    Sor childSor = (Sor) childNode.getUserObject();
-                    if (childSor.NevLeker().equals(termek.nev)) {
-                        double ujMennyiseg = Funkciok.SzovegDoublera(childSor.Ertek2) + tmennyiseg * elemMennyiseg;
-                        double ujOsszesen = Funkciok.SzovegDoublera(childSor.Ertek4.replace(" Ft", "")) + osszesen;
-                        childSor.Ertek2 = String.valueOf(ujMennyiseg);
-                        childSor.Ertek4 = String.valueOf(ujOsszesen) + " Ft";
-                        found = true;
-                        break;
-                    }
+            boolean found = false;
+            for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
+                DefaultMutableTreeNode childNode = (DefaultMutableTreeNode) children.nextElement();
+                Sor childSor = (Sor) childNode.getUserObject();
+                if (childSor.NevLeker().equals(termek.nev)) {
+                    double ujMennyiseg = Funkciok.SzovegDoublera(childSor.Ertek2) + tmennyiseg * elemMennyiseg;
+                    double ujOsszesen = Funkciok.SzovegDoublera(childSor.Ertek4.replace(" Ft", "")) + osszesen;
+                    childSor.Ertek2 = String.valueOf(ujMennyiseg);
+                    childSor.Ertek4 = String.valueOf(ujOsszesen) + " Ft";
+                    found = true;
+                    break;
                 }
-                if (!found) {
-                    tetel.add(new DefaultMutableTreeNode(new Sor(
-                            termek.nev, termek.egyseg,
-                            String.valueOf(tmennyiseg * elemMennyiseg),
-                            termek.nettoAr + " Ft", osszesen + " Ft")));
-                }
-            } else {
+            }
+            if (!found) {
                 tetel.add(new DefaultMutableTreeNode(new Sor(
                         termek.nev, termek.egyseg,
                         String.valueOf(tmennyiseg * elemMennyiseg),
                         termek.nettoAr + " Ft", osszesen + " Ft")));
             }
+        }
+    }
+
+    private void koltsegvetesAnyagHozzaad(DefaultMutableTreeNode tetel, AnyagCache cache,
+            String eszkozNev, double elemMennyiseg) {
+        String eszkozId = cache.eszkozId(eszkozNev);
+        if (eszkozId == null || eszkozId.isEmpty()) {
+            return;
+        }
+        for (EszkozTermekSor termekRec : cache.eszkozTermekek(eszkozId)) {
+            TermekInfo termek = cache.termek(termekRec.termekId);
+            if (termek == null) {
+                continue;
+            }
+            double tmennyiseg = termekRec.mennyiseg;
+            double osszesen = tmennyiseg * termek.nettoAr * elemMennyiseg;
+            tetel.add(new DefaultMutableTreeNode(new Sor(
+                    termek.nev, termek.egyseg,
+                    String.valueOf(tmennyiseg * elemMennyiseg),
+                    termek.nettoAr + " Ft", osszesen + " Ft")));
         }
     }
 

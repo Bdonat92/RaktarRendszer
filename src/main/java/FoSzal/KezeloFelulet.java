@@ -115,9 +115,12 @@ import org.flexdock.docking.state.PersistenceException;
 import org.flexdock.perspective.persist.FilePersistenceHandler;
 import org.flexdock.perspective.persist.PersistenceHandler;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.prefs.Preferences;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JLayeredPane;
 import javax.swing.JLabel;
@@ -238,9 +241,13 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     private static final String PREF_ALAP_TAR_SPLIT_PROPORTION = "rajz.alap_tar_split_proportion_v2";
     private static final String PREF_ELEM_TAR_SPLIT_PROPORTION = "rajz.elem_tar_split_proportion_v2";
     private static final String ALAP_TAR_VIEW_ID = "ALAP TÁR";
+    private static final String MEGJELENITES_TAR_VIEW_ID = "Megjelenítés";
+    private static final String KEDVENCEK_TAR_VIEW_ID = "Kedvencek";
     public static Container AtadoPanel = null;
     public static Container AtadoPanel2 = null;
     public static Container AtadoPanel3 = null;
+    public static Container AtadoPanel4 = null;
+    public static Container AtadoPanel5 = null;
     public String JelenlegiPerspektiva = "p4";
     /** Alap p4: csak fülek; rajz (p5): FlexDock {@link #viewport} a tartalomban. */
     private boolean flexDockUiActive;
@@ -256,6 +263,10 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     private JLabel betoltesUzenetLabel;
     private JProgressBar betoltesProgressBar;
     private JMenuItem emailMenuItem;
+    private JMenu RajzNezetMenu;
+    private final LinkedHashMap<String, JCheckBoxMenuItem> rajzDockMenuItems = new LinkedHashMap<>();
+    private boolean rajzNezetMenuFrissitesFolyamatban = false;
+    private static final String PREF_RAJZ_DOCK_LATHATO = "rajz.dock.lathato.";
     private Timer emailMenuRefreshTimer;
     private boolean emailSyncFut;
     private EmailKezelo.IdleWatchHandle emailIdleWatchHandle;
@@ -320,6 +331,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         addAiBemondasMenu();
         addDokumentumAlairasMenu();
         addEmailKezeloMenu();
+        initRajzNezetMenu();
         setupFileDropOnMainWindow();
         Image img = new ImageIcon(getClass().getResource("/Kepek/Database.png")).getImage();
         this.setIconImage(img);
@@ -756,6 +768,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         viewport.repaint();
 
         if (isValtoAblakDockedIntoViewport()) {
+            if (isRajzOlvasoAktiv()) {
+                SwingUtilities.invokeLater(this::alkalmazRajzDockLathatosagBeallitasok);
+            }
             return;
         }
 
@@ -772,6 +787,237 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         }
         logger.info("[RajzDock] viewport komponensek száma: " + viewport.getComponentCount()
                 + ", docked=" + isValtoAblakDockedIntoViewport());
+        if (isRajzOlvasoAktiv()) {
+            SwingUtilities.invokeLater(this::alkalmazRajzDockLathatosagBeallitasok);
+        }
+    }
+
+    private void initRajzNezetMenu() {
+        RajzNezetMenu = new JMenu("Nézet");
+        RajzNezetMenu.setVisible(false);
+        RajzNezetMenu.setFont(new Font("Arial", Font.BOLD, 12));
+        RajzNezetMenu.setForeground(new Color(83, 73, 67));
+
+        regisztralRajzDockMenuPont(ALAP_TAR_VIEW_ID, "Alap tár");
+        regisztralRajzDockMenuPont(ELEM_TAR, "Elem tár");
+        regisztralRajzDockMenuPont(MEGJELENITES_TAR_VIEW_ID, "Megjelenítés");
+        regisztralRajzDockMenuPont("Eszköz tár", "Eszköz tár");
+        regisztralRajzDockMenuPont(KEDVENCEK_TAR_VIEW_ID, "Kedvencek");
+
+        betoltRajzDockLathatosagBeallitasok();
+
+        RajzNezetMenu.addSeparator();
+        JMenuItem osszesLathato = new JMenuItem("Összes eszköztár megjelenítése");
+        osszesLathato.addActionListener(evt -> beallitRajzDockPanelekMind(true));
+        RajzNezetMenu.add(osszesLathato);
+
+        JMenuItem egyikSem = new JMenuItem("Eszköztárak elrejtése");
+        egyikSem.addActionListener(evt -> beallitRajzDockPanelekMind(false));
+        RajzNezetMenu.add(egyikSem);
+
+        RajzNezetMenu.addSeparator();
+        JMenuItem alapElrendezes = new JMenuItem("Alap elrendezés visszaállítása");
+        alapElrendezes.addActionListener(evt -> visszaallitRajzDockAlapElrendezes());
+        RajzNezetMenu.add(alapElrendezes);
+
+        int beallitasIdx = MenuSav.getComponentCount();
+        for (int i = 0; i < MenuSav.getComponentCount(); i++) {
+            if (MenuSav.getComponent(i) == BeallitasokBtn) {
+                beallitasIdx = i;
+                break;
+            }
+        }
+        MenuSav.add(RajzNezetMenu, beallitasIdx);
+    }
+
+    private void regisztralRajzDockMenuPont(String dockableId, String cimke) {
+        JCheckBoxMenuItem item = new JCheckBoxMenuItem(cimke, true);
+        item.setFont(new Font("Calibri Light", Font.PLAIN, BetuMeret));
+        item.setForeground(new Color(62, 101, 128));
+        item.addActionListener(evt -> {
+            if (rajzNezetMenuFrissitesFolyamatban) {
+                return;
+            }
+            alkalmazRajzDockPanelLathatosag(dockableId, item.isSelected());
+            mentRajzDockLathatosagBeallitasok();
+        });
+        rajzDockMenuItems.put(dockableId, item);
+        RajzNezetMenu.add(item);
+    }
+
+    private boolean isRajzOlvasoAktiv() {
+        if (ValtoAblak == null || ValtoAblak.getSelectedIndex() < 0) {
+            return false;
+        }
+        return "Rajz olvasó".equals(ValtoAblak.getTitleAt(ValtoAblak.getSelectedIndex()));
+    }
+
+    private void frissitRajzNezetMenuLathato() {
+        if (RajzNezetMenu == null) {
+            return;
+        }
+        boolean rajzMod = flexDockUiActive && isRajzOlvasoAktiv();
+        RajzNezetMenu.setVisible(rajzMod);
+        RajzNezetMenu.setEnabled(rajzMod);
+        if (!rajzMod) {
+            return;
+        }
+        rajzNezetMenuFrissitesFolyamatban = true;
+        try {
+            for (Map.Entry<String, JCheckBoxMenuItem> bej : rajzDockMenuItems.entrySet()) {
+                bej.getValue().setSelected(isRajzDockPanelMegjelenitve(bej.getKey()));
+            }
+        } finally {
+            rajzNezetMenuFrissitesFolyamatban = false;
+        }
+    }
+
+    private boolean isRajzDockPanelMegjelenitve(String dockableId) {
+        if (!flexDockUiActive || dockableId == null) {
+            return false;
+        }
+        Dockable d = DockingManager.getDockable(dockableId);
+        if (d == null) {
+            return false;
+        }
+        Component c = d.getComponent();
+        return c != null && c.isShowing();
+    }
+
+    private Container atadoTartalomRajzDockhoz(String dockableId) {
+        if (ELEM_TAR.equals(dockableId)) {
+            return AtadoPanel;
+        }
+        if ("Eszköz tár".equals(dockableId)) {
+            return AtadoPanel2;
+        }
+        if (ALAP_TAR_VIEW_ID.equals(dockableId)) {
+            return AtadoPanel3;
+        }
+        if (MEGJELENITES_TAR_VIEW_ID.equals(dockableId)) {
+            return AtadoPanel4;
+        }
+        if (KEDVENCEK_TAR_VIEW_ID.equals(dockableId)) {
+            return AtadoPanel5;
+        }
+        return null;
+    }
+
+    private void alkalmazRajzDockPanelLathatosag(String dockableId, boolean lathato) {
+        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+            return;
+        }
+        if (lathato) {
+            biztositsRajzDockPanelMegjelenitve(dockableId);
+        } else {
+            Dockable d = DockingManager.getDockable(dockableId);
+            if (d != null) {
+                DockingManager.close(d);
+            }
+        }
+        if (viewport != null) {
+            viewport.revalidate();
+            viewport.repaint();
+        }
+    }
+
+    /** display() + tartalom; ha a mentett layoutban nincs benne (pl. új Megjelenítés), manuálisan dokkoljuk. */
+    private void biztositsRajzDockPanelMegjelenitve(String dockableId) {
+        ensureRajzDockable(dockableId);
+        Container tartalom = atadoTartalomRajzDockhoz(dockableId);
+        if (!DockingManager.display(dockableId)) {
+            Dockable cel = DockingManager.getDockable(dockableId);
+            Dockable main = ensureRajzDockable(MAIN_VIEW);
+            Dockable elem = ensureRajzDockable(ELEM_TAR);
+            if (cel != null && main != null) {
+                if (ALAP_TAR_VIEW_ID.equals(dockableId)) {
+                    DockingManager.dock(cel, main, WEST_REGION, 0.065f);
+                } else if (ELEM_TAR.equals(dockableId)) {
+                    DockingManager.dock(cel, main, EAST_REGION, 0.1f);
+                } else if (MEGJELENITES_TAR_VIEW_ID.equals(dockableId) && elem != null) {
+                    DockingManager.dock(cel, elem, SOUTH_REGION, 0.28f);
+                } else if ("Eszköz tár".equals(dockableId)) {
+                    Dockable megj = DockingManager.getDockable(MEGJELENITES_TAR_VIEW_ID);
+                    if (megj != null && isRajzDockPanelMegjelenitve(MEGJELENITES_TAR_VIEW_ID)) {
+                        DockingManager.dock(cel, megj, SOUTH_REGION, 0.55f);
+                    } else if (elem != null) {
+                        DockingManager.dock(cel, elem, SOUTH_REGION, 0.6f);
+                    }
+                } else if (KEDVENCEK_TAR_VIEW_ID.equals(dockableId)) {
+                    Dockable eszkoz = DockingManager.getDockable("Eszköz tár");
+                    if (eszkoz != null && isRajzDockPanelMegjelenitve("Eszköz tár")) {
+                        DockingManager.dock(cel, eszkoz, SOUTH_REGION, 0.35f);
+                    } else if (elem != null) {
+                        DockingManager.dock(cel, elem, SOUTH_REGION, 0.35f);
+                    }
+                }
+            }
+        }
+        frissitRajzDockPanel(dockableId, tartalom);
+    }
+
+    private void alkalmazRajzDockLathatosagBeallitasok() {
+        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+            return;
+        }
+        rajzNezetMenuFrissitesFolyamatban = true;
+        try {
+            for (Map.Entry<String, JCheckBoxMenuItem> bej : rajzDockMenuItems.entrySet()) {
+                alkalmazRajzDockPanelLathatosag(bej.getKey(), bej.getValue().isSelected());
+            }
+        } finally {
+            rajzNezetMenuFrissitesFolyamatban = false;
+        }
+        frissitRajzNezetMenuLathato();
+    }
+
+    private void beallitRajzDockPanelekMind(boolean lathato) {
+        rajzNezetMenuFrissitesFolyamatban = true;
+        try {
+            for (JCheckBoxMenuItem item : rajzDockMenuItems.values()) {
+                item.setSelected(lathato);
+            }
+        } finally {
+            rajzNezetMenuFrissitesFolyamatban = false;
+        }
+        alkalmazRajzDockLathatosagBeallitasok();
+        mentRajzDockLathatosagBeallitasok();
+    }
+
+    private void visszaallitRajzDockAlapElrendezes() {
+        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+            return;
+        }
+        rebuildRajzDockLayoutManually();
+        beallitRajzDockPanelekMind(true);
+        mentFlexDockAllapot();
+        frissitAllapotUzenet("Rajz eszköztárak: alap elrendezés visszaállítva.");
+    }
+
+    private void betoltRajzDockLathatosagBeallitasok() {
+        Preferences prefs = Preferences.userNodeForPackage(KezeloFelulet.class);
+        rajzNezetMenuFrissitesFolyamatban = true;
+        try {
+            for (Map.Entry<String, JCheckBoxMenuItem> bej : rajzDockMenuItems.entrySet()) {
+                boolean alap = true;
+                bej.getValue().setSelected(prefs.getBoolean(PREF_RAJZ_DOCK_LATHATO + bej.getKey(), alap));
+            }
+        } finally {
+            rajzNezetMenuFrissitesFolyamatban = false;
+        }
+    }
+
+    private void mentRajzDockLathatosagBeallitasok() {
+        Preferences prefs = Preferences.userNodeForPackage(KezeloFelulet.class);
+        for (Map.Entry<String, JCheckBoxMenuItem> bej : rajzDockMenuItems.entrySet()) {
+            prefs.putBoolean(PREF_RAJZ_DOCK_LATHATO + bej.getKey(), bej.getValue().isSelected());
+        }
+    }
+
+    private void frissitAllapotUzenet(String uzenet) {
+        if (INFOTXT != null) {
+            INFOTXT.setText("INFO: " + uzenet);
+        }
     }
 
     private Dockable ensureRajzDockable(String dockableId) {
@@ -791,9 +1037,11 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         logger.warning("[RajzDock] Perspektíva helyett kézi dock layout épül.");
         Dockable main = ensureRajzDockable(MAIN_VIEW);
         Dockable elem = ensureRajzDockable(ELEM_TAR);
+        Dockable megjelenites = ensureRajzDockable(MEGJELENITES_TAR_VIEW_ID);
         Dockable eszkoz = ensureRajzDockable("Eszköz tár");
+        Dockable kedvencek = ensureRajzDockable(KEDVENCEK_TAR_VIEW_ID);
         Dockable alap = ensureRajzDockable(ALAP_TAR_VIEW_ID);
-        if (main == null || elem == null || eszkoz == null || alap == null) {
+        if (main == null || elem == null || megjelenites == null || eszkoz == null || kedvencek == null || alap == null) {
             logger.warning("[RajzDock] Kézi layout sikertelen: hiányzó dockable.");
             return;
         }
@@ -801,7 +1049,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         viewport.clear();
         DockingManager.dock(main, (DockingPort) viewport, CENTER_REGION);
         DockingManager.dock(elem, main, EAST_REGION, .1f);
-        DockingManager.dock(eszkoz, elem, SOUTH_REGION, .6f);
+        DockingManager.dock(megjelenites, elem, SOUTH_REGION, .28f);
+        DockingManager.dock(eszkoz, megjelenites, SOUTH_REGION, .55f);
+        DockingManager.dock(kedvencek, eszkoz, SOUTH_REGION, .35f);
         DockingManager.dock(alap, main, WEST_REGION, .065f);
 
         reattachValtoAblakToMainView();
@@ -1238,7 +1488,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
             sequence.add(MAIN_VIEW);
             sequence.add(ELEM_TAR, MAIN_VIEW, EAST_REGION, .1f);
-            sequence.add("Eszköz tár", ELEM_TAR, SOUTH_REGION, .6f);
+            sequence.add(MEGJELENITES_TAR_VIEW_ID, ELEM_TAR, SOUTH_REGION, .28f);
+            sequence.add("Eszköz tár", MEGJELENITES_TAR_VIEW_ID, SOUTH_REGION, .55f);
+            sequence.add(KEDVENCEK_TAR_VIEW_ID, "Eszköz tár", SOUTH_REGION, .35f);
             sequence.add(ALAP_TAR_VIEW_ID, MAIN_VIEW, WEST_REGION, .065f);
             logger.info("P5 betöltődik\r\n");
             /*sequence.add(MESSAGE_VIEW, BIRD_VIEW, SOUTH_REGION, .5f);
@@ -1268,6 +1520,12 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
             if("Eszköz tár".equals(dockableId)) {
                 return createView("Eszköz tár", "Eszköz tár", "msgLog001.png");
+            }
+            if(MEGJELENITES_TAR_VIEW_ID.equals(dockableId)) {
+                return createView(MEGJELENITES_TAR_VIEW_ID, "Megjelenítés", "birdView001.png");
+            }
+            if(KEDVENCEK_TAR_VIEW_ID.equals(dockableId)) {
+                return createView(KEDVENCEK_TAR_VIEW_ID, "Kedvencek", "birdView001.png");
             }
             if(ALAP_TAR_VIEW_ID.equals(dockableId)) {
                 return createView(ALAP_TAR_VIEW_ID, "A", "birdView001.png");
@@ -1316,6 +1574,14 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
             else if(id.equals("Eszköz tár")) {
                 view.setContentPane(atadoVagyUres(AtadoPanel2));
+            }
+            else if (id.equals(MEGJELENITES_TAR_VIEW_ID)) {
+                view.setContentPane(atadoVagyUres(AtadoPanel4));
+                view.setMinimumSize(new Dimension(48, 48));
+            }
+            else if (id.equals(KEDVENCEK_TAR_VIEW_ID)) {
+                view.setContentPane(atadoVagyUres(AtadoPanel5));
+                view.setMinimumSize(new Dimension(48, 48));
             }
             else if (id.equals(ALAP_TAR_VIEW_ID)) {
                 view.setContentPane(atadoVagyUres(AtadoPanel3));
@@ -2962,6 +3228,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     public void frissitRajzDockPanelek() {
         frissitRajzDockPanel(ELEM_TAR, AtadoPanel);
         frissitRajzDockPanel("Eszköz tár", AtadoPanel2);
+        frissitRajzDockPanel(MEGJELENITES_TAR_VIEW_ID, AtadoPanel4);
+        frissitRajzDockPanel(KEDVENCEK_TAR_VIEW_ID, AtadoPanel5);
         frissitRajzDockPanel(ALAP_TAR_VIEW_ID, AtadoPanel3);
     }
 
@@ -3014,9 +3282,21 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                     AtadoPanel  = ablak.Tabla.getContentPane();
                     AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
                     AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
+                    if (ablak.MegjelenitesTarAblak != null) {
+                        AtadoPanel4 = ablak.MegjelenitesTarAblak.getContentPane();
+                    }
+                    if (ablak.KedvencekTarAblak != null) {
+                        AtadoPanel5 = ablak.KedvencekTarAblak.getContentPane();
+                    }
                     if (adatfrissitesIs) {
                         ablak.Tabla.AblakFrissit();
                         ablak.EszkozTarAblak.AblakFrissit();
+                        if (ablak.MegjelenitesTarAblak != null) {
+                            ablak.MegjelenitesTarAblak.frissit();
+                        }
+                    }
+                    if (ablak.isAlaprajzMod()) {
+                        ablak.frissitSoroltCsoportMegjelenites();
                     }
 
                     ensureP5DockLayout();
@@ -3044,6 +3324,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             Atmeretez();
             SwingUtilities.invokeLater(() -> mentFlexDockAllapot());
         }
+        frissitRajzNezetMenuLathato();
     }
 
     private void FrissitTabKontenerLathatosag() {

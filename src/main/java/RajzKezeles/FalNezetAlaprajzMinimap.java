@@ -186,7 +186,7 @@ public final class FalNezetAlaprajzMinimap extends JPanel {
         g2.setColor(new Color(41, 128, 185));
         g2.drawLine(mapX(sx1), mapY(sy1), mapX(sx2), mapY(sy2));
         for (FalSzinkronJelolo j : jelolok) {
-            if (j.falElemId != kontext.falElemId()) {
+            if (!j.megjelenit || j.falElemId != kontext.falElemId()) {
                 continue;
             }
             int jx = mapX(j.screenX);

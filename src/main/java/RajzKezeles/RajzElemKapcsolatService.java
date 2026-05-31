@@ -55,7 +55,8 @@ public final class RajzElemKapcsolatService {
         }
         List<Map<String, Object>> sorok = mysql.lekerAdatok(
                 "rajz_elem_kapcsolat",
-                List.of("fal_nezet_elem_id", "pozicio_oldal", "pozicio_perem_cm", "magassag_padlo_cm", "magassag_cm"),
+                List.of("fal_nezet_elem_id", "pozicio_along_fal_cm", "pozicio_oldal", "pozicio_perem_cm",
+                        "magassag_padlo_cm", "magassag_cm"),
                 "WHERE fal_nezet_rajz_id='" + falNezetRajzId + "' AND elem_tipus='4'");
         if (sorok == null || sorok.isEmpty()) {
             return;
@@ -69,6 +70,7 @@ public final class RajzElemKapcsolatService {
             if (elem == null || elem.Tipus != 4) {
                 continue;
             }
+            double alongCm = toDouble(sor.get("pozicio_along_fal_cm"));
             String pozOldal = sor.get("pozicio_oldal") != null ? String.valueOf(sor.get("pozicio_oldal")) : "";
             double peremCm = toDouble(sor.get("pozicio_perem_cm"));
             double padloCm = toDouble(sor.get("magassag_padlo_cm"));
@@ -77,8 +79,11 @@ public final class RajzElemKapcsolatService {
             }
             int wLog = Math.max(1, elem.EgyenesX2);
             int hLog = Math.max(1, elem.EgyenesY2);
-            int[] xy = FalMeretSzamitas.logCoordsFromPosition(
-                    pozOldal, peremCm, padloCm, falHosszCm, falMagassagCm, marany, wLog, hLog);
+            int[] xy = alongCm > 0.0
+                    ? FalMeretSzamitas.logCoordsFromAlongCm(
+                            alongCm, padloCm, falHosszCm, falMagassagCm, marany, wLog, hLog)
+                    : FalMeretSzamitas.logCoordsFromPosition(
+                            pozOldal, peremCm, padloCm, falHosszCm, falMagassagCm, marany, wLog, hLog);
             if (elem.EgyenesX1 == xy[0] && elem.EgyenesY1 == xy[1]) {
                 continue;
             }
@@ -114,6 +119,15 @@ public final class RajzElemKapcsolatService {
         double marany = kontext.marany();
         FalElemMeret meret = szamolSnapshot(tipus, x1, x2, y1, y2,
                 kontext.falHosszCm(), kontext.falMagassagCm(), marany);
+        String meglevoOldal = "";
+        if (falNezetElemId > 0) {
+            String o = mysql.Leker("rajz_elem_kapcsolat", "pozicio_oldal",
+                    "WHERE fal_nezet_elem_id='" + falNezetElemId + "'");
+            if (o != null) {
+                meglevoOldal = o;
+            }
+        }
+        meret = FalMeretSzamitas.egyeztetMeglevoOldallal(meret, meglevoOldal, kontext.falHosszCm());
         Double fuggolegesCm = computeFuggolegesCmSnapshot(tipus, x1, x2, y1, y2, belmagassag, marany);
 
         String elemNev = nev != null ? nev : "";
@@ -224,7 +238,7 @@ public final class RajzElemKapcsolatService {
                 "SELECT k.fal_elem_id, k.fal_nezet_elem_id, k.pozicio_along_fal_cm, k.magassag_padlo_cm, k.magassag_cm, "
                         + "k.pozicio_oldal, k.pozicio_perem_cm, k.meret_felirat, k.fuggoleges_hossz_cm, k.elem_nev, "
                         + "k.alaprajz_meroleges_offset_px, k.alaprajz_jelolo_meret_px, "
-                        + "fe.tipus AS fn_tipus, fe.ertek AS fn_ertek, "
+                        + "fe.tipus AS fn_tipus, fe.ertek AS fn_ertek, fe.megjelenit AS fn_megjelenit, "
                         + "r.fal_hossz_cm AS fal_hossz_cm "
                         + "FROM rajz_elem_kapcsolat k "
                         + "LEFT JOIN rajzelem fe ON fe.id = k.fal_nezet_elem_id "
@@ -247,10 +261,11 @@ public final class RajzElemKapcsolatService {
         TervRajz rajz = (TervRajz) alaprajz.TervRajzLabel;
         rajz.falSzinkronJelolok.clear();
         List<Map<String, Object>> sorok = snapshot.sorok;
+        double marany = snapshot.marany > 0 ? snapshot.marany : Math.max(0.001, alaprajz.marany);
         if (sorok == null || sorok.isEmpty()) {
+            SoroltCsoportRajzService.frissitAlaprajz(rajz, alaprajz, marany);
             return;
         }
-        double marany = snapshot.marany;
 
         for (int i = 0; i < sorok.size();) {
             Map<String, Object> elsoSor = sorok.get(i);
@@ -282,6 +297,7 @@ public final class RajzElemKapcsolatService {
             }
             i = csoportVege;
         }
+        SoroltCsoportRajzService.frissitAlaprajz(rajz, alaprajz, marany);
     }
 
     /** Alaprajz jelölők DB-snapshotja későbbi EDT-feldolgozáshoz. */
@@ -330,9 +346,11 @@ public final class RajzElemKapcsolatService {
             }
             pt = offsetPointFromWall(fal, pt, oldalRajzolashoz, offsetPx);
             String cimke = buildCimke(elemNev, meretFelirat, pozOldal, peremCm, padloCm, fuggoleges);
-            rajz.falSzinkronJelolok.add(new FalSzinkronJelolo(
+            FalSzinkronJelolo jel = new FalSzinkronJelolo(
                     falElemId, falNezetElemId, pt.x, pt.y, cimke, meretFelirat, pozOldal, peremCm, padloCm,
-                    fnTipus, fnErtek, kezioffset != null ? kezioffset : 0.0, kezimeret != null ? kezimeret : 0));
+                    fnTipus, fnErtek, kezioffset != null ? kezioffset : 0.0, kezimeret != null ? kezimeret : 0);
+            jel.megjelenit = toInt(sor.get("fn_megjelenit")) != 0;
+            rajz.falSzinkronJelolok.add(jel);
     }
 
     /** Falnézet kurzor / elem → alaprajz pont a fal mentén (logikai koordináta). */

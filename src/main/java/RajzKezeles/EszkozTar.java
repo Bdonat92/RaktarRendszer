@@ -20,7 +20,6 @@ import java.util.logging.FileHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
-import javax.swing.DefaultListModel;
 import javax.swing.DropMode;
 import javax.swing.ImageIcon;
 import javax.swing.JComponent;
@@ -52,7 +51,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
     Border EredetiBorder = null;
     Tervezo AlAblak;
     Vector columnNames = new Vector();
-    private final DefaultListModel<String> kedvencekModel = new DefaultListModel<>();
     private final DefaultMutableTreeNode tobbEszkozRoot = new DefaultMutableTreeNode("Nyomvonal csoportok");
     private final DefaultTreeModel tobbEszkozModel = new DefaultTreeModel(tobbEszkozRoot);
     private final javax.swing.JTree tobbEszkozFa = new javax.swing.JTree(tobbEszkozModel);
@@ -80,6 +78,7 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         columnNames.add("Mutat");
         initComponents();
         initTobbEszkozNyomvonalPanel();
+        epitEszkozTarFoeLayout();
         btnFaliTeruletMod.setVisible(false);
         btnFaliTeruletMod.setSelected(AlAblak != null && AlAblak.isFaliSzerelesTeruletMod());
         initFalIkonPozicioSav();
@@ -303,38 +302,67 @@ public class EszkozTar extends javax.swing.JInternalFrame {
                                 .addComponent(btnTobbEszkozUrit))
         );
 
-        javax.swing.GroupLayout kedvencekPanelLayout = new javax.swing.GroupLayout(kedvencekPanel);
-        kedvencekPanel.setLayout(kedvencekPanelLayout);
-        kedvencekPanelLayout.setHorizontalGroup(
-                kedvencekPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(kedvencekPanelLayout.createSequentialGroup()
+        tobbEszkozFa.expandPath(new TreePath(tobbEszkozRoot.getPath()));
+    }
+
+    /** Eszköztár fő elrendezés: keresés, fa, nyomvonal-csoport (kedvencek külön dock panel). */
+    private void epitEszkozTarFoeLayout() {
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
+        getContentPane().setLayout(layout);
+        layout.setHorizontalGroup(
+                layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(layout.createSequentialGroup()
                                 .addContainerGap()
-                                .addGroup(kedvencekPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                        .addComponent(jScrollPaneKedvencek, javax.swing.GroupLayout.DEFAULT_SIZE, 307,
-                                                Short.MAX_VALUE)
-                                        .addComponent(btnKedvencHozzaad, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                        .addComponent(btnKedvencTorol, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                        .addComponent(tobbEszkozPanel, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                                .addComponent(jLabelKereses)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(txtKereses)
                                 .addContainerGap())
-        );
-        kedvencekPanelLayout.setVerticalGroup(
-                kedvencekPanelLayout.createSequentialGroup()
-                        .addContainerGap()
-                        .addComponent(jScrollPaneKedvencek, javax.swing.GroupLayout.PREFERRED_SIZE, 78,
-                                javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(btnKedvencHozzaad)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(btnKedvencTorol)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 331, Short.MAX_VALUE)
                         .addComponent(tobbEszkozPanel, javax.swing.GroupLayout.DEFAULT_SIZE,
                                 javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addContainerGap()
-        );
-        tobbEszkozFa.expandPath(new TreePath(tobbEszkozRoot.getPath()));
+                        .addGroup(layout.createSequentialGroup()
+                                .addContainerGap()
+                                .addComponent(magassagpanel, javax.swing.GroupLayout.DEFAULT_SIZE,
+                                        javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addContainerGap()));
+        layout.setVerticalGroup(
+                layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(layout.createSequentialGroup()
+                                .addContainerGap()
+                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                        .addComponent(jLabelKereses)
+                                        .addComponent(txtKereses, javax.swing.GroupLayout.PREFERRED_SIZE,
+                                                javax.swing.GroupLayout.DEFAULT_SIZE,
+                                                javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 260, Short.MAX_VALUE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(tobbEszkozPanel, javax.swing.GroupLayout.PREFERRED_SIZE,
+                                        javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(magassagpanel, javax.swing.GroupLayout.PREFERRED_SIZE,
+                                        javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)));
+    }
+
+    /** Kijelölt eszköz neve az eszközfában (kedvencekhez). */
+    public String kivalasztottEszkozNev() {
+        javax.swing.tree.TreePath path = Eszkozok.getSelectionPath();
+        if (path == null) {
+            return null;
+        }
+        Object node = path.getLastPathComponent();
+        if (!(node instanceof DefaultMutableTreeNode dm)) {
+            return null;
+        }
+        Object uo = dm.getUserObject();
+        if (uo == null) {
+            return null;
+        }
+        String nev = String.valueOf(uo);
+        if (FoAblak == null || FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='" + nev.replace("'", "''") + "'") == 0) {
+            return null;
+        }
+        return nev;
     }
 
     private void torolKijeloltTobbEszkozNode() {
@@ -380,11 +408,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         txtKereses = new javax.swing.JTextField();
         jScrollPane2 = new javax.swing.JScrollPane();
         Eszkozok = new javax.swing.JTree();
-        kedvencekPanel = new javax.swing.JPanel();
-        jScrollPaneKedvencek = new javax.swing.JScrollPane();
-        kedvencekLista = new javax.swing.JList<>();
-        btnKedvencHozzaad = new javax.swing.JButton();
-        btnKedvencTorol = new javax.swing.JButton();
         magassagpanel = new javax.swing.JPanel();
         jLabel3 = new javax.swing.JLabel();
         Bm = new javax.swing.JTextField();
@@ -415,16 +438,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         });
         jScrollPane2.setViewportView(Eszkozok);
 
-        kedvencekPanel.setBorder(javax.swing.BorderFactory.createTitledBorder("Kedvencek"));
-
-        kedvencekLista.setModel(kedvencekModel);
-        kedvencekLista.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mouseClicked(java.awt.event.MouseEvent evt) {
-                kedvencekListaMouseClicked(evt);
-            }
-        });
-        jScrollPaneKedvencek.setViewportView(kedvencekLista);
-
         btnTobbEszkozMod = new javax.swing.JButton();
         btnTobbEszkozMod.setText("Több eszköz egy nyomvonalon");
         btnTobbEszkozMod.setToolTipText(
@@ -434,47 +447,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
 
         Eszkozok.getSelectionModel().setSelectionMode(
                 javax.swing.tree.TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-
-        btnKedvencHozzaad.setText("Aktuális hozzáadása");
-        btnKedvencHozzaad.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                btnKedvencHozzaadActionPerformed(evt);
-            }
-        });
-
-        btnKedvencTorol.setText("Kijelölt törlése");
-        btnKedvencTorol.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                btnKedvencTorolActionPerformed(evt);
-            }
-        });
-
-        javax.swing.GroupLayout kedvencekPanelLayout = new javax.swing.GroupLayout(kedvencekPanel);
-        kedvencekPanel.setLayout(kedvencekPanelLayout);
-        kedvencekPanelLayout.setHorizontalGroup(
-            kedvencekPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(kedvencekPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(kedvencekPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jScrollPaneKedvencek, javax.swing.GroupLayout.DEFAULT_SIZE, 307, Short.MAX_VALUE)
-                    .addComponent(btnKedvencHozzaad, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(btnKedvencTorol, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(btnTobbEszkozMod, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                .addContainerGap())
-        );
-        kedvencekPanelLayout.setVerticalGroup(
-            kedvencekPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(kedvencekPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(jScrollPaneKedvencek, javax.swing.GroupLayout.PREFERRED_SIZE, 92, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(btnKedvencHozzaad)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(btnKedvencTorol)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(btnTobbEszkozMod)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-        );
 
         jLabel3.setText("Magasság:");
 
@@ -519,41 +491,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
                     .addComponent(jLabel6)
                     .addComponent(btnFaliTeruletMod))
                 .addContainerGap())
-        );
-
-        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
-        getContentPane().setLayout(layout);
-        layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(jLabelKereses)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(txtKereses)
-                .addContainerGap())
-            .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 331, Short.MAX_VALUE)
-            .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(kedvencekPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addContainerGap())
-            .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(magassagpanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addContainerGap())
-        );
-        layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabelKereses)
-                    .addComponent(txtKereses, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 204, Short.MAX_VALUE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(kedvencekPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(magassagpanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
         );
 
         getAccessibleContext().setAccessibleName("RajzOlvasoTabla");
@@ -615,37 +552,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         }
     }
 
-    private void btnKedvencHozzaadActionPerformed(java.awt.event.ActionEvent evt) {
-        TreePath selectedPath = Eszkozok.getSelectionPath();
-        if (selectedPath == null) {
-            return;
-        }
-        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) selectedPath.getLastPathComponent();
-        String eszkozNev = String.valueOf(selectedNode.getUserObject());
-        if (FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='" + eszkozNev + "'") == 0) {
-            return;
-        }
-        if (!kedvencekModel.contains(eszkozNev)) {
-            kedvencekModel.addElement(eszkozNev);
-        }
-    }
-
-    private void btnKedvencTorolActionPerformed(java.awt.event.ActionEvent evt) {
-        String kivalasztott = kedvencekLista.getSelectedValue();
-        if (kivalasztott != null) {
-            kedvencekModel.removeElement(kivalasztott);
-        }
-    }
-
-    private void kedvencekListaMouseClicked(java.awt.event.MouseEvent evt) {
-        if (evt.getClickCount() == 2) {
-            String eszkozNev = kedvencekLista.getSelectedValue();
-            if (eszkozNev != null) {
-                alkalmazEszkozValasztas(eszkozNev);
-            }
-        }
-    }
-
     private void btnTobbEszkozModActionPerformed(java.awt.event.ActionEvent evt) {
         if (AlAblak == null) {
             return;
@@ -684,7 +590,7 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         this.hide();
     }
 
-    private void alkalmazEszkozValasztas(String eszkozNev) {
+    public void alkalmazEszkozValasztas(String eszkozNev) {
         AlAblak.tobbEszkozNevek.clear();
         AlAblak.EszkozNev = eszkozNev;
         if(FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='"+eszkozNev+"'") > 0) {
@@ -946,16 +852,11 @@ public class EszkozTar extends javax.swing.JInternalFrame {
     private javax.swing.ButtonGroup Gk;
     private javax.swing.ButtonGroup Gk1;
     private javax.swing.JToggleButton btnFaliTeruletMod;
-    private javax.swing.JButton btnKedvencHozzaad;
-    private javax.swing.JButton btnKedvencTorol;
     private javax.swing.JButton btnTobbEszkozMod;
     public javax.swing.JLabel jLabel3;
     public javax.swing.JLabel jLabel6;
     private javax.swing.JLabel jLabelKereses;
-    private javax.swing.JScrollPane jScrollPaneKedvencek;
     private javax.swing.JScrollPane jScrollPane2;
-    private javax.swing.JPanel kedvencekPanel;
-    private javax.swing.JList<String> kedvencekLista;
     public javax.swing.JPanel magassagpanel;
     private javax.swing.JCheckBox chkFalMagassagFix;
     private javax.swing.JTextField txtKereses;

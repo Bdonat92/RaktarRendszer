@@ -3,8 +3,12 @@ package RajzKezeles;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import FoSzal.Mysql;
+import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.Stroke;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -131,6 +135,46 @@ public final class SzekrenyService {
             return null;
         }
         return new int[]{(Integer) sorSp.getValue(), (Integer) modulSp.getValue()};
+    }
+
+    /** Alaprajzi falnézet-szinkron jelölő: villamos szekrény rajzjel (központ + méret px). */
+    public static void rajzolSzinkronJelolo(Graphics2D g2d, int kozepX, int kozepY, int meretPx, Color ker) {
+        if (g2d == null || meretPx < 8) {
+            return;
+        }
+        Color szin = ker != null ? ker : new Color(40, 46, 58);
+        int sw = meretPx;
+        int sh = Math.max(meretPx, (int) Math.round(meretPx * 1.15));
+        int sx = kozepX - sw / 2;
+        int sy = kozepY - sh / 2;
+        Stroke ps = g2d.getStroke();
+        Color pc = g2d.getColor();
+        g2d.setColor(new Color(238, 240, 245));
+        g2d.fillRoundRect(sx, sy, sw, sh, 7, 7);
+        g2d.setColor(szin);
+        g2d.setStroke(new BasicStroke(Math.max(1.6f, sw / 40f)));
+        g2d.drawRoundRect(sx, sy, sw, sh, 7, 7);
+        int fej = Math.max(6, sh / 5);
+        g2d.fillRect(sx, sy, sw, fej);
+        int margo = Math.max(2, sw / 12);
+        int innerTop = sy + fej + Math.max(2, sh / 12);
+        int innerBot = sy + sh - Math.max(2, sh / 12);
+        int rows = 2;
+        int rowGap = Math.max(4, (innerBot - innerTop) / rows);
+        g2d.setStroke(new BasicStroke(1f));
+        for (int rI = 0; rI < rows; rI++) {
+            int ry = innerTop + rI * rowGap + rowGap / 2;
+            g2d.drawLine(sx + margo, ry, sx + sw - margo, ry);
+            int teeth = Math.max(3, sw / 12);
+            int span = Math.max(1, sw - 2 * margo);
+            for (int t = 0; t < teeth; t++) {
+                int tx = sx + margo + (teeth <= 1 ? 0 : t * span / (teeth - 1));
+                int th = Math.max(3, rowGap / 2);
+                g2d.fillRect(Math.max(sx, tx - 1), ry - th / 2, 2, th);
+            }
+        }
+        g2d.setStroke(ps);
+        g2d.setColor(pc);
     }
 
     static SzekrenyTervezo keresNyitott(int rajzId) {

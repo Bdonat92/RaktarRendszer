@@ -513,6 +513,8 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
             }
         }
         fa.tree.clearSelection();
+        AlAblak2.syncSoroltCsoportok();
+        fa.ListaFrissit();
         torolRajzElemeketAdatbazisbanAszinkron(ids);
         AlAblak2.TervRajzLabel.repaint();
     }//GEN-LAST:event_MinuszActionPerformed

@@ -236,6 +236,35 @@ public final class RajzKoltsegvetesService {
         return cache.eszkozNevFelold(elem);
     }
 
+    /**
+     * Megjelenítés panel: vonalaknál (tipus 1–2) előbb az eszköztárban szereplő {@code nev},
+     * ne a rajzon eltárolt egyedi {@code ertek} (pl. hossz / címke), hogy a kábelek egy típus alá kerüljenek.
+     */
+    public static String megjelenitesEszkozKulcs(Map<String, Object> elem, AnyagCache cache) {
+        if (elem == null || cache == null) {
+            return "";
+        }
+        String nev = elem.get("nev") != null ? String.valueOf(elem.get("nev")).trim() : "";
+        String ertek = elem.get("ertek") != null ? String.valueOf(elem.get("ertek")).trim() : "";
+        int tipus = elem.get("tipus") != null ? Funkciok.SzovegSzamma(String.valueOf(elem.get("tipus"))) : 0;
+
+        if (tipus == 4) {
+            return cache.eszkozNevFelold(elem);
+        }
+        if (PlanWallRules.hasFalMeta(ertek)) {
+            return nev.isEmpty() ? ertek : nev;
+        }
+        if (tipus == 1 || tipus == 2) {
+            if (!nev.isEmpty() && !cache.eszkozId(nev).isEmpty()) {
+                return nev;
+            }
+            if (!ertek.isEmpty() && !cache.eszkozId(ertek).isEmpty()) {
+                return ertek;
+            }
+        }
+        return cache.eszkozNevFelold(elem);
+    }
+
     /** Külön tételek mód: rajzon megjelenő elemnév. */
     public static String koltsegvetesRajzElemNev(Map<String, Object> elem) {
         if (elem == null) {

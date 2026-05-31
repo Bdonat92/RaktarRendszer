@@ -109,6 +109,43 @@ public class Mysql {
         }
     }
 
+    /** Rajzelem láthatóság tömeges frissítése (egy kapcsolat, IN lista darabokban). */
+    public void rajzelemMegjelenitTomeges(Collection<Integer> elemIds, int megjelenit) {
+        if (elemIds == null || elemIds.isEmpty()) {
+            return;
+        }
+        List<Integer> lista = new ArrayList<>();
+        for (Integer id : elemIds) {
+            if (id != null && id > 0) {
+                lista.add(id);
+            }
+        }
+        if (lista.isEmpty()) {
+            return;
+        }
+        final int ertek = megjelenit != 0 ? 1 : 0;
+        final int chunk = 250;
+        try (Connection conn = getConnection()) {
+            for (int start = 0; start < lista.size(); start += chunk) {
+                int vege = Math.min(start + chunk, lista.size());
+                StringBuilder in = new StringBuilder();
+                for (int i = start; i < vege; i++) {
+                    if (in.length() > 0) {
+                        in.append(',');
+                    }
+                    in.append(lista.get(i));
+                }
+                String sql = "UPDATE rajzelem SET megjelenit=? WHERE id IN (" + in + ")";
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setInt(1, ertek);
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "rajzelemMegjelenitTomeges hiba", ex);
+        }
+    }
+
 
     public void AdatTorol(String Tabla, String feltetel) {
         String query = "DELETE FROM " + Tabla + " " + feltetel;

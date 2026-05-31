@@ -7,6 +7,8 @@ public final class FalMeretSzamitas {
 
     public static final String OLDAL_BAL = "BAL";
     public static final String OLDAL_JOBB = "JOBB";
+    /** Ennél kisebb különbségnél nem váltunk automatikusan JOBB-ra (közel a fal közepéhez). */
+    private static final double OLDAL_VALASZTAS_KUSZOB_CM = 3.0;
 
     private FalMeretSzamitas() {
     }
@@ -37,15 +39,38 @@ public final class FalMeretSzamitas {
 
         String oldal;
         double peremCm;
-        if (balCm <= jobbCm) {
+        if (balCm + OLDAL_VALASZTAS_KUSZOB_CM < jobbCm) {
             oldal = OLDAL_BAL;
             peremCm = balCm;
-        } else {
+        } else if (jobbCm + OLDAL_VALASZTAS_KUSZOB_CM < balCm) {
             oldal = OLDAL_JOBB;
             peremCm = jobbCm;
+        } else {
+            oldal = OLDAL_BAL;
+            peremCm = balCm;
         }
         String felirat = formatMeretFelirat(oldal, peremCm, padloCm);
         return new FalElemMeret(oldal, peremCm, padloCm, balCm, felirat);
+    }
+
+    /**
+     * Meglévő BAL/JOBB felirat megtartása, ha a pozíció közel van a fal közepéhez (ne „tükröződjön” véletlenül).
+     */
+    public static FalElemMeret egyeztetMeglevoOldallal(FalElemMeret szamolt, String meglevoOldal, double falHosszCm) {
+        if (szamolt == null || meglevoOldal == null || meglevoOldal.isBlank() || falHosszCm <= 0.0) {
+            return szamolt;
+        }
+        double balCm = szamolt.pozicioBalCm;
+        double jobbCm = Math.max(0.0, falHosszCm - balCm);
+        if (Math.abs(balCm - jobbCm) >= OLDAL_VALASZTAS_KUSZOB_CM) {
+            return szamolt;
+        }
+        if (OLDAL_JOBB.equalsIgnoreCase(meglevoOldal.trim())) {
+            return new FalElemMeret(OLDAL_JOBB, jobbCm, szamolt.magassagPadloCm, balCm,
+                    formatMeretFelirat(OLDAL_JOBB, jobbCm, szamolt.magassagPadloCm));
+        }
+        return new FalElemMeret(OLDAL_BAL, balCm, szamolt.magassagPadloCm, balCm,
+                formatMeretFelirat(OLDAL_BAL, balCm, szamolt.magassagPadloCm));
     }
 
     public static String formatMeretFelirat(String oldal, double peremCm, double padloCm) {
@@ -65,12 +90,15 @@ public final class FalMeretSzamitas {
         double padloCm = Math.max(0.0, RajzCmSzamitas.logicalToCm(yPadloAlja, LOG_OSZTO, marany));
         String oldal;
         double peremCm;
-        if (balCm <= jobbCm) {
+        if (balCm + OLDAL_VALASZTAS_KUSZOB_CM < jobbCm) {
             oldal = OLDAL_BAL;
             peremCm = balCm;
-        } else {
+        } else if (jobbCm + OLDAL_VALASZTAS_KUSZOB_CM < balCm) {
             oldal = OLDAL_JOBB;
             peremCm = jobbCm;
+        } else {
+            oldal = OLDAL_BAL;
+            peremCm = balCm;
         }
         return new FalElemMeret(oldal, peremCm, padloCm, balCm, formatMeretFelirat(oldal, peremCm, padloCm));
     }
@@ -103,6 +131,22 @@ public final class FalMeretSzamitas {
      * BAL/JOBB perem + padló cm → logikai x1,y1 (ikon középpontja a megadott cm pozíción).
      * y1 = bal alsó sarok padlótól (FalNezetKoordinata).
      */
+    /** Fal mentén tárolt {@code pozicio_along_fal_cm} → ikon bal felső sarok (log). */
+    public static int[] logCoordsFromAlongCm(double alongFalCm, double magassagPadloCm,
+            double falHosszCm, double falMagassagCm, double marany, int iconWLog, int iconHLog) {
+        if (marany <= 0.0) {
+            return new int[] {0, 0};
+        }
+        int w = Math.max(1, iconWLog);
+        int h = Math.max(1, iconHLog);
+        double alongCm = falHosszCm > 0.0
+                ? Math.max(0.0, Math.min(falHosszCm, alongFalCm))
+                : Math.max(0.0, alongFalCm);
+        int cxLog = (int) Math.round(alongCm / marany);
+        int cyPadloLog = (int) Math.round(Math.max(0.0, magassagPadloCm) / marany);
+        return new int[] {Math.max(0, cxLog - w / 2), Math.max(0, cyPadloLog - h / 2)};
+    }
+
     public static int[] logCoordsFromPosition(String pozicioOldal, double pozicioPeremCm, double magassagPadloCm,
             double falHosszCm, double falMagassagCm, double marany, int iconWLog, int iconHLog) {
         if (marany <= 0.0) {

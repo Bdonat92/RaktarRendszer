@@ -64,6 +64,45 @@ public final class SoroltCsoportService {
         return ERTEK_PREFIX + meta.meret + ";" + (meta.vizszintes ? "V" : "F");
     }
 
+    /** Alaprajzi csoport-jelölő képpont-eltolás az {@code ertek} mező 3. részében ({@code dx,dy}). */
+    public static int[] parseAlaprajzJeloloEltolas(String ertek) {
+        if (!isSoroltCsoportErtek(ertek)) {
+            return new int[] {0, 0};
+        }
+        String body = ertek.substring(ERTEK_PREFIX.length());
+        String[] parts = body.split(";");
+        if (parts.length < 3 || parts[2].isBlank()) {
+            return new int[] {0, 0};
+        }
+        String[] xy = parts[2].trim().split(",");
+        if (xy.length < 2) {
+            return new int[] {0, 0};
+        }
+        return new int[] {Funkciok.SzovegSzamma(xy[0].trim()), Funkciok.SzovegSzamma(xy[1].trim())};
+    }
+
+    public static String formatCsoportErtekWithEltolas(CsoportMeta meta, int dx, int dy) {
+        String alap = formatCsoportErtek(meta);
+        if (dx == 0 && dy == 0) {
+            return alap;
+        }
+        return alap + ";" + dx + "," + dy;
+    }
+
+    /** Sorolt csoport alaprajzi jelölő pozíció mentése (nem mozgatja a valós szerelvényeket). */
+    public static void mentAlaprajzJeloloEltolas(Mysql mysql, int csoportElemId, int dx, int dy) {
+        if (mysql == null || csoportElemId <= 0) {
+            return;
+        }
+        String regi = mysql.Leker("rajzelem", "ertek", "WHERE id='" + csoportElemId + "'");
+        if (!isSoroltCsoportErtek(regi)) {
+            return;
+        }
+        CsoportMeta meta = parseCsoportMeta(regi);
+        String uj = formatCsoportErtekWithEltolas(meta, dx, dy);
+        mysql.AdatAtir("rajzelem", "ertek", uj, "WHERE id='" + csoportElemId + "'");
+    }
+
     public static String csoportNev(CsoportMeta meta) {
         if (meta == null) {
             return "Sorolt szerelvény (1)";
@@ -274,7 +313,8 @@ public final class SoroltCsoportService {
         if (csoport == null || meta == null) {
             return;
         }
-        String ertek = formatCsoportErtek(meta);
+        int[] eltol = parseAlaprajzJeloloEltolas(csoport.Tipus_nev);
+        String ertek = formatCsoportErtekWithEltolas(meta, eltol[0], eltol[1]);
         String nev = csoportNev(meta);
         csoport.nev = nev;
         csoport.Tipus_nev = ertek;

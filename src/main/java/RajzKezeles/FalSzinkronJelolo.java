@@ -22,6 +22,8 @@ public final class FalSzinkronJelolo {
     public final double alaprajzMerolegesOffsetPx;
     /** Alaprajzi jelölő kézi méret felülírás px-ben (<=0: automatikus). */
     public final int alaprajzJeloloMeretPx;
+    /** A kapcsolt falnézeti elem láthatósága (rajzelem.megjelenit). */
+    public boolean megjelenit = true;
 
     public FalSzinkronJelolo(int falElemId, int falNezetElemId, int screenX, int screenY, String cimke,
             String meretFelirat, String pozicioOldal, double pozicioPeremCm, double magassagPadloCm) {

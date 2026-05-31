@@ -135,6 +135,28 @@ public class TervRajz extends JLabel {
         }
         /** Falnézet elemek jelölései az alaprajzon (töltve: {@link RajzElemKapcsolatService}). */
         public final List<FalSzinkronJelolo> falSzinkronJelolok = new ArrayList<>();
+        /** Sorolt szerelvénycsoportok rajz-metaadat (megjelenítés + hover). */
+        public final List<SoroltCsoportRajzInfo> soroltCsoportRajzLista = new ArrayList<>();
+        /** Egyedi falnézet-ikonok elrejtése, ha csoportos jelölő rajzolódik. */
+        public final Set<Integer> soroltRejettFalNezetElemIds = new HashSet<>();
+        /** Csoport jelölő képpont-eltolása (csak alaprajz megjelenítés; nem ír DB-be). */
+        public final java.util.Map<Integer, int[]> soroltCsoportRajzEltolas = new java.util.HashMap<>();
+
+        public int soroltRajzX(SoroltCsoportRajzInfo info) {
+            if (info == null) {
+                return 0;
+            }
+            int[] eltol = soroltCsoportRajzEltolas.get(info.csoportId);
+            return info.rajzX + (eltol != null ? eltol[0] : 0);
+        }
+
+        public int soroltRajzY(SoroltCsoportRajzInfo info) {
+            if (info == null) {
+                return 0;
+            }
+            int[] eltol = soroltCsoportRajzEltolas.get(info.csoportId);
+            return info.rajzY + (eltol != null ? eltol[1] : 0);
+        }
         private transient Map<Integer, String> exportFalNezetSorszamok = Map.of();
         private transient boolean exportFalIranyCimkekMindig = false;
         private transient boolean exportFalIranyCimkekLathatok = true;
@@ -1446,6 +1468,9 @@ public class TervRajz extends JLabel {
                         }
                         else if(Elemek.get(a).Tipus == 4) {//Ikon elem
                             RajzElem ikonElem = Elemek.get(a);
+                            if (!falNezetMod && soroltRejettFalNezetElemIds.contains(ikonElem.getId())) {
+                                continue;
+                            }
                             int ujX1;
                             int ujY1;
                             int szelessegI = (int) Math.round(ikonElem.EgyenesX2 * Oszto);
@@ -1662,6 +1687,9 @@ public class TervRajz extends JLabel {
                 if (!falSzinkronJelolok.isEmpty()) {
                     rajzolFalSzinkronJelolok(g2d);
                 }
+                if (!soroltCsoportRajzLista.isEmpty()) {
+                    rajzolSoroltCsoportok(g2d);
+                }
                 rajzolFaliSzerelésWallLabels(g2d);
             }
             rajzolReferenciaMeres(g2d);
@@ -1716,11 +1744,22 @@ public class TervRajz extends JLabel {
             Stroke eredeti = g2d.getStroke();
             Font eredetiFont = g2d.getFont();
             for (FalSzinkronJelolo jel : falSzinkronJelolok) {
-                if (jel.falNezetTipus != 4) {
+                if (!jel.megjelenit || jel.falNezetTipus != 4) {
+                    continue;
+                }
+                if (soroltRejettFalNezetElemIds.contains(jel.falNezetElemId)) {
                     continue;
                 }
                 int iw = falSzinkronIkonMeret(jel);
                 int ih = iw;
+                if (SzekrenyService.isSzekrenyIkon(jel.cimke, jel.iconRef)) {
+                    g2d.setColor(new Color(255, 255, 255, 230));
+                    g2d.fillOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                    SzekrenyService.rajzolSzinkronJelolo(g2d, jel.screenX, jel.screenY, iw,
+                            new Color(40, 46, 58));
+                    g2d.setColor(new Color(44, 62, 80));
+                    g2d.drawOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                } else {
                 BufferedImage img = jel.iconRef != null && !jel.iconRef.isBlank()
                         ? gyorsIkonForrasBetoltes(jel.iconRef) : null;
                 g2d.setColor(new Color(255, 255, 255, 230));
@@ -1733,6 +1772,7 @@ public class TervRajz extends JLabel {
                 }
                 g2d.setColor(new Color(44, 62, 80));
                 g2d.drawOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                }
                 // Áramkör kiemelés: ha aktív a hozzárendelés és ez a (falnézeti) szerelvény tag.
                 if (AramkorService.isHozzarendelesAktiv() && jel.falNezetElemId > 0
                         && AramkorService.aktivElemIdk().contains(jel.falNezetElemId)) {
@@ -1771,12 +1811,56 @@ public class TervRajz extends JLabel {
             g2d.setFont(eredetiFont);
         }
 
+        /** Sorolt szerelvénycsoport: kör + {@code N+} jelzés, fölötte tól–ig és fix méret. */
+        private void rajzolSoroltCsoportok(Graphics2D g2d) {
+            Font eredetiFont = g2d.getFont();
+            for (SoroltCsoportRajzInfo info : soroltCsoportRajzLista) {
+                if (info == null) {
+                    continue;
+                }
+                int r = 16;
+                int cx = soroltRajzX(info);
+                int cy = soroltRajzY(info);
+                g2d.setColor(new Color(255, 255, 255, 240));
+                g2d.fillOval(cx - r, cy - r, 2 * r, 2 * r);
+                g2d.setColor(new Color(142, 68, 173));
+                g2d.setStroke(new BasicStroke(2.2f));
+                g2d.drawOval(cx - r, cy - r, 2 * r, 2 * r);
+                g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 12f));
+                String badge = info.jelzoSzoveg();
+                FontMetrics fmBadge = g2d.getFontMetrics();
+                g2d.setColor(new Color(44, 62, 80));
+                g2d.drawString(badge, cx - fmBadge.stringWidth(badge) / 2,
+                        cy + fmBadge.getAscent() / 2 - 2);
+
+                g2d.setFont(g2d.getFont().deriveFont(Font.PLAIN, Math.max(8f, 9f)));
+                FontMetrics fm = g2d.getFontMetrics();
+                String soroltSor = info.meretFelirat();
+                String fixSor = info.fixFelirat();
+                int tw = Math.max(fm.stringWidth(soroltSor), fm.stringWidth(fixSor));
+                int th = fm.getHeight() * 2 + 4;
+                int tx = cx - tw / 2;
+                int ty = cy - r - 8;
+                int hx = tx - 4;
+                int hy = ty - fm.getHeight() - 2;
+                g2d.setColor(new Color(255, 255, 255, 230));
+                g2d.fillRoundRect(hx, hy, tw + 8, th, 8, 8);
+                g2d.setColor(new Color(142, 68, 173));
+                g2d.setStroke(new BasicStroke(1.2f));
+                g2d.drawRoundRect(hx, hy, tw + 8, th, 8, 8);
+                g2d.setColor(new Color(44, 62, 80));
+                g2d.drawString(soroltSor, tx, ty - fm.getDescent());
+                g2d.drawString(fixSor, tx, ty + fm.getAscent());
+            }
+            g2d.setFont(eredetiFont);
+        }
+
         /** Falnézeti szinkron-jelölő keresése képponton (alaprajzon). Null, ha nincs találat. */
         public FalSzinkronJelolo talalFalSzinkronJeloloKepponton(int x, int y) {
             FalSzinkronJelolo best = null;
             double bestD = Double.MAX_VALUE;
             for (FalSzinkronJelolo jel : falSzinkronJelolok) {
-                if (jel.falNezetTipus != 4) {
+                if (!jel.megjelenit || jel.falNezetTipus != 4) {
                     continue;
                 }
                 int iw = falSzinkronIkonMeret(jel);
@@ -1788,6 +1872,10 @@ public class TervRajz extends JLabel {
                 }
             }
             return best;
+        }
+
+        public SoroltCsoportRajzInfo talalSoroltCsoportKepponton(int x, int y) {
+            return SoroltCsoportRajzService.talalKepponton(this, x, y);
         }
 
         private int falSzinkronFeliratSorszam(FalSzinkronJelolo jel) {

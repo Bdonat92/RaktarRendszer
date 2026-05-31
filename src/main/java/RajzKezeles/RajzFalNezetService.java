@@ -98,20 +98,125 @@ public final class RajzFalNezetService {
     }
 
     /**
-     * Fali eszköz „falra fordulás” (egyenes rajzolás): előbb a kattintáshoz legközelebbi valódi
-     * fali szerelés falvonal, utána szinkron-jelölő / ikon (különben egy másik fal jelölője
-     * nyitná meg a falnézetet, ha a kurzor a fal mellett van).
+     * Fali eszköz „falra fordulás”: csak a falvonal geometriája (nem szinkron-jelölő / másik
+     * fal sarkán lévő ikon). Saroknál a rajzolás kezdőpontja és iránya dönt.
      */
     public static RajzElem resolveFalElemFalLefordulashoz(Tervezo alaprajzAblak, int screenX, int screenY) {
         if (alaprajzAblak == null || !alaprajzAblak.isAlaprajzMod()
                 || !(alaprajzAblak.TervRajzLabel instanceof TervRajz rajz)) {
             return null;
         }
-        RajzElem falKozeli = legkozelebbiFalVonal(rajz, screenX, screenY, 18.0);
-        if (falKozeli != null) {
-            return falKozeli;
+        int anchorX = -1;
+        int anchorY = -1;
+        boolean masodikPont = alaprajzAblak.allapot == 13 || alaprajzAblak.allapot == 8;
+        if (masodikPont && rajz.folyamatos > 0) {
+            anchorX = rajz.X1;
+            anchorY = rajz.Y1;
         }
-        return resolveFalElemAlaprajzKattintas(alaprajzAblak, screenX, screenY);
+        RajzElem fal = valasztFalVonalRajzolashoz(rajz, screenX, screenY, anchorX, anchorY, 22.0, false);
+        if (fal != null) {
+            return fal;
+        }
+        // Első kattintás: saroknál ne másik fal jelölője nyissa meg a falnézetet – csak belső szakasz.
+        if (!masodikPont) {
+            return valasztFalVonalRajzolashoz(rajz, screenX, screenY, -1, -1, 22.0, true);
+        }
+        return null;
+    }
+
+    private static final class SzakaszProjekcio {
+        final double t;
+        final double tav;
+
+        SzakaszProjekcio(double t, double tav) {
+            this.t = t;
+            this.tav = tav;
+        }
+    }
+
+    private static SzakaszProjekcio projekcioSzakaszra(double px, double py, double x1, double y1, double x2, double y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 < 1e-6) {
+            return new SzakaszProjekcio(0.0, Math.hypot(px - x1, py - y1));
+        }
+        double t = ((px - x1) * dx + (py - y1) * dy) / len2;
+        double tClamped = Math.max(0.0, Math.min(1.0, t));
+        double qx = x1 + tClamped * dx;
+        double qy = y1 + tClamped * dy;
+        return new SzakaszProjekcio(t, Math.hypot(px - qx, py - qy));
+    }
+
+    /**
+     * Több fal találkozásánál pontszám alapján választ (távolság, sarok, rajzolás iránya).
+     */
+    private static RajzElem valasztFalVonalRajzolashoz(TervRajz rajz, int screenX, int screenY,
+            int anchorX, int anchorY, double maxTavPx, boolean csakBelsoSzakasz) {
+        RajzElem legjobb = null;
+        double legjobbPontszam = Double.MAX_VALUE;
+        double tolerancia = Math.max(6.0, maxTavPx);
+        boolean vanHorgony = anchorX >= 0 && anchorY >= 0;
+
+        for (RajzElem e : rajz.Elemek) {
+            if (e == null || !e.Megjelenit || e.getId() <= 0 || !PlanWallRules.isFalVonal(e)) {
+                continue;
+            }
+            double oszto = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
+            double x1 = e.EgyenesX1 * oszto;
+            double y1 = e.EgyenesY1 * oszto;
+            double x2 = e.EgyenesX2 * oszto;
+            double y2 = e.EgyenesY2 * oszto;
+            SzakaszProjekcio klikk = projekcioSzakaszra(screenX, screenY, x1, y1, x2, y2);
+            if (klikk.tav > tolerancia) {
+                continue;
+            }
+            if (csakBelsoSzakasz && (klikk.t < 0.15 || klikk.t > 0.85)) {
+                continue;
+            }
+
+            double pontszam = klikk.tav;
+            double vegTav = Math.min(Math.hypot(screenX - x1, screenY - y1), Math.hypot(screenX - x2, screenY - y2));
+            if (vegTav < 14.0) {
+                pontszam += 18.0;
+            } else if (klikk.t > 0.08 && klikk.t < 0.92) {
+                pontszam -= 4.0;
+            }
+
+            if (vanHorgony) {
+                SzakaszProjekcio horg = projekcioSzakaszra(anchorX, anchorY, x1, y1, x2, y2);
+                if (horg.tav > tolerancia + 8.0) {
+                    pontszam += 80.0;
+                } else {
+                    pontszam += 0.35 * horg.tav;
+                    double tMin = Math.min(klikk.t, horg.t);
+                    double tMax = Math.max(klikk.t, horg.t);
+                    if (tMax - tMin > 0.02) {
+                        pontszam -= 6.0;
+                    }
+                }
+                double vx = screenX - anchorX;
+                double vy = screenY - anchorY;
+                double vLen = Math.hypot(vx, vy);
+                double fLen = Math.hypot(x2 - x1, y2 - y1);
+                if (vLen > 4.0 && fLen > 1e-6) {
+                    double falIx = (x2 - x1) / fLen;
+                    double falIy = (y2 - y1) / fLen;
+                    double dot = Math.abs((vx * falIx + vy * falIy) / vLen);
+                    if (dot > 0.82) {
+                        pontszam -= 8.0;
+                    } else if (dot < 0.45) {
+                        pontszam += 12.0;
+                    }
+                }
+            }
+
+            if (pontszam < legjobbPontszam) {
+                legjobbPontszam = pontszam;
+                legjobb = e;
+            }
+        }
+        return legjobb;
     }
 
     /** Szerelvény (pl. kötődoboz ikon) → hozzá tartozó fali szerelés falvonal. */
@@ -160,17 +265,7 @@ public final class RajzFalNezetService {
     }
 
     private static double tavolsagPonttolSzakaszig(double px, double py, double x1, double y1, double x2, double y2) {
-        double dx = x2 - x1;
-        double dy = y2 - y1;
-        double len2 = dx * dx + dy * dy;
-        if (len2 < 1e-6) {
-            return Math.hypot(px - x1, py - y1);
-        }
-        double t = ((px - x1) * dx + (py - y1) * dy) / len2;
-        t = Math.max(0.0, Math.min(1.0, t));
-        double qx = x1 + t * dx;
-        double qy = y1 + t * dy;
-        return Math.hypot(px - qx, py - qy);
+        return projekcioSzakaszra(px, py, x1, y1, x2, y2).tav;
     }
 
     private static RajzElem findElemById(TervRajz rajz, int id) {

@@ -732,6 +732,33 @@ public class EszkozTar extends javax.swing.JInternalFrame {
                 }
                 ((TervRajz) AlAblak.TervRajzLabel).icon = new ImageIcon(ikonPath);
             }
+            else if(FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE nev='"+eszkozNev+"'").equals("Szekrény")) {
+                // Villamos szekrény (lakáselosztó): ikonként rakjuk le az alaprajzra, lerakás után
+                // megnyílik a szekrény-nézet (sor × modul kérdéssel).
+                AlAblak.allapot = 7;
+                AlAblak.szekrenyEszkozLerakas = true;
+                AlAblak.frissitAllapotUzenet("Villamos szekrény: kattints a falnézeten (vagy alaprajzon) a lerakáshoz.");
+                ((TervRajz) AlAblak.TervRajzLabel).folyamatos = 3;
+                String ikonAdat = FoAblak.mysql.Leker("eszkozok", "ikon", "WHERE nev='"+eszkozNev+"'");
+                if (ikonAdat != null && !ikonAdat.isBlank()) {
+                    String ikonPath = ikonAdat;
+                    if (ikonAdat.startsWith("file:")) {
+                        ikonPath = ikonAdat.substring(5);
+                    } else if (!(ikonAdat.contains("\\") || ikonAdat.contains("/"))) {
+                        String base = FoAblak.one_drive == null ? "" : FoAblak.one_drive.trim();
+                        if ("Nincs".equalsIgnoreCase(base)) {
+                            base = "";
+                        }
+                        if (!base.isEmpty() && !base.endsWith("\\") && !base.endsWith("/")) {
+                            base = base + "\\";
+                        }
+                        ikonPath = base + "Kepek\\Villamos_icon\\" + ikonAdat + ".png";
+                    }
+                    ((TervRajz) AlAblak.TervRajzLabel).icon = new ImageIcon(ikonPath);
+                } else {
+                    ((TervRajz) AlAblak.TervRajzLabel).icon = null;
+                }
+            }
             else {
                 ((TervRajz) AlAblak.TervRajzLabel).folyamatos = 0;
                 ((TervRajz) AlAblak.TervRajzLabel).icon = null;

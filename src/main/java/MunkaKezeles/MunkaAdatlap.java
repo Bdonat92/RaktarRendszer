@@ -779,6 +779,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     
     public void Koltsegvetes() {
         FoAblak.mysql.ensureSzerelvenyKeretSeed();
+        FoAblak.mysql.ensureSzekrenyEszkozSeed();
         AnyagCache anyagCache = RajzKoltsegvetesService.betoltAnyagCache(FoAblak.mysql);
         List<AlaprajzCsoport> csoportok = RajzKoltsegvetesService.betoltAlaprajzCsoportok(FoAblak.mysql, MunkaId);
 
@@ -1072,6 +1073,98 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
             }
         } catch (Exception e) {
             logger.log(Level.SEVERE, "Hiba történt", e);
+        }
+    }
+
+    /** Hány dokumentumon volt már munkavégzés (a lista elejére rendezett, kiemelt sorok száma). */
+    private int dokMunkavegzesDb = 0;
+    private boolean dokRendererKesz = false;
+
+    /**
+     * A dokumentum-táblát úgy rendezi át, hogy a már bedolgozott rajzok (amelyeken legalább a
+     * méretarány be van állítva) a lista tetejére kerüljenek, és halvány zöld háttérrel kiemelődjenek.
+     */
+    private void DokRendezMunkavegzesAlapjan() {
+        DefaultTableModel dm = (DefaultTableModel) DokTabla.getModel();
+        int rows = dm.getRowCount();
+        if (rows == 0) {
+            dokMunkavegzesDb = 0;
+            return;
+        }
+        java.util.Set<String> bedolgozott = new java.util.HashSet<>();
+        try {
+            List<Map<String, Object>> sorok = FoAblak.mysql.lekerAdatokCustom(
+                    "SELECT fajl_nev, marany FROM rajzok WHERE munkaid='" + MunkaId + "'");
+            for (Map<String, Object> sor : sorok) {
+                Object fn = sor.get("fajl_nev");
+                if (fn == null) {
+                    continue;
+                }
+                double m = Funkciok.SzovegDoublera(String.valueOf(sor.get("marany")));
+                if (m > 0.0) {
+                    bedolgozott.add(String.valueOf(fn));
+                }
+            }
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "Dokumentum rendezés hiba", ex);
+        }
+
+        int cols = dm.getColumnCount();
+        List<Object[]> munkasok = new ArrayList<>();
+        List<Object[]> tobbiek = new ArrayList<>();
+        for (int r = 0; r < rows; r++) {
+            Object[] sor = new Object[cols];
+            for (int c = 0; c < cols; c++) {
+                sor[c] = dm.getValueAt(r, c);
+            }
+            String fajlNev = cols > 1 && sor[1] != null ? String.valueOf(sor[1]) : "";
+            if (bedolgozott.contains(fajlNev)) {
+                munkasok.add(sor);
+            } else {
+                tobbiek.add(sor);
+            }
+        }
+        dokMunkavegzesDb = munkasok.size();
+
+        for (int r = rows - 1; r >= 0; r--) {
+            dm.removeRow(r);
+        }
+        int ssz = 1;
+        for (Object[] sor : munkasok) {
+            if (cols > 0) {
+                sor[0] = ssz++;
+            }
+            dm.addRow(sor);
+        }
+        for (Object[] sor : tobbiek) {
+            if (cols > 0) {
+                sor[0] = ssz++;
+            }
+            dm.addRow(sor);
+        }
+        telepitDokRenderer();
+    }
+
+    /** A bedolgozott dokumentumokat halvány zöld háttérrel kiemelő renderer (egyszer települ). */
+    private void telepitDokRenderer() {
+        if (dokRendererKesz) {
+            return;
+        }
+        dokRendererKesz = true;
+        final java.awt.Color kiemeles = new java.awt.Color(213, 245, 220);
+        javax.swing.table.DefaultTableCellRenderer rend = new javax.swing.table.DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value,
+                    boolean isSelected, boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                if (!isSelected) {
+                    c.setBackground(row < dokMunkavegzesDb ? kiemeles : table.getBackground());
+                }
+                return c;
+            }
+        };
+        for (int c = 0; c < DokTabla.getColumnCount(); c++) {
+            DokTabla.getColumnModel().getColumn(c).setCellRenderer(rend);
         }
     }
 
@@ -1558,7 +1651,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(NapokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 235, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(DokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 229, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(DokScroll, javax.swing.GroupLayout.DEFAULT_SIZE, 229, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(AnyagScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 594, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
@@ -1605,6 +1698,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 }
                 DokBetolt("");
                 fajlok_szama = 0;
+                DokRendezMunkavegzesAlapjan();
             }
         }
         else if(TablazatTart.getSelectedIndex() == 2) {

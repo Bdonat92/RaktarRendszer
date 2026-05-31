@@ -68,8 +68,128 @@ public final class RajzFalNezetService {
      * Megnyitja vagy aktiválja a fal falnézet ablakát, és visszaadja a Tervezőjét. A logika
      * megegyezik {@link #openFalNezetFromWall(KezeloFelulet, Tervezo, RajzElem)}-val.
      */
+    /**
+     * Alaprajzi kattintásból meghatározza, melyik fal nyíljon meg (falnézet). Előbb falnézeti
+     * szinkron-jelölő / szerelvény-ikon, nem a kábel nyomvonal (tipus 2, nem fali szerelés).
+     */
+    public static RajzElem resolveFalElemAlaprajzKattintas(Tervezo alaprajzAblak, int screenX, int screenY) {
+        if (alaprajzAblak == null || !alaprajzAblak.isAlaprajzMod()
+                || !(alaprajzAblak.TervRajzLabel instanceof TervRajz rajz)) {
+            return null;
+        }
+        FalSzinkronJelolo jel = rajz.talalFalSzinkronJeloloKepponton(screenX, screenY);
+        if (jel != null && jel.falElemId > 0) {
+            RajzElem fal = findElemById(rajz, jel.falElemId);
+            if (fal != null && PlanWallRules.isFalVonal(fal)) {
+                return fal;
+            }
+        }
+        RajzElem talalt = rajz.lekerElemFelhasznaloiKattintas(screenX, screenY);
+        if (talalt == null) {
+            return null;
+        }
+        if (PlanWallRules.isFalVonal(talalt)) {
+            return talalt;
+        }
+        if (talalt.Tipus == 4 || talalt.Tipus == 5 || talalt.Tipus == 6) {
+            return findWallForSzerelveny(rajz, talalt);
+        }
+        return null;
+    }
+
+    /**
+     * Fali eszköz „falra fordulás” (egyenes rajzolás): előbb a kattintáshoz legközelebbi valódi
+     * fali szerelés falvonal, utána szinkron-jelölő / ikon (különben egy másik fal jelölője
+     * nyitná meg a falnézetet, ha a kurzor a fal mellett van).
+     */
+    public static RajzElem resolveFalElemFalLefordulashoz(Tervezo alaprajzAblak, int screenX, int screenY) {
+        if (alaprajzAblak == null || !alaprajzAblak.isAlaprajzMod()
+                || !(alaprajzAblak.TervRajzLabel instanceof TervRajz rajz)) {
+            return null;
+        }
+        RajzElem falKozeli = legkozelebbiFalVonal(rajz, screenX, screenY, 18.0);
+        if (falKozeli != null) {
+            return falKozeli;
+        }
+        return resolveFalElemAlaprajzKattintas(alaprajzAblak, screenX, screenY);
+    }
+
+    /** Szerelvény (pl. kötődoboz ikon) → hozzá tartozó fali szerelés falvonal. */
+    private static RajzElem findWallForSzerelveny(TervRajz rajz, RajzElem szerelveny) {
+        if (rajz == null || szerelveny == null) {
+            return null;
+        }
+        if (szerelveny.mappa > 0) {
+            RajzElem parent = findElemById(rajz, szerelveny.mappa);
+            if (parent != null && PlanWallRules.isFalVonal(parent)) {
+                return parent;
+            }
+        }
+        double cx = szerelveny.EgyenesX1 + szerelveny.EgyenesX2 / 2.0;
+        double cy = szerelveny.EgyenesY1 + szerelveny.EgyenesY2 / 2.0;
+        double oszto = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
+        int kx = (int) Math.round(cx * oszto);
+        int ky = (int) Math.round(cy * oszto);
+        return legkozelebbiFalVonal(rajz, kx, ky, 80.0);
+    }
+
+    private static RajzElem legkozelebbiFalVonal(TervRajz rajz, int screenX, int screenY) {
+        return legkozelebbiFalVonal(rajz, screenX, screenY, 80.0);
+    }
+
+    private static RajzElem legkozelebbiFalVonal(TervRajz rajz, int screenX, int screenY, double maxTavPx) {
+        RajzElem legjobb = null;
+        double legjobbTav = Double.MAX_VALUE;
+        double tolerancia = Math.max(5.0, maxTavPx);
+        for (RajzElem e : rajz.Elemek) {
+            if (e == null || !e.Megjelenit || e.getId() <= 0 || !PlanWallRules.isFalVonal(e)) {
+                continue;
+            }
+            double oszto = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
+            double x1 = e.EgyenesX1 * oszto;
+            double y1 = e.EgyenesY1 * oszto;
+            double x2 = e.EgyenesX2 * oszto;
+            double y2 = e.EgyenesY2 * oszto;
+            double tav = tavolsagPonttolSzakaszig(screenX, screenY, x1, y1, x2, y2);
+            if (tav < legjobbTav && tav <= tolerancia) {
+                legjobbTav = tav;
+                legjobb = e;
+            }
+        }
+        return legjobb;
+    }
+
+    private static double tavolsagPonttolSzakaszig(double px, double py, double x1, double y1, double x2, double y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 < 1e-6) {
+            return Math.hypot(px - x1, py - y1);
+        }
+        double t = ((px - x1) * dx + (py - y1) * dy) / len2;
+        t = Math.max(0.0, Math.min(1.0, t));
+        double qx = x1 + t * dx;
+        double qy = y1 + t * dy;
+        return Math.hypot(px - qx, py - qy);
+    }
+
+    private static RajzElem findElemById(TervRajz rajz, int id) {
+        if (rajz == null || id <= 0) {
+            return null;
+        }
+        for (RajzElem e : rajz.Elemek) {
+            if (e != null && e.getId() == id) {
+                return e;
+            }
+        }
+        return null;
+    }
+
     static Tervezo openOrFocusFalNezet(KezeloFelulet fo, Tervezo alaprajzAblak, RajzElem falElem) {
         if (fo == null || alaprajzAblak == null || falElem == null) {
+            return null;
+        }
+        if (!PlanWallRules.isFalVonal(falElem)) {
             return null;
         }
         if (falElem.Tipus != 1 && falElem.Tipus != 2) {
@@ -163,6 +283,9 @@ public final class RajzFalNezetService {
 
     public static void openFalNezetFromWall(KezeloFelulet fo, Tervezo alaprajzAblak, RajzElem falElem) {
         if (fo == null || alaprajzAblak == null || falElem == null) {
+            return;
+        }
+        if (!PlanWallRules.isFalVonal(falElem)) {
             return;
         }
         if (falElem.Tipus != 1 && falElem.Tipus != 2) {

@@ -326,6 +326,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         AblakKozepre(this);
         FajlEllenorzes();
         mysql.ensureSzerelvenyKeretSeed();
+        mysql.ensureSzekrenyEszkozSeed();
         ablakok.add(ValtoAblak);
 
         Atmeretez();

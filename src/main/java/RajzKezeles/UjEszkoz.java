@@ -554,7 +554,7 @@ eszkoz.addActionListener(evt -> {
         jLabel4.setText("Rajz eszköz");
 
         eszkoz.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
-        eszkoz.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Egyenes - Magassággal", "Egyenes", "Téglalap", "Ikon" }));
+        eszkoz.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Egyenes - Magassággal", "Egyenes", "Téglalap", "Ikon", "Szekrény" }));
         eszkoz.setMinimumSize(new java.awt.Dimension(28, 20));
         eszkoz.setPreferredSize(new java.awt.Dimension(28, 20));
         eszkoz.addActionListener(new java.awt.event.ActionListener() {

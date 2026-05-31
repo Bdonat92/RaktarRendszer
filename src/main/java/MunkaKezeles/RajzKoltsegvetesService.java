@@ -447,7 +447,7 @@ public final class RajzKoltsegvetesService {
             osszesRajzIdLista.add(rid);
             String tipus = rec.get("szemlelet_tipus") != null
                     ? String.valueOf(rec.get("szemlelet_tipus")).trim().toUpperCase() : "ALAPRAJZ";
-            if (!"FALNEZET".equals(tipus)) {
+            if (!"FALNEZET".equals(tipus) && !"SZEKRENY".equals(tipus)) {
                 AlaprajzCsoport csoport = csoportByAlaprajzId.computeIfAbsent(rid, id -> {
                     AlaprajzCsoport uj = new AlaprajzCsoport();
                     uj.alaprajzId = id;
@@ -468,7 +468,7 @@ public final class RajzKoltsegvetesService {
             }
             String tipus = rec.get("szemlelet_tipus") != null
                     ? String.valueOf(rec.get("szemlelet_tipus")).trim().toUpperCase() : "ALAPRAJZ";
-            if (!"FALNEZET".equals(tipus)) {
+            if (!"FALNEZET".equals(tipus) && !"SZEKRENY".equals(tipus)) {
                 continue;
             }
             int alaprajzId = Funkciok.SzovegSzamma(String.valueOf(rec.get("alaprajz_id")));
@@ -522,6 +522,34 @@ public final class RajzKoltsegvetesService {
             if (csoport != null) {
                 csoport.elemek.add(elem);
             }
+        }
+
+        // Minden SZEKRENY rajzhoz egy szekrénydoboz tétel a szülő alaprajz csoportjába.
+        for (Map<String, Object> rec : rajzok) {
+            String tipus = rec.get("szemlelet_tipus") != null
+                    ? String.valueOf(rec.get("szemlelet_tipus")).trim().toUpperCase() : "ALAPRAJZ";
+            if (!"SZEKRENY".equals(tipus)) {
+                continue;
+            }
+            int szekrenyRajzId = Funkciok.SzovegSzamma(String.valueOf(rec.get("id")));
+            int alaprajzId = Funkciok.SzovegSzamma(String.valueOf(rec.get("alaprajz_id")));
+            AlaprajzCsoport csoport = csoportByAlaprajzId.get(alaprajzId);
+            if (csoport == null) {
+                continue;
+            }
+            Map<String, Object> doboz = new HashMap<>();
+            doboz.put("id", -1000 - szekrenyRajzId);
+            doboz.put("rajzid", szekrenyRajzId);
+            doboz.put("tipus", "4");
+            doboz.put("nev", "Lakáselosztó szekrény (doboz)");
+            doboz.put("ertek", "");
+            doboz.put("belmagassag", "0");
+            doboz.put("x1", "0");
+            doboz.put("y1", "0");
+            doboz.put("x2", "1");
+            doboz.put("y2", "1");
+            doboz.put("mappa", "0");
+            csoport.elemek.add(doboz);
         }
 
         List<AlaprajzCsoport> eredmeny = new ArrayList<>();

@@ -469,6 +469,302 @@ public class Mysql {
         }
     }
 
+    // ==================== Villamos szekrény (lakáselosztó) ====================
+
+    private static final java.util.concurrent.atomic.AtomicBoolean SZEKRENY_ESZKOZ_SEED_DONE =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Idempotens szekrény-oszlopok a {@code rajzok} táblán (a falnézet sémára építve). */
+    public void ensureRajzSzekrenySchema() {
+        ensureRajzFalNezetSchema();
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE rajzok ADD COLUMN szekreny_sor INT NOT NULL DEFAULT 0");
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE rajzok ADD COLUMN szekreny_modul_per_sor INT NOT NULL DEFAULT 0");
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE rajzok ADD COLUMN szekreny_elem_id INT DEFAULT NULL");
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "ensureRajzSzekrenySchema", ex);
+        }
+    }
+
+    /** Új szekrény-nézet {@code rajzok} sor – szemlelet_tipus=SZEKRENY, hivatkozás alaprajzra és szekrény-ikonra. */
+    public int UjSzekrenyRajz(int alaprajzId, int szekrenyElemId, int sor, int modulPerSor) {
+        ensureRajzSzekrenySchema();
+        String sql = "INSERT INTO rajzok(munkaid, tipus, fajl_nev, marany, nagyitas, beall_nagyitas, ikon_meret, "
+                + "szemlelet_tipus, alaprajz_id, fal_elem_id, szekreny_elem_id, szekreny_sor, szekreny_modul_per_sor) "
+                + "SELECT munkaid, tipus, CONCAT('szekreny_', ?), marany, nagyitas, beall_nagyitas, ikon_meret, "
+                + "'SZEKRENY', ?, ?, ?, ?, ? FROM rajzok WHERE id=? LIMIT 1";
+        int generatedId = -1;
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, szekrenyElemId);
+            ps.setInt(2, alaprajzId);
+            ps.setInt(3, szekrenyElemId);
+            ps.setInt(4, szekrenyElemId);
+            ps.setInt(5, sor);
+            ps.setInt(6, modulPerSor);
+            ps.setInt(7, alaprajzId);
+            int affectedRows = ps.executeUpdate();
+            if (affectedRows > 0) {
+                try (ResultSet rs = ps.getGeneratedKeys()) {
+                    if (rs.next()) {
+                        generatedId = rs.getInt(1);
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "UjSzekrenyRajz hiba", ex);
+        }
+        return generatedId;
+    }
+
+    /** Idempotens {@code eszkozok.modul_szelesseg} oszlop (TE / modulszám szekrény-eszközöknél). */
+    public void ensureEszkozModulSzelesseg() {
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE eszkozok ADD COLUMN modul_szelesseg INT NOT NULL DEFAULT 1");
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "ensureEszkozModulSzelesseg", ex);
+        }
+    }
+
+    /** Alap szekrénybe való eszközök (kismegszakítók, FI-relé, főkapcsoló, stb.) + termék + BOM. */
+    public void ensureSzekrenyEszkozSeed() {
+        if (SZEKRENY_ESZKOZ_SEED_DONE.get()) {
+            return;
+        }
+        ensureEszkozModulSzelesseg();
+        final String katNev = "Elosztószekrény";
+        final String escKatNev = katNev.replace("'", "''");
+        if (LekerSzam("eszkozkategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
+            UjEszkozKategoria(katNev, "1");
+        }
+        if (LekerSzam("kategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
+            UjKategoria(katNev, "1", "0");
+        }
+        String termekKatId = Leker("kategoriak", "id", "WHERE nev='" + escKatNev + "'");
+        if (termekKatId == null || termekKatId.isBlank()) {
+            termekKatId = "0";
+        }
+        // {név, modulszélesség (TE)}
+        Object[][] eszkozok = {
+            {"Főkapcsoló (2P)", 2},
+            {"Kismegszakító 1P (B16)", 1},
+            {"Kismegszakító 1P (C16)", 1},
+            {"Kismegszakító 3P", 3},
+            {"FI relé 2P (áram-védőkapcsoló)", 2},
+            {"FI relé 4P", 4},
+            {"Kombinált FI-kismegszakító", 2},
+            {"Túlfeszültség-védő (T2)", 2},
+            {"Moduláris dugalj", 2},
+            {"Jelzőlámpa modul", 1},
+            {"Kontaktor (moduláris)", 2},
+            {"Időkapcsoló (digitális)", 1},
+            {"Sorkapocs / N-PE sín", 1},
+            {"Vakmodul", 1},
+            {"Lakáselosztó szekrény (doboz)", 0}
+        };
+        boolean mindKomplett = true;
+        for (Object[] e : eszkozok) {
+            String eszkozNev = (String) e[0];
+            int modulSzel = (Integer) e[1];
+            String escNev = eszkozNev.replace("'", "''");
+            long eszkozId;
+            if (LekerSzam("eszkozok", "WHERE nev='" + escNev + "'") == 0) {
+                eszkozId = UjEszkoz(eszkozNev, katNev, "Ikon", "");
+            } else {
+                eszkozId = Funkciok.SzovegSzamma(Leker("eszkozok", "id", "WHERE nev='" + escNev + "'"));
+            }
+            if (eszkozId <= 0) {
+                mindKomplett = false;
+                continue;
+            }
+            AdatAtir("eszkozok", "modul_szelesseg", String.valueOf(modulSzel),
+                    "WHERE id='" + eszkozId + "'");
+            long termekId;
+            if (LekerSzam("termekek", "WHERE nev='" + escNev + "'") == 0) {
+                termekId = UjTermek(eszkozNev, termekKatId, "db", "db", "1", "0");
+            } else {
+                termekId = Funkciok.SzovegSzamma(Leker("termekek", "id", "WHERE nev='" + escNev + "'"));
+            }
+            if (termekId <= 0) {
+                mindKomplett = false;
+                continue;
+            }
+            if (LekerSzam("eszkoz_termekek", "WHERE eszkoz_id='" + eszkozId + "' AND termek_id='" + termekId + "'") == 0) {
+                UjEszkozTermek(String.valueOf(eszkozId), String.valueOf(termekId), "1");
+            }
+        }
+        // A szekrényt lerakó eszköz (tipus 'Szekrény') – ezt választja a felhasználó az eszköztárból.
+        String szekrenyToolNev = "Villamos szekrény (lakáselosztó)";
+        String escTool = szekrenyToolNev.replace("'", "''");
+        long toolId;
+        if (LekerSzam("eszkozok", "WHERE nev='" + escTool + "'") == 0) {
+            toolId = UjEszkoz(szekrenyToolNev, katNev, "Szekrény", "");
+        } else {
+            toolId = Funkciok.SzovegSzamma(Leker("eszkozok", "id", "WHERE nev='" + escTool + "'"));
+            AdatAtir("eszkozok", "tipus", "Szekrény", "WHERE id='" + toolId + "'");
+        }
+        if (toolId > 0) {
+            AdatAtir("eszkozok", "modul_szelesseg", "0", "WHERE id='" + toolId + "'");
+        } else {
+            mindKomplett = false;
+        }
+        if (mindKomplett) {
+            SZEKRENY_ESZKOZ_SEED_DONE.set(true);
+        }
+    }
+
+    /** Áramkör + tagság táblák (kismegszakító ↔ alaprajzi szerelvények). */
+    public void ensureAramkorSchema() {
+        String sqlKor = "CREATE TABLE IF NOT EXISTS aramkor ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "alaprajz_id INT NOT NULL, "
+                + "szekreny_rajz_id INT NOT NULL, "
+                + "szekreny_eszkoz_elem_id INT NOT NULL, "
+                + "nev VARCHAR(255) DEFAULT NULL, "
+                + "sorszam INT NOT NULL DEFAULT 0, "
+                + "szin VARCHAR(16) DEFAULT NULL, "
+                + "UNIQUE KEY ux_aramkor_eszkoz (szekreny_eszkoz_elem_id), "
+                + "KEY ix_aramkor_alaprajz (alaprajz_id)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String sqlElem = "CREATE TABLE IF NOT EXISTS aramkor_elem ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "aramkor_id INT NOT NULL, "
+                + "elem_id INT NOT NULL, "
+                + "UNIQUE KEY ux_aramkor_elem (aramkor_id, elem_id), "
+                + "KEY ix_aramkor_elem_kor (aramkor_id)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute(sqlKor);
+            stmt.execute(sqlElem);
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "ensureAramkorSchema", ex);
+        }
+    }
+
+    /** Megkeresi vagy létrehozza a kismegszakítóhoz tartozó áramkört; visszaadja az áramkör id-ját. */
+    public int aramkorFindOrCreate(int alaprajzId, int szekrenyRajzId, int eszkozElemId,
+            String nev, int sorszam, String szin) {
+        ensureAramkorSchema();
+        if (eszkozElemId <= 0) {
+            return -1;
+        }
+        int letezo = Funkciok.SzovegSzamma(Leker("aramkor", "id",
+                "WHERE szekreny_eszkoz_elem_id='" + eszkozElemId + "'"));
+        if (letezo > 0) {
+            return letezo;
+        }
+        String sql = "INSERT INTO aramkor(alaprajz_id, szekreny_rajz_id, szekreny_eszkoz_elem_id, nev, sorszam, szin) "
+                + "VALUES(?, ?, ?, ?, ?, ?)";
+        int generatedId = -1;
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, alaprajzId);
+            ps.setInt(2, szekrenyRajzId);
+            ps.setInt(3, eszkozElemId);
+            ps.setString(4, nev == null ? "" : nev);
+            ps.setInt(5, sorszam);
+            ps.setString(6, szin == null ? "" : szin);
+            if (ps.executeUpdate() > 0) {
+                try (ResultSet rs = ps.getGeneratedKeys()) {
+                    if (rs.next()) {
+                        generatedId = rs.getInt(1);
+                    }
+                }
+            }
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "aramkorFindOrCreate hiba", ex);
+        }
+        return generatedId;
+    }
+
+    public int aramkorIdByEszkozElem(int eszkozElemId) {
+        ensureAramkorSchema();
+        return Funkciok.SzovegSzamma(Leker("aramkor", "id",
+                "WHERE szekreny_eszkoz_elem_id='" + eszkozElemId + "'"));
+    }
+
+    public void aramkorAtnevez(int aramkorId, String nev, String szin) {
+        if (aramkorId <= 0) {
+            return;
+        }
+        if (nev != null) {
+            AdatAtir("aramkor", "nev", nev, "WHERE id='" + aramkorId + "'");
+        }
+        if (szin != null) {
+            AdatAtir("aramkor", "szin", szin, "WHERE id='" + aramkorId + "'");
+        }
+    }
+
+    /** Egy elemet (szerelvény) hozzáad az áramkörhöz (duplikátum-védett). */
+    public void aramkorElemHozzaad(int aramkorId, int elemId) {
+        if (aramkorId <= 0 || elemId <= 0) {
+            return;
+        }
+        ensureAramkorSchema();
+        try {
+            executeUpdate("INSERT IGNORE INTO aramkor_elem(aramkor_id, elem_id) VALUES(?, ?)",
+                    aramkorId, elemId);
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "aramkorElemHozzaad hiba", ex);
+        }
+    }
+
+    public void aramkorElemTorol(int aramkorId, int elemId) {
+        if (aramkorId <= 0 || elemId <= 0) {
+            return;
+        }
+        try {
+            executeUpdate("DELETE FROM aramkor_elem WHERE aramkor_id=? AND elem_id=?", aramkorId, elemId);
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "aramkorElemTorol hiba", ex);
+        }
+    }
+
+    public void aramkorTorolByEszkozElem(int eszkozElemId) {
+        if (eszkozElemId <= 0) {
+            return;
+        }
+        int korId = aramkorIdByEszkozElem(eszkozElemId);
+        if (korId <= 0) {
+            return;
+        }
+        try {
+            executeUpdate("DELETE FROM aramkor_elem WHERE aramkor_id=?", korId);
+            executeUpdate("DELETE FROM aramkor WHERE id=?", korId);
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "aramkorTorolByEszkozElem hiba", ex);
+        }
+    }
+
+    /** Az áramkörhöz rendelt szerelvény {@code rajzelem.id}-k. */
+    public List<Integer> aramkorElemek(int aramkorId) {
+        List<Integer> eredmeny = new ArrayList<>();
+        if (aramkorId <= 0) {
+            return eredmeny;
+        }
+        ensureAramkorSchema();
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement("SELECT elem_id FROM aramkor_elem WHERE aramkor_id=?")) {
+            ps.setInt(1, aramkorId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    eredmeny.add(rs.getInt(1));
+                }
+            }
+        } catch (SQLException ex) {
+            logger.log(Level.SEVERE, "aramkorElemek hiba", ex);
+        }
+        return eredmeny;
+    }
+
+    /** Egy alaprajzhoz tartozó összes áramkör (sorszám szerint). */
+    public List<Map<String, Object>> aramkorokAlaprajzhoz(int alaprajzId) {
+        ensureAramkorSchema();
+        return lekerAdatok("aramkor",
+                Arrays.asList("id", "szekreny_rajz_id", "szekreny_eszkoz_elem_id", "nev", "sorszam", "szin"),
+                "WHERE alaprajz_id='" + alaprajzId + "' ORDER BY sorszam, id");
+    }
+
     public void UjAlkalmazott(String TeljesNev, String Oradij, String szig, String taj, String Jarulek) {
         String sql = "INSERT INTO Alkalmazottak(Nev, Oradij, szig, taj, jarulek) VALUES(?, ?, ?, ?, ?)";
         try {

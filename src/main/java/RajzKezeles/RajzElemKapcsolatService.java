@@ -33,6 +33,62 @@ public final class RajzElemKapcsolatService {
         }
     }
 
+    /**
+     * Falnézet megnyitásakor: a {@code rajz_elem_kapcsolat} cm-pozíciója az irányadó (ahogy az alaprajzi
+     * jelölő is), a falnézeti {@code rajzelem} x/y csak megjelenítési másolat. A betöltéskor futó
+     * visszafelé szinkron (régi rajzelem → kapcsolat) eltolta a falnézeti ikont.
+     */
+    public static void applyKapcsolatPoziciokToFalNezetRajz(Mysql mysql, FalNezetKontext kontext,
+            int falNezetRajzId, Tervezo falNezetAblak) {
+        if (mysql == null || kontext == null || falNezetRajzId <= 0 || falNezetAblak == null) {
+            return;
+        }
+        if (!(falNezetAblak.TervRajzLabel instanceof TervRajz rajz)) {
+            return;
+        }
+        mysql.ensureRajzElemKapcsolatSchema();
+        double falHosszCm = kontext.falHosszCm();
+        double falMagassagCm = kontext.falMagassagCm();
+        double marany = kontext.marany();
+        if (falHosszCm <= 0.0 || falMagassagCm <= 0.0 || marany <= 0.0) {
+            return;
+        }
+        List<Map<String, Object>> sorok = mysql.lekerAdatok(
+                "rajz_elem_kapcsolat",
+                List.of("fal_nezet_elem_id", "pozicio_oldal", "pozicio_perem_cm", "magassag_padlo_cm", "magassag_cm"),
+                "WHERE fal_nezet_rajz_id='" + falNezetRajzId + "' AND elem_tipus='4'");
+        if (sorok == null || sorok.isEmpty()) {
+            return;
+        }
+        for (Map<String, Object> sor : sorok) {
+            int elemId = toInt(sor.get("fal_nezet_elem_id"));
+            if (elemId <= 0) {
+                continue;
+            }
+            RajzElem elem = findElemById(rajz, elemId);
+            if (elem == null || elem.Tipus != 4) {
+                continue;
+            }
+            String pozOldal = sor.get("pozicio_oldal") != null ? String.valueOf(sor.get("pozicio_oldal")) : "";
+            double peremCm = toDouble(sor.get("pozicio_perem_cm"));
+            double padloCm = toDouble(sor.get("magassag_padlo_cm"));
+            if (padloCm <= 0.0) {
+                padloCm = toDouble(sor.get("magassag_cm"));
+            }
+            int wLog = Math.max(1, elem.EgyenesX2);
+            int hLog = Math.max(1, elem.EgyenesY2);
+            int[] xy = FalMeretSzamitas.logCoordsFromPosition(
+                    pozOldal, peremCm, padloCm, falHosszCm, falMagassagCm, marany, wLog, hLog);
+            if (elem.EgyenesX1 == xy[0] && elem.EgyenesY1 == xy[1]) {
+                continue;
+            }
+            elem.EgyenesX1 = xy[0];
+            elem.EgyenesY1 = xy[1];
+            mysql.AdatAtir("rajzelem", "x1", String.valueOf(xy[0]), "WHERE id='" + elemId + "'");
+            mysql.AdatAtir("rajzelem", "y1", String.valueOf(xy[1]), "WHERE id='" + elemId + "'");
+        }
+    }
+
     public static void syncFromFalNezetElement(Mysql mysql, FalNezetKontext kontext,
             int falNezetRajzId, int falNezetElemId, RajzElem elem) {
         if (mysql == null || kontext == null || falNezetElemId <= 0 || elem == null) {

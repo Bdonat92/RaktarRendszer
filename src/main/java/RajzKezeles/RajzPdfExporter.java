@@ -16,6 +16,9 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination;
 
 public final class RajzPdfExporter {
 
@@ -41,6 +44,27 @@ public final class RajzPdfExporter {
             this.falNezetOldalak = falNezetOldalak;
             this.falSzamozas = falSzamozas;
             this.falIranyCimkek = falIranyCimkek;
+        }
+    }
+
+    /** Egy PDF-oldalra illesztett kép pozíciója (pontban). */
+    private static final class ImagePageLayout {
+        final PDPage page;
+        final float imgX;
+        final float imgY;
+        final float drawW;
+        final float drawH;
+        final int imageW;
+        final int imageH;
+
+        ImagePageLayout(PDPage page, float imgX, float imgY, float drawW, float drawH, int imageW, int imageH) {
+            this.page = page;
+            this.imgX = imgX;
+            this.imgY = imgY;
+            this.drawW = drawW;
+            this.drawH = drawH;
+            this.imageW = imageW;
+            this.imageH = imageH;
         }
     }
 
@@ -88,14 +112,26 @@ public final class RajzPdfExporter {
         try (PDDocument doc = new PDDocument()) {
             BufferedImage alapKep = alapRajz.exportTeljesRajzKep(options.exportTipusok, falSorszamok, true,
                     options.falIranyCimkek);
-            addImagePage(doc, alapKep);
+            ImagePageLayout alapOldal = addImagePage(doc, alapKep);
 
+            Map<Integer, Integer> falElemCelOldal = new LinkedHashMap<>();
             for (FalExportSor falOldal : falOldalak) {
                 BufferedImage falKep = renderFalNezet(mysql, alapAblak, falOldal, options.exportTipusok,
                         options.falIranyCimkek);
                 if (falKep != null) {
+                    int oldalIndex = doc.getNumberOfPages();
                     addImagePage(doc, falKep);
+                    falElemCelOldal.putIfAbsent(falOldal.falElemId, oldalIndex);
                 }
+            }
+            // Villamos szekrény (lakáselosztó) oldalak + áramköri lista.
+            try {
+                SzekrenyPdfExporter.appendSzekrenyOldalak(doc, mysql, alaprajzId);
+            } catch (Exception szekrenyEx) {
+                // a szekrény-oldalak hiánya ne akadályozza az alaprajz exportját
+            }
+            if (options.falNezetOldalak && options.falSzamozas && alapOldal != null) {
+                hozzaadFalNezetHivatkozasok(doc, alapOldal, alapRajz, falElemCelOldal);
             }
             doc.save(options.celFajl);
         }
@@ -210,7 +246,7 @@ public final class RajzPdfExporter {
         }
     }
 
-    private static void addImagePage(PDDocument doc, BufferedImage image) throws Exception {
+    private static ImagePageLayout addImagePage(PDDocument doc, BufferedImage image) throws Exception {
         boolean fekvo = image.getWidth() >= image.getHeight();
         PDRectangle pageSize = fekvo
                 ? new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth())
@@ -228,6 +264,49 @@ public final class RajzPdfExporter {
         try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
             cs.drawImage(xobj, x, y, drawW, drawH);
         }
+        return new ImagePageLayout(page, x, y, drawW, drawH, image.getWidth(), image.getHeight());
+    }
+
+    /**
+     * Az alaprajzon lévő F1, F2… feliratokra kattintható hivatkozás a megfelelő falnézet-oldalra.
+     */
+    private static void hozzaadFalNezetHivatkozasok(PDDocument doc, ImagePageLayout alapOldal, TervRajz alapRajz,
+            Map<Integer, Integer> falElemCelOldal) throws Exception {
+        if (doc == null || alapOldal == null || alapRajz == null || falElemCelOldal.isEmpty()) {
+            return;
+        }
+        int logW = Math.max(1, alapRajz.exportUtolsoLogikaiSzelesseg());
+        int logH = Math.max(1, alapRajz.exportUtolsoLogikaiMagassag());
+        double sx = alapOldal.imageW / (double) logW;
+        double sy = alapOldal.imageH / (double) logH;
+        for (TervRajz.FalNezetPdfHivatkozas hiv : alapRajz.exportFalNezetPdfHivatkozasok()) {
+            Integer celOldal = falElemCelOldal.get(hiv.falElemId);
+            if (celOldal == null || celOldal < 0 || celOldal >= doc.getNumberOfPages()) {
+                continue;
+            }
+            int imgX = (int) Math.round(hiv.x * sx);
+            int imgY = (int) Math.round(hiv.y * sy);
+            int imgW = Math.max(1, (int) Math.round(hiv.w * sx));
+            int imgH = Math.max(1, (int) Math.round(hiv.h * sy));
+            PDRectangle linkRect = kepTeglalapPdfben(alapOldal, imgX, imgY, imgW, imgH);
+            PDPageFitDestination dest = new PDPageFitDestination();
+            dest.setPage(doc.getPage(celOldal));
+            PDActionGoTo action = new PDActionGoTo();
+            action.setDestination(dest);
+            PDAnnotationLink link = new PDAnnotationLink();
+            link.setRectangle(linkRect);
+            link.setAction(action);
+            alapOldal.page.getAnnotations().add(link);
+        }
+    }
+
+    /** Képpont (bal-felső origó) → PDF user space (bal-alsó origó). */
+    private static PDRectangle kepTeglalapPdfben(ImagePageLayout layout, int imgX, int imgY, int imgW, int imgH) {
+        float llx = layout.imgX + (imgX / (float) layout.imageW) * layout.drawW;
+        float urx = layout.imgX + ((imgX + imgW) / (float) layout.imageW) * layout.drawW;
+        float ury = layout.imgY + layout.drawH - (imgY / (float) layout.imageH) * layout.drawH;
+        float lly = layout.imgY + layout.drawH - ((imgY + imgH) / (float) layout.imageH) * layout.drawH;
+        return new PDRectangle(llx, lly, urx - llx, ury - lly);
     }
 
     private static double falNezetExportScale(int width, int height) {

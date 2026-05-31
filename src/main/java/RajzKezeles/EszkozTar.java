@@ -93,30 +93,63 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         EszkozokLeker(txtKereses.getText().trim());
     }
 
+    /** Eszköz-katalógus gyorsítótár (kategórianevek pozíció szerint + kategória→eszköznevek). Munkamenet alatt stabil. */
+    private static volatile List<String> katalogusKategoriak;
+    private static volatile Map<String, List<String>> katalogusEszkozokKatSzerint;
+    private static volatile long katalogusTimestampMs;
+    private static final long KATALOGUS_TTL_MS = 15000;
+
+    /** Eszköz-katalógus szerkesztése után: a következő építés frissen tölt. */
+    public static void invalidateKatalogus() {
+        katalogusKategoriak = null;
+        katalogusEszkozokKatSzerint = null;
+    }
+
+    private void betoltKatalogusHaKell() {
+        long now = System.currentTimeMillis();
+        if (katalogusKategoriak != null && katalogusEszkozokKatSzerint != null
+                && (now - katalogusTimestampMs) < KATALOGUS_TTL_MS) {
+            return;
+        }
+        // 2 lekérdezés a korábbi 1 + N (kategóriánkénti) helyett.
+        List<Map<String, Object>> katSorok = FoAblak.mysql.lekerAdatok(
+                "eszkozkategoriak", Arrays.asList("nev", "id"), "ORDER BY pozicio ASC");
+        List<String> katNevek = new java.util.ArrayList<>();
+        for (Map<String, Object> katRow : katSorok) {
+            katNevek.add(String.valueOf(katRow.get("nev")));
+        }
+        Map<String, List<String>> eszkozokKat = new java.util.HashMap<>();
+        List<Map<String, Object>> eszSorok = FoAblak.mysql.lekerAdatok(
+                "eszkozok", Arrays.asList("nev", "kategoria"), "ORDER BY kategoria ASC, nev ASC");
+        for (Map<String, Object> eszRow : eszSorok) {
+            String nev = String.valueOf(eszRow.get("nev"));
+            String kat = String.valueOf(eszRow.get("kategoria"));
+            eszkozokKat.computeIfAbsent(kat, k -> new java.util.ArrayList<>()).add(nev);
+        }
+        katalogusKategoriak = katNevek;
+        katalogusEszkozokKatSzerint = eszkozokKat;
+        katalogusTimestampMs = now;
+    }
+
     private void EszkozokLeker(String szuro) {
         DefaultMutableTreeNode eszkozokNode = new DefaultMutableTreeNode("Eszközök");
         String szuroKisbetu = szuro == null ? "" : szuro.toLowerCase();
 
-        // Lekérjük az eszkozkategoriák adatait (nev, id) rendezve pozicio szerint
-        List<String> katOszlopok = Arrays.asList("nev", "id");
-        String katFeltetel = "ORDER BY pozicio ASC";
-        List<Map<String, Object>> kategoriak = FoAblak.mysql.lekerAdatok("eszkozkategoriak", katOszlopok, katFeltetel);
+        betoltKatalogusHaKell();
+        List<String> kategoriak = katalogusKategoriak;
+        Map<String, List<String>> eszkozokKat = katalogusEszkozokKatSzerint;
+        if (kategoriak == null || eszkozokKat == null) {
+            return;
+        }
 
-        for (Map<String, Object> katRow : kategoriak) {
-            String kat_nev = String.valueOf(katRow.get("nev"));
-            // String kat_id = String.valueOf(katRow.get("id")); // ha szükséges
+        for (String kat_nev : kategoriak) {
             DefaultMutableTreeNode kategoriaNode = new DefaultMutableTreeNode(kat_nev);
             eszkozokNode.add(kategoriaNode);
 
-            // Lekérjük az adott kategóriához tartozó eszközök (csak a nev oszlopot), rendezve név szerint
-            List<String> eszOszlopok = Arrays.asList("nev");
-            String eszFeltetel = "WHERE kategoria='" + sqlEscape(kat_nev) + "' ORDER BY nev ASC";
-            List<Map<String, Object>> eszkozokData = FoAblak.mysql.lekerAdatok("eszkozok", eszOszlopok, eszFeltetel);
-
+            List<String> eszkozokData = eszkozokKat.getOrDefault(kat_nev, List.of());
             String elozo = "";
             boolean vanTalalat = false;
-            for (Map<String, Object> eszRow : eszkozokData) {
-                String termek_nev = String.valueOf(eszRow.get("nev"));
+            for (String termek_nev : eszkozokData) {
                 boolean megfelelSzuronek = szuroKisbetu.isEmpty()
                         || termek_nev.toLowerCase().contains(szuroKisbetu)
                         || kat_nev.toLowerCase().contains(szuroKisbetu);

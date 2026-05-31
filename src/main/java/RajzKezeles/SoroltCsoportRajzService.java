@@ -3,6 +3,8 @@ package RajzKezeles;
 import FoSzal.Funkciok;
 import FoSzal.Mysql;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,32 +30,62 @@ public final class SoroltCsoportRajzService {
         if (mysql == null) {
             return;
         }
-        double m = marany > 0 ? marany : Math.max(0.001, alapTervezo.marany);
         int alaprajzId = Funkciok.SzovegSzamma(alapTervezo.RajzId);
         if (alaprajzId <= 0 || alapRajz.falSzinkronJelolok.isEmpty()) {
             return;
         }
 
-        Map<Integer, List<FalSzinkronJelolo>> csoportJelolok = new HashMap<>();
-        Map<Integer, String> csoportErtek = new HashMap<>();
-
+        // Csak látható ikon-jelölők (fnId-vel). A teljes számítás batch-elt lekérdezésekkel megy (nincs N+1 az EDT-n).
+        List<FalSzinkronJelolo> lathato = new ArrayList<>();
+        List<Integer> osszesFnId = new ArrayList<>();
         for (FalSzinkronJelolo jel : alapRajz.falSzinkronJelolok) {
             if (jel == null || !jel.megjelenit || jel.falNezetTipus != 4 || jel.falNezetElemId <= 0) {
                 continue;
             }
-            int fnId = jel.falNezetElemId;
-            String mappaS = mysql.Leker("rajzelem", "mappa", "WHERE id='" + fnId + "'");
-            int mappaId = Funkciok.SzovegSzamma(mappaS);
-            if (mappaId <= 0) {
+            lathato.add(jel);
+            osszesFnId.add(jel.falNezetElemId);
+        }
+        if (lathato.isEmpty()) {
+            torolSoroltRajzMeta(alapRajz);
+            return;
+        }
+
+        Map<Integer, Integer> fnMappa = betoltFnMappaMap(mysql, osszesFnId);
+        Set<Integer> szuloIds = new HashSet<>();
+        for (Integer mappa : fnMappa.values()) {
+            if (mappa != null && mappa > 0) {
+                szuloIds.add(mappa);
+            }
+        }
+        Map<Integer, String> csoportErtek = betoltSoroltCsoportErtekMap(mysql, szuloIds);
+
+        Map<Integer, List<FalSzinkronJelolo>> csoportJelolok = new HashMap<>();
+        for (FalSzinkronJelolo jel : lathato) {
+            int mappaId = fnMappa.getOrDefault(jel.falNezetElemId, 0);
+            if (mappaId <= 0 || !csoportErtek.containsKey(mappaId)) {
                 continue;
             }
-            String szuloErtek = mysql.Leker("rajzelem", "ertek", "WHERE id='" + mappaId + "'");
-            if (!SoroltCsoportService.isSoroltCsoportErtek(szuloErtek)) {
-                continue;
-            }
-            csoportErtek.putIfAbsent(mappaId, szuloErtek);
             csoportJelolok.computeIfAbsent(mappaId, k -> new ArrayList<>()).add(jel);
         }
+        if (csoportJelolok.isEmpty()) {
+            torolSoroltRajzMeta(alapRajz);
+            return;
+        }
+
+        List<Integer> csoportFnIds = new ArrayList<>();
+        for (List<FalSzinkronJelolo> lst : csoportJelolok.values()) {
+            for (FalSzinkronJelolo jel : lst) {
+                csoportFnIds.add(jel.falNezetElemId);
+            }
+        }
+        Map<Integer, KapcsAdat> kapcsMap = betoltKapcsolatAdatMap(mysql, alaprajzId, csoportFnIds);
+        Set<Integer> falNezetRajzIds = new HashSet<>();
+        for (KapcsAdat ka : kapcsMap.values()) {
+            if (ka != null && ka.falNezetRajzId > 0) {
+                falNezetRajzIds.add(ka.falNezetRajzId);
+            }
+        }
+        Map<Integer, Double> falHosszMap = betoltFalHosszMap(mysql, falNezetRajzIds);
 
         List<SoroltCsoportRajzInfo> ujLista = new ArrayList<>();
         Set<Integer> ujRejett = new HashSet<>();
@@ -73,6 +105,7 @@ public final class SoroltCsoportRajzService {
             double fixSum = 0.0;
             int fixDb = 0;
             int falElemId = 0;
+            int falNezetRajzId = 0;
             long sumX = 0;
             long sumY = 0;
             Set<Integer> fnIds = new HashSet<>();
@@ -84,14 +117,17 @@ public final class SoroltCsoportRajzService {
                 if (falElemId <= 0) {
                     falElemId = jel.falElemId;
                 }
-                double along = alongCmFromKapcsolat(mysql, alaprajzId, jel.falNezetElemId, vizszintes, jel);
+                KapcsAdat ka = kapcsMap.get(jel.falNezetElemId);
+                if (falNezetRajzId <= 0 && ka != null && ka.falNezetRajzId > 0) {
+                    falNezetRajzId = ka.falNezetRajzId;
+                }
+                double soroltTengely = soroltTengelyMemoria(vizszintes, jel, ka, falHosszMap);
                 double fix = vizszintes ? jel.magassagPadloCm : jel.pozicioPeremCm;
-                tol = Math.min(tol, along);
-                ig = Math.max(ig, along);
+                tol = Math.min(tol, soroltTengely);
+                ig = Math.max(ig, soroltTengely);
                 fixSum += fix;
                 fixDb++;
             }
-            int falNezetRajzId = falNezetRajzIdFromKapcsolat(mysql, alaprajzId, falElemId);
             if (tol == Double.MAX_VALUE) {
                 continue;
             }
@@ -107,12 +143,13 @@ public final class SoroltCsoportRajzService {
             ujRejett.addAll(fnIds);
         }
 
+        alapRajz.soroltCsoportRajzLista.clear();
+        alapRajz.soroltRejettFalNezetElemIds.clear();
         if (ujLista.isEmpty()) {
+            alapRajz.soroltCsoportRajzEltolas.clear();
             return;
         }
-        alapRajz.soroltCsoportRajzLista.clear();
         alapRajz.soroltCsoportRajzLista.addAll(ujLista);
-        alapRajz.soroltRejettFalNezetElemIds.clear();
         alapRajz.soroltRejettFalNezetElemIds.addAll(ujRejett);
         alapRajz.soroltCsoportRajzEltolas.clear();
         for (Map.Entry<Integer, String> e : csoportErtek.entrySet()) {
@@ -123,23 +160,34 @@ public final class SoroltCsoportRajzService {
         }
     }
 
-    private static double alongCmFromKapcsolat(Mysql mysql, int alaprajzId, int fnId,
-            boolean vizszintes, FalSzinkronJelolo jel) {
-        String alongS = mysql.Leker("rajz_elem_kapcsolat", "pozicio_along_fal_cm",
-                "WHERE alaprajz_id='" + alaprajzId + "' AND fal_nezet_elem_id='" + fnId + "'");
-        double along = Funkciok.SzovegDoublera(alongS);
-        if (along > 0.0) {
-            return along;
-        }
+    /** Egy falnézeti elem kapcsolat-adatai (batch betöltve, EDT-n már nem kell külön lekérdezés). */
+    private static final class KapcsAdat {
+        double along;
+        double magassagPadlo;
+        double magassag;
+        int falNezetRajzId;
+    }
+
+    /**
+     * Sorolt tengely memóriából: vízszintes csoportnál fal mentén (cm), függőlegesnél padlótól (cm).
+     * A korábbi {@code soroltTengelyCm}/{@code falMentenCmFromKapcsolat}/{@code padloCmFromKapcsolat}
+     * pontos szemantikáját követi, de DB nélkül – előre betöltött {@link KapcsAdat}-ból.
+     */
+    private static double soroltTengelyMemoria(boolean vizszintes, FalSzinkronJelolo jel,
+            KapcsAdat ka, Map<Integer, Double> falHosszMap) {
         if (vizszintes) {
+            double along = ka != null ? ka.along : 0.0;
+            if (along > 0.0) {
+                return along;
+            }
+            if (jel == null) {
+                return 0.0;
+            }
             double falHossz = 400.0;
-            String fnRajzIdS = mysql.Leker("rajz_elem_kapcsolat", "fal_nezet_rajz_id",
-                    "WHERE alaprajz_id='" + alaprajzId + "' AND fal_nezet_elem_id='" + fnId + "' LIMIT 1");
-            int fnRajzId = Funkciok.SzovegSzamma(fnRajzIdS);
-            if (fnRajzId > 0) {
-                double db = Funkciok.SzovegDoublera(mysql.Leker("rajzok", "fal_hossz_cm", "WHERE id='" + fnRajzId + "'"));
-                if (db > 0.0) {
-                    falHossz = db;
+            if (ka != null && ka.falNezetRajzId > 0) {
+                Double fh = falHosszMap.get(ka.falNezetRajzId);
+                if (fh != null && fh > 0.0) {
+                    falHossz = fh;
                 }
             }
             if (FalMeretSzamitas.OLDAL_JOBB.equalsIgnoreCase(jel.pozicioOldal)) {
@@ -147,16 +195,64 @@ public final class SoroltCsoportRajzService {
             }
             return jel.pozicioPeremCm;
         }
-        return jel.magassagPadloCm;
+        double padlo = ka != null ? ka.magassagPadlo : 0.0;
+        if (padlo > 0.0) {
+            return padlo;
+        }
+        double mag = ka != null ? ka.magassag : 0.0;
+        if (mag > 0.0) {
+            return mag;
+        }
+        return jel != null ? jel.magassagPadloCm : 0.0;
     }
 
-    private static int falNezetRajzIdFromKapcsolat(Mysql mysql, int alaprajzId, int falElemId) {
-        String where = "WHERE alaprajz_id='" + alaprajzId + "'";
-        if (falElemId > 0) {
-            where += " AND fal_elem_id='" + falElemId + "'";
+    private static Map<Integer, KapcsAdat> betoltKapcsolatAdatMap(Mysql mysql, int alaprajzId, Collection<Integer> fnIds) {
+        Map<Integer, KapcsAdat> map = new HashMap<>();
+        if (mysql == null || alaprajzId <= 0 || fnIds == null || fnIds.isEmpty()) {
+            return map;
         }
-        String rid = mysql.Leker("rajz_elem_kapcsolat", "fal_nezet_rajz_id", where + " LIMIT 1");
-        return Funkciok.SzovegSzamma(rid);
+        String in = idInClause(fnIds);
+        List<Map<String, Object>> sorok = mysql.lekerAdatok("rajz_elem_kapcsolat",
+                Arrays.asList("fal_nezet_elem_id", "pozicio_along_fal_cm", "magassag_padlo_cm",
+                        "magassag_cm", "fal_nezet_rajz_id"),
+                "WHERE alaprajz_id='" + alaprajzId + "' AND fal_nezet_elem_id IN (" + in + ")");
+        if (sorok == null) {
+            return map;
+        }
+        for (Map<String, Object> sor : sorok) {
+            int fnId = Funkciok.SzovegSzamma(String.valueOf(sor.get("fal_nezet_elem_id")));
+            if (fnId <= 0) {
+                continue;
+            }
+            KapcsAdat ka = new KapcsAdat();
+            ka.along = Funkciok.SzovegDoublera(String.valueOf(sor.get("pozicio_along_fal_cm")));
+            ka.magassagPadlo = Funkciok.SzovegDoublera(String.valueOf(sor.get("magassag_padlo_cm")));
+            ka.magassag = Funkciok.SzovegDoublera(String.valueOf(sor.get("magassag_cm")));
+            ka.falNezetRajzId = Funkciok.SzovegSzamma(String.valueOf(sor.get("fal_nezet_rajz_id")));
+            map.put(fnId, ka);
+        }
+        return map;
+    }
+
+    private static Map<Integer, Double> betoltFalHosszMap(Mysql mysql, Set<Integer> rajzIds) {
+        Map<Integer, Double> map = new HashMap<>();
+        if (mysql == null || rajzIds == null || rajzIds.isEmpty()) {
+            return map;
+        }
+        String in = idInClause(rajzIds);
+        List<Map<String, Object>> sorok = mysql.lekerAdatok("rajzok",
+                Arrays.asList("id", "fal_hossz_cm"), "WHERE id IN (" + in + ")");
+        if (sorok == null) {
+            return map;
+        }
+        for (Map<String, Object> sor : sorok) {
+            int id = Funkciok.SzovegSzamma(String.valueOf(sor.get("id")));
+            double fh = Funkciok.SzovegDoublera(String.valueOf(sor.get("fal_hossz_cm")));
+            if (id > 0) {
+                map.put(id, fh);
+            }
+        }
+        return map;
     }
 
     private static RajzElem keresFalNezetIkonMemoriaban(Tervezo alapTervezo, int alaprajzId,
@@ -211,6 +307,207 @@ public final class SoroltCsoportRajzService {
         e.EgyenesY2 = Funkciok.SzovegSzamma(String.valueOf(rec.get("y2")));
         e.Megjelenit = !"0".equals(String.valueOf(rec.get("megjelenit")));
         return e;
+    }
+
+    /**
+     * Láthatóság-váltáskor: csoport-jelölők újraszámolása memóriából, legfeljebb 2–3 DB lekérdezés
+     * (teljes {@link #frissitAlaprajz} helyett jelölőnkénti N+1 helyett).
+     */
+    public static void frissitAlaprajzLathatosagGyors(TervRajz alapRajz, Tervezo alapTervezo) {
+        if (alapRajz == null || alapTervezo == null || alapTervezo.FoAblak == null) {
+            return;
+        }
+        Mysql mysql = alapTervezo.FoAblak.mysql;
+        if (mysql == null) {
+            return;
+        }
+        if (alapRajz.falSzinkronJelolok.isEmpty()) {
+            torolSoroltRajzMeta(alapRajz);
+            return;
+        }
+
+        Map<Integer, Integer> regiFalNezetRajzId = new HashMap<>();
+        for (SoroltCsoportRajzInfo info : alapRajz.soroltCsoportRajzLista) {
+            if (info != null && info.falNezetRajzId > 0) {
+                regiFalNezetRajzId.put(info.csoportId, info.falNezetRajzId);
+            }
+        }
+
+        List<FalSzinkronJelolo> lathato = new ArrayList<>();
+        List<Integer> fnIds = new ArrayList<>();
+        for (FalSzinkronJelolo jel : alapRajz.falSzinkronJelolok) {
+            if (jel == null || !jel.megjelenit || jel.falNezetTipus != 4 || jel.falNezetElemId <= 0) {
+                continue;
+            }
+            lathato.add(jel);
+            fnIds.add(jel.falNezetElemId);
+        }
+        if (lathato.isEmpty()) {
+            torolSoroltRajzMeta(alapRajz);
+            return;
+        }
+
+        Map<Integer, Integer> fnMappa = betoltFnMappaMap(mysql, fnIds);
+        Set<Integer> szuloIds = new HashSet<>();
+        for (Integer mappa : fnMappa.values()) {
+            if (mappa != null && mappa > 0) {
+                szuloIds.add(mappa);
+            }
+        }
+        Map<Integer, String> csoportErtek = betoltSoroltCsoportErtekMap(mysql, szuloIds);
+
+        Map<Integer, List<FalSzinkronJelolo>> csoportJelolok = new HashMap<>();
+        for (FalSzinkronJelolo jel : lathato) {
+            int mappaId = fnMappa.getOrDefault(jel.falNezetElemId, 0);
+            if (mappaId <= 0 || !csoportErtek.containsKey(mappaId)) {
+                continue;
+            }
+            csoportJelolok.computeIfAbsent(mappaId, k -> new ArrayList<>()).add(jel);
+        }
+
+        List<SoroltCsoportRajzInfo> ujLista = new ArrayList<>();
+        Set<Integer> ujRejett = new HashSet<>();
+        for (Map.Entry<Integer, List<FalSzinkronJelolo>> bejegyzes : csoportJelolok.entrySet()) {
+            int csoportId = bejegyzes.getKey();
+            List<FalSzinkronJelolo> jelolok = bejegyzes.getValue();
+            if (jelolok.size() < 2) {
+                continue;
+            }
+            SoroltCsoportService.CsoportMeta meta = SoroltCsoportService.parseCsoportMeta(
+                    csoportErtek.get(csoportId));
+            boolean vizszintes = meta != null && meta.vizszintes;
+
+            double tol = Double.MAX_VALUE;
+            double ig = -Double.MAX_VALUE;
+            double fixSum = 0.0;
+            int fixDb = 0;
+            int falElemId = 0;
+            long sumX = 0;
+            long sumY = 0;
+            Set<Integer> fnIdSet = new HashSet<>();
+
+            for (FalSzinkronJelolo jel : jelolok) {
+                fnIdSet.add(jel.falNezetElemId);
+                sumX += jel.screenX;
+                sumY += jel.screenY;
+                if (falElemId <= 0) {
+                    falElemId = jel.falElemId;
+                }
+                double soroltTengely = soroltTengelyMemoriabol(jel, vizszintes);
+                double fix = vizszintes ? jel.magassagPadloCm : jel.pozicioPeremCm;
+                tol = Math.min(tol, soroltTengely);
+                ig = Math.max(ig, soroltTengely);
+                fixSum += fix;
+                fixDb++;
+            }
+            if (tol == Double.MAX_VALUE) {
+                continue;
+            }
+            double fixCm = fixDb > 0 ? fixSum / fixDb : 0.0;
+            String fixCimke = vizszintes ? "padlótól" : "perem";
+            String tengely = vizszintes ? "fal mentén" : "magasság";
+            int cx = (int) Math.round((double) sumX / jelolok.size());
+            int cy = (int) Math.round((double) sumY / jelolok.size());
+            int falNezetRajzId = regiFalNezetRajzId.getOrDefault(csoportId, 0);
+
+            ujLista.add(new SoroltCsoportRajzInfo(
+                    csoportId, jelolok.size(), vizszintes, tol, ig, fixCm, fixCimke, tengely,
+                    cx, cy, falElemId, falNezetRajzId, fnIdSet, List.of()));
+            ujRejett.addAll(fnIdSet);
+        }
+
+        alapRajz.soroltCsoportRajzLista.clear();
+        alapRajz.soroltRejettFalNezetElemIds.clear();
+        alapRajz.soroltCsoportRajzEltolas.clear();
+        if (ujLista.isEmpty()) {
+            return;
+        }
+        alapRajz.soroltCsoportRajzLista.addAll(ujLista);
+        alapRajz.soroltRejettFalNezetElemIds.addAll(ujRejett);
+        for (Map.Entry<Integer, String> e : csoportErtek.entrySet()) {
+            int[] eltol = SoroltCsoportService.parseAlaprajzJeloloEltolas(e.getValue());
+            if (eltol[0] != 0 || eltol[1] != 0) {
+                alapRajz.soroltCsoportRajzEltolas.put(e.getKey(), eltol);
+            }
+        }
+    }
+
+    private static void torolSoroltRajzMeta(TervRajz rajz) {
+        rajz.soroltCsoportRajzLista.clear();
+        rajz.soroltRejettFalNezetElemIds.clear();
+        rajz.soroltCsoportRajzEltolas.clear();
+    }
+
+    private static double soroltTengelyMemoriabol(FalSzinkronJelolo jel, boolean vizszintes) {
+        if (jel == null) {
+            return 0.0;
+        }
+        if (vizszintes) {
+            if (FalMeretSzamitas.OLDAL_JOBB.equalsIgnoreCase(jel.pozicioOldal)) {
+                return Math.max(0.0, jel.pozicioPeremCm);
+            }
+            return jel.pozicioPeremCm;
+        }
+        return jel.magassagPadloCm;
+    }
+
+    private static Map<Integer, Integer> betoltFnMappaMap(Mysql mysql, List<Integer> fnIds) {
+        Map<Integer, Integer> map = new HashMap<>();
+        if (mysql == null || fnIds == null || fnIds.isEmpty()) {
+            return map;
+        }
+        String in = idInClause(fnIds);
+        List<Map<String, Object>> sorok = mysql.lekerAdatok("rajzelem",
+                Arrays.asList("id", "mappa"), "WHERE id IN (" + in + ")");
+        if (sorok == null) {
+            return map;
+        }
+        for (Map<String, Object> sor : sorok) {
+            int id = Funkciok.SzovegSzamma(String.valueOf(sor.get("id")));
+            int mappa = Funkciok.SzovegSzamma(String.valueOf(sor.get("mappa")));
+            if (id > 0) {
+                map.put(id, mappa);
+            }
+        }
+        return map;
+    }
+
+    private static Map<Integer, String> betoltSoroltCsoportErtekMap(Mysql mysql, Set<Integer> szuloIds) {
+        Map<Integer, String> map = new HashMap<>();
+        if (mysql == null || szuloIds == null || szuloIds.isEmpty()) {
+            return map;
+        }
+        String in = idInClause(szuloIds);
+        List<Map<String, Object>> sorok = mysql.lekerAdatok("rajzelem",
+                Arrays.asList("id", "ertek"), "WHERE id IN (" + in + ")");
+        if (sorok == null) {
+            return map;
+        }
+        for (Map<String, Object> sor : sorok) {
+            int id = Funkciok.SzovegSzamma(String.valueOf(sor.get("id")));
+            String ertek = sor.get("ertek") != null ? String.valueOf(sor.get("ertek")) : "";
+            if (id > 0 && SoroltCsoportService.isSoroltCsoportErtek(ertek)) {
+                map.put(id, ertek);
+            }
+        }
+        return map;
+    }
+
+    private static String idInClause(Collection<Integer> ids) {
+        StringBuilder in = new StringBuilder();
+        if (ids == null) {
+            return "0";
+        }
+        for (Integer id : ids) {
+            if (id == null || id <= 0) {
+                continue;
+            }
+            if (in.length() > 0) {
+                in.append(',');
+            }
+            in.append(id);
+        }
+        return in.length() == 0 ? "0" : in.toString();
     }
 
     /** Falnézet vászon: sorolt adatok nem használtak (eredeti ikonok maradnak). */

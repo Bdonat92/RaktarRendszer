@@ -400,7 +400,33 @@ public final class RajzKoltsegvetesService {
         return Math.sqrt(xnegyzet + ynegyzet);
     }
 
+    private static volatile AnyagCache anyagCacheInstance;
+    private static volatile long anyagCacheTimestampMs;
+    private static final long ANYAG_CACHE_TTL_MS = 15000;
+
+    /**
+     * Anyag/termék katalógus betöltése – ez 4 teljes tábla-szken (eszkozok, termekek, eszkoz_termekek,
+     * termek_arak), ami minden rajz-/falnézet-megnyitáskor és láthatóság-számításkor lefutott. A katalógus
+     * munkamenet közben ritkán változik, ezért rövid TTL-es gyorsítótárral tartjuk.
+     */
     public static AnyagCache betoltAnyagCache(Mysql mysql) {
+        long now = System.currentTimeMillis();
+        AnyagCache c = anyagCacheInstance;
+        if (c != null && (now - anyagCacheTimestampMs) < ANYAG_CACHE_TTL_MS) {
+            return c;
+        }
+        AnyagCache friss = betoltAnyagCacheNyers(mysql);
+        anyagCacheInstance = friss;
+        anyagCacheTimestampMs = now;
+        return friss;
+    }
+
+    /** Katalógus szerkesztése után: a következő lekérés frissen tölt. */
+    public static void invalidateAnyagCache() {
+        anyagCacheInstance = null;
+    }
+
+    private static AnyagCache betoltAnyagCacheNyers(Mysql mysql) {
         AnyagCache cache = new AnyagCache();
         List<Map<String, Object>> eszkozok = mysql.lekerAdatok("eszkozok", List.of("id", "nev", "ikon"), "");
         for (Map<String, Object> row : eszkozok) {

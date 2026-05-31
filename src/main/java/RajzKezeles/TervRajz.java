@@ -141,6 +141,8 @@ public class TervRajz extends JLabel {
         public final Set<Integer> soroltRejettFalNezetElemIds = new HashSet<>();
         /** Csoport jelölő képpont-eltolása (csak alaprajz megjelenítés; nem ír DB-be). */
         public final java.util.Map<Integer, int[]> soroltCsoportRajzEltolas = new java.util.HashMap<>();
+        /** Falnézeti pozíció-feliratok már kirajzolt téglalapjai – ütközés esetén feljebb tolva (sorolt elemek). */
+        private final java.util.List<java.awt.Rectangle> falNezetMeretFeliratHelyek = new java.util.ArrayList<>();
 
         public int soroltRajzX(SoroltCsoportRajzInfo info) {
             if (info == null) {
@@ -651,6 +653,11 @@ public class TervRajz extends JLabel {
                 return false;
             }
             return hatterTipus(e.Tipus) && !RajzSegedvonal.isSegedvonal(e);
+        }
+
+        /** Háttérréteg: vonal, alakzat, szöveg (mozgató eszköz / LekerHatterElem). */
+        public static boolean isHatterRetegElem(RajzElem e) {
+            return hatterRajzElem(e);
         }
 
         private BufferedImage gyorsIkonForrasBetoltes(String ikonRef) {
@@ -2010,6 +2017,8 @@ public class TervRajz extends JLabel {
             if (falNezetMarany <= 0 || falNezetFalHosszCm <= 0 || falNezetMagassagCm <= 0) {
                 return;
             }
+            // Új rajzolási kör: a pozíció-feliratok ütközés-térképét nulláról építjük.
+            falNezetMeretFeliratHelyek.clear();
             int cadMeretSav = 0;
             for (RajzElem elem : Elemek) {
                 if (elem == null || !elem.Megjelenit || elem.getId() <= 0) {
@@ -2141,11 +2150,43 @@ public class TervRajz extends JLabel {
             rajzolFalNezetMeretSzoveg(g2d, vSzoveg, dimX + 6, (padloY + cy) / 2 + 4, meretSzin);
 
             g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
-            g2d.setColor(elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
-            rajzolFalNezetMeretSzoveg(g2d, meret.meretFelirat, cx + 8, cy - 6,
-                    elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43));
+            Color feliratSzin = elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43);
+            // A pozíció-feliratot a szimbólum FÖLÉ tesszük, és sorolt (közeli) elemeknél
+            // egymás fölé rétegezzük, hogy ne takarják a szerelvényt.
+            int feliratBaseline = elohnezeti
+                    ? cy - 6
+                    : decluttMeretFeliratBaseline(g2d, meret.meretFelirat, cx + 8, cyTop - 8);
+            rajzolFalNezetMeretSzoveg(g2d, meret.meretFelirat, cx + 8, feliratBaseline, feliratSzin);
             g2d.setStroke(eredeti);
             g2d.setFont(eredetiFont);
+        }
+
+        /**
+         * Kiszámolja a falnézeti pozíció-felirat alapvonalát úgy, hogy ne ütközzön a már
+         * kirajzolt feliratokkal: ha átfedne, soronként feljebb tolja. A talált helyet
+         * eltárolja a következő feliratokkal való ütközés-vizsgálathoz.
+         */
+        private int decluttMeretFeliratBaseline(Graphics2D g2d, String szoveg, int x, int kezdoBaseline) {
+            FontMetrics fm = g2d.getFontMetrics();
+            int w = (szoveg == null) ? 0 : fm.stringWidth(szoveg);
+            int h = fm.getHeight();
+            int baseline = kezdoBaseline;
+            java.awt.Rectangle r = new java.awt.Rectangle(x - 3, baseline - fm.getAscent() - 2, w + 6, h + 3);
+            int guard = 0;
+            boolean utkozik = true;
+            while (utkozik && guard++ < 40) {
+                utkozik = false;
+                for (java.awt.Rectangle elozo : falNezetMeretFeliratHelyek) {
+                    if (elozo.intersects(r)) {
+                        baseline -= (h + 2);
+                        r = new java.awt.Rectangle(x - 3, baseline - fm.getAscent() - 2, w + 6, h + 3);
+                        utkozik = true;
+                        break;
+                    }
+                }
+            }
+            falNezetMeretFeliratHelyek.add(r);
+            return baseline;
         }
 
         private void rajzolFalNezetMeretSzoveg(Graphics2D g2d, String szoveg, int x, int baseline, Color szin) {

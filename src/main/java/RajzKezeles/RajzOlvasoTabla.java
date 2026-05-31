@@ -1,7 +1,6 @@
 package RajzKezeles;
 
 import FoSzal.KezeloFelulet;
-import FoSzal.TorlesBelso;
 import java.util.logging.Logger;
 import java.util.logging.Level;
 import java.util.logging.FileHandler;
@@ -487,12 +486,12 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
             return;
         }
         if (torlendo.size() == 1) {
-            RajzElem elem = torlendo.get(0);
-            TorlesBelso torles = new TorlesBelso(FoAblak, elem.getName(), 15);
-            DockingManager.registerDockable(torles);
-            torles.Ablak = elem;
-            torles.LetiltasID = elem.getId();
-            torles.show();
+            if (!AlAblak2.torolRajzElemekMegerositessel(torlendo)) {
+                return;
+            }
+            fa.tree.clearSelection();
+            fa.ListaFrissit();
+            AlAblak2.TervRajzLabel.repaint();
             return;
         }
         String uzenet = "Biztos törölni akarod a kijelölt " + torlendo.size() + " elemet (és az almappáikat)?";
@@ -569,8 +568,13 @@ public class RajzOlvasoTabla extends javax.swing.JInternalFrame {
             kivalasztott.Megjelenit = ujLathatosag;
         }
         fa.ListaFrissit();
+        if (AlAblak2.isAlaprajzMod()) {
+            RajzElemKapcsolatService.refreshAlaprajzJelolok(FoAblak.mysql, AlAblak2);
+        } else if (AlAblak2.isFalNezetMod()) {
+            AlAblak2.frissitKapcsoltAlaprajzJelolok();
+        }
         AlAblak2.TervRajzLabel.repaint();
-        
+
     }//GEN-LAST:event_lathatoActionPerformed
 
     public void setLathatoJelolo(Boolean allapot, boolean engedelyezett, String cimke) {

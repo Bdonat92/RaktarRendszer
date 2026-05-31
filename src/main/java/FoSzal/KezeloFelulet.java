@@ -267,6 +267,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     private final LinkedHashMap<String, JCheckBoxMenuItem> rajzDockMenuItems = new LinkedHashMap<>();
     private boolean rajzNezetMenuFrissitesFolyamatban = false;
     private static final String PREF_RAJZ_DOCK_LATHATO = "rajz.dock.lathato.";
+    private Timer flexDockMentesTimer;
+    /** Utolsó aktív rajz/falnézet Tervező – ismételt fülváltáskor könnyű dock útvonal. */
+    private RajzKezeles.Tervezo utolsoRajzDockTervezo;
     private Timer emailMenuRefreshTimer;
     private boolean emailSyncFut;
     private EmailKezelo.IdleWatchHandle emailIdleWatchHandle;
@@ -768,15 +771,15 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         viewport.repaint();
 
         if (isValtoAblakDockedIntoViewport()) {
-            if (isRajzOlvasoAktiv()) {
+            if (isAktivRajzTervezoFuil()) {
                 SwingUtilities.invokeLater(this::alkalmazRajzDockLathatosagBeallitasok);
             }
             return;
         }
 
-        logger.warning("[RajzDock] A ValtoAblak nincs a viewport alatt, p5 layout újraépítése alapnézetből.");
+        logger.warning("[RajzDock] A ValtoAblak nincs a viewport alatt, p5 layout visszatöltése.");
         if (pm != null) {
-            pm.loadPerspective("p5", (DockingPort) viewport, true);
+            pm.loadPerspective("p5", (DockingPort) viewport, !vanMentettP5RajzDockElrendezes());
         }
         reattachValtoAblakToMainView();
         frissitRajzDockPanelek();
@@ -787,7 +790,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         }
         logger.info("[RajzDock] viewport komponensek száma: " + viewport.getComponentCount()
                 + ", docked=" + isValtoAblakDockedIntoViewport());
-        if (isRajzOlvasoAktiv()) {
+        if (isAktivRajzTervezoFuil()) {
             SwingUtilities.invokeLater(this::alkalmazRajzDockLathatosagBeallitasok);
         }
     }
@@ -845,18 +848,58 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         RajzNezetMenu.add(item);
     }
 
-    private boolean isRajzOlvasoAktiv() {
+    /** Alaprajz vagy falnézet – aktív {@link RajzKezeles.Tervezo} fül eszköztárakkal. */
+    private boolean isAktivRajzTervezoFuil() {
+        return aktivRajzTervezo() != null;
+    }
+
+    private RajzKezeles.Tervezo aktivRajzTervezo() {
         if (ValtoAblak == null || ValtoAblak.getSelectedIndex() < 0) {
-            return false;
+            return null;
         }
-        return "Rajz olvasó".equals(ValtoAblak.getTitleAt(ValtoAblak.getSelectedIndex()));
+        Component c = ValtoAblak.getComponentAt(ValtoAblak.getSelectedIndex());
+        if (!(c instanceof RajzKezeles.Tervezo ablak)) {
+            return null;
+        }
+        if (ablak.Tabla == null || ablak.EszkozTarAblak == null || ablak.RajzAlapTarAblak == null) {
+            return null;
+        }
+        return ablak;
+    }
+
+    /** Mentett p5 elrendezés (memória vagy flexdock perspektíva fájl). */
+    public static boolean vanMentettP5RajzDockElrendezes() {
+        PerspectiveManager pm = PerspectiveManager.getInstance();
+        if (pm != null) {
+            Perspective p5 = pm.getPerspective(P5);
+            if (p5 != null && p5.getLayout() != null && p5.getLayout().isInitialized()) {
+                return true;
+            }
+        }
+        File f = new File(System.getProperty("user.home"), "flexdock/perspectives/" + PERSPECTIVE_FILE);
+        return f.isFile() && f.length() > 200;
+    }
+
+    private void ujtemezFlexDockMentes() {
+        if (!flexDockUiActive) {
+            return;
+        }
+        if (flexDockMentesTimer != null) {
+            flexDockMentesTimer.stop();
+        }
+        flexDockMentesTimer = new Timer(700, e -> {
+            flexDockMentesTimer.stop();
+            mentFlexDockAllapot();
+        });
+        flexDockMentesTimer.setRepeats(false);
+        flexDockMentesTimer.start();
     }
 
     private void frissitRajzNezetMenuLathato() {
         if (RajzNezetMenu == null) {
             return;
         }
-        boolean rajzMod = flexDockUiActive && isRajzOlvasoAktiv();
+        boolean rajzMod = flexDockUiActive && isAktivRajzTervezoFuil();
         RajzNezetMenu.setVisible(rajzMod);
         RajzNezetMenu.setEnabled(rajzMod);
         if (!rajzMod) {
@@ -904,7 +947,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     private void alkalmazRajzDockPanelLathatosag(String dockableId, boolean lathato) {
-        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+        if (!flexDockUiActive || !isAktivRajzTervezoFuil()) {
             return;
         }
         if (lathato) {
@@ -957,7 +1000,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     private void alkalmazRajzDockLathatosagBeallitasok() {
-        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+        if (!flexDockUiActive || !isAktivRajzTervezoFuil()) {
             return;
         }
         rajzNezetMenuFrissitesFolyamatban = true;
@@ -969,6 +1012,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             rajzNezetMenuFrissitesFolyamatban = false;
         }
         frissitRajzNezetMenuLathato();
+        ujtemezFlexDockMentes();
     }
 
     private void beallitRajzDockPanelekMind(boolean lathato) {
@@ -985,7 +1029,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     private void visszaallitRajzDockAlapElrendezes() {
-        if (!flexDockUiActive || !isRajzOlvasoAktiv()) {
+        if (!flexDockUiActive || !isAktivRajzTervezoFuil()) {
             return;
         }
         rebuildRajzDockLayoutManually();
@@ -1231,6 +1275,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         } catch (PersistenceException e) {
             logger.log(Level.SEVERE, "Hiba történt", e);
         }
+        EnsureP5Registered();
         // remember to store on shutdown
         DockingManager.setAutoPersist(true);
     }
@@ -3247,6 +3292,64 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         }
     }
 
+    /**
+     * Alaprajz és falnézet közös dock: ugyanaz a mentett p5 elrendezés, csak a paneltartalom cserélődik.
+     */
+    private void alkalmazAktivRajzTervezoDock(RajzKezeles.Tervezo ablak, boolean adatfrissitesIs) {
+        boolean dockMarP5 = flexDockUiActive && "p5".equals(JelenlegiPerspektiva);
+        boolean gyorsUjraValtas = !adatfrissitesIs && dockMarP5 && ablak == utolsoRajzDockTervezo;
+
+        AtadoPanel = ablak.Tabla.getContentPane();
+        AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
+        AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
+        if (ablak.MegjelenitesTarAblak != null) {
+            AtadoPanel4 = ablak.MegjelenitesTarAblak.getContentPane();
+        }
+        if (ablak.KedvencekTarAblak != null) {
+            AtadoPanel5 = ablak.KedvencekTarAblak.getContentPane();
+        }
+        frissitRajzDockPanelek();
+
+        if (adatfrissitesIs) {
+            ablak.Tabla.AblakFrissit();
+            ablak.EszkozTarAblak.AblakFrissit();
+            if (ablak.MegjelenitesTarAblak != null) {
+                ablak.MegjelenitesTarAblak.frissit();
+            }
+        }
+        if (ablak.isAlaprajzMod()) {
+            ablak.frissitSoroltCsoportMegjelenites();
+        }
+
+        if (gyorsUjraValtas) {
+            Atmeretez();
+            utolsoRajzDockTervezo = ablak;
+            return;
+        }
+
+        ensureP5DockLayout();
+        frissitRajzDockPanelek();
+
+        PerspectiveManager pm = PerspectiveManager.getInstance();
+        if (!"p5".equals(JelenlegiPerspektiva)) {
+            JelenlegiPerspektiva = "p5";
+            if ("p5".equals(pm.getCurrentPerspectiveName())) {
+                pm.setCurrentPerspective(P4, false);
+            }
+            pm.loadPerspective("p5", (DockingPort) viewport, false);
+            logger.info("[RajzDock] loadPerspective p5 (mentett elrendezés)");
+        }
+
+        ensureRajzDockViewportReady(pm);
+        if (!gyorsUjraValtas) {
+            alkalmazRajzDockLathatosagBeallitasok();
+            alkalmazMentettAlapTarSzelArany();
+            ujtemezFlexDockMentes();
+        }
+        Atmeretez();
+        utolsoRajzDockTervezo = ablak;
+    }
+
     public void ValtozottValtoAblak() {
         ValtozottValtoAblak(true);
     }
@@ -3271,54 +3374,12 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         Component selectedComponent = ValtoAblak.getComponentAt(selectedIndex);
         AppTheme.styleFrameTree(selectedComponent);
 
-        if ("Rajz olvasó".equals(selectedTitle)) {
-            if (selectedComponent instanceof Tervezo) {
-                Tervezo ablak = (Tervezo) selectedComponent;
-                logger.info("[ValtozottValtoAblak] Rajz olvasó, Tabla=" + (ablak.Tabla != null) + ", EszkozTar=" + (ablak.EszkozTarAblak != null) + ", RajzAlapTar=" + (ablak.RajzAlapTarAblak != null));
-                if (ablak.Tabla != null && ablak.EszkozTarAblak != null && ablak.RajzAlapTarAblak != null) {
-                    logger.info("[ValtozottValtoAblak] Aktív rajz váltás, tabHash=" + System.identityHashCode(ablak));
-                    // Rajz -> rajz váltáskor is kötelező a tartalomkonténerek cseréje,
-                    // különben a másik rajz listája nem frissül.
-                    AtadoPanel  = ablak.Tabla.getContentPane();
-                    AtadoPanel2 = ablak.EszkozTarAblak.getContentPane();
-                    AtadoPanel3 = ablak.RajzAlapTarAblak.getContentPane();
-                    if (ablak.MegjelenitesTarAblak != null) {
-                        AtadoPanel4 = ablak.MegjelenitesTarAblak.getContentPane();
-                    }
-                    if (ablak.KedvencekTarAblak != null) {
-                        AtadoPanel5 = ablak.KedvencekTarAblak.getContentPane();
-                    }
-                    if (adatfrissitesIs) {
-                        ablak.Tabla.AblakFrissit();
-                        ablak.EszkozTarAblak.AblakFrissit();
-                        if (ablak.MegjelenitesTarAblak != null) {
-                            ablak.MegjelenitesTarAblak.frissit();
-                        }
-                    }
-                    if (ablak.isAlaprajzMod()) {
-                        ablak.frissitSoroltCsoportMegjelenites();
-                    }
-
-                    ensureP5DockLayout();
-
-                    PerspectiveManager pm = PerspectiveManager.getInstance();
-                    if (!"p5".equals(JelenlegiPerspektiva)) {
-                        JelenlegiPerspektiva = "p5";
-                        if ("p5".equals(pm.getCurrentPerspectiveName())) {
-                            pm.setCurrentPerspective(P4, false);
-                        }
-                        pm.loadPerspective("p5", (DockingPort) viewport, false);
-                        logger.info("[ValtozottValtoAblak] loadPerspective p5 (cached layout) vége");
-                    }
-
-                    ensureRajzDockViewportReady(pm);
-                    Atmeretez();
-                    alkalmazMentettAlapTarSzelArany();
-                }
-            }
-        } else if (!"Rajz olvasó".equals(selectedTitle)
-                && !"Táblázat".equals(selectedTitle)
-                && !"p4".equals(JelenlegiPerspektiva)) {
+        RajzKezeles.Tervezo aktivRajz = aktivRajzTervezo();
+        if (aktivRajz != null) {
+            logger.info("[ValtozottValtoAblak] Rajz/falnézet fül: " + selectedTitle
+                    + ", tabHash=" + System.identityHashCode(aktivRajz));
+            alkalmazAktivRajzTervezoDock(aktivRajz, adatfrissitesIs);
+        } else if (!"Táblázat".equals(selectedTitle) && !"p4".equals(JelenlegiPerspektiva)) {
             ensureP4SimpleLayout();
             JelenlegiPerspektiva = "p4";
             Atmeretez();

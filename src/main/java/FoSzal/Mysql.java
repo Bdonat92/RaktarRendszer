@@ -342,7 +342,14 @@ public class Mysql {
         }
     }
 
+    private static final java.util.concurrent.atomic.AtomicBoolean RAJZ_ELEM_KAPCSOLAT_SCHEMA_DONE =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
     public void ensureRajzElemKapcsolatSchema() {
+        // A séma elég egyszer per folyamat – ne fusson 7 DDL round-trip minden ikon lerakáskor (EDT lassulás).
+        if (RAJZ_ELEM_KAPCSOLAT_SCHEMA_DONE.get()) {
+            return;
+        }
         String sql = "CREATE TABLE IF NOT EXISTS rajz_elem_kapcsolat ("
                 + "id INT AUTO_INCREMENT PRIMARY KEY, "
                 + "alaprajz_id INT NOT NULL, "
@@ -366,6 +373,7 @@ public class Mysql {
             ensureRajzElemKapcsolatColumn(stmt, "ALTER TABLE rajz_elem_kapcsolat ADD COLUMN meret_felirat VARCHAR(64) DEFAULT NULL");
             ensureRajzElemKapcsolatColumn(stmt, "ALTER TABLE rajz_elem_kapcsolat ADD COLUMN alaprajz_meroleges_offset_px DECIMAL(10,2) DEFAULT NULL");
             ensureRajzElemKapcsolatColumn(stmt, "ALTER TABLE rajz_elem_kapcsolat ADD COLUMN alaprajz_jelolo_meret_px INT DEFAULT NULL");
+            RAJZ_ELEM_KAPCSOLAT_SCHEMA_DONE.set(true);
         } catch (SQLException ex) {
             logger.log(Level.WARNING, "ensureRajzElemKapcsolatSchema", ex);
         }

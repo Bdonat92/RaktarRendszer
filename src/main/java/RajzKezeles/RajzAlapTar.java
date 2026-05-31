@@ -330,7 +330,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
                 "Kapcsolat (szaggatott görbe): 1) kapcsoló pont, 2) lámpa pont, 3) görbület — kattintással mentés.");
         btnElemMozgat.addActionListener(evt -> btnElemMozgatActionPerformed(evt));
         ikonEszkozGomb(btnElemMozgat, RajzBalSavIkonFactory.hatterMozgatIk(),
-                "Elem mozgatás — húzd az ikont / jelölőt (alaprajz és falnézet).");
+                "Elem mozgatás — ikon, jelölő, szöveg és háttér elem (alaprajz és falnézet).");
         btnFalTukroz.addActionListener(evt -> btnFalTukrozActionPerformed(evt));
         ikonEszkozGomb(btnFalTukroz, RajzBalSavIkonFactory.tukrozFal(),
                 "Fal tükrözése — alaprajz és nyitott falnézet együtt (fa / rajz / falnézet).");
@@ -759,7 +759,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     }
 
     private void btnElemMozgatActionPerformed(java.awt.event.ActionEvent evt) {
-        setRajzMod(54, "Elem mozgatás: kattints egy elemre, majd húzd.");
+        setRajzMod(54, "Elem mozgatás: ikon, szöveg, háttér elem — kattints, majd húzd.");
     }
 
     private void btnFalTukrozActionPerformed(java.awt.event.ActionEvent evt) {

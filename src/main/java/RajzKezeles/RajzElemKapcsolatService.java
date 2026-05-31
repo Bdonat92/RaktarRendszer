@@ -264,6 +264,7 @@ public final class RajzElemKapcsolatService {
         double marany = snapshot.marany > 0 ? snapshot.marany : Math.max(0.001, alaprajz.marany);
         if (sorok == null || sorok.isEmpty()) {
             SoroltCsoportRajzService.frissitAlaprajz(rajz, alaprajz, marany);
+            alaprajz.alaprajzSoroltMegjelenitesFrissitve();
             return;
         }
 
@@ -298,6 +299,7 @@ public final class RajzElemKapcsolatService {
             i = csoportVege;
         }
         SoroltCsoportRajzService.frissitAlaprajz(rajz, alaprajz, marany);
+        alaprajz.alaprajzSoroltMegjelenitesFrissitve();
     }
 
     /** Alaprajz jelölők DB-snapshotja későbbi EDT-feldolgozáshoz. */
@@ -309,6 +311,9 @@ public final class RajzElemKapcsolatService {
 
     private static void addFalSzinkronJeloloSor(TervRajz rajz, double marany, Map<String, Object> sor,
             Double csoportAlongCm, int merolegesIndex) {
+            if (toInt(sor.get("fn_megjelenit")) == 0) {
+                return;
+            }
             int falElemId = toInt(sor.get("fal_elem_id"));
             int falNezetElemId = toInt(sor.get("fal_nezet_elem_id"));
             double alongCm = toDouble(sor.get("pozicio_along_fal_cm"));

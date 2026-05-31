@@ -150,25 +150,13 @@ public class TorlesBelso extends javax.swing.JDialog {
         TorlesLabel.setText("text");
 
         torlesigenBtn.setText("Igen");
-        torlesigenBtn.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                torlesigenBtnActionPerformed(evt);
-            }
-        });
+        torlesigenBtn.addActionListener(this::torlesigenBtnActionPerformed);
 
         torlesnemBtn.setText("Nem!");
-        torlesnemBtn.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                torlesnemBtnActionPerformed(evt);
-            }
-        });
+        torlesnemBtn.addActionListener(this::torlesnemBtnActionPerformed);
 
         torlesigenBtn1.setText("Alá");
-        torlesigenBtn1.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                torlesigenBtn1ActionPerformed(evt);
-            }
-        });
+        torlesigenBtn1.addActionListener(this::torlesigenBtn1ActionPerformed);
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
         getContentPane().setLayout(layout);

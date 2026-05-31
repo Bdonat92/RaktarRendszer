@@ -51,7 +51,24 @@ public final class RajzMegjelenitesService {
         }
     }
 
+    /** {@link #osszesit} / nyomvonal-kiterjesztés: ugyanarra az alaprajzra ne töltsük újra a teljes elem listát. */
+    private static volatile int rajzelemSorCacheAlaprajzId;
+    private static volatile List<Map<String, Object>> rajzelemSorCache = List.of();
+
     private RajzMegjelenitesService() {
+    }
+
+    private static List<Map<String, Object>> rajzelemSorokCache(Mysql mysql, int alaprajzId) {
+        if (mysql == null || alaprajzId <= 0) {
+            return List.of();
+        }
+        if (rajzelemSorCacheAlaprajzId == alaprajzId && !rajzelemSorCache.isEmpty()) {
+            return rajzelemSorCache;
+        }
+        List<Map<String, Object>> sorok = lekerRajzelemOsszesNevzetben(mysql, rajzIdSet(mysql, alaprajzId));
+        rajzelemSorCacheAlaprajzId = alaprajzId;
+        rajzelemSorCache = sorok;
+        return sorok;
     }
 
     public static int alaprajzId(Tervezo t) {
@@ -77,11 +94,23 @@ public final class RajzMegjelenitesService {
             return ures;
         }
 
+        List<Map<String, Object>> sorok = rajzelemSorokCache(mysql, alaprajzId);
+        // Üres / eszköz nélküli rajznál ne töltsük be a teljes anyag-katalógust (4 tábla-szken).
+        boolean vanEszkozElem = false;
+        for (Map<String, Object> sor : sorok) {
+            if (RajzKoltsegvetesService.koltsegvetesEszkozElem(sor)) {
+                vanEszkozElem = true;
+                break;
+            }
+        }
+        if (!vanEszkozElem) {
+            return ures;
+        }
+
         AnyagCache cache = RajzKoltsegvetesService.betoltAnyagCache(mysql);
         Map<String, String> eszkozKategoria = betoltEszkozKategoriaMap(mysql);
         Map<String, KategoriaOsszesito> tipusok = new LinkedHashMap<>();
 
-        List<Map<String, Object>> sorok = lekerRajzelemOsszesNevzetben(mysql, rajzIdSet(mysql, alaprajzId));
         for (Map<String, Object> sor : sorok) {
             if (!RajzKoltsegvetesService.koltsegvetesEszkozElem(sor)) {
                 continue;
@@ -169,7 +198,7 @@ public final class RajzMegjelenitesService {
         AnyagCache cache = RajzKoltsegvetesService.betoltAnyagCache(fo.mysql);
         Set<Integer> frissitettIds = new TreeSet<>();
 
-        for (Map<String, Object> sor : lekerRajzelemOsszesNevzetben(fo.mysql, rajzIdSet(fo.mysql, alaprajzId))) {
+        for (Map<String, Object> sor : rajzelemSorokCache(fo.mysql, alaprajzId)) {
             if (!RajzKoltsegvetesService.koltsegvetesEszkozElem(sor)) {
                 continue;
             }
@@ -220,7 +249,7 @@ public final class RajzMegjelenitesService {
         }
         AnyagCache cache = RajzKoltsegvetesService.betoltAnyagCache(mysql);
         Map<String, String> eszkozKategoria = betoltEszkozKategoriaMap(mysql);
-        for (Map<String, Object> sor : lekerRajzelemOsszesNevzetben(mysql, rajzIdSet(mysql, alaprajzId))) {
+        for (Map<String, Object> sor : rajzelemSorokCache(mysql, alaprajzId)) {
             if (!RajzKoltsegvetesService.koltsegvetesEszkozElem(sor)) {
                 continue;
             }
@@ -251,7 +280,10 @@ public final class RajzMegjelenitesService {
         if (fo == null || fo.ValtoAblak == null || elemIds == null || elemIds.isEmpty()) {
             return;
         }
+        final Set<Integer> idSet = elemIds instanceof HashSet
+                ? elemIds : new HashSet<>(elemIds);
         Set<java.awt.Component> repaintek = new HashSet<>();
+        Set<Tervezo> soroltFrissitendo = new HashSet<>();
         for (int i = 0; i < fo.ValtoAblak.getTabCount(); i++) {
             java.awt.Component c = fo.ValtoAblak.getComponentAt(i);
             if (!(c instanceof Tervezo ter) || !(ter.TervRajzLabel instanceof TervRajz rajz)) {
@@ -259,21 +291,33 @@ public final class RajzMegjelenitesService {
             }
             boolean valtozott = false;
             for (RajzElem elem : rajz.Elemek) {
-                if (elem != null && elem.getId() > 0 && elemIds.contains(elem.getId())) {
+                if (elem != null && elem.getId() > 0 && idSet.contains(elem.getId())) {
                     elem.Megjelenit = lathato;
                     valtozott = true;
                 }
             }
-            if (!ter.isFalNezetMod()) {
-                for (FalSzinkronJelolo jel : rajz.falSzinkronJelolok) {
-                    if (jel != null && jel.falNezetElemId > 0 && elemIds.contains(jel.falNezetElemId)) {
-                        jel.megjelenit = lathato;
-                        valtozott = true;
-                    }
+            for (FalSzinkronJelolo jel : rajz.falSzinkronJelolok) {
+                if (jel != null && jel.falNezetElemId > 0 && idSet.contains(jel.falNezetElemId)) {
+                    jel.megjelenit = lathato;
+                    valtozott = true;
                 }
             }
             if (valtozott) {
                 repaintek.add(ter.TervRajzLabel);
+                if (ter.isAlaprajzMod()) {
+                    soroltFrissitendo.add(ter);
+                } else if (ter.isFalNezetMod() && ter.getFalNezetKontext() != null) {
+                    Tervezo alap = ter.findNyitottTervezoRajzId(ter.getFalNezetKontext().alaprajzRajzId());
+                    if (alap != null && alap.isAlaprajzMod()) {
+                        soroltFrissitendo.add(alap);
+                    }
+                }
+            }
+        }
+        for (Tervezo alap : soroltFrissitendo) {
+            alap.frissitSoroltCsoportLathatosagGyors();
+            if (alap.TervRajzLabel != null) {
+                repaintek.add(alap.TervRajzLabel);
             }
         }
         for (java.awt.Component c : repaintek) {
@@ -339,7 +383,7 @@ public final class RajzMegjelenitesService {
         if (mysql == null || alaprajzId <= 0 || elemIds == null || elemIds.isEmpty()) {
             return elemIds;
         }
-        List<Map<String, Object>> sorok = lekerRajzelemOsszesNevzetben(mysql, rajzIdSet(mysql, alaprajzId));
+        List<Map<String, Object>> sorok = rajzelemSorokCache(mysql, alaprajzId);
         Map<Integer, Map<String, Object>> elemById = RajzKoltsegvetesService.elemIndex(sorok);
         Map<Integer, List<Integer>> gyerekekMappaSzerint = new HashMap<>();
         for (Map<String, Object> sor : sorok) {

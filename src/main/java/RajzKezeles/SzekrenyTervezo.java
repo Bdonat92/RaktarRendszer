@@ -65,6 +65,8 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
     private javax.swing.JTextField korNevMezo;
     private javax.swing.JSpinner korSorszamMezo;
     private JButton korNevMentGomb;
+    private javax.swing.JSpinner modulSzelessegMezo;
+    private JButton modulSzelessegMentGomb;
 
     public SzekrenyTervezo(KezeloFelulet fo, SzekrenyKontext k) {
         this.FoAblak = fo;
@@ -163,6 +165,18 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
         korCimLabel = new JLabel("Nincs kijelölt eszköz.");
         korCimLabel.setAlignmentX(JComponent.LEFT_ALIGNMENT);
 
+        JPanel modulPanel = new JPanel(new java.awt.BorderLayout(4, 0));
+        modulPanel.setAlignmentX(JComponent.LEFT_ALIGNMENT);
+        modulPanel.setBorder(BorderFactory.createTitledBorder("Modulfoglalás (TE)"));
+        modulSzelessegMezo = new javax.swing.JSpinner(
+                new javax.swing.SpinnerNumberModel(1, 1, modulPerSor, 1));
+        modulSzelessegMezo.setToolTipText("Hány modulhelyet (TE) foglal a kijelölt eszköz a szekrényben");
+        modulSzelessegMentGomb = new JButton("Mentés");
+        modulSzelessegMentGomb.setEnabled(false);
+        modulSzelessegMentGomb.addActionListener(e -> mentModulSzelesseg());
+        modulPanel.add(modulSzelessegMezo, java.awt.BorderLayout.CENTER);
+        modulPanel.add(modulSzelessegMentGomb, java.awt.BorderLayout.EAST);
+
         // Áramkör neve + sorszám (pl. "Szoba" / 3 → "Szoba 3. kismegszakító")
         korNevMezo = new javax.swing.JTextField();
         korNevMezo.setToolTipText("Áramkör / kismegszakító neve (pl. Szoba, Konyha, Vizesblokk)");
@@ -201,6 +215,8 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
         sugo.setAlignmentX(JComponent.LEFT_ALIGNMENT);
 
         p.add(korCimLabel);
+        p.add(Box.createVerticalStrut(6));
+        p.add(modulPanel);
         p.add(Box.createVerticalStrut(6));
         p.add(nevSor);
         p.add(Box.createVerticalStrut(6));
@@ -489,7 +505,27 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
             korSorszamMezo.setEnabled(false);
             korNevMentGomb.setEnabled(false);
             korNevMezo.setText("");
+            if (modulSzelessegMezo != null) {
+                modulSzelessegMezo.setEnabled(false);
+            }
+            if (modulSzelessegMentGomb != null) {
+                modulSzelessegMentGomb.setEnabled(false);
+            }
             return;
+        }
+        if (modulSzelessegMezo != null) {
+            modulSzelessegMezo.setEnabled(true);
+            try {
+                javax.swing.SpinnerNumberModel m = (javax.swing.SpinnerNumberModel) modulSzelessegMezo.getModel();
+                m.setMaximum(modulPerSor);
+                m.setMinimum(1);
+                m.setValue(Math.max(1, Math.min(modulPerSor, kivalasztott.modulSzelesseg)));
+            } catch (Exception ignore) {
+                modulSzelessegMezo.setValue(Math.max(1, kivalasztott.modulSzelesseg));
+            }
+        }
+        if (modulSzelessegMentGomb != null) {
+            modulSzelessegMentGomb.setEnabled(true);
         }
         hozzarendelGomb.setEnabled(true);
         korTagTorolGomb.setEnabled(true);
@@ -529,6 +565,30 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
                 korTagModel.addElement(new AramkorFaBejegyzes(elemId, nev, tip));
             }
         }
+    }
+
+    private void mentModulSzelesseg() {
+        if (kivalasztott == null || modulSzelessegMezo == null) {
+            return;
+        }
+        int w = Math.max(1, (Integer) modulSzelessegMezo.getValue());
+        if (w > modulPerSor) {
+            setStatus("A modulszélesség legfeljebb " + modulPerSor + " TE lehet (soronkénti kapacitás).");
+            return;
+        }
+        if (!SzekrenyKoordinata.racsonBelul(kivalasztott.sorIndex, kivalasztott.modulKezdo, w, sorDb, modulPerSor)) {
+            setStatus("A szélesség nem fér el: a " + (kivalasztott.modulKezdo + 1) + ". modultól csak "
+                    + (modulPerSor - kivalasztott.modulKezdo) + " TE áll rendelkezésre.");
+            return;
+        }
+        if (atfedes(kivalasztott.sorIndex, kivalasztott.modulKezdo, w, kivalasztott.id)) {
+            setStatus("A szélesség ütközik egy másik eszközzel – válassz kisebb értéket vagy mozgasd az elemet.");
+            return;
+        }
+        FoAblak.mysql.AdatAtir("rajzelem", "x2", String.valueOf(w), "WHERE id='" + kivalasztott.id + "'");
+        kivalasztott.modulSzelesseg = w;
+        setStatus(kivalasztott.nev + " modulfoglalása mentve: " + w + " TE.");
+        vaszon.repaint();
     }
 
     private void mentKorNev() {

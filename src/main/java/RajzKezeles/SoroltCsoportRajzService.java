@@ -136,9 +136,12 @@ public final class SoroltCsoportRajzService {
             String tengely = vizszintes ? "fal mentén" : "magasság";
             int cx = (int) Math.round((double) sumX / jelolok.size());
             int cy = (int) Math.round((double) sumY / jelolok.size());
+            double falHossz = falHosszCmForRajz(falNezetRajzId, falHosszMap);
+            String[] peremValaszt = szamolCsoportKozelsoPerem(vizszintes, tol, ig, jelolok, kapcsMap, falHossz);
 
             ujLista.add(new SoroltCsoportRajzInfo(
                     csoportId, jelolok.size(), vizszintes, tol, ig, fixCm, fixCimke, tengely,
+                    falHossz, peremValaszt[0], Double.parseDouble(peremValaszt[1]),
                     cx, cy, falElemId, falNezetRajzId, fnIds, List.of()));
             ujRejett.addAll(fnIds);
         }
@@ -327,9 +330,16 @@ public final class SoroltCsoportRajzService {
         }
 
         Map<Integer, Integer> regiFalNezetRajzId = new HashMap<>();
+        Map<Integer, Double> regiFalHosszCm = new HashMap<>();
         for (SoroltCsoportRajzInfo info : alapRajz.soroltCsoportRajzLista) {
-            if (info != null && info.falNezetRajzId > 0) {
+            if (info == null) {
+                continue;
+            }
+            if (info.falNezetRajzId > 0) {
                 regiFalNezetRajzId.put(info.csoportId, info.falNezetRajzId);
+            }
+            if (info.falHosszCm > 0) {
+                regiFalHosszCm.put(info.csoportId, info.falHosszCm);
             }
         }
 
@@ -393,7 +403,7 @@ public final class SoroltCsoportRajzService {
                 if (falElemId <= 0) {
                     falElemId = jel.falElemId;
                 }
-                double soroltTengely = soroltTengelyMemoriabol(jel, vizszintes);
+                double soroltTengely = soroltTengelyMemoriabol(jel, vizszintes, regiFalHosszCm.getOrDefault(csoportId, 0.0));
                 double fix = vizszintes ? jel.magassagPadloCm : jel.pozicioPeremCm;
                 tol = Math.min(tol, soroltTengely);
                 ig = Math.max(ig, soroltTengely);
@@ -409,9 +419,12 @@ public final class SoroltCsoportRajzService {
             int cx = (int) Math.round((double) sumX / jelolok.size());
             int cy = (int) Math.round((double) sumY / jelolok.size());
             int falNezetRajzId = regiFalNezetRajzId.getOrDefault(csoportId, 0);
+            double falHossz = regiFalHosszCm.getOrDefault(csoportId, 0.0);
+            String[] peremValaszt = szamolCsoportKozelsoPeremGyors(vizszintes, tol, ig, jelolok, falHossz);
 
             ujLista.add(new SoroltCsoportRajzInfo(
                     csoportId, jelolok.size(), vizszintes, tol, ig, fixCm, fixCimke, tengely,
+                    falHossz, peremValaszt[0], Double.parseDouble(peremValaszt[1]),
                     cx, cy, falElemId, falNezetRajzId, fnIdSet, List.of()));
             ujRejett.addAll(fnIdSet);
         }
@@ -438,17 +451,70 @@ public final class SoroltCsoportRajzService {
         rajz.soroltCsoportRajzEltolas.clear();
     }
 
-    private static double soroltTengelyMemoriabol(FalSzinkronJelolo jel, boolean vizszintes) {
+    private static double soroltTengelyMemoriabol(FalSzinkronJelolo jel, boolean vizszintes, double falHosszCm) {
         if (jel == null) {
             return 0.0;
         }
         if (vizszintes) {
-            if (FalMeretSzamitas.OLDAL_JOBB.equalsIgnoreCase(jel.pozicioOldal)) {
-                return Math.max(0.0, jel.pozicioPeremCm);
-            }
-            return jel.pozicioPeremCm;
+            return balCmAlongFal(jel, null, falHosszCm);
         }
         return jel.magassagPadloCm;
+    }
+
+    private static double falHosszCmForRajz(int falNezetRajzId, Map<Integer, Double> falHosszMap) {
+        if (falNezetRajzId > 0 && falHosszMap != null) {
+            Double fh = falHosszMap.get(falNezetRajzId);
+            if (fh != null && fh > 0.0) {
+                return fh;
+            }
+        }
+        return 0.0;
+    }
+
+    /** Bal oldaltól mért fal menti pozíció (cm), egységes összehasonlításhoz. */
+    private static double balCmAlongFal(FalSzinkronJelolo jel, KapcsAdat ka, double falHosszCm) {
+        if (ka != null && ka.along > 0.0) {
+            return ka.along;
+        }
+        if (jel == null) {
+            return 0.0;
+        }
+        if (FalMeretSzamitas.OLDAL_JOBB.equalsIgnoreCase(jel.pozicioOldal) && falHosszCm > 0.0) {
+            return Math.max(0.0, falHosszCm - jel.pozicioPeremCm);
+        }
+        return jel.pozicioPeremCm;
+    }
+
+    /** [0]=OLDAL_BAL/JOBB, [1]=peremCm szöveg (parse-olható). */
+    private static String[] szamolCsoportKozelsoPerem(boolean vizszintes, double tol, double ig,
+            List<FalSzinkronJelolo> jelolok, Map<Integer, KapcsAdat> kapcsMap, double falHosszCm) {
+        if (vizszintes) {
+            return FalMeretSzamitas.valasztKozelsoFalPerem(falHosszCm, (tol + ig) / 2.0);
+        }
+        double balSum = 0.0;
+        int db = 0;
+        for (FalSzinkronJelolo jel : jelolok) {
+            KapcsAdat ka = kapcsMap != null ? kapcsMap.get(jel.falNezetElemId) : null;
+            balSum += balCmAlongFal(jel, ka, falHosszCm);
+            db++;
+        }
+        double centerBal = db > 0 ? balSum / db : 0.0;
+        return FalMeretSzamitas.valasztKozelsoFalPerem(falHosszCm, centerBal);
+    }
+
+    private static String[] szamolCsoportKozelsoPeremGyors(boolean vizszintes, double tol, double ig,
+            List<FalSzinkronJelolo> jelolok, double falHosszCm) {
+        if (vizszintes) {
+            return FalMeretSzamitas.valasztKozelsoFalPerem(falHosszCm, (tol + ig) / 2.0);
+        }
+        double balSum = 0.0;
+        int db = 0;
+        for (FalSzinkronJelolo jel : jelolok) {
+            balSum += balCmAlongFal(jel, null, falHosszCm);
+            db++;
+        }
+        double centerBal = db > 0 ? balSum / db : 0.0;
+        return FalMeretSzamitas.valasztKozelsoFalPerem(falHosszCm, centerBal);
     }
 
     private static Map<Integer, Integer> betoltFnMappaMap(Mysql mysql, List<Integer> fnIds) {

@@ -78,6 +78,30 @@ public final class FalMeretSzamitas {
         return v + Math.round(peremCm) + " · " + Math.round(padloCm);
     }
 
+    /** Csak fal-perem távolság (B/J + cm), pl. sorolt csoport alaprajzi feliratán. */
+    public static String formatPeremFeliratCm(String oldal, double peremCm) {
+        String v = OLDAL_JOBB.equals(oldal) ? "J" : "B";
+        return v + Math.round(peremCm) + " cm";
+    }
+
+    /**
+     * Középpont bal oldali koordinátájából: a közelebbi falvég távolsága (mint falnézeten).
+     * @return [0]=OLDAL_BAL vagy OLDAL_JOBB, [1]=peremCm
+     */
+    public static String[] valasztKozelsoFalPerem(double falHosszCm, double centerBalCm) {
+        if (falHosszCm <= 0.0) {
+            return new String[] {OLDAL_BAL, String.valueOf(Math.round(Math.max(0.0, centerBalCm)))};
+        }
+        double jobbCm = Math.max(0.0, falHosszCm - centerBalCm);
+        if (centerBalCm + OLDAL_VALASZTAS_KUSZOB_CM < jobbCm) {
+            return new String[] {OLDAL_BAL, String.valueOf(Math.round(centerBalCm))};
+        }
+        if (jobbCm + OLDAL_VALASZTAS_KUSZOB_CM < centerBalCm) {
+            return new String[] {OLDAL_JOBB, String.valueOf(Math.round(jobbCm))};
+        }
+        return new String[] {OLDAL_BAL, String.valueOf(Math.round(centerBalCm))};
+    }
+
     /** Ikon / elem jobb alsó sarka → J·padlótól (origó a fal jobb alsó sarkán). */
     public static FalElemMeret szamolJobbAlsoSarok(double xLog, double yPadloAlja, double elemW,
             double falHosszCm, double falMagassagCm, double marany) {

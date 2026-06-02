@@ -10,8 +10,10 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -26,6 +28,8 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 public final class SzekrenyPdfExporter {
 
     private static final float MARGO_PT = 24f;
+    /** A szekrény/lista oldalak vektoros tartalmát nagyobb felbontáson rendereljük (éles nyomtatás). */
+    private static final int RENDER_SCALE = 3;
 
     private SzekrenyPdfExporter() {
     }
@@ -36,7 +40,7 @@ public final class SzekrenyPdfExporter {
             throw new IllegalArgumentException("Hiányzó szekrény PDF export beállítás.");
         }
         try (PDDocument doc = new PDDocument()) {
-            appendSzekrenyOldalak(doc, mysql, alaprajzId);
+            appendSzekrenyOldalak(doc, mysql, alaprajzId, null, null);
             if (doc.getNumberOfPages() == 0) {
                 PDPage ures = new PDPage(PDRectangle.A4);
                 doc.addPage(ures);
@@ -51,25 +55,43 @@ public final class SzekrenyPdfExporter {
 
     /** A meglévő alaprajz-exportba fűzhető szekrény-oldalak (rajz + áramköri lista). */
     public static void appendSzekrenyOldalak(PDDocument doc, Mysql mysql, int alaprajzId) throws Exception {
+        appendSzekrenyOldalak(doc, mysql, alaprajzId, null, null);
+    }
+
+    /**
+     * Szekrény-oldalak az alaprajz-exportba. Csak olyan szekrény kerül be, amelyik az alaprajzon
+     * látható (Megjelenítés panel / fa rejtés / export „Megjelenítés” fa).
+     */
+    public static void appendSzekrenyOldalak(PDDocument doc, Mysql mysql, int alaprajzId,
+            TervRajz alapRajz, RajzPdfExporter.ExportOptions options) throws Exception {
         if (doc == null || mysql == null || alaprajzId <= 0) {
             return;
         }
         mysql.ensureRajzSzekrenySchema();
         List<Map<String, Object>> szekrenyek = mysql.lekerAdatok("rajzok",
-                Arrays.asList("id", "fajl_nev", "szekreny_sor", "szekreny_modul_per_sor"),
+                Arrays.asList("id", "fajl_nev", "szekreny_sor", "szekreny_modul_per_sor", "szekreny_elem_id"),
                 "WHERE alaprajz_id='" + alaprajzId + "' AND UPPER(szemlelet_tipus)='SZEKRENY' ORDER BY id");
         if (szekrenyek == null || szekrenyek.isEmpty()) {
             return;
         }
+        Set<Integer> exportaltSzekrenyRajzIds = new LinkedHashSet<>();
         for (Map<String, Object> sz : szekrenyek) {
             int rajzId = Funkciok.SzovegSzamma(String.valueOf(sz.get("id")));
+            int szekrenyElemId = Funkciok.SzovegSzamma(String.valueOf(sz.get("szekreny_elem_id")));
+            if (!RajzPdfExporter.szekrenyExportbanLathato(alapRajz, mysql, alaprajzId, szekrenyElemId, options)) {
+                continue;
+            }
             int sor = Math.max(1, Funkciok.SzovegSzamma(String.valueOf(sz.get("szekreny_sor"))));
             int modulPerSor = Math.max(1, Funkciok.SzovegSzamma(String.valueOf(sz.get("szekreny_modul_per_sor"))));
             String cim = String.valueOf(sz.get("fajl_nev"));
             BufferedImage racsKep = renderSzekrenyKep(mysql, rajzId, sor, modulPerSor, cim);
             addImagePage(doc, racsKep);
+            exportaltSzekrenyRajzIds.add(rajzId);
         }
-        BufferedImage listaKep = renderAramkorLista(mysql, alaprajzId);
+        if (exportaltSzekrenyRajzIds.isEmpty()) {
+            return;
+        }
+        BufferedImage listaKep = renderAramkorLista(mysql, alaprajzId, exportaltSzekrenyRajzIds);
         if (listaKep != null) {
             addImagePage(doc, listaKep);
         }
@@ -77,13 +99,15 @@ public final class SzekrenyPdfExporter {
 
     private static BufferedImage renderSzekrenyKep(Mysql mysql, int szekrenyRajzId, int sor, int modulPerSor,
             String cim) {
-        int w = SzekrenyKoordinata.teljesSzelessegPx(modulPerSor) + 20;
-        int h = SzekrenyKoordinata.teljesMagassagPx(sor) + 40;
-        BufferedImage img = new BufferedImage(Math.max(200, w), Math.max(160, h), BufferedImage.TYPE_INT_RGB);
+        int logW = Math.max(200, SzekrenyKoordinata.teljesSzelessegPx(modulPerSor) + 20);
+        int logH = Math.max(160, SzekrenyKoordinata.teljesMagassagPx(sor) + 40);
+        BufferedImage img = new BufferedImage(logW * RENDER_SCALE, logH * RENDER_SCALE, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
+        g.scale(RENDER_SCALE, RENDER_SCALE);
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setColor(Color.WHITE);
-        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        g.fillRect(0, 0, logW, logH);
 
         g.setColor(new Color(30, 36, 48));
         g.setFont(new Font("SansSerif", Font.BOLD, 13));
@@ -139,12 +163,18 @@ public final class SzekrenyPdfExporter {
         return img;
     }
 
-    private static BufferedImage renderAramkorLista(Mysql mysql, int alaprajzId) {
+    private static BufferedImage renderAramkorLista(Mysql mysql, int alaprajzId,
+            Set<Integer> csakSzekrenyRajzIds) {
         List<Map<String, Object>> korok = mysql.aramkorokAlaprajzhoz(alaprajzId);
         List<String[]> sorok = new ArrayList<>();
         sorok.add(new String[]{"Sorsz.", "Áramkör / kismegszakító", "Tápált szerelvények"});
         int idx = 1;
         for (Map<String, Object> k : korok) {
+            int szekrenyRajzId = Funkciok.SzovegSzamma(String.valueOf(k.get("szekreny_rajz_id")));
+            if (csakSzekrenyRajzIds != null && !csakSzekrenyRajzIds.isEmpty()
+                    && !csakSzekrenyRajzIds.contains(szekrenyRajzId)) {
+                continue;
+            }
             int korId = Funkciok.SzovegSzamma(String.valueOf(k.get("id")));
             String nyersNev = k.get("nev") == null ? "" : String.valueOf(k.get("nev"));
             int sorszam = Funkciok.SzovegSzamma(String.valueOf(k.get("sorszam")));
@@ -171,9 +201,11 @@ public final class SzekrenyPdfExporter {
         int[] colW = {70, 280, 560};
         int w = colW[0] + colW[1] + colW[2] + 40;
         int h = rowH * sorok.size() + 60;
-        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        BufferedImage img = new BufferedImage(w * RENDER_SCALE, h * RENDER_SCALE, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
+        g.scale(RENDER_SCALE, RENDER_SCALE);
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setColor(Color.WHITE);
         g.fillRect(0, 0, w, h);
         g.setColor(new Color(30, 36, 48));

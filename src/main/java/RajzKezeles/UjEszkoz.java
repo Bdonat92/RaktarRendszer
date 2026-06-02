@@ -71,6 +71,11 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
     private String szerkesztettEszkozId = null;
     private String eredetiEszkozNev = null;
     private final Map<String, String> termekIdByNev = new HashMap<>();
+    private static final String SZK_KATEGORIA = "Elosztószekrény";
+    private static final String TIPUS_SZEKRENY = "Szekrény";
+    private javax.swing.JLabel modulSzelessegLabel;
+    private javax.swing.JSpinner modulSzelessegMezo;
+    private javax.swing.JButton ikonFeltoltesBtn;
 
     private static class AnyagFaElem {
         final String id;
@@ -117,25 +122,17 @@ comboBox.setRenderer(new IconComboBoxRenderer());
 comboBox.setPreferredSize(new Dimension(180, 30));
 
 IkonPanel.add(comboBox);
-javax.swing.JButton ikonFeltoltesBtn = new javax.swing.JButton("Ikon feltöltése");
+ikonFeltoltesBtn = new javax.swing.JButton("Ikon feltöltése");
 ikonFeltoltesBtn.addActionListener(e -> ikonFeltoltes());
 IkonPanel.add(ikonFeltoltesBtn);
-IkonPanel.revalidate();
-IkonPanel.repaint();
 
-// Megjelenítés "Ikon" kiválasztásakor
-eszkoz.addActionListener(evt -> {
-    if (eszkoz.getSelectedItem().equals("Ikon")) {
-        IkonPanel.setVisible(true);
-        IkonPanel.revalidate();
-        IkonPanel.repaint();
-    } else {
-        IkonPanel.setVisible(false);
-    }
-});
+        modulSzelessegLabel = new javax.swing.JLabel("Férőhely / sor (modul):");
+        modulSzelessegMezo = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(12, 1, 48, 1));
+        IkonPanel.add(modulSzelessegLabel);
+        IkonPanel.add(modulSzelessegMezo);
 
-
-            
+        kategoriaLista.addActionListener(e -> frissitRajzEszkozPanel());
+        frissitRajzEszkozPanel();
 
         KatFa1.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
@@ -219,11 +216,21 @@ eszkoz.addActionListener(evt -> {
         kategoriaLista.setSelectedItem(kategoria);
         eszkoz.setSelectedItem(tipus);
         if ("Ikon".equals(tipus)) {
-            IkonPanel.setVisible(true);
             ikonKivalaszt(ikon);
-        } else {
-            IkonPanel.setVisible(false);
         }
+        FoAblak.mysql.ensureEszkozModulSzelesseg();
+        String modTe = FoAblak.mysql.Leker("eszkozok", "modul_szelesseg",
+                "WHERE id='" + szerkesztettEszkozId + "'");
+        int te = Funkciok.SzovegSzamma(modTe);
+        if (TIPUS_SZEKRENY.equals(tipus) && te <= 0) {
+            te = 12;
+        }
+        try {
+            int max = TIPUS_SZEKRENY.equals(tipus) ? 48 : 12;
+            modulSzelessegMezo.setValue(Math.max(1, Math.min(max, te > 0 ? te : 1)));
+        } catch (Exception ignore) {
+        }
+        frissitRajzEszkozPanel();
 
         DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
         model.setRowCount(0);
@@ -768,9 +775,11 @@ eszkoz.addActionListener(evt -> {
             String ikon_nev = aktualisIkonNev();
             if (szerkesztesMod) {
                 eszkozModosit(eszkozNev, ikon_nev);
+                mentModulSzelessegHaKell(szerkesztettEszkozId);
             } else {
                 long Eszkozid = FoAblak.mysql.UjEszkoz(eszkozNev,kategoriaLista.getSelectedItem().toString(),eszkoz.getSelectedItem().toString(),ikon_nev);
                 eszkozAnyagokMentese(Eszkozid+"");
+                mentModulSzelessegHaKell(String.valueOf(Eszkozid));
                 FoAblak.InfoPanel("Siker - Termék sikeresen hozzáadva!");
                 nev.setText("");
             }
@@ -789,6 +798,59 @@ eszkoz.addActionListener(evt -> {
             feltetel += " AND id!='" + szerkesztettEszkozId + "'";
         }
         return FoAblak.mysql.LekerSzam("eszkozok", feltetel) > 0;
+    }
+
+    /** Ikon választó vs. szekrény modul/sor beállítás (Elosztószekrény + Szekrény típus). */
+    private void frissitRajzEszkozPanel() {
+        if (IkonPanel == null) {
+            return;
+        }
+        String kat = kategoriaLista.getSelectedItem() != null
+                ? String.valueOf(kategoriaLista.getSelectedItem()) : "";
+        String tip = eszkoz.getSelectedItem() != null
+                ? String.valueOf(eszkoz.getSelectedItem()) : "";
+        boolean elosztoKat = SZK_KATEGORIA.equals(kat);
+        boolean ikonMod = "Ikon".equals(tip);
+        boolean szekrenyMod = elosztoKat && TIPUS_SZEKRENY.equals(tip);
+
+        IkonPanel.setVisible(ikonMod || szekrenyMod);
+        if (comboBox != null) {
+            comboBox.setVisible(ikonMod);
+        }
+        if (ikonFeltoltesBtn != null) {
+            ikonFeltoltesBtn.setVisible(ikonMod);
+        }
+        if (modulSzelessegLabel != null) {
+            modulSzelessegLabel.setVisible(szekrenyMod);
+        }
+        if (modulSzelessegMezo != null) {
+            modulSzelessegMezo.setVisible(szekrenyMod);
+            if (szekrenyMod) {
+                try {
+                    javax.swing.SpinnerNumberModel m = (javax.swing.SpinnerNumberModel) modulSzelessegMezo.getModel();
+                    m.setMaximum(48);
+                    m.setMinimum(1);
+                } catch (Exception ignore) {
+                }
+            }
+        }
+        IkonPanel.revalidate();
+        IkonPanel.repaint();
+    }
+
+    private void mentModulSzelessegHaKell(String eszkozId) {
+        if (eszkozId == null || eszkozId.isBlank() || !szekrenyEszkozModulMezoAktiv()) {
+            return;
+        }
+        FoAblak.mysql.ensureEszkozModulSzelesseg();
+        int modul = Math.max(1, (Integer) modulSzelessegMezo.getValue());
+        FoAblak.mysql.AdatAtir("eszkozok", "modul_szelesseg", String.valueOf(modul),
+                "WHERE id='" + eszkozId + "'");
+        EszkozTar.invalidateKatalogus();
+    }
+
+    private boolean szekrenyEszkozModulMezoAktiv() {
+        return modulSzelessegMezo != null && modulSzelessegMezo.isVisible();
     }
 
     private String aktualisIkonNev() {
@@ -852,12 +914,7 @@ eszkoz.addActionListener(evt -> {
     }
 
     private void eszkozActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_eszkozActionPerformed
-        if(eszkoz.getSelectedItem().equals("Ikon")) {
-            IkonPanel.setVisible(true);
-        }
-        else {
-            IkonPanel.setVisible(false);
-        }
+        frissitRajzEszkozPanel();
     }//GEN-LAST:event_eszkozActionPerformed
 
     private void BezarBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_BezarBtnMouseClicked

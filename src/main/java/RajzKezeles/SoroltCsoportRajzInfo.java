@@ -16,6 +16,11 @@ public final class SoroltCsoportRajzInfo {
     public final double fixCm;
     public final String fixCimke;
     public final String tengelyCimke;
+    /** Fal hossz cm (közelebbi perem B/J választáshoz). */
+    public final double falHosszCm;
+    /** Közelebbi falvég (BAL/JOBB) – függőleges csoport perem-feliratához. */
+    public final String pozicioOldal;
+    public final double pozicioPeremCm;
     public final int rajzX;
     public final int rajzY;
     public final int falElemId;
@@ -26,6 +31,7 @@ public final class SoroltCsoportRajzInfo {
 
     public SoroltCsoportRajzInfo(int csoportId, int darab, boolean vizszintes,
             double tolCm, double igCm, double fixCm, String fixCimke, String tengelyCimke,
+            double falHosszCm, String pozicioOldal, double pozicioPeremCm,
             int rajzX, int rajzY, int falElemId, int falNezetRajzId, Set<Integer> falNezetElemIds,
             List<RajzElem> falNezetIkonok) {
         this.csoportId = csoportId;
@@ -36,6 +42,9 @@ public final class SoroltCsoportRajzInfo {
         this.fixCm = fixCm;
         this.fixCimke = fixCimke == null ? "" : fixCimke;
         this.tengelyCimke = tengelyCimke == null ? "" : tengelyCimke;
+        this.falHosszCm = Math.max(0.0, falHosszCm);
+        this.pozicioOldal = pozicioOldal == null ? "" : pozicioOldal;
+        this.pozicioPeremCm = pozicioPeremCm;
         this.rajzX = rajzX;
         this.rajzY = rajzY;
         this.falElemId = falElemId;
@@ -48,10 +57,26 @@ public final class SoroltCsoportRajzInfo {
     public String meretFelirat() {
         int a = (int) Math.round(Math.min(tolCm, igCm));
         int b = (int) Math.round(Math.max(tolCm, igCm));
+        if (vizszintes && !pozicioOldal.isBlank()) {
+            if (FalMeretSzamitas.OLDAL_JOBB.equals(pozicioOldal) && falHosszCm > 0) {
+                a = (int) Math.round(Math.max(0, falHosszCm - igCm));
+                b = (int) Math.round(Math.max(0, falHosszCm - tolCm));
+                if (a > b) {
+                    int t = a;
+                    a = b;
+                    b = t;
+                }
+            }
+            String irany = FalMeretSzamitas.OLDAL_JOBB.equals(pozicioOldal) ? "J" : "B";
+            return irany + a + "–" + b + " cm";
+        }
         return a + "–" + b + " cm";
     }
 
     public String fixFelirat() {
+        if (!vizszintes && !pozicioOldal.isBlank()) {
+            return FalMeretSzamitas.formatPeremFeliratCm(pozicioOldal, pozicioPeremCm);
+        }
         if (fixCimke.isBlank()) {
             return Math.round(fixCm) + " cm";
         }

@@ -301,7 +301,8 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         btnTobbEszkozMod.setText("Kijelölt nyomvonal rajzolása");
         btnTobbEszkozMod.setToolTipText(
                 "Húzd ide az eszközöket az eszköztárból. A kijelölt node a fő eszköz, "
-                        + "az alatta lévő eszközök ugyanazon a nyomvonalon készülnek el.");
+                        + "az alatta lévő eszközök ugyanazon a nyomvonalon készülnek el. "
+                        + "Ugyanaz az eszköz többször is behúzható (pl. több azonos kábel).");
         btnTobbEszkozTorol.addActionListener(evt -> torolKijeloltTobbEszkozNode());
         btnTobbEszkozUrit.addActionListener(evt -> {
             tobbEszkozRoot.removeAllChildren();
@@ -604,10 +605,9 @@ public class EszkozTar extends javax.swing.JInternalFrame {
                     "Több eszköz egy nyomvonalon", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        Set<String> tovabbiSet = new LinkedHashSet<>();
         java.util.List<String> kihagyottak = new java.util.ArrayList<>();
-        gyujtTobbEszkozLeszarmazottak(primaryNode, primary, tovabbiSet, kihagyottak);
-        if (tovabbiSet.isEmpty()) {
+        int egyenesLeszarmazottDb = szamolTobbEszkozEgyenesLeszarmazottak(primaryNode, primary, kihagyottak);
+        if (egyenesLeszarmazottDb == 0) {
             JOptionPane.showMessageDialog(this,
                     "A kijelölt fő eszköz alá húzz be legalább egy alárendelt egyenes eszközt. "
                             + (kihagyottak.isEmpty() ? "" : "\nKihagyva (nem egyenes): " + String.join(", ", kihagyottak)),
@@ -627,7 +627,7 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         AlAblak.tobbEszkozNevek.clear();
         AlAblak.EszkozNev = eszkozNev;
         if(FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='"+eszkozNev+"'") > 0) {
-            AlAblak.Txt.setText("Kérlek jelöld ki az első pontot.");
+            AlAblak.Txt.setText("Első pont: bal kattintás. Falra: bal gomb 1 mp a falvonalon.");
             magassagpanel.setVisible(false);
             frissitFalPozicioPanelLathatosag(false);
             btnFaliTeruletMod.setVisible(false);
@@ -736,21 +736,24 @@ public class EszkozTar extends javax.swing.JInternalFrame {
         return node;
     }
 
-    private void gyujtTobbEszkozLeszarmazottak(DefaultMutableTreeNode node, String primary,
-            Set<String> tovabbiak, java.util.List<String> kihagyottak) {
+    /** Egyenes típusú leszármazottak száma (ismétlődő név is külön számít). */
+    private int szamolTobbEszkozEgyenesLeszarmazottak(DefaultMutableTreeNode node, String primary,
+            java.util.List<String> kihagyottak) {
+        int db = 0;
         for (int i = 0; i < node.getChildCount(); i++) {
             DefaultMutableTreeNode child = (DefaultMutableTreeNode) node.getChildAt(i);
             String nev = String.valueOf(child.getUserObject());
             String tipus = lekerEszkozTipus(nev);
             if (egyenesEszkozTipus(tipus)) {
                 if (!nev.equals(primary)) {
-                    tovabbiak.add(nev);
+                    db++;
                 }
             } else if (letezoEszkoz(nev)) {
                 kihagyottak.add(nev);
             }
-            gyujtTobbEszkozLeszarmazottak(child, primary, tovabbiak, kihagyottak);
+            db += szamolTobbEszkozEgyenesLeszarmazottak(child, primary, kihagyottak);
         }
+        return db;
     }
 
     private Tervezo.TobbEszkozNyomvonalNode tobbEszkozNodeFromTree(DefaultMutableTreeNode node) {
@@ -782,16 +785,6 @@ public class EszkozTar extends javax.swing.JInternalFrame {
 
     private boolean egyenesEszkozTipus(String tipus) {
         return "Egyenes".equals(tipus) || "Egyenes - Magassággal".equals(tipus);
-    }
-
-    private boolean vanIlyenGyerek(DefaultMutableTreeNode parent, String nev) {
-        for (int i = 0; i < parent.getChildCount(); i++) {
-            DefaultMutableTreeNode child = (DefaultMutableTreeNode) parent.getChildAt(i);
-            if (nev.equals(String.valueOf(child.getUserObject()))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private final class EszkozFaExportTransferHandler extends TransferHandler {
@@ -853,7 +846,7 @@ public class EszkozTar extends javax.swing.JInternalFrame {
             int beszurt = 0;
             for (String sor : adat.split("\\R")) {
                 String nev = sor == null ? "" : sor.trim();
-                if (nev.isEmpty() || !letezoEszkoz(nev) || vanIlyenGyerek(parent, nev)) {
+                if (nev.isEmpty() || !letezoEszkoz(nev)) {
                     continue;
                 }
                 DefaultMutableTreeNode uj = new DefaultMutableTreeNode(nev);

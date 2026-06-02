@@ -562,7 +562,9 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         FoAblak.mysql.AdatTorol("eszkoz_termekek", "WHERE eszkoz_id='" + elem.id + "'");
         FoAblak.mysql.AdatTorol("eszkozok", "WHERE id='" + elem.id + "'");
         leirasPanel.setVisible(false);
-        FoAblak.AblakFrissit("EszkozLista", 1);
+        AblakFrissit(1);
+        FoAblak.frissitOsszesEszkozLista(1);
+        EszkozTar.invalidateKatalogus();
         FoAblak.AblakFrissit("EszkozTar");
     }
 

@@ -1916,64 +1916,69 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         Frissites = false;
     }
     
-    public void AblakFrissit(String ablak, int Tipus) {
-        for(int a = 0; a < TartalomTerulet.getAllFrames().length; a++) {
-            logger.info("Ablak: " + TartalomTerulet.getAllFrames()[a].getName() + " - " + ablak + "\r\n");
-            if(TartalomTerulet.getAllFrames()[a].getName().equals(ablak)) {
-                java.lang.reflect.Method method = null;
-                Object obj = TartalomTerulet.getAllFrames()[a];
-                try {
-                    method = obj.getClass().getMethod("AblakFrissit", int.class);
-                } catch (SecurityException e) {
-                      logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (NoSuchMethodException e) {
-                    logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                try {
-                    method.invoke(obj,Tipus);
-                } catch (IllegalArgumentException e) { 
-                logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (IllegalAccessException e) {  
-                    logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (InvocationTargetException ex) {  
-                    Logger.getLogger(KezeloFelulet.class.getName()).log(Level.SEVERE, null, ex); 
-                }
+    /** Minden nyitott {@link EszkozLista} ablak fa-listájának újratöltése (MDI + fül). */
+    public void frissitOsszesEszkozLista(int tipus) {
+        for (javax.swing.JInternalFrame frame : TartalomTerulet.getAllFrames()) {
+            if (frame instanceof EszkozLista lista) {
+                lista.AblakFrissit(tipus);
             }
+        }
+        for (int i = 0; i < ValtoAblak.getTabCount(); i++) {
+            java.awt.Component comp = ValtoAblak.getComponentAt(i);
+            if (comp instanceof EszkozLista lista) {
+                lista.AblakFrissit(tipus);
+            }
+        }
+    }
+
+    public void AblakFrissit(String ablak, int Tipus) {
+        if ("EszkozLista".equals(ablak)) {
+            frissitOsszesEszkozLista(Tipus);
             if (!Frissites) {
-                Kommunikacio.UzenetKuldes("AblakFrissit;"+ablak+";"+Tipus);
+                Kommunikacio.UzenetKuldes("AblakFrissit;" + ablak + ";" + Tipus);
             }
             Frissites = false;
+            return;
         }
-        
-        for(int a = 0; a < ValtoAblak.getTabCount(); a++) {
-            logger.info("Ablak: " + ValtoAblak.getComponentAt(a).getName() + " - " + ablak + "\r\n");
-            if(ValtoAblak.getComponentAt(a).getName().equals(ablak)) {
+        for(int a = 0; a < TartalomTerulet.getAllFrames().length; a++) {
+            javax.swing.JInternalFrame frame = TartalomTerulet.getAllFrames()[a];
+            String frameName = frame.getName();
+            logger.info("Ablak: " + frameName + " - " + ablak + "\r\n");
+            if(ablak.equals(frameName)) {
                 java.lang.reflect.Method method = null;
-                Object obj = ValtoAblak.getComponentAt(a);
+                Object obj = frame;
                 try {
                     method = obj.getClass().getMethod("AblakFrissit", int.class);
-                } catch (SecurityException e) {
-                      logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (NoSuchMethodException e) {
-                    logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                try {
-                    method.invoke(obj,Tipus);
-                } catch (IllegalArgumentException e) { 
-                logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (IllegalAccessException e) {  
-                    logger.log(Level.SEVERE, "Hiba történt", e);
-                }
-                catch (InvocationTargetException ex) {  
-                    Logger.getLogger(KezeloFelulet.class.getName()).log(Level.SEVERE, null, ex); 
+                    if (method != null) {
+                        method.invoke(obj, Tipus);
+                    }
+                } catch (SecurityException | NoSuchMethodException | IllegalAccessException
+                        | IllegalArgumentException | java.lang.reflect.InvocationTargetException e) {
+                    logger.log(Level.SEVERE, "AblakFrissit hiba: " + ablak, e);
                 }
             }
         }
+        for (int a = 0; a < ValtoAblak.getTabCount(); a++) {
+            java.awt.Component comp = ValtoAblak.getComponentAt(a);
+            String compName = comp.getName();
+            logger.info("Ablak: " + compName + " - " + ablak + "\r\n");
+            if (ablak.equals(compName)) {
+                java.lang.reflect.Method method = null;
+                try {
+                    method = comp.getClass().getMethod("AblakFrissit", int.class);
+                    if (method != null) {
+                        method.invoke(comp, Tipus);
+                    }
+                } catch (SecurityException | NoSuchMethodException | IllegalAccessException
+                        | IllegalArgumentException | java.lang.reflect.InvocationTargetException e) {
+                    logger.log(Level.SEVERE, "AblakFrissit hiba (fül): " + ablak, e);
+                }
+            }
+        }
+        if (!Frissites) {
+            Kommunikacio.UzenetKuldes("AblakFrissit;" + ablak + ";" + Tipus);
+        }
+        Frissites = false;
     }
     
     public static void FajlMasolas(File source, File dest) throws IOException {

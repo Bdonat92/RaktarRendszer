@@ -45,6 +45,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -162,6 +163,17 @@ public class Tervezo extends javax.swing.JInternalFrame {
     /** Jobb egérgomb + húzás: tervrajz görgetése a JScrollPane-ban */
     private boolean jobbGombGorgetAktiv = false;
     private Point jobbGombGorgetUtolsoKepernyo = null;
+    /** Nyomvonal: bal egérgomb 1 s a falvonalon → falnézet (jobb gomb = segéd mérés). */
+    private static final int FAL_LEFORDULAS_HOSSZU_LENYOM_MS = 1000;
+    private static final int FAL_LEFORDULAS_HOSSZU_LENYOM_TOLERANCIA_PX = 12;
+    private javax.swing.Timer falLefordulasHosszuLenyomTimer;
+    private int falLefordulasLenyomX;
+    private int falLefordulasLenyomY;
+    private boolean falLefordulasHosszuLenyomLefutott;
+    private boolean falLefordulasHosszuLenyomElnyelKlik;
+    /** Több eszköz nyomvonal: színek a teljes szakasz lezárásáig (Space folytatás nem vált). */
+    private java.util.Random tobbEszkozRajzSzinRand;
+    private final LinkedHashMap<String, Color> tobbEszkozRajzSzinPerEszkoz = new LinkedHashMap<>();
     private boolean referenciaMeresAktiv = false;
     private int referenciaMeresX = 0;
     private int referenciaMeresY = 0;
@@ -220,7 +232,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
     private int soroltMozgatOrigDy;
     private FalNezetMinimapAblak falNezetMinimapAblak;
     private SoroltMinimapAblak soroltMinimapAblak;
-    private int soroltMinimapUtolsoCsoportId = -1;
+    /** Csoport tartalom kulcs – ugyanazon csoportId mellett is frissül, ha bővül a csoport. */
+    private String soroltMinimapUtolsoKulcs = "";
     private BufferedImage falNezetMinimapKep;
     private boolean falNezetMinimapAdatBeallitva = false;
     private long falNezetMinimapUtolsoPozicionalasMs = 0L;
@@ -1091,7 +1104,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     private int logikaiX(java.awt.event.MouseEvent evt) {
-        double o = ((TervRajz) TervRajzLabel).Oszto;
+        TervRajz rajz = (TervRajz) TervRajzLabel;
+        if (isFalNezetMod()) {
+            return rajz.kepLogKoordFalNezetbol(evt.getX(), evt.getY())[0];
+        }
+        double o = rajz.Oszto;
         if (o <= 0) {
             o = 1;
         }
@@ -1099,7 +1116,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     private int logikaiY(java.awt.event.MouseEvent evt) {
-        double o = ((TervRajz) TervRajzLabel).Oszto;
+        TervRajz rajz = (TervRajz) TervRajzLabel;
+        if (isFalNezetMod()) {
+            return rajz.kepLogKoordFalNezetbol(evt.getX(), evt.getY())[1];
+        }
+        double o = rajz.Oszto;
         if (o <= 0) {
             o = 1;
         }
@@ -1882,7 +1903,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
     public void exportPdfAktualisRajz() {
         try {
             java.util.Optional<RajzPdfExporter.ExportOptions> opt = RajzPdfExportDialog.showDialog(
-                    this, alapertelmezettPdfExportFajl());
+                    this, alapertelmezettPdfExportFajl(), this);
             if (opt.isEmpty()) {
                 return;
             }
@@ -2229,6 +2250,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
             }
         } else if (isAlaprajzMod()) {
             SoroltCsoportRajzService.frissitAlaprajz(rajz, this, m);
+            if (soroltMinimapAblak != null && soroltMinimapAblak.isVisible()) {
+                elrejtSoroltMinimap();
+            } else {
+                soroltMinimapUtolsoKulcs = "";
+            }
         }
         alaprajzSoroltMegjelenitesFrissitve();
     }
@@ -2252,15 +2278,31 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     : javax.swing.SwingUtilities.getWindowAncestor(this);
             soroltMinimapAblak = new SoroltMinimapAblak(w);
         }
-        if (info.csoportId == soroltMinimapUtolsoCsoportId && soroltMinimapAblak.isVisible()) {
+        String kulcs = soroltMinimapTartalomKulcs(info);
+        if (kulcs.equals(soroltMinimapUtolsoKulcs) && soroltMinimapAblak.isVisible()) {
             return;
         }
-        soroltMinimapUtolsoCsoportId = info.csoportId;
+        soroltMinimapUtolsoKulcs = kulcs;
         soroltMinimapAblak.megjelenit(this, info, evt.getX(), evt.getY());
     }
 
+    private static String soroltMinimapTartalomKulcs(SoroltCsoportRajzInfo info) {
+        if (info == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(64);
+        sb.append(info.csoportId).append('|').append(info.darab).append('|')
+                .append(info.falNezetElemIds.size()).append('|');
+        java.util.List<Integer> ids = new java.util.ArrayList<>(info.falNezetElemIds);
+        java.util.Collections.sort(ids);
+        for (int id : ids) {
+            sb.append(id).append(',');
+        }
+        return sb.toString();
+    }
+
     private void elrejtSoroltMinimap() {
-        soroltMinimapUtolsoCsoportId = -1;
+        soroltMinimapUtolsoKulcs = "";
         if (soroltMinimapAblak != null) {
             soroltMinimapAblak.elrejt();
         }
@@ -2471,6 +2513,79 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     /** Falra-fordulás aktív-e (logikai kezdőpontot tárolunk, képernyőpozíciót dinamikusan számolunk). */
     private boolean falLefordulasAktiv = false;
+
+    /** Nyomvonal / egyenes rajzolás: falra fordulás hosszú bal lenyomással (alaprajz). */
+    private boolean nyomvonalFalraForditasModban() {
+        if (!isAlaprajzMod() || EszkozNev == null || EszkozNev.isEmpty()
+                || PlanWallRules.isFaliSzerelésNev(EszkozNev)) {
+            return false;
+        }
+        return allapot == 12 || allapot == 5 || allapot == 13 || allapot == 8;
+    }
+
+    private void inditFalLefordulasHosszuLenyom(int screenX, int screenY) {
+        if (!nyomvonalFalraForditasModban()) {
+            return;
+        }
+        megallitFalLefordulasHosszuLenyom();
+        falLefordulasLenyomX = screenX;
+        falLefordulasLenyomY = screenY;
+        falLefordulasHosszuLenyomLefutott = false;
+        falLefordulasHosszuLenyomElnyelKlik = false;
+        falLefordulasHosszuLenyomTimer = new javax.swing.Timer(FAL_LEFORDULAS_HOSSZU_LENYOM_MS, e -> {
+            if (vegrehajtFalLefordulas(screenX, screenY)) {
+                falLefordulasHosszuLenyomLefutott = true;
+                falLefordulasHosszuLenyomElnyelKlik = true;
+            }
+        });
+        falLefordulasHosszuLenyomTimer.setRepeats(false);
+        falLefordulasHosszuLenyomTimer.start();
+    }
+
+    private void megallitFalLefordulasHosszuLenyom() {
+        if (falLefordulasHosszuLenyomTimer != null) {
+            falLefordulasHosszuLenyomTimer.stop();
+            falLefordulasHosszuLenyomTimer = null;
+        }
+    }
+
+    private boolean vegrehajtFalLefordulas(int screenX, int screenY) {
+        if (!nyomvonalFalraForditasModban()) {
+            return false;
+        }
+        RajzElem falTalalat = RajzFalNezetService.resolveFalElemFalLefordulashoz(this, screenX, screenY);
+        if (falTalalat == null) {
+            return false;
+        }
+        double alongCm = projektaltFalonAlongCm(falTalalat, screenX, screenY);
+        String primary = EszkozNev;
+        java.util.List<String> tovabbi = new java.util.ArrayList<>(tobbEszkozNevek);
+        TobbEszkozNyomvonalNode nyomvonalFa = tobbEszkozNyomvonalFa != null
+                ? tobbEszkozNyomvonalFa.masolat() : null;
+        boolean magassaggal = (allapot == 5 || allapot == 8);
+        boolean folytatas = (allapot == 13 || allapot == 8);
+        if (folytatas) {
+            double[] vetitett = vetitClickFalra(falTalalat, screenX, screenY);
+            int vegX = (int) Math.round(vetitett[0]);
+            int vegY = (int) Math.round(vetitett[1]);
+            mentesEgyenesSzakasz(vegX, vegY, false);
+        }
+        allapot = -1;
+        tobbEszkozNevek.clear();
+        tobbEszkozNyomvonalFa = null;
+        torolTobbEszkozSzinMunkamenet();
+        ((TervRajz) TervRajzLabel).folyamatos = 0;
+        if (nyomvonalFa != null) {
+            RajzFalNezetService.openFalNezetFromWallFoldDown(FoAblak, this, falTalalat,
+                    alongCm, nyomvonalFa, magassaggal);
+        } else {
+            RajzFalNezetService.openFalNezetFromWallFoldDown(FoAblak, this, falTalalat,
+                    alongCm, primary, tovabbi, magassaggal);
+        }
+        frissitAllapotUzenet("Falra fordítva: a falnézeten bal kattintással add meg az érkezési pontot.");
+        TervRajzLabel.repaint();
+        return true;
+    }
     /** Falra-fordulás esetén a fal mentén értelmezett kezdőpozíció (cm). */
     private double falLefordulasAlongCm = 0.0;
 
@@ -2571,7 +2686,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 }
             }
         }
-        Txt.setText("Kérlek jelöld ki az első pontot.");
+        Txt.setText("Első pont: bal kattintás. Falra: bal gomb 1 mp a falvonalon.");
         if ("Egyenes - Magassággal".equals(primaryTipus)) {
             allapot = 5;
         } else {
@@ -2582,11 +2697,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         torolReferenciaMeres();
         megjegyezUtolsoRajzMod(allapot,
                 "Több eszköz nyomvonala (" + (tobbEszkozNevek.size() + 1) + " db): "
-                        + primaryNev + (tobbEszkozNevek.isEmpty() ? "" : " + " + String.join(", ", tobbEszkozNevek)));
-        java.util.Random rand = new java.util.Random();
-        if (((TervRajz) TervRajzLabel).Szinek != null && !((TervRajz) TervRajzLabel).Szinek.isEmpty()) {
-            rand.nextInt(((TervRajz) TervRajzLabel).Szinek.size());
-        }
+                        + primaryNev + (tobbEszkozNevek.isEmpty() ? "" : " + " + String.join(", ", tobbEszkozNevek))
+                        + " — bal: alaprajz, falra: bal gomb 1 mp");
+        ujTobbEszkozSzinMunkamenet();
         DolgozoSzin = Color.BLACK;
         DolgozoSzinN = "Fekete";
     }
@@ -2657,15 +2770,13 @@ public class Tervezo extends javax.swing.JInternalFrame {
         ertesitFalNezetSzinkron(id, elem);
         // Több eszköz egy nyomvonalon — a mini fa szerinti rajzelem-alárendeléssel.
         if (tobbEszkozNyomvonalFa != null && !tobbEszkozNyomvonalFa.gyerekek.isEmpty()) {
-            java.util.Random rand = new java.util.Random();
             for (TobbEszkozNyomvonalNode gy : tobbEszkozNyomvonalFa.gyerekek) {
-                mentTobbEszkozNyomvonalGyerek(gy, id, UjX1, UjY1, UjX2, UjY2, Belmagassag, rand);
+                mentTobbEszkozNyomvonalGyerek(gy, id, UjX1, UjY1, UjX2, UjY2, Belmagassag);
             }
         } else if (!tobbEszkozNevek.isEmpty()) {
-            java.util.Random rand = new java.util.Random();
             for (String tovEszkoz : tobbEszkozNevek) {
                 mentTobbEszkozNyomvonalGyerek(new TobbEszkozNyomvonalNode(tovEszkoz, java.util.List.of()),
-                        id, UjX1, UjY1, UjX2, UjY2, Belmagassag, rand);
+                        id, UjX1, UjY1, UjX2, UjY2, Belmagassag);
             }
         }
         frissitHelyiFaKonnyitve();
@@ -2686,6 +2797,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             frissitAllapotUzenet("Szakasz mentve. Add meg a következő befejező pontot.");
         } else {
             allapot = -1;
+            torolTobbEszkozSzinMunkamenet();
         }
     }
 
@@ -2693,8 +2805,34 @@ public class Tervezo extends javax.swing.JInternalFrame {
         mentesEgyenesSzakasz(vegX, vegY, true);
     }
 
+    private void ujTobbEszkozSzinMunkamenet() {
+        tobbEszkozRajzSzinRand = new java.util.Random();
+        tobbEszkozRajzSzinPerEszkoz.clear();
+    }
+
+    private void torolTobbEszkozSzinMunkamenet() {
+        tobbEszkozRajzSzinRand = null;
+        tobbEszkozRajzSzinPerEszkoz.clear();
+    }
+
+    private Color szinTobbEszkozNyomvonalhoz(String eszkozNev) {
+        if (eszkozNev == null || eszkozNev.isEmpty()) {
+            return new Color(231, 76, 60);
+        }
+        Color cached = tobbEszkozRajzSzinPerEszkoz.get(eszkozNev);
+        if (cached != null) {
+            return cached;
+        }
+        if (tobbEszkozRajzSzinRand == null) {
+            ujTobbEszkozSzinMunkamenet();
+        }
+        Color uj = pickSzinTobbEszkozhoz(tobbEszkozRajzSzinRand);
+        tobbEszkozRajzSzinPerEszkoz.put(eszkozNev, uj);
+        return uj;
+    }
+
     private void mentTobbEszkozNyomvonalGyerek(TobbEszkozNyomvonalNode node, int parentMappaId,
-            int x1Log, int y1Log, int x2Log, int y2Log, double belmagassag, java.util.Random rand) {
+            int x1Log, int y1Log, int x2Log, int y2Log, double belmagassag) {
         if (node == null || node.nev == null || node.nev.isEmpty()) {
             return;
         }
@@ -2715,7 +2853,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
         if (isAlaprajzMod() && PlanWallRules.isFaliSzerelésNev(nev) && (elemTipus == 1 || elemTipus == 2)) {
             elemErtek = PlanWallRules.formatFalMeta(new PlanWallRules.FalOldalMeta());
         }
-        Color elemSzin = pickSzinTobbEszkozhoz(rand);
+        Color elemSzin = szinTobbEszkozNyomvonalhoz(nev);
         String elemSzinKod = elemSzin.getRed() + "," + elemSzin.getGreen() + "," + elemSzin.getBlue();
         int mappa = FalNezetKoordinata.effektivMappaId(parentMappaId);
         int elemId = FoAblak.mysql.UjAlaprajzElem(RajzId, elemTipus + "", nev, elemErtek,
@@ -2726,7 +2864,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 (TervRajz) TervRajzLabel, mappa, elemErtek, true);
         ertesitFalNezetSzinkron(elemId, gyerekElem);
         for (TobbEszkozNyomvonalNode gy : node.gyerekek) {
-            mentTobbEszkozNyomvonalGyerek(gy, elemId, x1Log, y1Log, x2Log, y2Log, belmagassag, rand);
+            mentTobbEszkozNyomvonalGyerek(gy, elemId, x1Log, y1Log, x2Log, y2Log, belmagassag);
         }
     }
 
@@ -2832,6 +2970,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         rajz.Y2 = y1;
         allapot = -1;
         falLefordulasAktiv = false;
+        megallitFalLefordulasHosszuLenyom();
+        falLefordulasHosszuLenyomElnyelKlik = false;
+        torolTobbEszkozSzinMunkamenet();
         torolReferenciaMeres();
         frissitFalIkonPozicioSavLathato(false);
         if (EszkozTarAblak != null && EszkozTarAblak.magassagpanel != null) {
@@ -3392,6 +3533,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         if (SwingUtilities.isRightMouseButton(evt)) {
             return;
         }
+        if (SwingUtilities.isLeftMouseButton(evt) && nyomvonalFalraForditasModban()) {
+            inditFalLefordulasHosszuLenyom(evt.getX(), evt.getY());
+        }
         if (allapot == -1 && SwingUtilities.isLeftMouseButton(evt) && TervRajzLabel instanceof TervRajz rajz) {
             RajzElem ikonElem = rajz.LekerMozgatoIkonElem(evt.getX(), evt.getY());
             if (ikonElem != null) {
@@ -3543,6 +3687,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
     private void TervRajzLabelMouseReleased(java.awt.event.MouseEvent evt) {
         if (SwingUtilities.isRightMouseButton(evt)) {
             return;
+        }
+        if (SwingUtilities.isLeftMouseButton(evt)) {
+            megallitFalLefordulasHosszuLenyom();
         }
         if (allapot == 48 || allapot == 49) {
             boolean voltVonas = hatterEcsetUtolsoIx >= 0;
@@ -4630,6 +4777,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
         if (SwingUtilities.isRightMouseButton(evt)) {
             return;
         }
+        if (falLefordulasHosszuLenyomElnyelKlik) {
+            falLefordulasHosszuLenyomElnyelKlik = false;
+            return;
+        }
         if (szovegPozicionalasUtanKattintasElnyel) {
             szovegPozicionalasUtanKattintasElnyel = false;
             return;
@@ -4703,7 +4854,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             RajzElem falElemLegacy = ((TervRajz) TervRajzLabel).lekerElemFelhasznaloiKattintas(evt.getX(), evt.getY());
             // Dupla kattintás szekrény-ikonon → szekrény-nézet újranyitása.
             if (falElemLegacy != null && falElemLegacy.Tipus == 4 && falElemLegacy.getId() > 0
-                    && SzekrenyService.findSzekrenyRajzId(FoAblak.mysql, falElemLegacy.getId()) > 0) {
+                    && SzekrenyService.isSzekrenyIkon(falElemLegacy.getName(), falElemLegacy.Tipus_nev)) {
                 SzekrenyService.openSzekrenyFromIcon(FoAblak, this, falElemLegacy.getId(), falElemLegacy.getName());
                 return;
             }
@@ -4718,7 +4869,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             FalSzinkronJelolo trJel = ((TervRajz) TervRajzLabel)
                     .talalFalSzinkronJeloloKepponton(evt.getX(), evt.getY());
             if (trJel != null && trJel.falNezetElemId > 0
-                    && SzekrenyService.findSzekrenyRajzId(FoAblak.mysql, trJel.falNezetElemId) > 0) {
+                    && SzekrenyService.isSzekrenyIkon(trJel.cimke, trJel.iconRef)) {
                 SzekrenyService.openSzekrenyFromIcon(FoAblak, this, trJel.falNezetElemId, trJel.cimke);
                 return;
             }
@@ -4731,9 +4882,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         // Falnézeten dupla kattintás a szekrény-ikonra → szekrény-nézet újranyitása; egyéb ikonon áramkör lekérdezés.
         if (evt.getClickCount() == 2 && isFalNezetMod() && allapot == -1) {
-            RajzElem szekrIkon = ((TervRajz) TervRajzLabel).LekerElem(evt.getX(), evt.getY());
+            RajzElem szekrIkon = ((TervRajz) TervRajzLabel).lekerElemFelhasznaloiKattintas(evt.getX(), evt.getY());
             if (szekrIkon != null && szekrIkon.Tipus == 4 && szekrIkon.getId() > 0
-                    && SzekrenyService.findSzekrenyRajzId(FoAblak.mysql, szekrIkon.getId()) > 0) {
+                    && SzekrenyService.isSzekrenyIkon(szekrIkon.getName(), szekrIkon.Tipus_nev)) {
                 SzekrenyService.openSzekrenyFromIcon(FoAblak, this, szekrIkon.getId(), szekrIkon.getName());
                 return;
             }
@@ -4865,51 +5016,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
             TervRajzLabel.repaint();
             return;
         }
-        // Fal-lefordulás: egyenes / kábel eszköznél, ha a kattintás fali szerelés falvonalra esik,
-        // megnyitjuk a falnézetet (függőleges lerakás). A „Fali szerelés” eszközzel magával
-        // csak az alaprajzon rajzolunk falvonalat – falnézetet nem nyitunk.
-        // - allapot 12/5: első kattintás → csak fal-lefordulás kell (nincs alaprajzi szakasz)
-        // - allapot 13/8: második kattintás → előbb az alaprajzi szakaszt mentjük a fal vetített pontjáig,
-        //                 aztán fordítunk le a falnézetre.
-        else if ((allapot == 12 || allapot == 5 || allapot == 13 || allapot == 8)
-                && isAlaprajzMod() && EszkozNev != null && !EszkozNev.isEmpty()
-                && !PlanWallRules.isFaliSzerelésNev(EszkozNev)) {
-            RajzElem falTalalat = RajzFalNezetService.resolveFalElemFalLefordulashoz(this, evt.getX(), evt.getY());
-            if (falTalalat != null) {
-                double alongCm = projektaltFalonAlongCm(falTalalat, evt.getX(), evt.getY());
-                String primary = EszkozNev;
-                java.util.List<String> tovabbi = new java.util.ArrayList<>(tobbEszkozNevek);
-                TobbEszkozNyomvonalNode nyomvonalFa = tobbEszkozNyomvonalFa != null
-                        ? tobbEszkozNyomvonalFa.masolat() : null;
-                boolean magassaggal = (allapot == 5 || allapot == 8);
-                boolean folytatas = (allapot == 13 || allapot == 8);
-                if (folytatas) {
-                    // Vetített pont kiszámítása: a kattintást a fal vonalára merőlegesen rávetítjük.
-                    double[] vetitett = vetitClickFalra(falTalalat, evt.getX(), evt.getY());
-                    int vegX = (int) Math.round(vetitett[0]);
-                    int vegY = (int) Math.round(vetitett[1]);
-                    // Az aktuális alaprajzi szakasz mentése a vetített pontig (a többi eszközzel együtt).
-                    mentesEgyenesSzakasz(vegX, vegY, false);
-                }
-                // Aktuális alaprajzi rajzfolyamat lezárása
-                allapot = -1;
-                tobbEszkozNevek.clear();
-                tobbEszkozNyomvonalFa = null;
-                ((TervRajz) TervRajzLabel).folyamatos = 0;
-                if (nyomvonalFa != null) {
-                    RajzFalNezetService.openFalNezetFromWallFoldDown(FoAblak, this, falTalalat,
-                            alongCm, nyomvonalFa, magassaggal);
-                } else {
-                    RajzFalNezetService.openFalNezetFromWallFoldDown(FoAblak, this, falTalalat,
-                            alongCm, primary, tovabbi, magassaggal);
-                }
-                frissitAllapotUzenet("Falra fordítva: a falnézeten kattints az érkezési pontra.");
-                TervRajzLabel.repaint();
-                return;
-            }
-        }
-        if (allapot == 3 || allapot == 5 || allapot == 6 || allapot == 12 || allapot == 16 || allapot == 60
-                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44) 
+        if (SwingUtilities.isLeftMouseButton(evt)
+                && (allapot == 3 || allapot == 5 || allapot == 6 || allapot == 12 || allapot == 16 || allapot == 60
+                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44)) 
         {
             switch (allapot) {
                 case 3 -> {
@@ -4966,7 +5075,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             if (allapot == 62) {
                 frissitAllapotUzenet("Terület kijelölés: válaszd ki az átellenes sarkot. Tipp: bal alsóból jobb felsőbe húzva a belső oldal JOBB (J).");
             } else {
-                frissitAllapotUzenet("Kérlek add meg a befejező pontot is.");
+                frissitAllapotUzenet("Befejező pont: bal kattintás. Falra fordulás: bal gomb 1 mp a falvonalon.");
             }
         }
         else if (allapot == 4) 
@@ -5050,9 +5159,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             allapot = -1;
         }
         else if (allapot == 46) {
-            double os = ((TervRajz) TervRajzLabel).Oszto;
-            int UjX1 = (int) Math.round(evt.getX() / os);
-            int UjY1 = (int) Math.round(evt.getY() / os);
+            int UjX1 = logikaiX(evt);
+            int UjY1 = logikaiY(evt);
             String uzenet = JOptionPane.showInputDialog(this, "Szöveg:", "Szöveg hozzáadása", JOptionPane.PLAIN_MESSAGE);
             if (uzenet == null || uzenet.trim().isEmpty()) {
                 frissitAllapotUzenet("Szöveg beszúrása megszakítva.");
@@ -5126,7 +5234,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             frissitAllapotUzenet("Segédvonal mentve.");
             allapot = -1;
         }
-        else if (allapot == 8 || allapot == 13) //egyenes eszköz magasággal vagy nélküle
+        else if (SwingUtilities.isLeftMouseButton(evt)
+                && (allapot == 8 || allapot == 13)) //egyenes eszköz magasággal vagy nélküle
         {
             // Falra-fordulás esetén a kezdőpontot mindenképp a tényleges layouttal frissítjük,
             // különben a mentett szakasz a fallback Osztó/falBelsőBal pixelével indulna.
@@ -5385,6 +5494,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         {
             if (kijelolesHuzas) {
                 kijelolesHuzas = false;
+                return;
+            }
+            if (evt.getClickCount() >= 2) {
                 return;
             }
             RajzElem elem = ((TervRajz) TervRajzLabel).LekerElem(evt.getX(), evt.getY());

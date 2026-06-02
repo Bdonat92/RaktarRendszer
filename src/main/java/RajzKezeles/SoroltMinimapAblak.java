@@ -42,7 +42,16 @@ public final class SoroltMinimapAblak extends JWindow {
             return;
         }
         panel.beallit(info, ikonok, ikonMappa);
+        java.awt.Dimension meret = panel.getPreferredSize();
+        if (meret != null && meret.width > 0 && meret.height > 0) {
+            panel.setSize(meret);
+            setSize(meret);
+        }
         pack();
+        if (meret != null && meret.width > 0 && meret.height > 0) {
+            setSize(meret);
+            panel.setSize(meret);
+        }
         final Tervezo pozicioAblak = alaprajz;
         final int ex = egerX;
         final int ey = egerY;

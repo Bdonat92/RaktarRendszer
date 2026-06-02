@@ -91,7 +91,8 @@ public final class SzekrenyService {
             modulPerSor = Math.max(1, Funkciok.SzovegSzamma(
                     mysql.Leker("rajzok", "szekreny_modul_per_sor", "WHERE id='" + rajzId + "'")));
         } else {
-            int[] meret = kerdezMeret(alaprajzAblak);
+            int alapModul = alapModulPerSorEszkozbol(mysql, eszkozNev);
+            int[] meret = kerdezMeret(alaprajzAblak, alapModul);
             if (meret == null) {
                 return;
             }
@@ -120,10 +121,26 @@ public final class SzekrenyService {
         new SzekrenyTervezo(fo, ctx);
     }
 
+    private static int alapModulPerSorEszkozbol(Mysql mysql, String eszkozNev) {
+        if (mysql == null || eszkozNev == null || eszkozNev.isBlank()) {
+            return 12;
+        }
+        mysql.ensureEszkozModulSzelesseg();
+        String mod = mysql.Leker("eszkozok", "modul_szelesseg",
+                "WHERE nev='" + eszkozNev.replace("'", "''") + "'");
+        int m = Funkciok.SzovegSzamma(mod);
+        return m > 0 ? m : 12;
+    }
+
     /** Sor × modul bekérő párbeszéd. {@code null}, ha megszakítva. */
     static int[] kerdezMeret(Component parent) {
+        return kerdezMeret(parent, 12);
+    }
+
+    static int[] kerdezMeret(Component parent, int alapModulPerSor) {
+        int modulAlap = Math.max(1, Math.min(48, alapModulPerSor));
         JSpinner sorSp = new JSpinner(new SpinnerNumberModel(2, 1, 12, 1));
-        JSpinner modulSp = new JSpinner(new SpinnerNumberModel(12, 1, 48, 1));
+        JSpinner modulSp = new JSpinner(new SpinnerNumberModel(modulAlap, 1, 48, 1));
         JPanel p = new JPanel(new GridLayout(2, 2, 6, 6));
         p.add(new JLabel("Sorok száma:"));
         p.add(sorSp);

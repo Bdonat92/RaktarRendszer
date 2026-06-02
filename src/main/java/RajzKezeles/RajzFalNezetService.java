@@ -484,7 +484,7 @@ public final class RajzFalNezetService {
     private static int findFalNezetRajzId(Mysql mysql, int alaprajzId, int falElemId) {
         String id = mysql.Leker("rajzok", "id",
                 "WHERE alaprajz_id='" + alaprajzId + "' AND fal_elem_id='" + falElemId
-                        + "' AND szemlelet_tipus='" + RajzSzemleletTipus.FALNEZET + "' LIMIT 1");
+                        + "' AND szemlelet_tipus='" + RajzSzemleletTipus.FALNEZET + "' ORDER BY id DESC LIMIT 1");
         return Funkciok.SzovegSzamma(id);
     }
 

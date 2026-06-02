@@ -25,8 +25,9 @@ public final class SoroltFalNezetMinimap extends JPanel {
     private static final int CIMKE_SAV = 40;
     private static final int GAP = 8;
     private static final int MAX_SZELESSEG = 340;
+    private static final int MAX_SZELESSEG_BOVITETT = 520;
     private static final int ALAP_IKON_MERET = 56;
-    private static final int MIN_IKON_MERET = 36;
+    private static final int MIN_IKON_MERET = 22;
 
     private SoroltCsoportRajzInfo info;
     private BufferedImage generaltKep;
@@ -48,6 +49,8 @@ public final class SoroltFalNezetMinimap extends JPanel {
             Dimension meret = new Dimension(generaltKep.getWidth(), generaltKep.getHeight());
             setPreferredSize(meret);
             setMinimumSize(meret);
+            setMaximumSize(meret);
+            setSize(meret);
         }
         repaint();
     }
@@ -73,9 +76,17 @@ public final class SoroltFalNezetMinimap extends JPanel {
         int n = ikonok.size();
         int iconSize = ALAP_IKON_MERET;
         int tartalomSzelesseg = n * iconSize + Math.max(0, n - 1) * GAP;
+        int maxTartalom = MAX_SZELESSEG - MARGIN * 2;
+        if (tartalomSzelesseg > maxTartalom) {
+            iconSize = (maxTartalom - Math.max(0, n - 1) * GAP) / n;
+            iconSize = Math.max(MIN_IKON_MERET, iconSize);
+            tartalomSzelesseg = n * iconSize + Math.max(0, n - 1) * GAP;
+        }
         int panelW = MARGIN * 2 + tartalomSzelesseg;
         if (panelW > MAX_SZELESSEG) {
-            iconSize = (MAX_SZELESSEG - MARGIN * 2 - Math.max(0, n - 1) * GAP) / n;
+            panelW = Math.min(MAX_SZELESSEG_BOVITETT, panelW);
+            tartalomSzelesseg = panelW - MARGIN * 2;
+            iconSize = (tartalomSzelesseg - Math.max(0, n - 1) * GAP) / n;
             iconSize = Math.max(MIN_IKON_MERET, iconSize);
             tartalomSzelesseg = n * iconSize + Math.max(0, n - 1) * GAP;
             panelW = MARGIN * 2 + tartalomSzelesseg;
@@ -99,7 +110,7 @@ public final class SoroltFalNezetMinimap extends JPanel {
         int y = CIMKE_SAV + MARGIN;
         int x = MARGIN + (panelW - 2 * MARGIN - tartalomSzelesseg) / 2;
         for (RajzElem ikon : ikonok) {
-            if (ikon == null || !ikon.Megjelenit) {
+            if (ikon == null) {
                 continue;
             }
             rajzolNagyIkon(g2, x, y, iconSize, ikon.Tipus_nev);

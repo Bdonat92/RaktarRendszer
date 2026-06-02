@@ -164,3 +164,9 @@ Typical trigger: changes around local voice API endpoints such as `/api/health` 
 - Android companion client: `android-voice-client/`
 
 Treat these as the first places to inspect when triaging new work.
+
+## Git delivery (default)
+
+- After completing code changes, **commit and push to GitHub** on the current branch unless the user says otherwise in that task.
+- See `.cursor/rules/auto-commit-push.mdc` for the full protocol (staging scope, commit message style, exclusions).
+- Remote: `origin` → `https://github.com/Bdonat92/raktar.git`, default branch `master`.

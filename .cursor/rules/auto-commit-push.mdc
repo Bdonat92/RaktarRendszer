@@ -1,0 +1,34 @@
+---
+description: Kész módosítás után automatikus git commit és push GitHubra (kivéve ha a user mást kér)
+alwaysApply: true
+---
+
+# Automatikus commit és push
+
+Alapértelmezés: **minden kódváltoztatás után** az agent commitol és pushol a GitHubra, amint a feladat kész (build/ellenőrzés lefutott, ha releváns).
+
+## Kivételek (ne commitolj / ne pusholj)
+
+- A user kifejezetten tiltja: pl. „ne commitold”, „ne pushold”, „csak lokálisan”, „draft”, „WIP”.
+- Csak kérdés, review vagy terv – nincs tényleges fájlmódosítás.
+- Üres diff (nincs commitolandó változás).
+- Titkok vagy gépspecifikus fájlok kerülnének be (`.env`, credentials, `target/`, `log/`, build artefaktok).
+
+## Commit protokoll
+
+1. `git status`, `git diff`, `git log -1 --oneline` – commit üzenet stílusához.
+2. Stage **csak** a feladathoz tartozó forrásfájlok; ne add-olj véletlen törléseket (pl. `mvnw.cmd`, wrapper), ha nem szándékos.
+3. Commit üzenet: magyar, 1–2 mondat, a **miért**-re fókuszálva (repo stílus: `Rajztervezés: …`, `fix: …`).
+4. Ha nincs globális git identitás: `git -c user.name="…" -c user.email="…" commit` az utolsó commit szerzője alapján.
+5. **Push** `origin` aktuális branchre (`git push -u origin HEAD` ha szükséges).
+6. Rövid visszajelzés: commit hash, branch, távoli URL.
+
+## Git biztonság
+
+- Soha ne módosítsd a git configot.
+- Ne force push main/masterre.
+- Ne commitolj kérés nélkül csak akkor, ha a user ezt a szabályt felülírja az adott üzenetben.
+
+## Handoff
+
+Implementer és reviewer után a lead agent ellenőrzi: commit + push megtörtént-e, kivéve ha a user másként rendelkezett.

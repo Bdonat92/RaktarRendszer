@@ -2368,7 +2368,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     private boolean ismetelhetoRajzMod(int rajzMod) {
         return switch (rajzMod) {
-            case 3, 5, 6, 7, 11, 12, 14, 15, 16, 18, 19, 40, 42, 44, 46, 47, 48, 49, 53, 54, 60, 80 -> true;
+            case 3, 5, 6, 7, 11, 12, 14, 15, 16, 18, 19, 40, 42, 44, 46, 47, 48, 49, 53, 54, 60, 80, 90 -> true;
             default -> false;
         };
     }
@@ -4150,7 +4150,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     private boolean referenciaMeresModAktiv() {
         return switch (allapot) {
-            case 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46 -> true;
+            case 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46, 90, 91, 92 -> true;
             default -> false;
         };
     }
@@ -4912,6 +4912,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
         11-es Törlő eszköz
         12-13-as állapot: egyenes eszköz
         16+17-es állapot: téglalap felület mérés (nem ment a rajzba)
+        90+91+92: építész méretvonal (szakasz, majd oldalra tologatás)
         */
         if ((allapot >= 40) && (allapot <= 47) && allapot != 46 && !hatterSzerkesztesFokusz) {
             JOptionPane.showMessageDialog(this,
@@ -5018,7 +5019,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         if (SwingUtilities.isLeftMouseButton(evt)
                 && (allapot == 3 || allapot == 5 || allapot == 6 || allapot == 12 || allapot == 16 || allapot == 60
-                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44)) 
+                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44 || allapot == 90)) 
         {
             switch (allapot) {
                 case 3 -> {
@@ -5061,6 +5062,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     allapot = 45;
                     ((TervRajz) TervRajzLabel).folyamatos = 4;
                 }
+                case 90 -> {
+                    allapot = 91;
+                    ((TervRajz) TervRajzLabel).folyamatos = 1;
+                }
                 default -> {
                 }
             }
@@ -5074,6 +5079,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             ((TervRajz) TervRajzLabel).Y2 = y1;
             if (allapot == 62) {
                 frissitAllapotUzenet("Terület kijelölés: válaszd ki az átellenes sarkot. Tipp: bal alsóból jobb felsőbe húzva a belső oldal JOBB (J).");
+            } else if (allapot == 91) {
+                frissitAllapotUzenet("Méretvonal: jelöld ki a szakasz másik végét (Shift = vízszintes/függőleges).");
             } else {
                 frissitAllapotUzenet("Befejező pont: bal kattintás. Falra fordulás: bal gomb 1 mp a falvonalon.");
             }
@@ -5088,6 +5095,36 @@ public class Tervezo extends javax.swing.JInternalFrame {
             ((TervRajz) TervRajzLabel).folyamatos = 0;
             TervRajzLabel.repaint();
             allapot = -1;
+        }
+        else if (allapot == 91)
+        {
+            int[] vegpont = shiftOrtogonalisVegpont(evt, x1, y1);
+            x2 = vegpont[0];
+            y2 = vegpont[1];
+            if (HosszSzamolo(x1, x2, y1, y2) < 4) {
+                frissitAllapotUzenet("A szakasz túl rövid, jelölj ki két eltérő pontot.");
+                return;
+            }
+            TervRajz rajz = (TervRajz) TervRajzLabel;
+            int[] dim = RajzMeretvonal.eltolvaSzakasz(x1, y1, x2, y2, evt.getX(), evt.getY());
+            rajz.meretEloSx1 = x1;
+            rajz.meretEloSy1 = y1;
+            rajz.meretEloSx2 = x2;
+            rajz.meretEloSy2 = y2;
+            rajz.meretEloDx1 = dim[0];
+            rajz.meretEloDy1 = dim[1];
+            rajz.meretEloDx2 = dim[2];
+            rajz.meretEloDy2 = dim[3];
+            rajz.meretEloFelirat = meretvonalFeliratKepernyon();
+            rajz.folyamatos = 7;
+            allapot = 92;
+            frissitAllapotUzenet("Méretvonal: mozgasd oldalra, majd kattints a lerakáshoz. Méret: "
+                    + rajz.meretEloFelirat);
+            TervRajzLabel.repaint();
+        }
+        else if (allapot == 92)
+        {
+            mentesMeretvonal(evt.getX(), evt.getY());
         }
         else if (allapot == 17)
         {
@@ -5541,6 +5578,69 @@ public class Tervezo extends javax.swing.JInternalFrame {
         return gyokalatt;
     }
 
+    private String meretvonalFeliratKepernyon() {
+        double cm = isFalNezetMod()
+                ? falNezetVonalHosszCmKep(x1, y1, x2, y2)
+                : HosszSzamolo(x1, x2, y1, y2) * marany;
+        return RajzMeretvonal.formatFelirat(cm);
+    }
+
+    private void frissitMeretvonalEloNezet(int mouseX, int mouseY) {
+        TervRajz rajz = (TervRajz) TervRajzLabel;
+        int[] dim = RajzMeretvonal.eltolvaSzakasz(x1, y1, x2, y2, mouseX, mouseY);
+        rajz.meretEloSx1 = x1;
+        rajz.meretEloSy1 = y1;
+        rajz.meretEloSx2 = x2;
+        rajz.meretEloSy2 = y2;
+        rajz.meretEloDx1 = dim[0];
+        rajz.meretEloDy1 = dim[1];
+        rajz.meretEloDx2 = dim[2];
+        rajz.meretEloDy2 = dim[3];
+        rajz.meretEloFelirat = meretvonalFeliratKepernyon();
+        rajz.folyamatos = 7;
+    }
+
+    private void mentesMeretvonal(int mouseX, int mouseY) {
+        TervRajz rajz = (TervRajz) TervRajzLabel;
+        int[] dimScr = RajzMeretvonal.eltolvaSzakasz(x1, y1, x2, y2, mouseX, mouseY);
+        int[] src1 = meretvonalLogPont(x1, y1, rajz);
+        int[] src2 = meretvonalLogPont(x2, y2, rajz);
+        int[] dim1 = meretvonalLogPont(dimScr[0], dimScr[1], rajz);
+        int[] dim2 = meretvonalLogPont(dimScr[2], dimScr[3], rajz);
+        String felirat = meretvonalFeliratKepernyon();
+        String ertek = RajzMeretvonal.formatErtek(src1[0], src1[1], src2[0], src2[1]);
+        String[] cel = aktualisMappaEsSzin();
+        String mappaId = effektivMappaId(cel[0]);
+        int mappa = FalNezetKoordinata.effektivMappaId(Funkciok.SzovegSzamma(cel[0]));
+        String szinKod = "44,62,80";
+        int id = FoAblak.mysql.UjAlaprajzElem(RajzId, String.valueOf(RajzMeretvonal.TIPUS), felirat,
+                ertek, String.valueOf(dim1[0]), String.valueOf(dim1[1]),
+                String.valueOf(dim2[0]), String.valueOf(dim2[1]),
+                mappaId, 0.0, szinKod);
+        new RajzElem(id, felirat, RajzMeretvonal.TIPUS, dim1[0], dim2[0], dim1[1], dim2[1],
+                RajzMeretvonal.SZIN, "Szín", 0.0, rajz, mappa, ertek, true);
+        rajz.folyamatos = 0;
+        if (Tabla != null && Tabla.fa != null) {
+            Tabla.fa.ListaFrissit();
+        }
+        TervRajzLabel.repaint();
+        String status = "Méretvonal: jelöld ki a mérendő szakasz első pontját.";
+        megjegyezUtolsoRajzMod(90, status);
+        allapot = -1;
+        frissitAllapotUzenet("Méretvonal mentve (" + felirat + "). Space = új méretvonal.");
+    }
+
+    private int[] meretvonalLogPont(int screenX, int screenY, TervRajz rajz) {
+        if (isFalNezetMod()) {
+            return falNezetMentettVonalPont(screenX, screenY, rajz);
+        }
+        double os = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
+        return new int[] {
+                (int) Math.round(screenX / os),
+                (int) Math.round(screenY / os)
+        };
+    }
+
     /** Téglalap területe négyzetméterben (állapot 9 megfelelő számítása). */
     public double TeglalapTeruletNm(int ax1, int ay1, int ax2, int ay2) {
         int hossz1 = ax1 - ax2;
@@ -5579,6 +5679,24 @@ public class Tervezo extends javax.swing.JInternalFrame {
             
 
             frissitAllapotUzenet("A szakasz hossza: " + Math.round(SzakaszSzamolo() * marany) + " cm");
+        }
+        else if (allapot == 91) {
+            int[] vegpont = shiftOrtogonalisVegpont(evt, x1, y1);
+            x2 = vegpont[0];
+            y2 = vegpont[1];
+            ((TervRajz) TervRajzLabel).X1 = x1;
+            ((TervRajz) TervRajzLabel).Y1 = y1;
+            ((TervRajz) TervRajzLabel).X2 = x2;
+            ((TervRajz) TervRajzLabel).Y2 = y2;
+            TervRajzLabel.repaint();
+            frissitAllapotUzenet("Méretvonal szakasz: " + meretvonalFeliratKepernyon()
+                    + " — kattints a végpontra, utána oldalra tologathatod.");
+        }
+        else if (allapot == 92) {
+            frissitMeretvonalEloNezet(evt.getX(), evt.getY());
+            TervRajzLabel.repaint();
+            frissitAllapotUzenet("Méretvonal eltolás: " + meretvonalFeliratKepernyon()
+                    + " — kattints a lerakáshoz.");
         }
         else if (allapot == 81) {
             // Kapcsolat-vonal előnézet: egyenes szaggatott a kezdőponttól az egérig.

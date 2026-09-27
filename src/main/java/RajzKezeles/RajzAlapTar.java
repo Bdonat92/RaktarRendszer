@@ -98,6 +98,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         Gk1 = new javax.swing.ButtonGroup();
         FajlKivalasztas = new javax.swing.JFileChooser();
         HosszMerBTN = new javax.swing.JButton();
+        btnMeretvonal = new javax.swing.JButton();
         FeluletMerBTN = new javax.swing.JButton();
         KicsinyitesPanel = new javax.swing.JPanel();
         jButton1 = new javax.swing.JButton();
@@ -312,6 +313,9 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
                 "Kijelölés — meglévő elem kiválasztása a rajzon.");
         ikonEszkozGomb(HosszMerBTN, RajzBalSavIkonFactory.hosszMer(),
                 "Hossz mérés — szakasz hossza (kétlépéses).");
+        btnMeretvonal.addActionListener(evt -> btnMeretvonalActionPerformed(evt));
+        ikonEszkozGomb(btnMeretvonal, RajzBalSavIkonFactory.meretvonal(),
+                "Méretvonal — jelöld ki a szakaszt, majd toldd oldalra; középen megjelenik a méret.");
         ikonEszkozGomb(FeluletMerBTN, RajzBalSavIkonFactory.feluletMer(),
                 "Felület mérés — téglalap alakú nm; nem mentődik rajzelemként.");
         ikonEszkozGomb(btnEgyenes, RajzBalSavIkonFactory.egyenes(),
@@ -481,6 +485,8 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         sav.add(btnKijeloles);
         sav.add(Box.createVerticalStrut(4));
         sav.add(HosszMerBTN);
+        sav.add(Box.createVerticalStrut(4));
+        sav.add(btnMeretvonal);
         sav.add(Box.createVerticalStrut(4));
         sav.add(FeluletMerBTN);
         sav.add(Box.createVerticalStrut(4));
@@ -726,6 +732,10 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         setRajzMod(3, "Hossz mérés: válaszd ki az első pontot.");
     }//GEN-LAST:event_HosszMerBTNActionPerformed
 
+    private void btnMeretvonalActionPerformed(java.awt.event.ActionEvent evt) {
+        setRajzMod(90, "Méretvonal: jelöld ki a mérendő szakasz első pontját.");
+    }
+
     private void FeluletMerBTNActionPerformed(java.awt.event.ActionEvent evt) {
         setRajzMod(16, "Felület mérés: válaszd ki a téglalap egyik sarkát.");
     }
@@ -833,7 +843,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     }
 
     private void frissitAktivModGombok() {
-        JButton[] gombok = new JButton[] {btnKijeloles, HosszMerBTN, FeluletMerBTN, btnEgyenes, btnEgyenesMagassaggal, btnInfoJel, btnFigyelmeztetesJel, btnSegedvonal, btnKapcsolatVonal, btnElemMozgat, btnFalTukroz, btnFalVonalElrejt, Minusz, btnVarazsTorles,
+        JButton[] gombok = new JButton[] {btnKijeloles, HosszMerBTN, btnMeretvonal, FeluletMerBTN, btnEgyenes, btnEgyenesMagassaggal, btnInfoJel, btnFigyelmeztetesJel, btnSegedvonal, btnKapcsolatVonal, btnElemMozgat, btnFalTukroz, btnFalVonalElrejt, Minusz, btnVarazsTorles,
                 btnHatterEcset, btnHatterRadir, btnHatterVonal, btnHatterTeglalap, btnHatterKor, btnHatterSzoveg, btnHatterMozgat, btnHatterTorles};
         for (JButton gomb : gombok) {
             gomb.setEnabled(true);
@@ -844,6 +854,11 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
                 break;
             case 3:
                 HosszMerBTN.setEnabled(false);
+                break;
+            case 90:
+            case 91:
+            case 92:
+                btnMeretvonal.setEnabled(false);
                 break;
             case 16:
                 FeluletMerBTN.setEnabled(false);
@@ -931,6 +946,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     private javax.swing.ButtonGroup Gk;
     private javax.swing.ButtonGroup Gk1;
     public javax.swing.JButton HosszMerBTN;
+    public javax.swing.JButton btnMeretvonal;
     public javax.swing.JButton FeluletMerBTN;
     public javax.swing.JPanel KicsinyitesPanel;
     public javax.swing.JButton Minusz;

@@ -58,6 +58,16 @@ public class TervRajz extends JLabel {
         /** Kapcsolat-görbe rajzolása közben a kontroll pont (folyamatos=6). */
         public int curveCpX = 0;
         public int curveCpY = 0;
+        /** Méretvonal előnézet (folyamatos=7): mért szakasz + eltolva kirajzolt vonal. */
+        public int meretEloSx1;
+        public int meretEloSy1;
+        public int meretEloSx2;
+        public int meretEloSy2;
+        public int meretEloDx1;
+        public int meretEloDy1;
+        public int meretEloDx2;
+        public int meretEloDy2;
+        public String meretEloFelirat = "";
         public int szelesseg = 25;
         public int hosszusag = 25;
         public boolean referenciaMeresAktiv = false;
@@ -879,7 +889,8 @@ public class TervRajz extends JLabel {
             if (e == null) {
                 return false;
             }
-            return hatterTipus(e.Tipus) && !RajzSegedvonal.isSegedvonal(e);
+            return hatterTipus(e.Tipus) && !RajzSegedvonal.isSegedvonal(e)
+                    && !RajzMeretvonal.isMeretvonal(e);
         }
 
         /** Háttérréteg: vonal, alakzat, szöveg (mozgató eszköz / LekerHatterElem). */
@@ -1171,9 +1182,32 @@ public class TervRajz extends JLabel {
                     if (jelolo.contains(x, y)) {
                         vissza = elem;
                     }
+                } else if (RajzMeretvonal.isMeretvonal(elem) || RajzSegedvonal.isSegedvonal(elem)) {
+                    int[] vonal = logSzakaszKepernyore(elem.EgyenesX1, elem.EgyenesY1, elem.EgyenesX2, elem.EgyenesY2);
+                    if (pontKozelebbVanEgyeneshez(x, y, vonal[0], vonal[1], vonal[2], vonal[3], tolerancia + 3)) {
+                        vissza = elem;
+                    }
                 }
             }
             return vissza;
+        }
+
+        private int[] logSzakaszKepernyore(int x1, int y1, int x2, int y2) {
+            if (falNezetMod) {
+                frissitFalNezetLayout();
+                return new int[] {
+                        FalNezetKoordinata.logXToScreen(x1, falBelsőBal, Oszto),
+                        FalNezetKoordinata.logYPadloToScreen(y1, falBelsőPadloY, Oszto),
+                        FalNezetKoordinata.logXToScreen(x2, falBelsőBal, Oszto),
+                        FalNezetKoordinata.logYPadloToScreen(y2, falBelsőPadloY, Oszto)
+                };
+            }
+            return new int[] {
+                    (int) Math.round(x1 * Oszto),
+                    (int) Math.round(y1 * Oszto),
+                    (int) Math.round(x2 * Oszto),
+                    (int) Math.round(y2 * Oszto)
+            };
         }
 
         private boolean mozgathatoRajzElemTipus(RajzElem elem) {
@@ -1524,7 +1558,17 @@ public class TervRajz extends JLabel {
                         if (hatterRajzElem(Elemek.get(a))) {
                             continue;
                         }
-                        if (RajzSegedvonal.isSegedvonal(Elemek.get(a)) && Elemek.get(a).Megjelenit) {
+                        if (RajzMeretvonal.isMeretvonal(Elemek.get(a))) {
+                            RajzElem me = Elemek.get(a);
+                            int[] dim = logSzakaszKepernyore(me.EgyenesX1, me.EgyenesY1, me.EgyenesX2, me.EgyenesY2);
+                            int[] forras = RajzMeretvonal.parseForrasPontok(me.Tipus_nev);
+                            int[] src = forras != null
+                                    ? logSzakaszKepernyore(forras[0], forras[1], forras[2], forras[3])
+                                    : dim;
+                            String felirat = me.nev != null && !me.nev.isBlank() ? me.nev.trim() : "";
+                            RajzMeretvonal.rajzol(g2d, src[0], src[1], src[2], src[3],
+                                    dim[0], dim[1], dim[2], dim[3], felirat);
+                        } else if (RajzSegedvonal.isSegedvonal(Elemek.get(a)) && Elemek.get(a).Megjelenit) {
                             int eredetiX1 = Elemek.get(a).EgyenesX1;
                             int eredetiY1 = Elemek.get(a).EgyenesY1;
                             int eredetiX2 = Elemek.get(a).EgyenesX2;
@@ -1876,6 +1920,11 @@ public class TervRajz extends JLabel {
                 g2d.setColor(new Color(155, 89, 182));
                 g2d.drawLine(X1, Y1, X2, Y2);
                 g2d.setStroke(eredeti);
+            }
+            if (folyamatos == 7) {
+                RajzMeretvonal.rajzol(g2d, meretEloSx1, meretEloSy1, meretEloSx2, meretEloSy2,
+                        meretEloDx1, meretEloDy1, meretEloDx2, meretEloDy2,
+                        meretEloFelirat == null ? "" : meretEloFelirat);
             }
             if (folyamatos == 6) {
                 // Kapcsolat-vonal előnézet: szaggatott kvadratikus Bezier kontroll-ponttal

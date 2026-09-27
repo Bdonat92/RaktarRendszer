@@ -20,7 +20,7 @@ public final class RajzSegedvonal {
     }
 
     public static boolean isHatterRajzElem(RajzElem e) {
-        if (e == null || isSegedvonal(e)) {
+        if (e == null || isSegedvonal(e) || RajzMeretvonal.isMeretvonal(e)) {
             return false;
         }
         int t = e.Tipus;

@@ -213,6 +213,24 @@ public final class RajzBalSavIkonFactory {
         return new ImageIcon(img);
     }
 
+    /** Építész méretvonal – szakasz + középső méretszöveg. */
+    public static ImageIcon meretvonal() {
+        BufferedImage img = ures();
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(new Color(44, 62, 80));
+        g.setStroke(new BasicStroke(1.4f));
+        g.drawLine(3, 18, 3, 8);
+        g.drawLine(19, 18, 19, 8);
+        g.drawLine(3, 8, 8, 8);
+        g.drawLine(14, 8, 19, 8);
+        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 7));
+        g.drawString("cm", 7, 11);
+        g.dispose();
+        return new ImageIcon(img);
+    }
+
     /** Segédvonal – szaggatott vonal (alaprajz). */
     public static ImageIcon segedvonal() {
         BufferedImage img = ures();

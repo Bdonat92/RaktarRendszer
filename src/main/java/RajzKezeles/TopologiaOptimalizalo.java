@@ -19,6 +19,12 @@ public final class TopologiaOptimalizalo {
             return;
         }
         for (NyomvonalCsoport g : terv.csoportok) {
+            if (g.kihagy) {
+                continue;
+            }
+            if (g.keziTopologia) {
+                continue;
+            }
             g.elek.clear();
             if (g.hub != null) {
                 g.csomopontok.removeIf(c -> c == g.hub);
@@ -109,32 +115,24 @@ public final class TopologiaOptimalizalo {
             for (int k : kapcsolok) {
                 addEl(g, hubIdx, k, NyomvonalElSzerep.HUB_AG, graf);
             }
-        }
-        boolean[] lampKotve = new boolean[n];
-        for (int l : lampak) {
-            int bestK = -1;
-            double bestD = Double.POSITIVE_INFINITY;
-            for (int k : kapcsolok) {
-                NyomvonalCsomopont a = g.csomopontok.get(k);
-                NyomvonalCsomopont b = g.csomopontok.get(l);
-                double d = graf.tavolsagCm(a.falElemId, a.alongCm, b.falElemId, b.alongCm);
-                if (d < bestD) {
-                    bestD = d;
-                    bestK = k;
-                }
-            }
-            if (bestK >= 0) {
-                addEl(g, bestK, l, NyomvonalElSzerep.LANC, graf);
-                lampKotve[l] = true;
-            } else if (hubIdx >= 0) {
-                addEl(g, hubIdx, l, NyomvonalElSzerep.HUB_AG, graf);
-                lampKotve[l] = true;
-            }
-        }
-        if (hubIdx >= 0) {
             for (int l : lampak) {
-                if (!lampKotve[l]) {
-                    addEl(g, hubIdx, l, NyomvonalElSzerep.HUB_AG, graf);
+                addEl(g, hubIdx, l, NyomvonalElSzerep.HUB_AG, graf);
+            }
+        } else {
+            for (int l : lampak) {
+                int bestK = kapcsolok.isEmpty() ? -1 : kapcsolok.get(0);
+                double bestD = Double.POSITIVE_INFINITY;
+                for (int k : kapcsolok) {
+                    NyomvonalCsomopont a = g.csomopontok.get(k);
+                    NyomvonalCsomopont b = g.csomopontok.get(l);
+                    double d = graf.tavolsagCm(a.falElemId, a.alongCm, b.falElemId, b.alongCm);
+                    if (d < bestD) {
+                        bestD = d;
+                        bestK = k;
+                    }
+                }
+                if (bestK >= 0) {
+                    addEl(g, bestK, l, NyomvonalElSzerep.LANC, graf);
                 }
             }
         }
@@ -197,7 +195,8 @@ public final class TopologiaOptimalizalo {
         NyomvonalCsomopont ca = g.csomopontok.get(a);
         NyomvonalCsomopont cb = g.csomopontok.get(b);
         double d = graf.tavolsagCm(ca.falElemId, ca.alongCm, cb.falElemId, cb.alongCm);
-        lista.add(new NyomvonalEl(a, b, szerep, d, ca.rovidNev() + " → " + cb.rovidNev()));
+        Tervezo.TobbEszkozNyomvonalNode fa = g.kabelFa != null ? g.kabelFa.masolat() : null;
+        lista.add(new NyomvonalEl(a, b, szerep, d, ca.rovidNev() + " → " + cb.rovidNev(), fa));
     }
 
     private static int find(int[] p, int i) {

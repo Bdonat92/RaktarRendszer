@@ -39,6 +39,19 @@ public final class KabelSzabalyMotor {
         return new Tervezo.TobbEszkozNyomvonalNode(kabel, gy);
     }
 
+    public static Tervezo.TobbEszkozNyomvonalNode egyEszkozbol(Mysql mysql, String nev) {
+        if (nev == null || nev.isBlank()) {
+            return null;
+        }
+        List<String> nevek = eszkozNevek(mysql);
+        String cso = valaszt(nevek, "vedocso", "védőcső", "gero", "cső 16", "m16");
+        List<Tervezo.TobbEszkozNyomvonalNode> gy = new ArrayList<>();
+        if (cso != null && !cso.equalsIgnoreCase(nev)) {
+            gy.add(new Tervezo.TobbEszkozNyomvonalNode(cso, List.of()));
+        }
+        return new Tervezo.TobbEszkozNyomvonalNode(nev, gy);
+    }
+
     private static String valaszt(List<String> nevek, String... mintak) {
         for (String m : mintak) {
             String nm = norm(m);
@@ -62,7 +75,7 @@ public final class KabelSzabalyMotor {
                 .replace(" ", "");
     }
 
-    private static List<String> eszkozNevek(Mysql mysql) {
+    public static List<String> eszkozNevek(Mysql mysql) {
         List<String> ki = new ArrayList<>();
         if (mysql == null) {
             return ki;

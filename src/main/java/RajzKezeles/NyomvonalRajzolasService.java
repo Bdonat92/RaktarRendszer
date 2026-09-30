@@ -23,14 +23,15 @@ public final class NyomvonalRajzolasService {
             if (g.kihagy) {
                 continue;
             }
-            Tervezo.TobbEszkozNyomvonalNode fa = g.kabelFa;
-            String primary = fa != null && !fa.nev.isEmpty() ? fa.nev : "Automatikus nyomvonal";
             Color szin = g.szin();
             String szinKod = szin.getRed() + "," + szin.getGreen() + "," + szin.getBlue();
             for (NyomvonalSzakasz sz : terv.geometria) {
                 if (sz.csoport != g) {
                     continue;
                 }
+                Tervezo.TobbEszkozNyomvonalNode fa = (sz.el != null && sz.el.kabelFa != null)
+                        ? sz.el.kabelFa : g.kabelFa;
+                String primary = fa != null && !fa.nev.isEmpty() ? fa.nev : "Automatikus nyomvonal";
                 if (sz.falNezet) {
                     db += mentFalNezetSzakasz(alap, mysql, alaprajzId, sz, primary, fa, szin, szinKod);
                 } else {

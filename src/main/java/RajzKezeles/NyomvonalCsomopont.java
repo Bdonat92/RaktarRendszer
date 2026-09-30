@@ -35,4 +35,9 @@ public final class NyomvonalCsomopont {
     public String rovidNev() {
         return SzerelvenyTaxonomia.rovidNev(osztaly, cimke);
     }
+
+    @Override
+    public String toString() {
+        return rovidNev();
+    }
 }

@@ -2055,6 +2055,11 @@ public class TervRajz extends JLabel {
                 new Color(155, 89, 182), new Color(230, 126, 34)
             };
             for (Helyiseg h : nyomvonalTerv.helyisegek) {
+                if (nyomvonalTerv.kivalasztottCsoport != null
+                        && h.id != nyomvonalTerv.kivalasztottCsoport.helyisegId) {
+                    i++;
+                    continue;
+                }
                 if (h.poligon == null || h.poligon.npoints < 3) {
                     i++;
                     continue;
@@ -2073,6 +2078,12 @@ public class TervRajz extends JLabel {
             float[] dashHub = {4f, 4f};
             for (NyomvonalSzakasz sz : nyomvonalTerv.geometria) {
                 if (sz.falNezet || sz.csoport != null && sz.csoport.kihagy) {
+                    continue;
+                }
+                if (nyomvonalTerv.kivalasztottCsoport != null && sz.csoport != nyomvonalTerv.kivalasztottCsoport) {
+                    continue;
+                }
+                if (nyomvonalTerv.kivalasztottEl != null && sz.el != nyomvonalTerv.kivalasztottEl) {
                     continue;
                 }
                 int x1 = (int) Math.round(sz.x1 * Oszto);
@@ -2099,6 +2110,9 @@ public class TervRajz extends JLabel {
                 }
             }
             for (NyomvonalCsomopont c : nyomvonalTerv.osszesCsomopont) {
+                if (!csomopontLatszikElnézetben(nyomvonalTerv, c)) {
+                    continue;
+                }
                 int hx = (int) Math.round(c.logX * Oszto);
                 int hy = (int) Math.round(c.logY * Oszto);
                 Color kit = switch (c.osztaly) {
@@ -2127,6 +2141,27 @@ public class TervRajz extends JLabel {
             }
             g2d.setStroke(eredeti);
             g2d.setColor(eredetiSzin);
+        }
+
+        private static boolean csomopontLatszikElnézetben(NyomvonalTerv terv, NyomvonalCsomopont c) {
+            if (terv.kivalasztottCsoport == null) {
+                return true;
+            }
+            NyomvonalCsoport g = terv.kivalasztottCsoport;
+            if (c == g.hub) {
+                return true;
+            }
+            if (terv.kivalasztottEl != null) {
+                int ia = terv.kivalasztottEl.aIndex;
+                int ib = terv.kivalasztottEl.bIndex;
+                if (ia < 0 || ib < 0 || ia >= g.csomopontok.size() || ib >= g.csomopontok.size()) {
+                    return g.csomopontok.contains(c);
+                }
+                NyomvonalCsomopont a = g.csomopontok.get(ia);
+                NyomvonalCsomopont b = g.csomopontok.get(ib);
+                return c == a || c == b;
+            }
+            return g.csomopontok.contains(c);
         }
 
         private void rajzolFalSzinkronJelolok(Graphics2D g2d) {

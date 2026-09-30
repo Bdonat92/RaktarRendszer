@@ -14,14 +14,21 @@ public final class NyomvonalSzakasz {
     public final Color szin;
     public final NyomvonalCsoport csoport;
     public final String felirat;
+    public final NyomvonalEl el;
 
     public NyomvonalSzakasz(boolean falNezet, int falElemId, int x1, int y1, int x2, int y2,
             double belmagassag, NyomvonalElSzerep szerep, Color szin, NyomvonalCsoport csoport) {
-        this(falNezet, falElemId, x1, y1, x2, y2, belmagassag, szerep, szin, csoport, "");
+        this(falNezet, falElemId, x1, y1, x2, y2, belmagassag, szerep, szin, csoport, "", null);
     }
 
     public NyomvonalSzakasz(boolean falNezet, int falElemId, int x1, int y1, int x2, int y2,
             double belmagassag, NyomvonalElSzerep szerep, Color szin, NyomvonalCsoport csoport, String felirat) {
+        this(falNezet, falElemId, x1, y1, x2, y2, belmagassag, szerep, szin, csoport, felirat, null);
+    }
+
+    public NyomvonalSzakasz(boolean falNezet, int falElemId, int x1, int y1, int x2, int y2,
+            double belmagassag, NyomvonalElSzerep szerep, Color szin, NyomvonalCsoport csoport,
+            String felirat, NyomvonalEl el) {
         this.falNezet = falNezet;
         this.falElemId = falElemId;
         this.x1 = x1;
@@ -33,5 +40,6 @@ public final class NyomvonalSzakasz {
         this.szin = szin;
         this.csoport = csoport;
         this.felirat = felirat == null ? "" : felirat;
+        this.el = el;
     }
 }

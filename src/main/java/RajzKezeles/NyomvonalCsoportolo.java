@@ -20,6 +20,8 @@ public final class NyomvonalCsoportolo {
         List<NyomvonalCsomopont> dobozok = new ArrayList<>();
 
         for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+            int kor = elemToKor.getOrDefault(c.falNezetElemId, 0);
+            c.aramkorId = kor;
             if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
                 dobozok.add(c);
                 continue;
@@ -27,8 +29,6 @@ public final class NyomvonalCsoportolo {
             if (c.osztaly == SzerelvenyOsztaly.EGYEB) {
                 continue;
             }
-            int kor = elemToKor.getOrDefault(c.falNezetElemId, 0);
-            c.aramkorId = kor;
             SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ
                     || c.osztaly == SzerelvenyOsztaly.LÁMPA)
                     ? SzerelvenyOsztaly.KAPCSOLÓ
@@ -44,12 +44,17 @@ public final class NyomvonalCsoportolo {
             }
             g.csomopontok.add(c);
         }
+        Map<Integer, String> korCimke = aramkorCimkek(mysql, alaprajzId);
         for (NyomvonalCsoport g : map.values()) {
             g.hub = valasszHubot(g, dobozok, terv);
             if (g.hub == null) {
                 g.javasoltKotodoboz = "Nincs felismert kötődoboz a helyiségben — tedd falra, vagy nevezd kötődoboznak.";
             }
             terv.csoportok.add(g);
+        }
+        nevezzHelyisegeket(terv, korCimke);
+        for (NyomvonalCsoport g : terv.csoportok) {
+            g.cimke = csoportCimFriss(g, terv, korCimke);
         }
         terv.csoportok.sort((a, b) -> a.cimke.compareToIgnoreCase(b.cimke));
     }
@@ -98,6 +103,79 @@ public final class NyomvonalCsoportolo {
             }
         }
         return min;
+    }
+
+    private static void nevezzHelyisegeket(NyomvonalTerv terv, Map<Integer, String> korCimke) {
+        for (Helyiseg h : terv.helyisegek) {
+            java.util.LinkedHashSet<String> nevek = new java.util.LinkedHashSet<>();
+            for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                if (c.helyisegId != h.id) {
+                    continue;
+                }
+                String n = korCimke.get(c.aramkorId);
+                if (n != null && !n.isBlank()) {
+                    nevek.add(n);
+                }
+            }
+            for (NyomvonalCsoport g : terv.csoportok) {
+                if (g.helyisegId != h.id) {
+                    continue;
+                }
+                String n = korCimke.get(g.aramkorId);
+                if (n != null && !n.isBlank()) {
+                    nevek.add(n);
+                }
+                if (g.hub != null) {
+                    String hn = korCimke.get(g.hub.aramkorId);
+                    if (hn != null && !hn.isBlank()) {
+                        nevek.add(hn);
+                    }
+                }
+            }
+            if (!nevek.isEmpty()) {
+                h.nev = String.join(" + ", nevek);
+            }
+        }
+    }
+
+    private static String csoportCimFriss(NyomvonalCsoport g, NyomvonalTerv terv, Map<Integer, String> korCimke) {
+        Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
+        String szoba = h != null ? h.nev : "Helyiség";
+        String tipus = g.osztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "világítás";
+        String kor = korCimke.getOrDefault(g.aramkorId, "");
+        if (!kor.isBlank() && !szoba.contains(kor)) {
+            return szoba + " · " + tipus + " · " + kor;
+        }
+        return szoba + " · " + tipus;
+    }
+
+    private static Map<Integer, String> aramkorCimkek(Mysql mysql, int alaprajzId) {
+        Map<Integer, String> m = new HashMap<>();
+        if (mysql == null || alaprajzId <= 0) {
+            return m;
+        }
+        List<Map<String, Object>> korok = mysql.aramkorokAlaprajzhoz(alaprajzId);
+        if (korok == null) {
+            return m;
+        }
+        for (Map<String, Object> k : korok) {
+            Object idObj = k.get("id");
+            int korId = idObj instanceof Number n ? n.intValue() : 0;
+            if (korId <= 0) {
+                continue;
+            }
+            String nev = k.get("nev") != null ? String.valueOf(k.get("nev")).trim() : "";
+            int sorszam = 0;
+            Object so = k.get("sorszam");
+            if (so instanceof Number n) {
+                sorszam = n.intValue();
+            }
+            if (nev.isBlank()) {
+                nev = "Áramkör";
+            }
+            m.put(korId, nev + " " + (sorszam > 0 ? sorszam : 1) + ". kismegszakító");
+        }
+        return m;
     }
 
     private static String csoportCim(NyomvonalCsomopont c, SzerelvenyOsztaly o, int kor, NyomvonalTerv terv) {

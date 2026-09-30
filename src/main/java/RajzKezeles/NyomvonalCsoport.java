@@ -16,6 +16,7 @@ public final class NyomvonalCsoport {
     public final List<NyomvonalEl> elek = new ArrayList<>();
     public boolean kihagy;
     public boolean neLancolj;
+    public boolean keziTopologia;
     public String javasoltKotodoboz;
 
     public NyomvonalCsoport(String kulcs, String cimke, SzerelvenyOsztaly osztaly, int helyisegId, int aramkorId) {

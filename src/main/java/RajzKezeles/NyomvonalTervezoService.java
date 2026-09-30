@@ -55,6 +55,11 @@ public final class NyomvonalTervezoService {
         alap.TervRajzLabel.repaint();
     }
 
+    public static void frissitGeometriat(Tervezo alap, NyomvonalTerv terv) {
+        NyomvonalPlanner.tervezGeometriat(terv, (TervRajz) alap.TervRajzLabel, alap.marany);
+        alap.TervRajzLabel.repaint();
+    }
+
     private static void gyujtSzerelvenyek(Tervezo alap, TervRajz rajz, NyomvonalTerv terv) {
         double oszto = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
         java.util.Set<Integer> marVan = new java.util.HashSet<>();

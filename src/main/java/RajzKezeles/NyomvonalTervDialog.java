@@ -54,6 +54,18 @@ public final class NyomvonalTervDialog {
                 } else if (n.getParent() instanceof DefaultMutableTreeNode szulo
                         && szulo.getUserObject() instanceof NyomvonalCsoport g) {
                     terv.kivalasztottCsoport = g;
+                    String s = String.valueOf(uo);
+                    if (s.startsWith("Táp:")) {
+                        terv.kivalasztottEl = keresTapEl(g, terv);
+                        if (terv.kivalasztottEl != null) {
+                            for (NyomvonalCsoport m : terv.csoportok) {
+                                if (m.elek.contains(terv.kivalasztottEl)) {
+                                    terv.kivalasztottCsoport = m;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             alap.TervRajzLabel.repaint();
@@ -144,6 +156,34 @@ public final class NyomvonalTervDialog {
             }
         }
         return gyoker;
+    }
+
+    static NyomvonalEl keresTapEl(NyomvonalCsoport g, NyomvonalTerv terv) {
+        for (NyomvonalEl el : g.elek) {
+            if (el.szerep == NyomvonalElSzerep.TAP) {
+                return el;
+            }
+        }
+        if (g.hub == null) {
+            return null;
+        }
+        for (NyomvonalCsoport m : terv.csoportok) {
+            for (NyomvonalEl el : m.elek) {
+                if (el.szerep != NyomvonalElSzerep.TAP) {
+                    continue;
+                }
+                if (el.aIndex < 0 || el.bIndex < 0
+                        || el.aIndex >= m.csomopontok.size() || el.bIndex >= m.csomopontok.size()) {
+                    continue;
+                }
+                NyomvonalCsomopont ca = m.csomopontok.get(el.aIndex);
+                NyomvonalCsomopont cb = m.csomopontok.get(el.bIndex);
+                if (ca == g.hub || cb == g.hub) {
+                    return el;
+                }
+            }
+        }
+        return null;
     }
 
     private static DefaultMutableTreeNode csoportNode(NyomvonalCsoport g) {

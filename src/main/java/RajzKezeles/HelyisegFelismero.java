@@ -39,6 +39,10 @@ public final class HelyisegFelismero {
         return helyisegek.isEmpty() ? 0 : helyisegek.get(0).id;
     }
 
+    public static Helyiseg helyisegPontnal(List<Helyiseg> helyisegek, int logX, int logY) {
+        return legkisebbTartalmazo(helyisegek, logX, logY);
+    }
+
     private static Helyiseg legkisebbTartalmazo(List<Helyiseg> helyisegek, int logX, int logY) {
         Helyiseg legjobb = null;
         double minTer = Double.POSITIVE_INFINITY;

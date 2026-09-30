@@ -40,7 +40,8 @@ public final class NyomvonalPlanner {
                 if (!esz.isEmpty()) {
                     felirat = (felirat == null || felirat.isBlank() ? "" : felirat + " · ") + esz;
                 }
-                addElGeometria(terv, g, el, a, b, el.szerep, szin, marany, felirat);
+                Color elSzin = el.szerep == NyomvonalElSzerep.TAP ? new Color(44, 62, 80) : szin;
+                addElGeometria(terv, g, el, a, b, el.szerep, elSzin, marany, felirat);
             }
         }
     }

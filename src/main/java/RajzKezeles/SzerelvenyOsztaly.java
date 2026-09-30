@@ -8,6 +8,7 @@ public enum SzerelvenyOsztaly {
     KAPCSOLÓ(false, false),
     LÁMPA(false, false),
     KÖTŐDOBOZ(false, true),
+    ELÓSZTÓ(false, true),
     EGYEB(false, false);
 
     public final boolean lancolhato;

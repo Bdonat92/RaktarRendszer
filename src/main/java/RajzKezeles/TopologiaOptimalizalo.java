@@ -29,6 +29,7 @@ public final class TopologiaOptimalizalo {
             if (g.hub != null) {
                 g.csomopontok.removeIf(c -> c == g.hub);
             }
+            tisztitTapCsomopontok(g, terv);
             if (g.kihagy || g.csomopontok.isEmpty()) {
                 continue;
             }
@@ -41,6 +42,114 @@ public final class TopologiaOptimalizalo {
             } else {
                 epitCsillag(g, graf);
             }
+        }
+        epitTapKotesek(terv);
+    }
+
+    private static void tisztitTapCsomopontok(NyomvonalCsoport g, NyomvonalTerv terv) {
+        g.csomopontok.removeIf(c -> {
+            if (c == g.hub) {
+                return false;
+            }
+            if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ) {
+                return true;
+            }
+            for (NyomvonalCsoport m : terv.csoportok) {
+                if (m != g && m.hub == c) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    static int biztositCsomopont(NyomvonalCsoport g, NyomvonalCsomopont c) {
+        int i = g.csomopontok.indexOf(c);
+        if (i >= 0) {
+            return i;
+        }
+        g.csomopontok.add(c);
+        return g.csomopontok.size() - 1;
+    }
+
+    static NyomvonalCsomopont resolveTapCel(NyomvonalCsoport g, NyomvonalTerv terv) {
+        if (g == null || g.tapMod == NyomvonalTapMod.NINCS) {
+            return null;
+        }
+        return switch (g.tapMod) {
+            case ESZKOZ -> g.tapEszkoz;
+            case CSOPORT -> {
+                if (g.tapCsoportKulcs == null) {
+                    yield null;
+                }
+                for (NyomvonalCsoport m : terv.csoportok) {
+                    if (g.tapCsoportKulcs.equals(m.kulcs) && m != g) {
+                        yield m.hub;
+                    }
+                }
+                yield null;
+            }
+            case ELOSZTO -> legkozelebbiEloszto(g.hub != null ? g.hub : elsoCsomopont(g), terv);
+            case NINCS -> null;
+        };
+    }
+
+    private static NyomvonalCsomopont elsoCsomopont(NyomvonalCsoport g) {
+        return g.csomopontok.isEmpty() ? null : g.csomopontok.get(0);
+    }
+
+    private static NyomvonalCsomopont legkozelebbiEloszto(NyomvonalCsomopont honnan, NyomvonalTerv terv) {
+        NyomvonalCsomopont best = null;
+        double bestD = Double.POSITIVE_INFINITY;
+        for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+            if (c.osztaly != SzerelvenyOsztaly.ELÓSZTÓ) {
+                continue;
+            }
+            double d;
+            if (honnan == null) {
+                d = 0;
+            } else if (terv.graf != null) {
+                d = terv.graf.tavolsagCm(honnan.falElemId, honnan.alongCm, c.falElemId, c.alongCm);
+            } else {
+                d = Math.hypot(honnan.logX - c.logX, honnan.logY - c.logY);
+            }
+            if (d < bestD) {
+                bestD = d;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private static void epitTapKotesek(NyomvonalTerv terv) {
+        FalMentiGraf graf = terv.graf;
+        for (NyomvonalCsoport g : terv.csoportok) {
+            g.elek.removeIf(e -> e.szerep == NyomvonalElSzerep.TAP);
+        }
+        java.util.Set<String> kesz = new java.util.HashSet<>();
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (g.kihagy || g.tapMod == NyomvonalTapMod.NINCS) {
+                continue;
+            }
+            NyomvonalCsomopont from = g.hub;
+            NyomvonalCsomopont to = resolveTapCel(g, terv);
+            if (from == null || to == null || from == to) {
+                continue;
+            }
+            String kulcs = from.falNezetElemId + ">" + to.falNezetElemId;
+            if (!kesz.add(kulcs)) {
+                continue;
+            }
+            int ia = biztositCsomopont(g, from);
+            int ib = biztositCsomopont(g, to);
+            double d = graf != null
+                    ? graf.tavolsagCm(from.falElemId, from.alongCm, to.falElemId, to.alongCm)
+                    : Math.hypot(from.logX - to.logX, from.logY - to.logY);
+            Tervezo.TobbEszkozNyomvonalNode fa = g.tapKabelFa != null
+                    ? g.tapKabelFa.masolat()
+                    : (g.kabelFa != null ? g.kabelFa.masolat() : null);
+            g.elek.add(new NyomvonalEl(ia, ib, NyomvonalElSzerep.TAP, d,
+                    from.rovidNev() + " → " + to.rovidNev(), fa));
         }
     }
 

@@ -18,6 +18,11 @@ public final class NyomvonalCsoport {
     public boolean neLancolj;
     public boolean keziTopologia;
     public String javasoltKotodoboz;
+    /** Alapból a kötődoboz a lakáselosztóra megy; a párbeszédben átállítható. */
+    public NyomvonalTapMod tapMod = NyomvonalTapMod.ELOSZTO;
+    public NyomvonalCsomopont tapEszkoz;
+    public String tapCsoportKulcs;
+    public Tervezo.TobbEszkozNyomvonalNode tapKabelFa;
 
     public NyomvonalCsoport(String kulcs, String cimke, SzerelvenyOsztaly osztaly, int helyisegId, int aramkorId) {
         this.kulcs = kulcs;
@@ -46,7 +51,25 @@ public final class NyomvonalCsoport {
         if (javasoltKotodoboz != null && hub == null) {
             extra += " [nincs kötődoboz]";
         }
+        if (tapMod == NyomvonalTapMod.NINCS) {
+            extra += " [nincs táp]";
+        }
         int n = csomopontok.size();
         return cimke + " (" + n + " db)" + extra;
+    }
+
+    public String tapLeiras() {
+        if (tapMod == NyomvonalTapMod.NINCS) {
+            return "Táp: nincs";
+        }
+        String honnan = hub != null ? hub.rovidNev() : "kötődoboz";
+        return switch (tapMod) {
+            case ESZKOZ -> "Táp: " + honnan + " → "
+                    + (tapEszkoz != null ? tapEszkoz.rovidNev() : "(válassz szerelvényt)");
+            case CSOPORT -> "Táp: " + honnan + " → csoport "
+                    + (tapCsoportKulcs != null ? tapCsoportKulcs : "(válassz)");
+            case ELOSZTO -> "Táp: " + honnan + " → lakáselosztó";
+            case NINCS -> "Táp: nincs";
+        };
     }
 }

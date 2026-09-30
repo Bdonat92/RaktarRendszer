@@ -43,7 +43,11 @@ public final class NyomvonalEl {
     @Override
     public String toString() {
         String e = eszkozSzoveg();
-        String sz = szerep == NyomvonalElSzerep.HUB_AG ? "kötődoboz-ág" : "kötés";
+        String sz = switch (szerep) {
+            case HUB_AG -> "kötődoboz-ág";
+            case TAP -> "tápkötés";
+            default -> "kötés";
+        };
         return sz + ": " + cimke + (e.isEmpty() ? "" : "  [" + e + "]");
     }
 }

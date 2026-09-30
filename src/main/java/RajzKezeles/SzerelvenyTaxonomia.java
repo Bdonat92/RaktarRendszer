@@ -11,14 +11,19 @@ public final class SzerelvenyTaxonomia {
     private static final Pattern DOBOZ_NEM_SZEKRENY = Pattern.compile(
             "(kotodoboz|koto.?doboz|kotesdoboz|kotes.?doboz|jkd|osszekotodoboz|sullyesztett.?doboz"
                     + "|elosztodoboz|falidoboz|szerelodoboz|k.?doboz|\\bdoboz\\b|\\bkd\\b|junction)");
-    private static final Pattern SZEKRENY = Pattern.compile("szekreny|lakaseloszto|kismegszakito");
+    private static final Pattern SZEKRENY = Pattern.compile("szekreny|lakaseloszto");
 
     private SzerelvenyTaxonomia() {
     }
 
     public static SzerelvenyOsztaly osztalyoz(String nev, String tipusNev, String ikonRef) {
+        if (SzekrenyService.isSzekrenyIkon(nev, tipusNev)
+                || SzekrenyService.isSzekrenyIkon(nev, ikonRef)
+                || SZEKRENY.matcher(norm(nev) + " " + norm(tipusNev) + " " + norm(ikonRef)).find()) {
+            return SzerelvenyOsztaly.ELÓSZTÓ;
+        }
         String n = norm(nev) + " " + norm(tipusNev) + " " + norm(ikonRef);
-        if (!SZEKRENY.matcher(n).find() && DOBOZ_NEM_SZEKRENY.matcher(n).find()) {
+        if (DOBOZ_NEM_SZEKRENY.matcher(n).find()) {
             return SzerelvenyOsztaly.KÖTŐDOBOZ;
         }
         if (talalat(n, "dugalj", "dugasz", "konnektor", "socket", "schuko", "csatlakozoaljzat",
@@ -56,6 +61,7 @@ public final class SzerelvenyTaxonomia {
             case KAPCSOLÓ -> c.isEmpty() ? "kapcsoló" : "kapcsoló (" + rovidit(c) + ")";
             case LÁMPA -> c.isEmpty() ? "lámpa" : "lámpa (" + rovidit(c) + ")";
             case KÖTŐDOBOZ -> c.isEmpty() ? "kötődoboz" : "kötődoboz (" + rovidit(c) + ")";
+            case ELÓSZTÓ -> c.isEmpty() ? "lakáselosztó" : "lakáselosztó (" + rovidit(c) + ")";
             default -> c.isEmpty() ? "szerelvény" : rovidit(c);
         };
     }

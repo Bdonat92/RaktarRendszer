@@ -26,7 +26,7 @@ public final class NyomvonalCsoportolo {
                 dobozok.add(c);
                 continue;
             }
-            if (c.osztaly == SzerelvenyOsztaly.EGYEB) {
+            if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.EGYEB) {
                 continue;
             }
             SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ

@@ -2091,7 +2091,9 @@ public class TervRajz extends JLabel {
                 int x2 = (int) Math.round(sz.x2 * Oszto);
                 int y2 = (int) Math.round(sz.y2 * Oszto);
                 g2d.setColor(sz.szin != null ? sz.szin : new Color(230, 126, 34));
-                if (sz.szerep == NyomvonalElSzerep.HUB_AG) {
+                if (sz.szerep == NyomvonalElSzerep.TAP) {
+                    g2d.setStroke(new BasicStroke(3.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                } else if (sz.szerep == NyomvonalElSzerep.HUB_AG) {
                     g2d.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashHub, 0f));
                 } else {
                     g2d.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashLanc, 0f));
@@ -2120,11 +2122,13 @@ public class TervRajz extends JLabel {
                     case KAPCSOLÓ -> new Color(52, 152, 219);
                     case LÁMPA -> new Color(155, 89, 182);
                     case KÖTŐDOBOZ -> new Color(39, 174, 96);
+                    case ELÓSZTÓ -> new Color(40, 46, 58);
                     default -> new Color(127, 140, 141);
                 };
                 g2d.setColor(kit);
                 g2d.setStroke(new BasicStroke(2f));
-                int r = c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ ? 11 : 7;
+                int r = c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ || c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ
+                        ? 11 : 7;
                 g2d.fillOval(hx - r, hy - r, r * 2, r * 2);
                 g2d.setColor(Color.WHITE);
                 g2d.drawOval(hx - r, hy - r, r * 2, r * 2);
@@ -2133,6 +2137,7 @@ public class TervRajz extends JLabel {
                     case KAPCSOLÓ -> "K";
                     case LÁMPA -> "L";
                     case KÖTŐDOBOZ -> "KD";
+                    case ELÓSZTÓ -> "E";
                     default -> "?";
                 };
                 g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));

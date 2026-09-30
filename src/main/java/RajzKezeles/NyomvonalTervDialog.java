@@ -96,9 +96,11 @@ public final class NyomvonalTervDialog {
         gombok.add(alkalmaz);
         gombok.add(megse);
         long doboz = terv.osszesCsomopont.stream().filter(c -> c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ).count();
-        String inf = "<html>Kattints egy mappára: csak az látszik. Jobb klikk: kötés törlése/hozzáadása, "
-                + "kábel (NYM, védőcső) választása. Lámpa a kötődobozból. "
-                + terv.helyisegek.size() + " helyiség, " + doboz + " kötődoboz.</html>";
+        long eloszto = terv.osszesCsomopont.stream().filter(c -> c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ).count();
+        String inf = "<html>Kattints egy mappára: csak az látszik. Jobb klikk: táp (kötődoboz→lakáselosztó "
+                + "vagy másik csoport/szerelvény), kötés, kábel. "
+                + terv.helyisegek.size() + " helyiség, " + doboz + " kötődoboz, "
+                + eloszto + " lakáselosztó.</html>";
         dlg.getContentPane().add(new JLabel(inf), BorderLayout.NORTH);
         dlg.getContentPane().add(new JScrollPane(tree), BorderLayout.CENTER);
         dlg.getContentPane().add(gombok, BorderLayout.SOUTH);
@@ -149,6 +151,7 @@ public final class NyomvonalTervDialog {
         if (g.hub != null) {
             n.add(new DefaultMutableTreeNode("Kötődoboz: " + g.hub.rovidNev()));
         }
+        n.add(new DefaultMutableTreeNode(g.tapLeiras()));
         for (NyomvonalEl el : g.elek) {
             n.add(new DefaultMutableTreeNode(el));
         }
@@ -199,6 +202,8 @@ public final class NyomvonalTervDialog {
             NyomvonalTervezoService.ujraszamol(alap, terv);
             ujraFa(tree, model, terv);
         });
+        JMenuItem tap = new JMenuItem("Táp / összekötés…");
+        tap.addActionListener(ev -> tapBeallitas(g, alap, terv, tree, model));
         JMenuItem ujKotes = new JMenuItem("Új kötés…");
         ujKotes.addActionListener(ev -> ujKotes(g, alap, terv, tree, model));
         JMenuItem kabel = new JMenuItem("Csoport kábele…");
@@ -223,6 +228,7 @@ public final class NyomvonalTervDialog {
         });
         pop.add(kihagy);
         pop.add(neLanc);
+        pop.add(tap);
         pop.add(ujKotes);
         pop.add(kabel);
         pop.add(auto);
@@ -235,7 +241,10 @@ public final class NyomvonalTervDialog {
             Tervezo.TobbEszkozNyomvonalNode fa = valasztKabelt(alap, el.kabelFa, g.osztaly);
             if (fa != null) {
                 el.kabelFa = fa;
-                g.keziTopologia = true;
+                if (el.szerep == NyomvonalElSzerep.TAP) {
+                    g.tapKabelFa = fa;
+                }
+                g.keziTopologia = el.szerep != NyomvonalElSzerep.TAP;
                 NyomvonalTervezoService.frissitGeometriat(alap, terv);
                 ujraFa(tree, model, terv);
             }
@@ -243,8 +252,15 @@ public final class NyomvonalTervDialog {
         JMenuItem torol = new JMenuItem("Kötés törlése");
         torol.addActionListener(ev -> {
             g.elek.remove(el);
-            g.keziTopologia = true;
+            if (el.szerep == NyomvonalElSzerep.TAP) {
+                g.tapMod = NyomvonalTapMod.NINCS;
+            } else {
+                g.keziTopologia = true;
+            }
             NyomvonalTervezoService.frissitGeometriat(alap, terv);
+            if (el.szerep == NyomvonalElSzerep.TAP) {
+                NyomvonalTervezoService.ujraszamol(alap, terv);
+            }
             ujraFa(tree, model, terv);
         });
         pop.add(kabel);
@@ -253,12 +269,21 @@ public final class NyomvonalTervDialog {
 
     private static void ujKotes(NyomvonalCsoport g, Tervezo alap, NyomvonalTerv terv,
             JTree tree, DefaultTreeModel model) {
-        if (g.csomopontok.size() < 2) {
-            JOptionPane.showMessageDialog(alap, "Ehhez a csoporthoz kevés a szerelvény.");
+        java.util.List<NyomvonalCsomopont> mind = new java.util.ArrayList<>(terv.osszesCsomopont);
+        for (NyomvonalCsomopont c : g.csomopontok) {
+            if (!mind.contains(c)) {
+                mind.add(c);
+            }
+        }
+        if (mind.size() < 2) {
+            JOptionPane.showMessageDialog(alap, "Nincs elég szerelvény a kötéshez.");
             return;
         }
-        JComboBox<NyomvonalCsomopont> a = new JComboBox<>(g.csomopontok.toArray(NyomvonalCsomopont[]::new));
-        JComboBox<NyomvonalCsomopont> b = new JComboBox<>(g.csomopontok.toArray(NyomvonalCsomopont[]::new));
+        JComboBox<NyomvonalCsomopont> a = new JComboBox<>(mind.toArray(NyomvonalCsomopont[]::new));
+        JComboBox<NyomvonalCsomopont> b = new JComboBox<>(mind.toArray(NyomvonalCsomopont[]::new));
+        if (g.hub != null) {
+            a.setSelectedItem(g.hub);
+        }
         if (b.getItemCount() > 1) {
             b.setSelectedIndex(1);
         }
@@ -278,18 +303,108 @@ public final class NyomvonalTervDialog {
         if (ca == null || cb == null || ca == cb) {
             return;
         }
-        int ia = g.csomopontok.indexOf(ca);
-        int ib = g.csomopontok.indexOf(cb);
+        int ia = TopologiaOptimalizalo.biztositCsomopont(g, ca);
+        int ib = TopologiaOptimalizalo.biztositCsomopont(g, cb);
         double d = terv.graf != null
                 ? terv.graf.tavolsagCm(ca.falElemId, ca.alongCm, cb.falElemId, cb.alongCm)
                 : 0;
-        NyomvonalElSzerep sz = (ca.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ
-                || cb.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ)
-                ? NyomvonalElSzerep.HUB_AG : NyomvonalElSzerep.LANC;
+        NyomvonalElSzerep sz;
+        if (ca.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || cb.osztaly == SzerelvenyOsztaly.ELÓSZTÓ) {
+            g.tapMod = NyomvonalTapMod.ESZKOZ;
+            g.tapEszkoz = ca.osztaly == SzerelvenyOsztaly.ELÓSZTÓ ? ca : cb;
+            NyomvonalTervezoService.ujraszamol(alap, terv);
+            ujraFa(tree, model, terv);
+            return;
+        } else if (ca.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ
+                || cb.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
+            sz = NyomvonalElSzerep.HUB_AG;
+        } else {
+            sz = NyomvonalElSzerep.LANC;
+        }
         Tervezo.TobbEszkozNyomvonalNode fa = g.kabelFa != null ? g.kabelFa.masolat() : null;
         g.elek.add(new NyomvonalEl(ia, ib, sz, d, ca.rovidNev() + " → " + cb.rovidNev(), fa));
         g.keziTopologia = true;
         NyomvonalTervezoService.frissitGeometriat(alap, terv);
+        ujraFa(tree, model, terv);
+    }
+
+    private static void tapBeallitas(NyomvonalCsoport g, Tervezo alap, NyomvonalTerv terv,
+            JTree tree, DefaultTreeModel model) {
+        JComboBox<NyomvonalTapMod> mod = new JComboBox<>(NyomvonalTapMod.values());
+        mod.setSelectedItem(g.tapMod);
+        JComboBox<Object> cel = new JComboBox<>();
+        cel.setRenderer(new TapCelRenderer());
+        Mysql mysql = alap.FoAblak.mysql;
+        java.util.List<String> nevek = KabelSzabalyMotor.eszkozNevek(mysql);
+        JComboBox<String> kabel = new JComboBox<>(nevek.toArray(String[]::new));
+        if (g.tapKabelFa != null && g.tapKabelFa.nev != null) {
+            kabel.setSelectedItem(g.tapKabelFa.nev);
+        } else {
+            Tervezo.TobbEszkozNyomvonalNode s = KabelSzabalyMotor.sablon(mysql, SzerelvenyOsztaly.ELÓSZTÓ);
+            if (s != null) {
+                kabel.setSelectedItem(s.nev);
+            }
+        }
+        Runnable tolt = () -> {
+            cel.removeAllItems();
+            NyomvonalTapMod m = (NyomvonalTapMod) mod.getSelectedItem();
+            if (m == NyomvonalTapMod.ESZKOZ) {
+                for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                    if (c != g.hub) {
+                        cel.addItem(c);
+                    }
+                }
+                if (g.tapEszkoz != null) {
+                    cel.setSelectedItem(g.tapEszkoz);
+                }
+                cel.setEnabled(cel.getItemCount() > 0);
+            } else if (m == NyomvonalTapMod.CSOPORT) {
+                for (NyomvonalCsoport masik : terv.csoportok) {
+                    if (masik != g) {
+                        cel.addItem(masik);
+                    }
+                }
+                if (g.tapCsoportKulcs != null) {
+                    for (int i = 0; i < cel.getItemCount(); i++) {
+                        if (cel.getItemAt(i) instanceof NyomvonalCsoport mg
+                                && g.tapCsoportKulcs.equals(mg.kulcs)) {
+                            cel.setSelectedIndex(i);
+                            break;
+                        }
+                    }
+                }
+                cel.setEnabled(cel.getItemCount() > 0);
+            } else {
+                cel.setEnabled(false);
+            }
+        };
+        mod.addActionListener(ev -> tolt.run());
+        tolt.run();
+        JPanel p = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
+        p.add(new JLabel("Hova kössük a kötődobozt:"));
+        p.add(mod);
+        p.add(new JLabel("Cél (eszköz vagy csoport):"));
+        p.add(cel);
+        p.add(new JLabel("Milyen eszközzel:"));
+        p.add(kabel);
+        int ok = JOptionPane.showConfirmDialog(alap, p, "Táp / összekötés",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) {
+            return;
+        }
+        NyomvonalTapMod val = (NyomvonalTapMod) mod.getSelectedItem();
+        g.tapMod = val != null ? val : NyomvonalTapMod.ELOSZTO;
+        Object c = cel.getSelectedItem();
+        if (g.tapMod == NyomvonalTapMod.ESZKOZ && c instanceof NyomvonalCsomopont cs) {
+            g.tapEszkoz = cs;
+        } else if (g.tapMod == NyomvonalTapMod.CSOPORT && c instanceof NyomvonalCsoport mg) {
+            g.tapCsoportKulcs = mg.kulcs;
+        }
+        Object kn = kabel.getSelectedItem();
+        if (kn != null) {
+            g.tapKabelFa = KabelSzabalyMotor.egyEszkozbol(mysql, String.valueOf(kn));
+        }
+        NyomvonalTervezoService.ujraszamol(alap, terv);
         ujraFa(tree, model, terv);
     }
 
@@ -334,6 +449,20 @@ public final class NyomvonalTervDialog {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
             if (value instanceof NyomvonalCsomopont c) {
                 setText(c.rovidNev());
+            }
+            return this;
+        }
+    }
+
+    private static final class TapCelRenderer extends javax.swing.DefaultListCellRenderer {
+        @Override
+        public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list, Object value,
+                int index, boolean isSelected, boolean cellHasFocus) {
+            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            if (value instanceof NyomvonalCsomopont c) {
+                setText(c.rovidNev());
+            } else if (value instanceof NyomvonalCsoport g) {
+                setText(g.cimke);
             }
             return this;
         }

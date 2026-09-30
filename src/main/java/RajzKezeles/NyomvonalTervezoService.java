@@ -43,6 +43,10 @@ public final class NyomvonalTervezoService {
         NyomvonalCsoportolo.csoportosit(terv, mysql, alaprajzId);
         for (NyomvonalCsoport g : terv.csoportok) {
             g.kabelFa = KabelSzabalyMotor.sablon(mysql, g.osztaly);
+            g.tapKabelFa = KabelSzabalyMotor.sablon(mysql, SzerelvenyOsztaly.ELÓSZTÓ);
+            if (g.tapKabelFa == null) {
+                g.tapKabelFa = g.kabelFa;
+            }
         }
         TopologiaOptimalizalo.optimalizal(terv);
         NyomvonalPlanner.tervezGeometriat(terv, rajz, alap.marany);

@@ -22,8 +22,9 @@ public final class KabelSzabalyMotor {
         List<String> nevek = eszkozNevek(mysql);
         String kabel;
         String cso;
-        if (osztaly == SzerelvenyOsztaly.DUGALJ) {
-            kabel = valaszt(nevek, "nym-j 3x2,5", "nym-j 3x2.5", "3x2,5", "3x2.5", "nym");
+        if (osztaly == SzerelvenyOsztaly.DUGALJ || osztaly == SzerelvenyOsztaly.ELÓSZTÓ) {
+            kabel = valaszt(nevek, "nym-j 5x2,5", "nym-j 5x2.5", "5x2,5", "5x2.5",
+                    "nym-j 3x2,5", "nym-j 3x2.5", "3x2,5", "3x2.5", "nym");
             cso = valaszt(nevek, "vedocso", "védőcső", "gero", "cső 16", "m16");
         } else {
             kabel = valaszt(nevek, "nym-j 3x1,5", "nym-j 3x1.5", "3x1,5", "3x1.5", "nym");

@@ -2081,21 +2081,49 @@ public class TervRajz extends JLabel {
                 int y2 = (int) Math.round(sz.y2 * Oszto);
                 g2d.setColor(sz.szin != null ? sz.szin : new Color(230, 126, 34));
                 if (sz.szerep == NyomvonalElSzerep.HUB_AG) {
-                    g2d.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashHub, 0f));
+                    g2d.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashHub, 0f));
                 } else {
-                    g2d.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashLanc, 0f));
+                    g2d.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashLanc, 0f));
                 }
                 g2d.drawLine(x1, y1, x2, y2);
-            }
-            for (NyomvonalCsoport g : nyomvonalTerv.csoportok) {
-                if (g.hub == null) {
-                    continue;
+                if (sz.felirat != null && !sz.felirat.isBlank()) {
+                    int mx = (x1 + x2) / 2;
+                    int my = (y1 + y2) / 2;
+                    g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 11f));
+                    FontMetrics fm = g2d.getFontMetrics();
+                    int tw = fm.stringWidth(sz.felirat) + 8;
+                    g2d.setColor(new Color(255, 255, 255, 220));
+                    g2d.fillRoundRect(mx - tw / 2, my - fm.getAscent() - 2, tw, fm.getHeight() + 2, 6, 6);
+                    g2d.setColor(sz.szin != null ? sz.szin.darker() : Color.DARK_GRAY);
+                    g2d.drawString(sz.felirat, mx - tw / 2 + 4, my);
                 }
-                int hx = (int) Math.round(g.hub.logX * Oszto);
-                int hy = (int) Math.round(g.hub.logY * Oszto);
-                g2d.setColor(new Color(39, 174, 96));
+            }
+            for (NyomvonalCsomopont c : nyomvonalTerv.osszesCsomopont) {
+                int hx = (int) Math.round(c.logX * Oszto);
+                int hy = (int) Math.round(c.logY * Oszto);
+                Color kit = switch (c.osztaly) {
+                    case DUGALJ -> new Color(230, 126, 34);
+                    case KAPCSOLÓ -> new Color(52, 152, 219);
+                    case LÁMPA -> new Color(155, 89, 182);
+                    case KÖTŐDOBOZ -> new Color(39, 174, 96);
+                    default -> new Color(127, 140, 141);
+                };
+                g2d.setColor(kit);
                 g2d.setStroke(new BasicStroke(2f));
-                g2d.drawOval(hx - 10, hy - 10, 20, 20);
+                int r = c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ ? 11 : 7;
+                g2d.fillOval(hx - r, hy - r, r * 2, r * 2);
+                g2d.setColor(Color.WHITE);
+                g2d.drawOval(hx - r, hy - r, r * 2, r * 2);
+                String betu = switch (c.osztaly) {
+                    case DUGALJ -> "D";
+                    case KAPCSOLÓ -> "K";
+                    case LÁMPA -> "L";
+                    case KÖTŐDOBOZ -> "KD";
+                    default -> "?";
+                };
+                g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
+                g2d.setColor(new Color(20, 20, 20));
+                g2d.drawString(betu, hx + r + 2, hy + 4);
             }
             g2d.setStroke(eredeti);
             g2d.setColor(eredetiSzin);

@@ -6,7 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * MST daisy-chain vs. csillag a kötődobozhoz.
+ * MST daisy-chain vs. csillag a kötődobozhoz. Világítás: doboz–kapcsoló–lámpa, nem dugalj-lánc.
  */
 public final class TopologiaOptimalizalo {
 
@@ -26,10 +26,12 @@ public final class TopologiaOptimalizalo {
             if (g.kihagy || g.csomopontok.isEmpty()) {
                 continue;
             }
-            boolean lanc = g.osztaly == SzerelvenyOsztaly.DUGALJ && !g.neLancolj
+            boolean dugaljLanc = g.osztaly == SzerelvenyOsztaly.DUGALJ && !g.neLancolj
                     && g.csomopontok.size() > 1;
-            if (lanc) {
+            if (dugaljLanc) {
                 epitMstLanc(g, graf);
+            } else if (g.osztaly == SzerelvenyOsztaly.KAPCSOLÓ) {
+                epitVilagitas(g, graf);
             } else {
                 epitCsillag(g, graf);
             }
@@ -66,7 +68,7 @@ public final class TopologiaOptimalizalo {
             union(parent, i, j);
             fok[i]++;
             fok[j]++;
-            g.elek.add(new NyomvonalEl(i, j, NyomvonalElSzerep.LANC, e[0]));
+            addEl(g, i, j, NyomvonalElSzerep.LANC, graf);
         }
         if (g.hub != null) {
             int best = 0;
@@ -80,10 +82,65 @@ public final class TopologiaOptimalizalo {
                 }
             }
             g.csomopontok.add(g.hub);
-            int hubIdx = g.csomopontok.size() - 1;
-            g.elek.add(new NyomvonalEl(hubIdx, best, NyomvonalElSzerep.HUB_AG, bestD));
+            addEl(g, g.csomopontok.size() - 1, best, NyomvonalElSzerep.HUB_AG, graf);
         }
         korlatozLancHossz(g, graf);
+    }
+
+    private static void epitVilagitas(NyomvonalCsoport g, FalMentiGraf graf) {
+        if (g.hub != null) {
+            g.csomopontok.add(g.hub);
+        }
+        int n = g.csomopontok.size();
+        List<Integer> kapcsolok = new ArrayList<>();
+        List<Integer> lampak = new ArrayList<>();
+        int hubIdx = -1;
+        for (int i = 0; i < n; i++) {
+            SzerelvenyOsztaly o = g.csomopontok.get(i).osztaly;
+            if (o == SzerelvenyOsztaly.KÖTŐDOBOZ) {
+                hubIdx = i;
+            } else if (o == SzerelvenyOsztaly.LÁMPA) {
+                lampak.add(i);
+            } else {
+                kapcsolok.add(i);
+            }
+        }
+        if (hubIdx >= 0) {
+            for (int k : kapcsolok) {
+                addEl(g, hubIdx, k, NyomvonalElSzerep.HUB_AG, graf);
+            }
+        }
+        boolean[] lampKotve = new boolean[n];
+        for (int l : lampak) {
+            int bestK = -1;
+            double bestD = Double.POSITIVE_INFINITY;
+            for (int k : kapcsolok) {
+                NyomvonalCsomopont a = g.csomopontok.get(k);
+                NyomvonalCsomopont b = g.csomopontok.get(l);
+                double d = graf.tavolsagCm(a.falElemId, a.alongCm, b.falElemId, b.alongCm);
+                if (d < bestD) {
+                    bestD = d;
+                    bestK = k;
+                }
+            }
+            if (bestK >= 0) {
+                addEl(g, bestK, l, NyomvonalElSzerep.LANC, graf);
+                lampKotve[l] = true;
+            } else if (hubIdx >= 0) {
+                addEl(g, hubIdx, l, NyomvonalElSzerep.HUB_AG, graf);
+                lampKotve[l] = true;
+            }
+        }
+        if (hubIdx >= 0) {
+            for (int l : lampak) {
+                if (!lampKotve[l]) {
+                    addEl(g, hubIdx, l, NyomvonalElSzerep.HUB_AG, graf);
+                }
+            }
+        }
+        if (g.elek.isEmpty() && n >= 2) {
+            epitCsillag(g, graf);
+        }
     }
 
     private static void korlatozLancHossz(NyomvonalCsoport g, FalMentiGraf graf) {
@@ -109,9 +166,7 @@ public final class TopologiaOptimalizalo {
                 lancDb++;
             } else {
                 int leaf = e.aIndex == hubIdx ? e.bIndex : e.aIndex;
-                NyomvonalCsomopont a = g.csomopontok.get(leaf);
-                double d = graf.tavolsagCm(g.hub.falElemId, g.hub.alongCm, a.falElemId, a.alongCm);
-                marad.add(new NyomvonalEl(hubIdx, leaf, NyomvonalElSzerep.HUB_AG, d));
+                addElTo(marad, g, hubIdx, leaf, NyomvonalElSzerep.HUB_AG, graf);
             }
         }
         g.elek.clear();
@@ -119,41 +174,30 @@ public final class TopologiaOptimalizalo {
     }
 
     private static void epitCsillag(NyomvonalCsoport g, FalMentiGraf graf) {
-        if (g.hub != null) {
+        if (g.hub != null && !g.csomopontok.contains(g.hub)) {
             g.csomopontok.add(g.hub);
-            int hubIdx = g.csomopontok.size() - 1;
-            for (int i = 0; i < hubIdx; i++) {
-                NyomvonalCsomopont a = g.csomopontok.get(i);
-                double d = graf.tavolsagCm(g.hub.falElemId, g.hub.alongCm, a.falElemId, a.alongCm);
-                g.elek.add(new NyomvonalEl(hubIdx, i, NyomvonalElSzerep.HUB_AG, d));
-            }
-            return;
         }
-        if (g.csomopontok.size() < 2) {
-            return;
-        }
-        NyomvonalCsomopont kapcs = null;
-        int ki = -1;
-        for (int i = 0; i < g.csomopontok.size(); i++) {
-            if (g.csomopontok.get(i).osztaly == SzerelvenyOsztaly.KAPCSOLÓ) {
-                kapcs = g.csomopontok.get(i);
-                ki = i;
-                break;
+        int hubIdx = g.hub == null ? -1 : g.csomopontok.indexOf(g.hub);
+        if (hubIdx >= 0) {
+            for (int i = 0; i < g.csomopontok.size(); i++) {
+                if (i == hubIdx) {
+                    continue;
+                }
+                addEl(g, hubIdx, i, NyomvonalElSzerep.HUB_AG, graf);
             }
         }
-        int gyoker = ki >= 0 ? ki : 0;
-        for (int i = 0; i < g.csomopontok.size(); i++) {
-            if (i == gyoker) {
-                continue;
-            }
-            NyomvonalCsomopont a = g.csomopontok.get(gyoker);
-            NyomvonalCsomopont b = g.csomopontok.get(i);
-            double d = graf.tavolsagCm(a.falElemId, a.alongCm, b.falElemId, b.alongCm);
-            NyomvonalElSzerep sz = (kapcs != null && b.osztaly == SzerelvenyOsztaly.LÁMPA)
-                    ? NyomvonalElSzerep.LANC
-                    : NyomvonalElSzerep.HUB_AG;
-            g.elek.add(new NyomvonalEl(gyoker, i, sz, d));
-        }
+    }
+
+    private static void addEl(NyomvonalCsoport g, int a, int b, NyomvonalElSzerep szerep, FalMentiGraf graf) {
+        addElTo(g.elek, g, a, b, szerep, graf);
+    }
+
+    private static void addElTo(List<NyomvonalEl> lista, NyomvonalCsoport g, int a, int b,
+            NyomvonalElSzerep szerep, FalMentiGraf graf) {
+        NyomvonalCsomopont ca = g.csomopontok.get(a);
+        NyomvonalCsomopont cb = g.csomopontok.get(b);
+        double d = graf.tavolsagCm(ca.falElemId, ca.alongCm, cb.falElemId, cb.alongCm);
+        lista.add(new NyomvonalEl(a, b, szerep, d, ca.rovidNev() + " → " + cb.rovidNev()));
     }
 
     private static int find(int[] p, int i) {

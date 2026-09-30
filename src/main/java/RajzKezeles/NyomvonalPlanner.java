@@ -24,13 +24,13 @@ public final class NyomvonalPlanner {
             for (NyomvonalEl el : g.elek) {
                 NyomvonalCsomopont a = g.csomopontok.get(el.aIndex);
                 NyomvonalCsomopont b = g.csomopontok.get(el.bIndex);
-                addElGeometria(terv, g, a, b, el.szerep, szin, marany);
+                addElGeometria(terv, g, a, b, el.szerep, szin, marany, el.cimke);
             }
         }
     }
 
     private static void addElGeometria(NyomvonalTerv terv, NyomvonalCsoport g, NyomvonalCsomopont a, NyomvonalCsomopont b,
-            NyomvonalElSzerep szerep, Color szin, double marany) {
+            NyomvonalElSzerep szerep, Color szin, double marany, String felirat) {
         double mag = KabelSzabalyMotor.VEZETESI_MAGASSAG_CM;
         if (a.falElemId == b.falElemId) {
             FalMentiGraf.FalEl fal = terv.graf.falById(a.falElemId);
@@ -41,7 +41,7 @@ public final class NyomvonalPlanner {
             int[] pa = fal.pontAlongLog(a.alongCm);
             int[] pb = fal.pontAlongLog(b.alongCm);
             terv.geometria.add(new NyomvonalSzakasz(false, a.falElemId, pa[0], pa[1], pb[0], pb[1],
-                    0, szerep, szin, g));
+                    0, szerep, szin, g, felirat));
             return;
         }
         FalMentiGraf.FalEl fa = terv.graf.falById(a.falElemId);
@@ -56,7 +56,8 @@ public final class NyomvonalPlanner {
         for (int i = 1; i < ut.size(); i++) {
             int[] p = ut.get(i - 1);
             int[] q = ut.get(i);
-            terv.geometria.add(new NyomvonalSzakasz(false, 0, p[0], p[1], q[0], q[1], 0, szerep, szin, g));
+            String lab = i == 1 ? felirat : "";
+            terv.geometria.add(new NyomvonalSzakasz(false, 0, p[0], p[1], q[0], q[1], 0, szerep, szin, g, lab));
         }
     }
 

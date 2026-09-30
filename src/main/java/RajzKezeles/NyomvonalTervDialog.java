@@ -26,43 +26,21 @@ public final class NyomvonalTervDialog {
     public static void mutat(Tervezo alap, NyomvonalTerv terv) {
         JDialog dlg = new JDialog(alap.FoAblak, "Nyomvonal tervezése", true);
         dlg.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Csoportok");
-        for (Helyiseg h : terv.helyisegek) {
-            DefaultMutableTreeNode sz = new DefaultMutableTreeNode(h.nev);
-            for (NyomvonalCsoport g : terv.csoportok) {
-                if (g.helyisegId == h.id) {
-                    sz.add(new DefaultMutableTreeNode(g));
-                }
-            }
-            if (sz.getChildCount() > 0) {
-                gyoker.add(sz);
-            }
-        }
-        for (NyomvonalCsoport g : terv.csoportok) {
-            boolean van = false;
-            for (int i = 0; i < gyoker.getChildCount(); i++) {
-                DefaultMutableTreeNode n = (DefaultMutableTreeNode) gyoker.getChildAt(i);
-                for (int j = 0; j < n.getChildCount(); j++) {
-                    if (((DefaultMutableTreeNode) n.getChildAt(j)).getUserObject() == g) {
-                        van = true;
-                    }
-                }
-            }
-            if (!van) {
-                gyoker.add(new DefaultMutableTreeNode(g));
-            }
-        }
-        JTree tree = new JTree(new DefaultTreeModel(gyoker));
+        DefaultTreeModel model = new DefaultTreeModel(epitFa(terv));
+        JTree tree = new JTree(model);
         tree.setRootVisible(true);
+        for (int i = 0; i < tree.getRowCount(); i++) {
+            tree.expandRow(i);
+        }
         tree.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                mutatCsoportMenu(e, tree, alap, terv);
+                mutatCsoportMenu(e, tree, model, alap, terv);
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                mutatCsoportMenu(e, tree, alap, terv);
+                mutatCsoportMenu(e, tree, model, alap, terv);
             }
         });
         JPanel gombok = new JPanel();
@@ -91,18 +69,69 @@ public final class NyomvonalTervDialog {
         });
         gombok.add(alkalmaz);
         gombok.add(megse);
-        String inf = terv.helyisegek.size() + " helyiség, " + terv.csoportok.size() + " csoport. "
-                + "Jobb klikk: kihagyás / lánc. Az alaprajzon szaggatott előnézet.";
+        long doboz = terv.osszesCsomopont.stream().filter(c -> c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ).count();
+        String inf = "<html>" + terv.helyisegek.size() + " helyiség, " + terv.csoportok.size() + " csoport, "
+                + doboz + " kötődoboz. Narancs = dugalj-lánc, kék = doboz–kapcsoló, lila = kapcsoló–lámpa. "
+                + "Jobb klikk: kihagyás / lánc.</html>";
         dlg.getContentPane().add(new javax.swing.JLabel(inf), BorderLayout.NORTH);
         dlg.getContentPane().add(new JScrollPane(tree), BorderLayout.CENTER);
         dlg.getContentPane().add(gombok, BorderLayout.SOUTH);
-        dlg.setPreferredSize(new Dimension(480, 420));
+        dlg.setPreferredSize(new Dimension(560, 520));
         dlg.pack();
         dlg.setLocationRelativeTo(alap);
         dlg.setVisible(true);
     }
 
-    private static void mutatCsoportMenu(MouseEvent e, JTree tree, Tervezo alap, NyomvonalTerv terv) {
+    private static DefaultMutableTreeNode epitFa(NyomvonalTerv terv) {
+        DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Csoportok — mit mivel köt");
+        for (Helyiseg h : terv.helyisegek) {
+            DefaultMutableTreeNode sz = new DefaultMutableTreeNode(h.nev);
+            for (NyomvonalCsoport g : terv.csoportok) {
+                if (g.helyisegId != h.id) {
+                    continue;
+                }
+                sz.add(csoportNode(g));
+            }
+            if (sz.getChildCount() > 0) {
+                gyoker.add(sz);
+            }
+        }
+        for (NyomvonalCsoport g : terv.csoportok) {
+            boolean van = false;
+            for (int i = 0; i < gyoker.getChildCount(); i++) {
+                DefaultMutableTreeNode n = (DefaultMutableTreeNode) gyoker.getChildAt(i);
+                for (int j = 0; j < n.getChildCount(); j++) {
+                    if (((DefaultMutableTreeNode) n.getChildAt(j)).getUserObject() == g) {
+                        van = true;
+                    }
+                }
+            }
+            if (!van) {
+                gyoker.add(csoportNode(g));
+            }
+        }
+        return gyoker;
+    }
+
+    private static DefaultMutableTreeNode csoportNode(NyomvonalCsoport g) {
+        DefaultMutableTreeNode n = new DefaultMutableTreeNode(g);
+        if (g.hub != null) {
+            n.add(new DefaultMutableTreeNode("Kötődoboz: " + g.hub.rovidNev()));
+        }
+        for (NyomvonalEl el : g.elek) {
+            String szerep = el.szerep == NyomvonalElSzerep.LANC
+                    ? (g.osztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj–dugalj" : "kapcsoló–lámpa")
+                    : "kötődoboz-ág";
+            n.add(new DefaultMutableTreeNode(szerep + ": " + el.cimke));
+        }
+        if (g.elek.isEmpty()) {
+            n.add(new DefaultMutableTreeNode("(nincs kötés — kevés szerelvény)"));
+        }
+        return n;
+    }
+
+    private static void mutatCsoportMenu(MouseEvent e, JTree tree, DefaultTreeModel model,
+            Tervezo alap, NyomvonalTerv terv) {
         if (!e.isPopupTrigger()) {
             return;
         }
@@ -120,12 +149,19 @@ public final class NyomvonalTervDialog {
         kihagy.addActionListener(ev -> {
             g.kihagy = !g.kihagy;
             NyomvonalTervezoService.ujraszamol(alap, terv);
-            tree.repaint();
+            model.setRoot(epitFa(terv));
+            for (int i = 0; i < tree.getRowCount(); i++) {
+                tree.expandRow(i);
+            }
         });
         JMenuItem neLanc = new JMenuItem(g.neLancolj ? "Láncold a dugaljakat" : "Ne láncold, kösd a dobozhoz");
         neLanc.addActionListener(ev -> {
             g.neLancolj = !g.neLancolj;
             NyomvonalTervezoService.ujraszamol(alap, terv);
+            model.setRoot(epitFa(terv));
+            for (int i = 0; i < tree.getRowCount(); i++) {
+                tree.expandRow(i);
+            }
         });
         pop.add(kihagy);
         pop.add(neLanc);

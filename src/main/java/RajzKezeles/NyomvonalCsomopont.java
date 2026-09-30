@@ -11,9 +11,15 @@ public final class NyomvonalCsomopont {
     public final int helyisegId;
     public int aramkorId;
     public final String cimke;
+    public final String pozicioOldal;
 
     public NyomvonalCsomopont(int falNezetElemId, int falElemId, double alongCm, double padloCm,
             int logX, int logY, SzerelvenyOsztaly osztaly, int helyisegId, String cimke) {
+        this(falNezetElemId, falElemId, alongCm, padloCm, logX, logY, osztaly, helyisegId, cimke, "");
+    }
+
+    public NyomvonalCsomopont(int falNezetElemId, int falElemId, double alongCm, double padloCm,
+            int logX, int logY, SzerelvenyOsztaly osztaly, int helyisegId, String cimke, String pozicioOldal) {
         this.falNezetElemId = falNezetElemId;
         this.falElemId = falElemId;
         this.alongCm = alongCm;
@@ -23,5 +29,10 @@ public final class NyomvonalCsomopont {
         this.osztaly = osztaly;
         this.helyisegId = helyisegId;
         this.cimke = cimke == null ? "" : cimke;
+        this.pozicioOldal = pozicioOldal == null ? "" : pozicioOldal;
+    }
+
+    public String rovidNev() {
+        return SzerelvenyTaxonomia.rovidNev(osztaly, cimke);
     }
 }

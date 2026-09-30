@@ -1,6 +1,7 @@
 package RajzKezeles;
 
 import FoSzal.Mysql;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +17,11 @@ public final class NyomvonalCsoportolo {
     public static void csoportosit(NyomvonalTerv terv, Mysql mysql, int alaprajzId) {
         Map<Integer, Integer> elemToKor = elemAramkorMap(mysql, alaprajzId);
         Map<String, NyomvonalCsoport> map = new HashMap<>();
-        Map<Integer, NyomvonalCsomopont> hubBySzoba = new HashMap<>();
+        List<NyomvonalCsomopont> dobozok = new ArrayList<>();
 
         for (NyomvonalCsomopont c : terv.osszesCsomopont) {
             if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
-                hubBySzoba.putIfAbsent(c.helyisegId, c);
+                dobozok.add(c);
                 continue;
             }
             if (c.osztaly == SzerelvenyOsztaly.EGYEB) {
@@ -44,20 +45,65 @@ public final class NyomvonalCsoportolo {
             g.csomopontok.add(c);
         }
         for (NyomvonalCsoport g : map.values()) {
-            NyomvonalCsomopont hub = hubBySzoba.get(g.helyisegId);
-            g.hub = hub;
-            if (hub == null) {
-                g.javasoltKotodoboz = "Javasolt kötődoboz (ajtó felőli fal, ~230 cm)";
+            g.hub = valasszHubot(g, dobozok, terv);
+            if (g.hub == null) {
+                g.javasoltKotodoboz = "Nincs felismert kötődoboz a helyiségben — tedd falra, vagy nevezd kötődoboznak.";
             }
             terv.csoportok.add(g);
         }
         terv.csoportok.sort((a, b) -> a.cimke.compareToIgnoreCase(b.cimke));
     }
 
+    private static NyomvonalCsomopont valasszHubot(NyomvonalCsoport g, List<NyomvonalCsomopont> dobozok,
+            NyomvonalTerv terv) {
+        NyomvonalCsomopont best = null;
+        double bestD = Double.POSITIVE_INFINITY;
+        Helyiseg szoba = HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
+        for (NyomvonalCsomopont d : dobozok) {
+            boolean ugyanaz = d.helyisegId == g.helyisegId;
+            boolean kozosFal = szoba != null && szoba.falElemIdk.contains(d.falElemId);
+            if (!ugyanaz && !kozosFal) {
+                continue;
+            }
+            double dcm = tavCsoporthoz(g, d, terv.graf);
+            if (dcm < bestD) {
+                bestD = dcm;
+                best = d;
+            }
+        }
+        if (best != null) {
+            return best;
+        }
+        for (NyomvonalCsomopont d : dobozok) {
+            double dcm = tavCsoporthoz(g, d, terv.graf);
+            if (dcm < bestD) {
+                bestD = dcm;
+                best = d;
+            }
+        }
+        return bestD < 800 ? best : null;
+    }
+
+    private static double tavCsoporthoz(NyomvonalCsoport g, NyomvonalCsomopont d, FalMentiGraf graf) {
+        if (g.csomopontok.isEmpty()) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double min = Double.POSITIVE_INFINITY;
+        for (NyomvonalCsomopont c : g.csomopontok) {
+            double t = graf != null
+                    ? graf.tavolsagCm(d.falElemId, d.alongCm, c.falElemId, c.alongCm)
+                    : Math.hypot(d.logX - c.logX, d.logY - c.logY);
+            if (t < min) {
+                min = t;
+            }
+        }
+        return min;
+    }
+
     private static String csoportCim(NyomvonalCsomopont c, SzerelvenyOsztaly o, int kor, NyomvonalTerv terv) {
         Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, c.helyisegId);
         String szoba = h != null ? h.nev : "Helyiség";
-        String tipus = o == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "világítás";
+        String tipus = o == SzerelvenyOsztaly.DUGALJ ? "dugalj-lánc" : "világítás (kapcsoló–lámpa)";
         if (kor > 0) {
             return szoba + " · " + tipus + " · áramkör #" + kor;
         }

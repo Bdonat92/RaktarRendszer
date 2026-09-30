@@ -12,7 +12,8 @@ import java.util.Map;
  */
 public final class FalMentiGraf {
 
-    static final int SNAP = 8;
+    static final int SNAP = 16;
+    static final int OSSZEVON_PX = 36;
 
     public static final class FalEl {
         public final RajzElem fal;
@@ -74,8 +75,8 @@ public final class FalMentiGraf {
             }
             FalEl el = new FalEl(e, cm);
             falak.add(el);
-            Csúcs a = csucs(snap(el.x1), snap(el.y1));
-            Csúcs b = csucs(snap(el.x2), snap(el.y2));
+            Csúcs a = csucsKozelevo(el.x1, el.y1);
+            Csúcs b = csucsKozelevo(el.x2, el.y2);
             if (a == b) {
                 continue;
             }
@@ -86,6 +87,44 @@ public final class FalMentiGraf {
             a.falak.add(el);
             b.falak.add(el);
         }
+    }
+
+    public FalEl nearestFal(int logX, int logY) {
+        FalEl best = null;
+        double bestD = Double.POSITIVE_INFINITY;
+        for (FalEl f : falak) {
+            double d = tavPontSzakasztol(logX, logY, f.x1, f.y1, f.x2, f.y2);
+            if (d < bestD) {
+                bestD = d;
+                best = f;
+            }
+        }
+        return best;
+    }
+
+    public double alongCmAPonton(FalEl fal, int logX, int logY) {
+        if (fal == null) {
+            return 0;
+        }
+        double dx = fal.x2 - fal.x1;
+        double dy = fal.y2 - fal.y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 < 1e-6) {
+            return 0;
+        }
+        double t = ((logX - fal.x1) * dx + (logY - fal.y1) * dy) / len2;
+        t = Math.max(0.0, Math.min(1.0, t));
+        return t * fal.hosszCm;
+    }
+
+    public int[] belsoProbaPont(FalEl fal, double alongCm, String oldal) {
+        int[] p = fal.pontAlongLog(alongCm);
+        double[] n = PlanWallRules.wallNormal(fal.x1, fal.y1, fal.x2, fal.y2);
+        double irany = FalMeretSzamitas.OLDAL_JOBB.equalsIgnoreCase(oldal == null ? "" : oldal) ? -1.0 : 1.0;
+        return new int[] {
+                (int) Math.round(p[0] + n[0] * 14 * irany),
+                (int) Math.round(p[1] + n[1] * 14 * irany)
+        };
     }
 
     public FalEl falById(int falElemId) {
@@ -187,93 +226,129 @@ public final class FalMentiGraf {
         if (falA == falB) {
             return List.of(pa, pb);
         }
-        Csúcs sa1 = csucs(snap(a.x1), snap(a.y1));
-        Csúcs sa2 = csucs(snap(a.x2), snap(a.y2));
-        Csúcs sb1 = csucs(snap(b.x1), snap(b.y1));
-        Csúcs sb2 = csucs(snap(b.x2), snap(b.y2));
-        double dA1 = alongA;
-        double dA2 = a.hosszCm - alongA;
-        double dB1 = alongB;
-        double dB2 = b.hosszCm - alongB;
-
-        record Cel(Csúcs start, Csúcs veg, double extra) {}
-        Cel[] parok = {
-            new Cel(sa1, sb1, dA1 + dB1),
-            new Cel(sa1, sb2, dA1 + dB2),
-            new Cel(sa2, sb1, dA2 + dB1),
-            new Cel(sa2, sb2, dA2 + dB2)
-        };
-        double best = Double.POSITIVE_INFINITY;
-        List<Csúcs> bestUt = null;
-        for (Cel c : parok) {
-            List<Csúcs> u = dijkstra(c.start, c.veg);
-            if (u == null) {
-                continue;
-            }
-            double cm = utHosszCm(u) + c.extra;
-            if (cm < best) {
-                best = cm;
-                bestUt = u;
-            }
+        List<int[]> falMenti = dijkstraSteiner(a, alongA, pa, b, alongB, pb);
+        if (falMenti != null && falMenti.size() >= 2) {
+            return falMenti;
         }
-        List<int[]> ki = new ArrayList<>();
-        ki.add(pa);
-        if (bestUt != null) {
-            for (Csúcs c : bestUt) {
-                ki.add(new int[] {c.x, c.y});
-            }
-        }
-        ki.add(pb);
-        return ki;
+        return List.of();
     }
 
-    private double utHosszCm(List<Csúcs> u) {
-        double o = 0;
-        for (int i = 1; i < u.size(); i++) {
-            Csúcs p = u.get(i - 1);
-            Csúcs q = u.get(i);
-            o += RajzCmSzamitas.logicalHosszCm(p.x, p.y, q.x, q.y, oszto, marany);
+    /**
+     * Fal-menti út: a szerelvény a saját falán a sarokig, onnan a falvonal-gráfon, soha nem szeli át a szobát.
+     */
+    private List<int[]> dijkstraSteiner(FalEl a, double alongA, int[] pa, FalEl b, double alongB, int[] pb) {
+        List<Csúcs> sarkok = new ArrayList<>(csucsok.values());
+        int n = sarkok.size();
+        int idxA = n;
+        int idxB = n + 1;
+        int ossz = n + 2;
+        List<int[]>[] adj = new ArrayList[ossz];
+        List<Double>[] wgh = new ArrayList[ossz];
+        for (int i = 0; i < ossz; i++) {
+            adj[i] = new ArrayList<>();
+            wgh[i] = new ArrayList<>();
         }
-        return o;
-    }
-
-    private List<Csúcs> dijkstra(Csúcs start, Csúcs veg) {
-        Map<Csúcs, Double> dist = new HashMap<>();
-        Map<Csúcs, Csúcs> prev = new HashMap<>();
-        java.util.PriorityQueue<Csúcs> pq = new java.util.PriorityQueue<>(
-                Comparator.comparingDouble(c -> dist.getOrDefault(c, Double.POSITIVE_INFINITY)));
-        dist.put(start, 0.0);
-        pq.add(start);
-        java.util.Set<Csúcs> kesz = new java.util.HashSet<>();
-        while (!pq.isEmpty()) {
-            Csúcs u = pq.poll();
-            if (!kesz.add(u)) {
-                continue;
-            }
-            if (u == veg) {
-                break;
-            }
+        java.util.IdentityHashMap<Csúcs, Integer> idx = new java.util.IdentityHashMap<>();
+        for (int i = 0; i < n; i++) {
+            idx.put(sarkok.get(i), i);
+        }
+        for (Csúcs u : sarkok) {
+            int ui = idx.get(u);
             for (Csúcs v : u.szomszed) {
+                Integer vi = idx.get(v);
+                if (vi == null) {
+                    continue;
+                }
                 double w = RajzCmSzamitas.logicalHosszCm(u.x, u.y, v.x, v.y, oszto, marany);
-                double nd = dist.get(u) + w;
-                if (nd < dist.getOrDefault(v, Double.POSITIVE_INFINITY)) {
-                    dist.put(v, nd);
-                    prev.put(v, u);
-                    pq.add(v);
+                adj[ui].add(new int[] {vi});
+                wgh[ui].add(w);
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                Csúcs u = sarkok.get(i);
+                Csúcs v = sarkok.get(j);
+                double px = Math.hypot(u.x - v.x, u.y - v.y);
+                if (px > 0 && px <= OSSZEVON_PX) {
+                    double w = RajzCmSzamitas.logicalHosszCm(u.x, u.y, v.x, v.y, oszto, marany);
+                    adj[i].add(new int[] {j});
+                    wgh[i].add(w);
+                    adj[j].add(new int[] {i});
+                    wgh[j].add(w);
                 }
             }
         }
-        if (!dist.containsKey(veg)) {
+        Csúcs a1 = csucsKozelevo(a.x1, a.y1);
+        Csúcs a2 = csucsKozelevo(a.x2, a.y2);
+        Csúcs b1 = csucsKozelevo(b.x1, b.y1);
+        Csúcs b2 = csucsKozelevo(b.x2, b.y2);
+        kotes(adj, wgh, idxA, idx.get(a1), alongA);
+        kotes(adj, wgh, idxA, idx.get(a2), Math.max(0, a.hosszCm - alongA));
+        kotes(adj, wgh, idxB, idx.get(b1), alongB);
+        kotes(adj, wgh, idxB, idx.get(b2), Math.max(0, b.hosszCm - alongB));
+
+        double[] dist = new double[ossz];
+        int[] prev = new int[ossz];
+        java.util.Arrays.fill(dist, Double.POSITIVE_INFINITY);
+        java.util.Arrays.fill(prev, -1);
+        dist[idxA] = 0;
+        record Q(int i, double d) {}
+        java.util.PriorityQueue<Q> pq = new java.util.PriorityQueue<>(Comparator.comparingDouble(Q::d));
+        pq.add(new Q(idxA, 0));
+        boolean[] kesz = new boolean[ossz];
+        while (!pq.isEmpty()) {
+            Q cur = pq.poll();
+            int u = cur.i;
+            if (kesz[u]) {
+                continue;
+            }
+            kesz[u] = true;
+            if (u == idxB) {
+                break;
+            }
+            for (int i = 0; i < adj[u].size(); i++) {
+                int v = adj[u].get(i)[0];
+                double nd = dist[u] + wgh[u].get(i);
+                if (nd < dist[v]) {
+                    dist[v] = nd;
+                    prev[v] = u;
+                    pq.add(new Q(v, nd));
+                }
+            }
+        }
+        if (dist[idxB] == Double.POSITIVE_INFINITY) {
             return null;
         }
-        List<Csúcs> ut = new ArrayList<>();
-        for (Csúcs c = veg; c != null; c = prev.get(c)) {
-            ut.add(0, c);
-            if (c == start) {
+        List<Integer> rev = new ArrayList<>();
+        for (int c = idxB; c >= 0; c = prev[c]) {
+            rev.add(c);
+            if (c == idxA) {
                 break;
             }
         }
-        return ut;
+        java.util.Collections.reverse(rev);
+        List<int[]> ki = new ArrayList<>();
+        for (int id : rev) {
+            if (id == idxA) {
+                ki.add(pa);
+            } else if (id == idxB) {
+                ki.add(pb);
+            } else {
+                Csúcs cs = sarkok.get(id);
+                ki.add(new int[] {cs.x, cs.y});
+            }
+        }
+        return ki;
+    }
+
+    private static void kotes(List<int[]>[] adj, List<Double>[] wgh, int a, Integer b, double w) {
+        if (b == null) {
+            return;
+        }
+        adj[a].add(new int[] {b});
+        wgh[a].add(w);
+        adj[b].add(new int[] {a});
+        wgh[b].add(w);
     }
 
     private List<Csúcs> bejarCiklus(Csúcs start, Csúcs elso, java.util.Set<String> hasznalt) {
@@ -340,6 +415,32 @@ public final class FalMentiGraf {
             s += (double) xs[i] * ys[j] - (double) xs[j] * ys[i];
         }
         return s / 2.0;
+    }
+
+    private Csúcs csucsKozelevo(int x, int y) {
+        Csúcs snapped = csucs(snap(x), snap(y));
+        Csúcs best = snapped;
+        double bestD = Math.hypot(snapped.x - x, snapped.y - y);
+        for (Csúcs c : csucsok.values()) {
+            double d = Math.hypot(c.x - x, c.y - y);
+            if (d <= OSSZEVON_PX && d < bestD) {
+                bestD = d;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    private static double tavPontSzakasztol(int px, int py, int x1, int y1, int x2, int y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 < 1e-6) {
+            return Math.hypot(px - x1, py - y1);
+        }
+        double t = ((px - x1) * dx + (py - y1) * dy) / len2;
+        t = Math.max(0.0, Math.min(1.0, t));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     }
 
     private Csúcs csucs(int x, int y) {

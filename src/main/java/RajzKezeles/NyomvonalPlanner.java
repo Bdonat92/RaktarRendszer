@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Alaprajzi nyomvonal: derékszögű egyenes szakaszok. Csak ha a kábel a falra esne,
- * akkor kerül a fal mellé (párhuzamosan, beljebb).
+ * Alaprajzi nyomvonal: a két végpont között a rövidebb derékszögű (L) út.
+ * Csak ha egy pont a falvonalra esne, akkor kerül a fal mellé.
  */
 public final class NyomvonalPlanner {
 
@@ -50,15 +50,11 @@ public final class NyomvonalPlanner {
             NyomvonalCsomopont a, NyomvonalCsomopont b, NyomvonalElSzerep szerep, Color szin,
             double marany, String felirat) {
         double mag = KabelSzabalyMotor.VEZETESI_MAGASSAG_CM;
-        List<int[]> nyers = new ArrayList<>();
         if (a.falElemId == b.falElemId) {
             FalMentiGraf.FalEl fal = terv.graf.falById(a.falElemId);
-            if (fal == null) {
-                return;
+            if (fal != null) {
+                addFalNezetU(terv, g, el, fal, a, b, mag, marany, szerep, szin);
             }
-            addFalNezetU(terv, g, el, fal, a, b, mag, marany, szerep, szin);
-            nyers.add(fal.pontAlongLog(a.alongCm));
-            nyers.add(fal.pontAlongLog(b.alongCm));
         } else {
             FalMentiGraf.FalEl fa = terv.graf.falById(a.falElemId);
             FalMentiGraf.FalEl fb = terv.graf.falById(b.falElemId);
@@ -68,15 +64,8 @@ public final class NyomvonalPlanner {
             if (fb != null) {
                 addFalNezetDrop(terv, g, el, fb, b, mag, marany, NyomvonalElSzerep.FAL_DROP, szin);
             }
-            List<int[]> ut = terv.graf.utLog(a.falElemId, a.alongCm, b.falElemId, b.alongCm);
-            if (ut.size() < 2) {
-                nyers.add(new int[] {a.logX, a.logY});
-                nyers.add(new int[] {b.logX, b.logY});
-            } else {
-                nyers.addAll(ut);
-            }
         }
-        List<int[]> ortho = ortogonalizal(nyers);
+        List<int[]> ortho = legrövidebbOrtho(a.logX, a.logY, b.logX, b.logY, terv.graf);
         List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g);
         List<int[]> vegso = ortogonalizal(sima);
         for (int i = 1; i < vegso.size(); i++) {
@@ -89,6 +78,62 @@ public final class NyomvonalPlanner {
             terv.geometria.add(new NyomvonalSzakasz(false, a.falElemId == b.falElemId ? a.falElemId : 0,
                     p[0], p[1], q[0], q[1], 0, szerep, szin, g, lab, el));
         }
+    }
+
+    /**
+     * Manhattan / L-alak a két végpont között (nem fal-gráf). A két L közül
+     * azt választjuk, amelyik átlagban távolabb marad a falaktól.
+     */
+    private static List<int[]> legrövidebbOrtho(int x1, int y1, int x2, int y2, FalMentiGraf graf) {
+        List<int[]> hv = new ArrayList<>();
+        hv.add(new int[] {x1, y1});
+        if (x1 != x2) {
+            hv.add(new int[] {x2, y1});
+        }
+        if (y1 != y2) {
+            hv.add(new int[] {x2, y2});
+        }
+        List<int[]> vh = new ArrayList<>();
+        vh.add(new int[] {x1, y1});
+        if (y1 != y2) {
+            vh.add(new int[] {x1, y2});
+        }
+        if (x1 != x2) {
+            vh.add(new int[] {x2, y2});
+        }
+        if (hv.size() < 2) {
+            return hv.size() == 1 ? List.of(new int[] {x1, y1}, new int[] {x2, y2}) : hv;
+        }
+        double dh = atlagFalTav(hv, graf);
+        double dv = atlagFalTav(vh, graf);
+        if (Math.abs(dh - dv) < 0.5) {
+            return Math.abs(x2 - x1) >= Math.abs(y2 - y1) ? hv : vh;
+        }
+        return dh >= dv ? hv : vh;
+    }
+
+    private static double atlagFalTav(List<int[]> pontok, FalMentiGraf graf) {
+        if (graf == null || pontok.size() < 2) {
+            return 0;
+        }
+        double ossz = 0;
+        int n = 0;
+        for (int i = 1; i < pontok.size(); i++) {
+            int[] p = pontok.get(i - 1);
+            int[] q = pontok.get(i);
+            int dx = q[0] - p[0];
+            int dy = q[1] - p[1];
+            int len = Math.max(1, (int) Math.round(Math.hypot(dx, dy)));
+            int lepes = Math.max(8, len / 8);
+            for (int t = 0; t <= len; t += lepes) {
+                double u = t / (double) len;
+                int x = (int) Math.round(p[0] + dx * u);
+                int y = (int) Math.round(p[1] + dy * u);
+                ossz += graf.tavLegkozelebbiFalhoz(x, y);
+                n++;
+            }
+        }
+        return n == 0 ? 0 : ossz / n;
     }
 
     /** Csak vízszintes / függőleges szakaszok (L-törés átló helyett). */

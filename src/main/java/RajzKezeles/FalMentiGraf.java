@@ -89,6 +89,14 @@ public final class FalMentiGraf {
         }
     }
 
+    public double tavLegkozelebbiFalhoz(int logX, int logY) {
+        FalEl f = nearestFal(logX, logY);
+        if (f == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return tavPontSzakasztol(logX, logY, f.x1, f.y1, f.x2, f.y2);
+    }
+
     public FalEl nearestFal(int logX, int logY) {
         FalEl best = null;
         double bestD = Double.POSITIVE_INFINITY;

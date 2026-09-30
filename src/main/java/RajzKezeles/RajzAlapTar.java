@@ -112,6 +112,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         btnFigyelmeztetesJel = new javax.swing.JButton();
         btnSegedvonal = new javax.swing.JButton();
         btnKapcsolatVonal = new javax.swing.JButton();
+        btnNyomvonalTerv = new javax.swing.JButton();
         btnElemMozgat = new javax.swing.JButton();
         btnFalTukroz = new javax.swing.JButton();
         btnFalVonalElrejt = new javax.swing.JButton();
@@ -332,6 +333,9 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         btnKapcsolatVonal.addActionListener(evt -> btnKapcsolatVonalActionPerformed(evt));
         ikonEszkozGomb(btnKapcsolatVonal, RajzBalSavIkonFactory.kapcsolatVonal(),
                 "Kapcsolat (szaggatott görbe): 1) kapcsoló pont, 2) lámpa pont, 3) görbület — kattintással mentés.");
+        btnNyomvonalTerv.addActionListener(evt -> btnNyomvonalTervActionPerformed(evt));
+        ikonEszkozGomb(btnNyomvonalTerv, RajzBalSavIkonFactory.nyomvonalTerv(),
+                "Nyomvonal tervezése — helyiség/szerelvény felismerés, előnézet, jóváhagyásra rajzolás.");
         btnElemMozgat.addActionListener(evt -> btnElemMozgatActionPerformed(evt));
         ikonEszkozGomb(btnElemMozgat, RajzBalSavIkonFactory.hatterMozgatIk(),
                 "Elem mozgatás — ikon, jelölő, szöveg és háttér elem (alaprajz és falnézet).");
@@ -501,6 +505,8 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         sav.add(btnSegedvonal);
         sav.add(Box.createVerticalStrut(4));
         sav.add(btnKapcsolatVonal);
+        sav.add(Box.createVerticalStrut(4));
+        sav.add(btnNyomvonalTerv);
         sav.add(Box.createVerticalStrut(4));
         sav.add(btnElemMozgat);
         sav.add(Box.createVerticalStrut(4));
@@ -768,6 +774,13 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         setRajzMod(80, "Kapcsolat: jelöld ki a kezdőpontot (pl. kapcsolót), majd a végpontot, végül állítsd be a görbét.");
     }
 
+    private void btnNyomvonalTervActionPerformed(java.awt.event.ActionEvent evt) {
+        if (AlAblak == null) {
+            return;
+        }
+        AlAblak.inditNyomvonalTervezot();
+    }
+
     private void btnElemMozgatActionPerformed(java.awt.event.ActionEvent evt) {
         setRajzMod(54, "Elem mozgatás: ikon, szöveg, háttér elem — kattints, majd húzd.");
     }
@@ -843,7 +856,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     }
 
     private void frissitAktivModGombok() {
-        JButton[] gombok = new JButton[] {btnKijeloles, HosszMerBTN, btnMeretvonal, FeluletMerBTN, btnEgyenes, btnEgyenesMagassaggal, btnInfoJel, btnFigyelmeztetesJel, btnSegedvonal, btnKapcsolatVonal, btnElemMozgat, btnFalTukroz, btnFalVonalElrejt, Minusz, btnVarazsTorles,
+        JButton[] gombok = new JButton[] {btnKijeloles, HosszMerBTN, btnMeretvonal, FeluletMerBTN, btnEgyenes, btnEgyenesMagassaggal, btnInfoJel, btnFigyelmeztetesJel, btnSegedvonal, btnKapcsolatVonal, btnNyomvonalTerv, btnElemMozgat, btnFalTukroz, btnFalVonalElrejt, Minusz, btnVarazsTorles,
                 btnHatterEcset, btnHatterRadir, btnHatterVonal, btnHatterTeglalap, btnHatterKor, btnHatterSzoveg, btnHatterMozgat, btnHatterTorles};
         for (JButton gomb : gombok) {
             gomb.setEnabled(true);
@@ -922,6 +935,9 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
             default:
                 break;
         }
+        if (AlAblak != null && AlAblak.isFalNezetMod()) {
+            btnNyomvonalTerv.setEnabled(false);
+        }
         if (AlAblak != null && !AlAblak.vanBeallitottMeretarany()) {
             for (JButton gomb : gombok) {
                 gomb.setEnabled(false);
@@ -955,6 +971,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     public javax.swing.JButton btnFigyelmeztetesJel;
     public javax.swing.JButton btnSegedvonal;
     public javax.swing.JButton btnKapcsolatVonal;
+    public javax.swing.JButton btnNyomvonalTerv;
     public javax.swing.JButton btnElemMozgat;
     public javax.swing.JButton btnFalTukroz;
     public javax.swing.JButton btnFalVonalElrejt;

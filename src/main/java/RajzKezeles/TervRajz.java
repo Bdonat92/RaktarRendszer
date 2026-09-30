@@ -12,6 +12,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
@@ -156,6 +157,8 @@ public class TervRajz extends JLabel {
         }
         /** Falnézet elemek jelölései az alaprajzon (töltve: {@link RajzElemKapcsolatService}). */
         public final List<FalSzinkronJelolo> falSzinkronJelolok = new ArrayList<>();
+        /** Automata nyomvonal-tervező előnézet (nem perzisztált). */
+        public NyomvonalTerv nyomvonalTerv;
         /** Sorolt szerelvénycsoportok rajz-metaadat (megjelenítés + hover). */
         public final List<SoroltCsoportRajzInfo> soroltCsoportRajzLista = new ArrayList<>();
         /** Egyedi falnézet-ikonok elrejtése, ha csoportos jelölő rajzolódik. */
@@ -1990,6 +1993,7 @@ public class TervRajz extends JLabel {
                 rajzolFaliSzerelésWallLabels(g2d);
             }
             rajzolReferenciaMeres(g2d);
+            rajzolNyomvonalTerv(g2d);
             Rectangle kurzor = hatterEcsetKurzorBounds();
             if (kurzor != null) {
                 int ix = kurzor.x + 3;
@@ -2035,6 +2039,66 @@ public class TervRajz extends JLabel {
             g2d.setStroke(eredetiStroke);
             g2d.setColor(eredetiSzin);
             g2d.setFont(eredetiFont);
+        }
+
+        private void rajzolNyomvonalTerv(Graphics2D g2d) {
+            if (nyomvonalTerv == null || falNezetMod) {
+                return;
+            }
+            Stroke eredeti = g2d.getStroke();
+            Color eredetiSzin = g2d.getColor();
+            java.awt.Composite eredetiComp = g2d.getComposite();
+            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.18f));
+            int i = 0;
+            Color[] kitolt = {
+                new Color(52, 152, 219), new Color(46, 204, 113), new Color(241, 196, 15),
+                new Color(155, 89, 182), new Color(230, 126, 34)
+            };
+            for (Helyiseg h : nyomvonalTerv.helyisegek) {
+                if (h.poligon == null || h.poligon.npoints < 3) {
+                    i++;
+                    continue;
+                }
+                Polygon p = new Polygon();
+                for (int k = 0; k < h.poligon.npoints; k++) {
+                    p.addPoint((int) Math.round(h.poligon.xpoints[k] * Oszto),
+                            (int) Math.round(h.poligon.ypoints[k] * Oszto));
+                }
+                g2d.setColor(kitolt[i % kitolt.length]);
+                g2d.fillPolygon(p);
+                i++;
+            }
+            g2d.setComposite(eredetiComp);
+            float[] dashLanc = {10f, 6f};
+            float[] dashHub = {4f, 4f};
+            for (NyomvonalSzakasz sz : nyomvonalTerv.geometria) {
+                if (sz.falNezet || sz.csoport != null && sz.csoport.kihagy) {
+                    continue;
+                }
+                int x1 = (int) Math.round(sz.x1 * Oszto);
+                int y1 = (int) Math.round(sz.y1 * Oszto);
+                int x2 = (int) Math.round(sz.x2 * Oszto);
+                int y2 = (int) Math.round(sz.y2 * Oszto);
+                g2d.setColor(sz.szin != null ? sz.szin : new Color(230, 126, 34));
+                if (sz.szerep == NyomvonalElSzerep.HUB_AG) {
+                    g2d.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashHub, 0f));
+                } else {
+                    g2d.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dashLanc, 0f));
+                }
+                g2d.drawLine(x1, y1, x2, y2);
+            }
+            for (NyomvonalCsoport g : nyomvonalTerv.csoportok) {
+                if (g.hub == null) {
+                    continue;
+                }
+                int hx = (int) Math.round(g.hub.logX * Oszto);
+                int hy = (int) Math.round(g.hub.logY * Oszto);
+                g2d.setColor(new Color(39, 174, 96));
+                g2d.setStroke(new BasicStroke(2f));
+                g2d.drawOval(hx - 10, hy - 10, 20, 20);
+            }
+            g2d.setStroke(eredeti);
+            g2d.setColor(eredetiSzin);
         }
 
         private void rajzolFalSzinkronJelolok(Graphics2D g2d) {

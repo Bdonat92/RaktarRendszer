@@ -262,6 +262,25 @@ public final class RajzBalSavIkonFactory {
         return new ImageIcon(img);
     }
 
+    public static ImageIcon nyomvonalTerv() {
+        BufferedImage img = ures();
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(230, 126, 34));
+        float[] dash = {3f, 2f};
+        g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+        g.drawLine(3, 16, 10, 8);
+        g.drawLine(10, 8, 19, 12);
+        g.setStroke(new BasicStroke(1.5f));
+        g.setColor(new Color(39, 174, 96));
+        g.drawOval(8, 5, 6, 6);
+        g.setColor(new Color(52, 152, 219));
+        g.fillOval(1, 14, 5, 5);
+        g.fillOval(16, 10, 5, 5);
+        g.dispose();
+        return new ImageIcon(img);
+    }
+
     /** Egyenes + magasság jelölés */
     public static ImageIcon egyenesMagassaggal() {
         BufferedImage img = ures();

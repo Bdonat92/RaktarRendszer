@@ -481,7 +481,7 @@ public final class RajzFalNezetService {
         falAblak.OlvasTipus = 0;
     }
 
-    private static int findFalNezetRajzId(Mysql mysql, int alaprajzId, int falElemId) {
+    static int findFalNezetRajzId(Mysql mysql, int alaprajzId, int falElemId) {
         String id = mysql.Leker("rajzok", "id",
                 "WHERE alaprajz_id='" + alaprajzId + "' AND fal_elem_id='" + falElemId
                         + "' AND szemlelet_tipus='" + RajzSzemleletTipus.FALNEZET + "' ORDER BY id DESC LIMIT 1");

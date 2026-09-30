@@ -1237,7 +1237,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     /** Falnézetben mentett elem → {@code rajz_elem_kapcsolat} + alaprajz jelölő frissítés. */
-    private void ertesitFalNezetSzinkron(int elemId, RajzElem elem) {
+    void ertesitFalNezetSzinkron(int elemId, RajzElem elem) {
         if (!isFalNezetMod() || falNezetKontext == null || elemId <= 0 || elem == null) {
             return;
         }
@@ -3807,6 +3807,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     public boolean isAlaprajzMod() {
         return falNezetKontext == null;
+    }
+
+    public void inditNyomvonalTervezot() {
+        NyomvonalTervezoService.indit(this);
     }
 
     /**

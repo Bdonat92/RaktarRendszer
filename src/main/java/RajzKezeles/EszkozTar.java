@@ -624,7 +624,7 @@ public class EszkozTar extends javax.swing.JInternalFrame {
     }
 
     public void alkalmazEszkozValasztas(String eszkozNev) {
-        AlAblak.tobbEszkozNevek.clear();
+        AlAblak.torolTobbEszkozRajzMod();
         AlAblak.EszkozNev = eszkozNev;
         if(FoAblak.mysql.LekerSzam("eszkozok", "WHERE nev='"+eszkozNev+"'") > 0) {
             AlAblak.Txt.setText("Első pont: bal kattintás. Falra: bal gomb 1 mp a falvonalon.");

@@ -301,6 +301,13 @@ public class Tervezo extends javax.swing.JInternalFrame {
     /** A mini nyomvonal-fa aktuális hierarchiája; mentéskor ez alapján készülnek a rajzelem alárendelések. */
     private TobbEszkozNyomvonalNode tobbEszkozNyomvonalFa = null;
 
+    /** Sima eszközválasztás: ne maradjon aktív a korábbi nyomvonal-csoport. */
+    public void torolTobbEszkozRajzMod() {
+        tobbEszkozNevek.clear();
+        tobbEszkozNyomvonalFa = null;
+        torolTobbEszkozSzinMunkamenet();
+    }
+
     public static final class TobbEszkozNyomvonalNode {
         public final String nev;
         public final java.util.List<TobbEszkozNyomvonalNode> gyerekek;

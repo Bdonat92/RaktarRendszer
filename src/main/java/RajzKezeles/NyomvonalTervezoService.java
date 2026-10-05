@@ -155,6 +155,68 @@ public final class NyomvonalTervezoService {
         }
     }
 
+    public static void kiveszSzerelvenyt(NyomvonalTerv terv, NyomvonalCsomopont c) {
+        if (terv == null || c == null) {
+            return;
+        }
+        for (NyomvonalCsoport g : terv.csoportok) {
+            boolean benne = g.csomopontok.remove(c);
+            if (g.hub == c) {
+                g.hub = null;
+            }
+            if (benne) {
+                g.elek.clear();
+                g.keziTopologia = false;
+            }
+        }
+        c.helyisegId = 0;
+    }
+
+    public static boolean kattintasSzerelvenyre(Tervezo alap, NyomvonalTerv terv, int sx, int sy) {
+        if (alap == null || terv == null || !terv.szerelvenyValasztasMod || terv.aktivHelyisegId <= 0) {
+            return false;
+        }
+        NyomvonalCsomopont c = talalCsomopontot(alap, terv, sx, sy);
+        if (c == null) {
+            return false;
+        }
+        if (terv.szerelvenyKattintas != null) {
+            terv.szerelvenyKattintas.accept(c);
+        }
+        return true;
+    }
+
+    private static NyomvonalCsomopont talalCsomopontot(Tervezo alap, NyomvonalTerv terv, int sx, int sy) {
+        TervRajz rajz = (TervRajz) alap.TervRajzLabel;
+        FalSzinkronJelolo jel = rajz.talalFalSzinkronJeloloKepponton(sx, sy);
+        if (jel != null && jel.falNezetElemId > 0) {
+            for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                if (c.falNezetElemId == jel.falNezetElemId) {
+                    return c;
+                }
+            }
+        }
+        RajzElem elem = rajz.LekerElem(sx, sy);
+        if (elem != null && elem.getId() > 0) {
+            for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                if (c.falNezetElemId == elem.getId()) {
+                    return c;
+                }
+            }
+        }
+        double oszto = rajz.Oszto > 0 ? rajz.Oszto : 1.0;
+        NyomvonalCsomopont best = null;
+        double bestD = 22;
+        for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+            double d = Math.hypot(c.logX * oszto - sx, c.logY * oszto - sy);
+            if (d < bestD) {
+                bestD = d;
+                best = c;
+            }
+        }
+        return best;
+    }
+
     public static void ujraszamol(Tervezo alap, NyomvonalTerv terv) {
         TervRajz rajz = (TervRajz) alap.TervRajzLabel;
         terv.atjarok.clear();

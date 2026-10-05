@@ -4796,6 +4796,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
             szovegPozicionalasUtanKattintasElnyel = false;
             return;
         }
+        if (TervRajzLabel instanceof TervRajz tr && tr.nyomvonalTerv != null
+                && tr.nyomvonalTerv.szerelvenyValasztasMod
+                && NyomvonalTervezoService.kattintasSzerelvenyre(this, tr.nyomvonalTerv, evt.getX(), evt.getY())) {
+            return;
+        }
         // Áramkörhöz rendelés: aktív hozzárendelés mellett a szerelvény (ikon, tipus 4) kattintás felvesz/levesz.
         if (AramkorService.isHozzarendelesAktiv() && evt.getClickCount() == 1) {
             // Jobb klikkel (vagy ESC-pel) bármikor lezárható a hozzárendelés.

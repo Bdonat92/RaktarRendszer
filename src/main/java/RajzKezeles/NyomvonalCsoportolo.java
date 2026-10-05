@@ -29,13 +29,15 @@ public final class NyomvonalCsoportolo {
             if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.EGYEB) {
                 continue;
             }
+            if (c.helyisegId <= 0) {
+                continue;
+            }
             SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ
                     || c.osztaly == SzerelvenyOsztaly.LÁMPA)
                     ? SzerelvenyOsztaly.KAPCSOLÓ
                     : c.osztaly;
-            String kulcs = kor > 0
-                    ? "k" + kor + "-" + csoportOsztaly
-                    : "h" + c.helyisegId + "-" + csoportOsztaly;
+            String kulcs = "h" + c.helyisegId + "-" + csoportOsztaly
+                    + (kor > 0 ? "-k" + kor : "");
             NyomvonalCsoport g = map.get(kulcs);
             if (g == null) {
                 String cim = csoportCim(c, csoportOsztaly, kor, terv);
@@ -46,6 +48,8 @@ public final class NyomvonalCsoportolo {
             g.csomopontok.add(c);
         }
         Map<Integer, String> korCimke = aramkorCimkek(mysql, alaprajzId);
+        terv.aramkorCimkek.clear();
+        terv.aramkorCimkek.putAll(korCimke);
         for (NyomvonalCsoport g : map.values()) {
             g.hub = valasszHubot(g, dobozok, terv);
             if (g.hub == null) {
@@ -87,7 +91,7 @@ public final class NyomvonalCsoportolo {
                 best = d;
             }
         }
-        return bestD < 800 ? best : null;
+        return bestD < 180 ? best : null;
     }
 
     private static double tavCsoporthoz(NyomvonalCsoport g, NyomvonalCsomopont d, FalMentiGraf graf) {
@@ -108,33 +112,26 @@ public final class NyomvonalCsoportolo {
 
     private static void nevezzHelyisegeket(NyomvonalTerv terv, Map<Integer, String> korCimke) {
         for (Helyiseg h : terv.helyisegek) {
-            java.util.LinkedHashSet<String> nevek = new java.util.LinkedHashSet<>();
+            java.util.Map<Integer, Integer> db = new java.util.HashMap<>();
             for (NyomvonalCsomopont c : terv.osszesCsomopont) {
-                if (c.helyisegId != h.id) {
+                if (c.helyisegId != h.id || c.aramkorId <= 0) {
                     continue;
                 }
-                String n = korCimke.get(c.aramkorId);
-                if (n != null && !n.isBlank()) {
-                    nevek.add(n);
+                db.merge(c.aramkorId, 1, Integer::sum);
+            }
+            int best = 0;
+            int bestN = 0;
+            int ossz = 0;
+            for (var e : db.entrySet()) {
+                ossz += e.getValue();
+                if (e.getValue() > bestN) {
+                    bestN = e.getValue();
+                    best = e.getKey();
                 }
             }
-            for (NyomvonalCsoport g : terv.csoportok) {
-                if (g.helyisegId != h.id) {
-                    continue;
-                }
-                String n = korCimke.get(g.aramkorId);
-                if (n != null && !n.isBlank()) {
-                    nevek.add(n);
-                }
-                if (g.hub != null) {
-                    String hn = korCimke.get(g.hub.aramkorId);
-                    if (hn != null && !hn.isBlank()) {
-                        nevek.add(hn);
-                    }
-                }
-            }
-            if (!nevek.isEmpty()) {
-                h.nev = String.join(" + ", nevek);
+            if (best > 0 && bestN * 2 >= Math.max(1, ossz) && korCimke.containsKey(best)) {
+                h.aramkorId = best;
+                h.nev = korCimke.get(best);
             }
         }
     }

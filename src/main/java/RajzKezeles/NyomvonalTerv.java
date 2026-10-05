@@ -1,7 +1,10 @@
 package RajzKezeles;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 public final class NyomvonalTerv {
     public final List<Helyiseg> helyisegek = new ArrayList<>();
@@ -25,6 +28,11 @@ public final class NyomvonalTerv {
 
     /** false: csak a helyiség belső kötései; true: kötődoboz→lakáselosztó. */
     public boolean engedelyezTap;
+    /** Az alaprajzon kattintva szerelvényt adunk a helyiséghez / veszünk ki. */
+    public boolean szerelvenyValasztasMod;
+    public Consumer<NyomvonalCsomopont> szerelvenyKattintas;
+    /** kismegszakító id → „Nappali 1. kismegszakító”. */
+    public final Map<Integer, String> aramkorCimkek = new LinkedHashMap<>();
 
     public Helyiseg aktivHelyiseg() {
         return HelyisegFelismero.byId(helyisegek, aktivHelyisegId);
@@ -82,6 +90,9 @@ public final class NyomvonalTerv {
             return false;
         }
         if (aktivHelyisegId <= 0) {
+            return true;
+        }
+        if (szerelvenyValasztasMod) {
             return true;
         }
         if (c.helyisegId == aktivHelyisegId) {

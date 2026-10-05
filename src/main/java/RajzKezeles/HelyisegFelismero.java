@@ -31,12 +31,7 @@ public final class HelyisegFelismero {
         if (pont != null) {
             return pont.id;
         }
-        for (Helyiseg h : helyisegek) {
-            if (h.falElemIdk.contains(falElemId)) {
-                return h.id;
-            }
-        }
-        return helyisegek.isEmpty() ? 0 : helyisegek.get(0).id;
+        return 0;
     }
 
     public static Helyiseg helyisegPontnal(List<Helyiseg> helyisegek, int logX, int logY) {

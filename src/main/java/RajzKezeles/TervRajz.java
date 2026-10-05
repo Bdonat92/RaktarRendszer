@@ -2118,6 +2118,8 @@ public class TervRajz extends JLabel {
                 }
                 int hx = (int) Math.round(c.logX * Oszto);
                 int hy = (int) Math.round(c.logY * Oszto);
+                boolean idegen = nyomvonalTerv.aktivHelyisegId > 0 && !nyomvonalTerv.tapVarazsloLepes
+                        && c.helyisegId != nyomvonalTerv.aktivHelyisegId;
                 Color kit = switch (c.osztaly) {
                     case DUGALJ -> new Color(230, 126, 34);
                     case KAPCSOLÓ -> new Color(52, 152, 219);
@@ -2126,6 +2128,11 @@ public class TervRajz extends JLabel {
                     case ELÓSZTÓ -> new Color(40, 46, 58);
                     default -> new Color(127, 140, 141);
                 };
+                if (idegen) {
+                    g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.28f));
+                } else {
+                    g2d.setComposite(eredetiComp);
+                }
                 g2d.setColor(kit);
                 g2d.setStroke(new BasicStroke(2f));
                 int r = c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ || c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ
@@ -2144,6 +2151,7 @@ public class TervRajz extends JLabel {
                 g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
                 g2d.setColor(new Color(20, 20, 20));
                 g2d.drawString(betu, hx + r + 2, hy + 4);
+                g2d.setComposite(eredetiComp);
             }
             g2d.setStroke(eredeti);
             g2d.setColor(eredetiSzin);

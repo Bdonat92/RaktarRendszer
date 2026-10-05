@@ -7,6 +7,8 @@ import java.util.List;
 public final class Helyiseg {
     public final int id;
     public String nev;
+    /** Lakáselosztó kismegszakító (áramkör), amivel a helyiséget azonosítjuk. */
+    public int aramkorId;
     public final Polygon poligon;
     public final List<Integer> falElemIdk;
 

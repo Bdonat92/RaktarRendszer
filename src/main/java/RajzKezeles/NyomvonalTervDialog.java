@@ -110,6 +110,8 @@ public final class NyomvonalTervDialog {
         dlg.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
+                terv.szerelvenyValasztasMod = false;
+                terv.szerelvenyKattintas = null;
                 if (alap.TervRajzLabel instanceof TervRajz r && r.nyomvonalTerv == terv) {
                     r.nyomvonalTerv = null;
                     r.repaint();
@@ -149,6 +151,7 @@ public final class NyomvonalTervDialog {
             } else {
                 terv.aktivHelyisegId = 0;
                 terv.tapVarazsloLepes = false;
+                terv.szerelvenyValasztasMod = false;
             }
             alap.TervRajzLabel.repaint();
         });
@@ -162,9 +165,9 @@ public final class NyomvonalTervDialog {
             JOptionPane.showMessageDialog(dlg,
                     "Felismertem " + terv.helyisegek.size() + " helyiséget.\n"
                             + "Most az elsőt nézzük: " + elso.nev + ".\n\n"
-                            + "A rajzon csak ez a helyiség és a szerelvényei látszanak. "
-                            + "Ha valami hiányzik, húzd ide a listából, állítsd a szabályokat, "
-                            + "majd generáld a nyomvonalat. Ha kész, lépj a következő helyiségre.",
+                            + "A rajzon a helyiség ki van jelölve. A tévesen ide sorolt szerelvényt vedd ki, "
+                            + "hiányzót az alaprajzon kattintva rendelj ide. A helyiséget a lakáselosztó "
+                            + "kismegszakítójával azonosítsd.",
                     "Helyiség felismerve", JOptionPane.INFORMATION_MESSAGE);
         }
         dlg.setVisible(true);
@@ -181,6 +184,8 @@ public final class NyomvonalTervDialog {
         leiras.setWrapStyleWord(true);
         leiras.setOpaque(false);
         JTextField nevMezo = new JTextField();
+        JComboBox<AramkorListaElem> kismeg = new JComboBox<>();
+        boolean[] toltKor = {false};
         DefaultListModel<NyomvonalCsomopont> listaModel = new DefaultListModel<>();
         JList<NyomvonalCsomopont> lista = new JList<>(listaModel);
         lista.setCellRenderer(new CsomopontListaRenderer());
@@ -191,7 +196,9 @@ public final class NyomvonalTervDialog {
         szabMagy.setEditable(false);
         szabMagy.setLineWrap(true);
         szabMagy.setWrapStyleWord(true);
-        JButton hozzaad = new JButton("Szerelvény ehhez a helyiséghez");
+        JButton hozzaad = new JButton("Szerelvény a listából ide");
+        JButton kivesz = new JButton("Kivesz a helyiségből");
+        JButton alaprajzrol = new JButton("Kiválasztás az alaprajzról");
         JButton szabalyokGomb = new JButton("Szabályok ehhez a helyiséghez…");
         JButton general = new JButton("Nyomvonal generálása erre a helyiségre");
         JButton kovetkezo = new JButton("Kész, következő helyiség");
@@ -244,6 +251,10 @@ public final class NyomvonalTervDialog {
                 nevMezo.setEnabled(false);
                 general.setEnabled(false);
                 kovetkezo.setEnabled(false);
+                kivesz.setEnabled(false);
+                alaprajzrol.setEnabled(false);
+                kismeg.setEnabled(false);
+                terv.szerelvenyValasztasMod = false;
                 alap.TervRajzLabel.repaint();
                 return;
             }
@@ -257,6 +268,11 @@ public final class NyomvonalTervDialog {
                 nevMezo.setText("");
                 nevMezo.setEnabled(false);
                 hozzaad.setEnabled(false);
+                kivesz.setEnabled(false);
+                alaprajzrol.setEnabled(false);
+                kismeg.setEnabled(false);
+                terv.szerelvenyValasztasMod = false;
+                alaprajzrol.setText("Kiválasztás az alaprajzról");
                 general.setText("Tápnyomvonal generálása");
                 kovetkezo.setText("Nincs további helyiség");
                 kovetkezo.setEnabled(false);
@@ -277,13 +293,20 @@ public final class NyomvonalTervDialog {
                 String hubSzoveg = hub == null
                         ? "Kötődoboz: még nincs felismerve ebben a helyiségben — húzz ide egyet, vagy tedd falra."
                         : "Kötődoboz: " + hub.rovidNev() + " (zöld KD a rajzon).";
-                leiras.setText("A rajzon ez a helyiség van kijelölve, csak az itteni szerelvények látszanak. "
-                        + hubSzoveg + " Ha a program valamit nem ismert fel ide, válaszd ki lent, és rendeld ide. "
-                        + "Állítsd a szabályokat (magyarázat jobbra/lent), majd generáld csak erre a szobára. "
-                        + "Ha a nyomvonal rendben van, lépj tovább.");
+                leiras.setText("A rajzon ez a helyiség van kijelölve. Csak az ide tartozó szerelvények "
+                        + "legyenek a listában. Téveset: jelöld ki és Kivesz. Hiányzót: Kiválasztás az alaprajzról, "
+                        + "majd kattints a szerelvényre. A helyiséget a lakáselosztó kismegszakítójával azonosítsd. "
+                        + hubSzoveg);
                 nevMezo.setEnabled(true);
                 nevMezo.setText(h.nev);
                 hozzaad.setEnabled(true);
+                kivesz.setEnabled(true);
+                alaprajzrol.setEnabled(true);
+                kismeg.setEnabled(true);
+                toltKismegCombo(kismeg, terv, h, toltKor);
+                alaprajzrol.setText(terv.szerelvenyValasztasMod
+                        ? "Alaprajzi választás BE (kattints a szerelvényre)"
+                        : "Kiválasztás az alaprajzról");
                 general.setText("Nyomvonal generálása erre a helyiségre");
                 kovetkezo.setText(lepes[0] + 1 >= terv.helyisegek.size()
                         ? "Kész, tovább a tápkötésre"
@@ -313,6 +336,56 @@ public final class NyomvonalTervDialog {
             ujraFa(tree, model, terv);
             frissit.run();
         });
+        kivesz.addActionListener(e -> {
+            if (lepes[0] >= terv.helyisegek.size()) {
+                return;
+            }
+            NyomvonalCsomopont c = lista.getSelectedValue();
+            if (c == null) {
+                JOptionPane.showMessageDialog(panel, "Jelöld ki a listában a szerelvényt, amit ki akarsz venni.");
+                return;
+            }
+            NyomvonalTervezoService.kiveszSzerelvenyt(terv, c);
+            ujraFa(tree, model, terv);
+            frissit.run();
+        });
+        alaprajzrol.addActionListener(e -> {
+            if (lepes[0] >= terv.helyisegek.size()) {
+                return;
+            }
+            terv.szerelvenyValasztasMod = !terv.szerelvenyValasztasMod;
+            if (terv.szerelvenyValasztasMod) {
+                alap.frissitAllapotUzenet("Kattints a szerelvényre az alaprajzon: hozzáadja ehhez a helyiséghez "
+                        + "(ha már ide tartozik, kiveszi).");
+            }
+            frissit.run();
+        });
+        kismeg.addActionListener(e -> {
+            if (toltKor[0] || lepes[0] >= terv.helyisegek.size()) {
+                return;
+            }
+            Helyiseg h = terv.helyisegek.get(lepes[0]);
+            if (kismeg.getSelectedItem() instanceof AramkorListaElem a) {
+                h.aramkorId = a.id;
+                if (a.id > 0) {
+                    h.nev = a.cimke;
+                    nevMezo.setText(h.nev);
+                }
+            }
+        });
+        terv.szerelvenyKattintas = c -> {
+            if (lepes[0] >= terv.helyisegek.size()) {
+                return;
+            }
+            int hid = terv.helyisegek.get(lepes[0]).id;
+            if (c.helyisegId == hid) {
+                NyomvonalTervezoService.kiveszSzerelvenyt(terv, c);
+            } else {
+                NyomvonalTervezoService.hozzarendelSzerelvenyt(terv, c, hid);
+            }
+            ujraFa(tree, model, terv);
+            frissit.run();
+        };
         szabalyokGomb.addActionListener(e -> {
             if (szabalyok(alap, terv)) {
                 toltSzabCsop.run();
@@ -351,6 +424,7 @@ public final class NyomvonalTervDialog {
             frissit.run();
         });
         kovetkezo.addActionListener(e -> {
+            terv.szerelvenyValasztasMod = false;
             if (lepes[0] < terv.helyisegek.size()) {
                 lepes[0]++;
             }
@@ -368,25 +442,35 @@ public final class NyomvonalTervDialog {
         kozep.add(nevMezo, gc);
         gc.gridx = 0;
         gc.gridy = 1;
+        gc.gridwidth = 1;
+        kozep.add(new JLabel("Lakáselosztó kismegszakító:"), gc);
+        gc.gridx = 1;
+        kozep.add(kismeg, gc);
+        gc.gridx = 0;
+        gc.gridy = 2;
         gc.gridwidth = 2;
         kozep.add(new JLabel("Szerelvények ebben a helyiségben:"), gc);
-        gc.gridy = 2;
+        gc.gridy = 3;
         gc.fill = GridBagConstraints.BOTH;
         gc.weighty = 0.4;
         kozep.add(new JScrollPane(lista), gc);
-        gc.gridy = 3;
+        gc.gridy = 4;
         gc.weighty = 0;
         gc.fill = GridBagConstraints.HORIZONTAL;
-        kozep.add(new JLabel("Fel nem ismert / más helyiséghez sorolt:"), gc);
-        gc.gridy = 4;
-        kozep.add(hianyzok, gc);
+        kozep.add(kivesz, gc);
         gc.gridy = 5;
-        kozep.add(hozzaad, gc);
+        kozep.add(alaprajzrol, gc);
         gc.gridy = 6;
-        kozep.add(new JLabel("Szabálycsoport (magyarázat alább):"), gc);
+        kozep.add(new JLabel("Vagy listából (ha nem az alaprajzon választasz):"), gc);
         gc.gridy = 7;
-        kozep.add(szabCsop, gc);
+        kozep.add(hianyzok, gc);
         gc.gridy = 8;
+        kozep.add(hozzaad, gc);
+        gc.gridy = 9;
+        kozep.add(new JLabel("Szabálycsoport (magyarázat alább):"), gc);
+        gc.gridy = 10;
+        kozep.add(szabCsop, gc);
+        gc.gridy = 11;
         gc.fill = GridBagConstraints.BOTH;
         gc.weighty = 0.5;
         kozep.add(new JScrollPane(szabMagy), gc);
@@ -412,6 +496,27 @@ public final class NyomvonalTervDialog {
                 return;
             }
         }
+    }
+
+    private static void toltKismegCombo(JComboBox<AramkorListaElem> kismeg, NyomvonalTerv terv,
+            Helyiseg h, boolean[] toltKor) {
+        toltKor[0] = true;
+        kismeg.removeAllItems();
+        kismeg.addItem(new AramkorListaElem(0, "— nincs kismegszakító —"));
+        AramkorListaElem valasztott = null;
+        for (var e : terv.aramkorCimkek.entrySet()) {
+            AramkorListaElem item = new AramkorListaElem(e.getKey(), e.getValue());
+            kismeg.addItem(item);
+            if (h != null && h.aramkorId == e.getKey()) {
+                valasztott = item;
+            }
+        }
+        if (valasztott != null) {
+            kismeg.setSelectedItem(valasztott);
+        } else {
+            kismeg.setSelectedIndex(0);
+        }
+        toltKor[0] = false;
     }
 
     private static void bontKi(JTree tree) {
@@ -943,6 +1048,21 @@ public final class NyomvonalTervDialog {
     private static void ujraFa(JTree tree, DefaultTreeModel model, NyomvonalTerv terv) {
         model.setRoot(epitFa(terv));
         bontKi(tree);
+    }
+
+    private static final class AramkorListaElem {
+        final int id;
+        final String cimke;
+
+        AramkorListaElem(int id, String cimke) {
+            this.id = id;
+            this.cimke = cimke;
+        }
+
+        @Override
+        public String toString() {
+            return cimke;
+        }
     }
 
     private static final class CsomopontListaRenderer extends javax.swing.DefaultListCellRenderer {

@@ -19,6 +19,8 @@ public final class NyomvonalTerv {
     /** Fában kijelölt csoport: csak ezt rajzoljuk az előnézeten (null = mind). */
     public NyomvonalCsoport kivalasztottCsoport;
     public NyomvonalEl kivalasztottEl;
+    /** Varázsló listájában kijelölt szerelvény — a rajzon kiemeljük. */
+    public NyomvonalCsomopont kivalasztottCsomopont;
     /** Varázsló: melyik helyiséget nézzük (0 = mind / haladó nézet). */
     public int aktivHelyisegId;
     /** Helyiségek, amelyekre már jóváhagytuk a nyomvonalat. */
@@ -77,6 +79,9 @@ public final class NyomvonalTerv {
     public boolean csomopontLatszikVarazsloban(NyomvonalCsomopont c) {
         if (c == null) {
             return false;
+        }
+        if (c == kivalasztottCsomopont) {
+            return true;
         }
         if (tapVarazsloLepes) {
             if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {

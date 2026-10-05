@@ -93,8 +93,10 @@ public final class NyomvonalTervDialog {
             }
         });
         JPanel gombok = new JPanel();
-        JButton alkalmaz = new JButton("Alkalmaz a rajzra");
+        JButton alkalmaz = new JButton("Alkalmaz a rajzra (csak a végén)");
         JButton megse = new JButton("Mégsem");
+        alkalmaz.setEnabled(false);
+        alkalmaz.setToolTipText("A helyiségek között csak előnézet van. A nyomvonal akkor kerül a rajzra, ha minden helyiség kész, és itt megnyomod.");
         alkalmaz.addActionListener(e -> {
             int db = NyomvonalRajzolasService.alkalmaz(alap, terv);
             ((TervRajz) alap.TervRajzLabel).nyomvonalTerv = null;
@@ -120,8 +122,9 @@ public final class NyomvonalTervDialog {
         });
         gombok.add(alkalmaz);
         gombok.add(megse);
+        gombok.add(new JLabel("A helyiségek között csak előnézet van; a rajzra a végén kerül rá."));
         int[] lepes = {0};
-        JPanel varazslo = epitVarazslo(alap, terv, tree, model, lepes);
+        JPanel varazslo = epitVarazslo(alap, terv, tree, model, lepes, alkalmaz);
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Helyiségenként", varazslo);
         JPanel halado = new JPanel(new BorderLayout());
@@ -167,14 +170,14 @@ public final class NyomvonalTervDialog {
                             + "Most az elsőt nézzük: " + elso.nev + ".\n\n"
                             + "A rajzon a helyiség ki van jelölve. A tévesen ide sorolt szerelvényt vedd ki, "
                             + "hiányzót az alaprajzon kattintva rendelj ide. A helyiséget a lakáselosztó "
-                            + "kismegszakítójával azonosítsd.",
+                            + "Ha kész a helyiség, lépj a következőre — a rajzra csak a végén, egyszer kerül rá.",
                     "Helyiség felismerve", JOptionPane.INFORMATION_MESSAGE);
         }
         dlg.setVisible(true);
     }
 
     private static JPanel epitVarazslo(Tervezo alap, NyomvonalTerv terv, JTree tree,
-            DefaultTreeModel model, int[] lepes) {
+            DefaultTreeModel model, int[] lepes, JButton alkalmaz) {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
         JLabel cim = new JLabel();
         cim.setFont(cim.getFont().deriveFont(Font.BOLD, 14f));
@@ -243,6 +246,10 @@ public final class NyomvonalTervDialog {
             tree.clearSelection();
             listaModel.clear();
             hianyzok.removeAllItems();
+            terv.kivalasztottCsomopont = null;
+            if (alkalmaz != null) {
+                alkalmaz.setEnabled(false);
+            }
             if (terv.helyisegek.isEmpty()) {
                 terv.aktivHelyisegId = 0;
                 terv.tapVarazsloLepes = false;
@@ -282,6 +289,9 @@ public final class NyomvonalTervDialog {
                     }
                 }
                 valasszSzabalyCsoportot(szabCsop, "tap");
+                if (alkalmaz != null) {
+                    alkalmaz.setEnabled(true);
+                }
             } else {
                 Helyiseg h = terv.helyisegek.get(lepes[0]);
                 terv.tapVarazsloLepes = false;
@@ -293,9 +303,10 @@ public final class NyomvonalTervDialog {
                 String hubSzoveg = hub == null
                         ? "Kötődoboz: még nincs felismerve ebben a helyiségben — húzz ide egyet, vagy tedd falra."
                         : "Kötődoboz: " + hub.rovidNev() + " (zöld KD a rajzon).";
-                leiras.setText("A rajzon ez a helyiség van kijelölve. Csak az ide tartozó szerelvények "
-                        + "legyenek a listában. Téveset: jelöld ki és Kivesz. Hiányzót: Kiválasztás az alaprajzról, "
-                        + "majd kattints a szerelvényre. A helyiséget a lakáselosztó kismegszakítójával azonosítsd. "
+                leiras.setText("A rajzon ez a helyiség van kijelölve. A listában kattints egy szerelvényre: "
+                        + "a rajzon sárga-piros kör jelöli, melyik az. Téveset: Kivesz. Hiányzót: Kiválasztás az "
+                        + "alaprajzról. A helyiséget a lakáselosztó kismegszakítójával azonosítsd. "
+                        + "Ha kész, lépj a következő helyiségre — a rajzra csak a végén, egyszer kerül rá. "
                         + hubSzoveg);
                 nevMezo.setEnabled(true);
                 nevMezo.setText(h.nev);
@@ -323,6 +334,13 @@ public final class NyomvonalTervDialog {
             }
             alap.TervRajzLabel.repaint();
         };
+        lista.addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) {
+                return;
+            }
+            terv.kivalasztottCsomopont = lista.getSelectedValue();
+            alap.TervRajzLabel.repaint();
+        });
         hozzaad.addActionListener(e -> {
             if (lepes[0] >= terv.helyisegek.size()) {
                 return;
@@ -425,7 +443,17 @@ public final class NyomvonalTervDialog {
         });
         kovetkezo.addActionListener(e -> {
             terv.szerelvenyValasztasMod = false;
+            terv.kivalasztottCsomopont = null;
             if (lepes[0] < terv.helyisegek.size()) {
+                Helyiseg h = terv.helyisegek.get(lepes[0]);
+                String n = nevMezo.getText();
+                if (n != null && !n.isBlank()) {
+                    h.nev = n.trim();
+                }
+                if (!terv.keszHelyisegek.contains(h.id)) {
+                    NyomvonalTervezoService.generalHelyiseget(alap, terv, h.id);
+                    ujraFa(tree, model, terv);
+                }
                 lepes[0]++;
             }
             frissit.run();

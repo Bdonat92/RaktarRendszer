@@ -2151,6 +2151,24 @@ public class TervRajz extends JLabel {
                 g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
                 g2d.setColor(new Color(20, 20, 20));
                 g2d.drawString(betu, hx + r + 2, hy + 4);
+                if (c == nyomvonalTerv.kivalasztottCsomopont) {
+                    g2d.setComposite(eredetiComp);
+                    g2d.setStroke(new BasicStroke(3.5f));
+                    g2d.setColor(new Color(255, 214, 0));
+                    g2d.drawOval(hx - r - 8, hy - r - 8, (r + 8) * 2, (r + 8) * 2);
+                    g2d.setColor(new Color(231, 76, 60));
+                    g2d.drawOval(hx - r - 12, hy - r - 12, (r + 12) * 2, (r + 12) * 2);
+                    String nev = c.rovidNev();
+                    g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 12f));
+                    FontMetrics fm = g2d.getFontMetrics();
+                    int tw = fm.stringWidth(nev) + 10;
+                    int lx = hx - tw / 2;
+                    int ly = hy - r - 18;
+                    g2d.setColor(new Color(255, 214, 0, 240));
+                    g2d.fillRoundRect(lx, ly - fm.getAscent() - 2, tw, fm.getHeight() + 4, 6, 6);
+                    g2d.setColor(new Color(40, 40, 40));
+                    g2d.drawString(nev, lx + 5, ly);
+                }
                 g2d.setComposite(eredetiComp);
             }
             g2d.setStroke(eredeti);
@@ -2158,6 +2176,9 @@ public class TervRajz extends JLabel {
         }
 
         private static boolean csomopontLatszikElnézetben(NyomvonalTerv terv, NyomvonalCsomopont c) {
+            if (c == terv.kivalasztottCsomopont) {
+                return true;
+            }
             if (terv.kivalasztottEl != null) {
                 NyomvonalCsoport g = terv.kivalasztottCsoport;
                 if (g == null) {
@@ -2220,6 +2241,20 @@ public class TervRajz extends JLabel {
                 }
                 g2d.setColor(new Color(44, 62, 80));
                 g2d.drawOval(jel.screenX - iw / 2 - 2, jel.screenY - ih / 2 - 2, iw + 4, ih + 4);
+                }
+                if (nyomvonalTerv != null && nyomvonalTerv.kivalasztottCsomopont != null
+                        && jel.falNezetElemId > 0
+                        && jel.falNezetElemId == nyomvonalTerv.kivalasztottCsomopont.falNezetElemId) {
+                    Stroke korPrev = g2d.getStroke();
+                    g2d.setStroke(new BasicStroke(3.5f));
+                    g2d.setColor(new Color(255, 214, 0));
+                    int pad = 8;
+                    g2d.drawOval(jel.screenX - iw / 2 - pad, jel.screenY - ih / 2 - pad,
+                            iw + 2 * pad, ih + 2 * pad);
+                    g2d.setColor(new Color(231, 76, 60));
+                    g2d.drawOval(jel.screenX - iw / 2 - pad - 4, jel.screenY - ih / 2 - pad - 4,
+                            iw + 2 * pad + 8, ih + 2 * pad + 8);
+                    g2d.setStroke(korPrev);
                 }
                 // Áramkör kiemelés: ha aktív a hozzárendelés és ez a (falnézeti) szerelvény tag.
                 if (AramkorService.isHozzarendelesAktiv() && jel.falNezetElemId > 0

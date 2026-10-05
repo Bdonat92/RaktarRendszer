@@ -13,6 +13,8 @@ public final class NyomvonalUtEredmeny {
     public int tores;
     public int ajtoDb;
     public boolean folyoson;
+    /** Fal mentén vezetett út: ne L-átlózza a szoba közepét. */
+    public boolean falMenti;
     public String indoklas = "";
     public NyomvonalKotesAllapot allapot = NyomvonalKotesAllapot.AUTO;
     public final List<NyomvonalUtEredmeny> alternativak = new ArrayList<>();

@@ -79,6 +79,25 @@ class NyomvonalRoutingEngineTest {
     }
 
     @Test
+    void szobanBelulKeruletNemSzeliAtAKozepet() {
+        Polygon p = new Polygon();
+        p.addPoint(0, 0);
+        p.addPoint(200, 0);
+        p.addPoint(200, 100);
+        p.addPoint(0, 100);
+        List<int[]> ut = NyomvonalRoutingEngine.keruletUt(p, 40, 0, 160, 100);
+        assertTrue(ut.size() >= 3);
+        for (int[] q : ut) {
+            boolean kozep = Math.abs(q[0] - 100) < 25 && Math.abs(q[1] - 50) < 20;
+            assertTrue(!kozep, "a nyomvonal a fal mentén marad, nem a szoba közepén");
+        }
+        Helyiseg h = new Helyiseg(1, "Szoba", p, List.of());
+        List<int[]> belso = NyomvonalRoutingEngine.belsoEltolas(ut, h, 12);
+        assertTrue(p.contains(belso.get(1)[0], belso.get(1)[1])
+                || p.contains(belso.get(belso.size() / 2)[0], belso.get(belso.size() / 2)[1]));
+    }
+
+    @Test
     void keziKotesNemAutoAllapot() {
         NyomvonalEl e = new NyomvonalEl(0, 1, NyomvonalElSzerep.LANC, 10, "K1 → D1", null);
         e.kezi = true;

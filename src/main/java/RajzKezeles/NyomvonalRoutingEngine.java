@@ -1,5 +1,6 @@
 package RajzKezeles;
 
+import java.awt.Polygon;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -57,15 +58,50 @@ public final class NyomvonalRoutingEngine {
     static NyomvonalUtEredmeny tervezFalrol(NyomvonalRoutingVilag v, NyomvonalCsomopont a, NyomvonalCsomopont b,
             int hid1, int hid2, NyomvonalRoutingProfil p) {
         if (v.graf == null || a.falElemId <= 0 || b.falElemId <= 0) {
+            NyomvonalUtEredmeny r0 = new NyomvonalUtEredmeny();
+            r0.falMenti = true;
+            if (p == null) {
+                p = NyomvonalRoutingProfil.csaladiHaz();
+            }
+            Helyiseg sz = HelyisegFelismero.byId(v.helyisegek, hid1 > 0 ? hid1 : a.helyisegId);
+            if (sz == null) {
+                sz = HelyisegFelismero.helyisegPontnal(v.helyisegek, a.logX, a.logY);
+            }
+            if (sz != null && sz.poligon != null && sz.poligon.npoints >= 3
+                    && (hid2 <= 0 || hid1 == hid2)) {
+                List<int[]> geom = keruletUt(sz.poligon, a.logX, a.logY, b.logX, b.logY);
+                geom = belsoEltolas(geom, sz, 12);
+                geom = egyszerusit(geom);
+                r0.pontok.addAll(geom);
+                kitoltMetrika(r0, List.of(), geom, v, p);
+                return r0;
+            }
             return tervezEgy(v, a.logX, a.logY, hid1, b.logX, b.logY, hid2, p);
         }
         NyomvonalUtEredmeny r = new NyomvonalUtEredmeny();
+        r.falMenti = true;
         if (p == null) {
             p = NyomvonalRoutingProfil.csaladiHaz();
         }
         List<Hop> hops = hid1 > 0 && hid2 > 0 && hid1 != hid2
                 ? dijkstraHelyiseg(v, hid1, hid2, p)
                 : List.of();
+        if (hops.isEmpty()) {
+            Helyiseg szoba = HelyisegFelismero.byId(v.helyisegek, hid1 > 0 ? hid1 : a.helyisegId);
+            if (szoba == null) {
+                szoba = HelyisegFelismero.helyisegPontnal(v.helyisegek, a.logX, a.logY);
+            }
+            if (szoba != null && szoba.poligon != null && szoba.poligon.npoints >= 3) {
+                int[] pa = falPont(v, a);
+                int[] pb = falPont(v, b);
+                List<int[]> geom = keruletUt(szoba.poligon, pa[0], pa[1], pb[0], pb[1]);
+                geom = belsoEltolas(geom, szoba, 12);
+                geom = egyszerusit(geom);
+                r.pontok.addAll(geom);
+                kitoltMetrika(r, hops, geom, v, p);
+                return r;
+            }
+        }
         List<int[]> geom = falMentiPontok(v, a, b, hid1, hops);
         geom = egyszerusit(geom);
         r.pontok.addAll(geom);
@@ -171,6 +207,180 @@ public final class NyomvonalRoutingEngine {
             r.allapot = NyomvonalKotesAllapot.INVALID;
         }
         r.indoklas = epitIndok(r, p);
+    }
+
+    private static int[] falPont(NyomvonalRoutingVilag v, NyomvonalCsomopont c) {
+        if (v != null && v.graf != null && c.falElemId > 0) {
+            FalMentiGraf.FalEl f = v.graf.falById(c.falElemId);
+            if (f != null) {
+                return f.pontAlongLog(c.alongCm);
+            }
+        }
+        return new int[] {c.logX, c.logY};
+    }
+
+    /** Rövidebb út a helyiség kerületén A-tól B-ig (fal mentén, nem a szoba közepén át). */
+    static List<int[]> keruletUt(Polygon p, int x1, int y1, int x2, int y2) {
+        if (p == null || p.npoints < 3) {
+            return List.of(new int[] {x1, y1}, new int[] {x2, y2});
+        }
+        KeruletHit a = vetitKeruletre(p, x1, y1);
+        KeruletHit b = vetitKeruletre(p, x2, y2);
+        if (a == null || b == null) {
+            return List.of(new int[] {x1, y1}, new int[] {x2, y2});
+        }
+        double total = keruletHossz(p);
+        if (total < 1) {
+            return List.of(new int[] {a.x, a.y}, new int[] {b.x, b.y});
+        }
+        double dCw = (b.along - a.along + total) % total;
+        if (dCw < 1) {
+            return List.of(new int[] {a.x, a.y}, new int[] {b.x, b.y});
+        }
+        boolean cw = dCw <= total / 2.0;
+        return jarKerulet(p, a, b, cw);
+    }
+
+    private static final class KeruletHit {
+        int edge;
+        double t;
+        double along;
+        int x;
+        int y;
+    }
+
+    private static KeruletHit vetitKeruletre(Polygon p, int x, int y) {
+        KeruletHit best = null;
+        double bestD = Double.POSITIVE_INFINITY;
+        double along = 0;
+        int n = p.npoints;
+        for (int i = 0; i < n; i++) {
+            int x1 = p.xpoints[i];
+            int y1 = p.ypoints[i];
+            int x2 = p.xpoints[(i + 1) % n];
+            int y2 = p.ypoints[(i + 1) % n];
+            double dx = x2 - x1;
+            double dy = y2 - y1;
+            double len2 = dx * dx + dy * dy;
+            double t = len2 < 1e-6 ? 0 : ((x - x1) * dx + (y - y1) * dy) / len2;
+            t = Math.max(0, Math.min(1, t));
+            int px = (int) Math.round(x1 + t * dx);
+            int py = (int) Math.round(y1 + t * dy);
+            double d = Math.hypot(x - px, y - py);
+            double elen = Math.hypot(dx, dy);
+            if (d < bestD) {
+                bestD = d;
+                best = new KeruletHit();
+                best.edge = i;
+                best.t = t;
+                best.along = along + t * elen;
+                best.x = px;
+                best.y = py;
+            }
+            along += elen;
+        }
+        return best;
+    }
+
+    private static double keruletHossz(Polygon p) {
+        double s = 0;
+        int n = p.npoints;
+        for (int i = 0; i < n; i++) {
+            s += Math.hypot(p.xpoints[(i + 1) % n] - p.xpoints[i], p.ypoints[(i + 1) % n] - p.ypoints[i]);
+        }
+        return s;
+    }
+
+    private static List<int[]> jarKerulet(Polygon p, KeruletHit a, KeruletHit b, boolean cw) {
+        List<int[]> ki = new ArrayList<>();
+        ki.add(new int[] {a.x, a.y});
+        int n = p.npoints;
+        if (a.edge == b.edge && ((cw && a.t <= b.t + 1e-9) || (!cw && a.t >= b.t - 1e-9))) {
+            ki.add(new int[] {b.x, b.y});
+            return ki;
+        }
+        if (cw) {
+            int i = (a.edge + 1) % n;
+            ki.add(new int[] {p.xpoints[i], p.ypoints[i]});
+            while (i != b.edge) {
+                i = (i + 1) % n;
+                ki.add(new int[] {p.xpoints[i], p.ypoints[i]});
+            }
+            if (b.t > 0.001) {
+                ki.add(new int[] {b.x, b.y});
+            }
+        } else {
+            int i = a.edge;
+            ki.add(new int[] {p.xpoints[i], p.ypoints[i]});
+            int stop = (b.edge + 1) % n;
+            while (i != stop) {
+                i = (i - 1 + n) % n;
+                ki.add(new int[] {p.xpoints[i], p.ypoints[i]});
+            }
+            if (b.t < 0.999) {
+                ki.add(new int[] {b.x, b.y});
+            }
+        }
+        if (ki.size() < 2) {
+            ki.add(new int[] {b.x, b.y});
+        }
+        return ki;
+    }
+
+    static List<int[]> belsoEltolas(List<int[]> pts, Helyiseg h, double d) {
+        if (pts == null || pts.size() < 2 || h == null) {
+            return pts == null ? List.of() : pts;
+        }
+        int[] c = h.kozepLog();
+        if (c == null) {
+            return pts;
+        }
+        List<int[]> ki = new ArrayList<>();
+        for (int i = 0; i < pts.size(); i++) {
+            int[] p = pts.get(i);
+            double nx = 0;
+            double ny = 0;
+            if (i > 0) {
+                double[] n1 = belsoNormal(pts.get(i - 1), p, c);
+                nx += n1[0];
+                ny += n1[1];
+            }
+            if (i < pts.size() - 1) {
+                double[] n2 = belsoNormal(p, pts.get(i + 1), c);
+                nx += n2[0];
+                ny += n2[1];
+            }
+            double len = Math.hypot(nx, ny);
+            if (len < 1e-6) {
+                ki.add(p.clone());
+                continue;
+            }
+            nx /= len;
+            ny /= len;
+            ki.add(new int[] {
+                    (int) Math.round(p[0] + nx * d),
+                    (int) Math.round(p[1] + ny * d)
+            });
+        }
+        return ki;
+    }
+
+    private static double[] belsoNormal(int[] from, int[] to, int[] kozep) {
+        double dx = to[0] - from[0];
+        double dy = to[1] - from[1];
+        double len = Math.hypot(dx, dy);
+        if (len < 1e-6) {
+            return new double[] {0, 0};
+        }
+        double nx = -dy / len;
+        double ny = dx / len;
+        double mx = (from[0] + to[0]) / 2.0;
+        double my = (from[1] + to[1]) / 2.0;
+        if (nx * (kozep[0] - mx) + ny * (kozep[1] - my) < 0) {
+            nx = -nx;
+            ny = -ny;
+        }
+        return new double[] {nx, ny};
     }
 
     private static List<int[]> falMentiPontok(NyomvonalRoutingVilag v, NyomvonalCsomopont a, NyomvonalCsomopont b,

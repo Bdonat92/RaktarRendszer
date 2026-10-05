@@ -69,11 +69,16 @@ public final class NyomvonalPlanner {
         if (ut != null && ut.allapot != NyomvonalKotesAllapot.INVALID) {
             el.allapot = el.kezi ? NyomvonalKotesAllapot.MANUAL : ut.allapot;
         }
-        List<int[]> ortho = ut != null && ut.pontok.size() >= 2
-                ? ut.pontok
-                : utMinFalAttoressel(a, b, terv);
-        List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP);
-        List<int[]> vegso = ortogonalizal(sima);
+        List<int[]> vegso;
+        if (ut != null && ut.falMenti && ut.pontok.size() >= 2) {
+            vegso = ut.pontok;
+        } else {
+            List<int[]> ortho = ut != null && ut.pontok.size() >= 2
+                    ? ut.pontok
+                    : utMinFalAttoressel(a, b, terv);
+            List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP);
+            vegso = ortogonalizal(sima);
+        }
         for (int i = 1; i < vegso.size(); i++) {
             int[] p = vegso.get(i - 1);
             int[] q = vegso.get(i);

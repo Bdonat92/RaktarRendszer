@@ -3,19 +3,28 @@ package RajzKezeles;
 import FoSzal.Mysql;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
+import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.event.TreeSelectionEvent;
@@ -32,7 +41,7 @@ public final class NyomvonalTervDialog {
     }
 
     public static void mutat(Tervezo alap, NyomvonalTerv terv) {
-        JDialog dlg = new JDialog(alap.FoAblak, "Nyomvonal tervezése", false);
+        JDialog dlg = new JDialog(alap.FoAblak, "Nyomvonal tervezése — helyiségenként", false);
         dlg.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         DefaultTreeModel model = new DefaultTreeModel(epitFa(terv));
         JTree tree = new JTree(model);
@@ -84,7 +93,7 @@ public final class NyomvonalTervDialog {
             }
         });
         JPanel gombok = new JPanel();
-        JButton alkalmaz = new JButton("Alkalmaz");
+        JButton alkalmaz = new JButton("Alkalmaz a rajzra");
         JButton megse = new JButton("Mégsem");
         alkalmaz.addActionListener(e -> {
             int db = NyomvonalRajzolasService.alkalmaz(alap, terv);
@@ -109,19 +118,300 @@ public final class NyomvonalTervDialog {
         });
         gombok.add(alkalmaz);
         gombok.add(megse);
+        int[] lepes = {0};
+        JPanel varazslo = epitVarazslo(alap, terv, tree, model, lepes);
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Helyiségenként", varazslo);
+        JPanel halado = new JPanel(new BorderLayout());
         long doboz = terv.osszesCsomopont.stream().filter(c -> c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ).count();
         long eloszto = terv.osszesCsomopont.stream().filter(c -> c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ).count();
-        String inf = "<html>Kattints egy mappára: csak az látszik. Jobb klikk: táp (kötődoboz→lakáselosztó "
-                + "vagy másik csoport/szerelvény), kötés, kábel. "
+        String inf = "<html>Haladó nézet: kattints egy mappára. Jobb klikk: táp, kötés, kábel, szabályok. "
                 + terv.helyisegek.size() + " helyiség, " + doboz + " kötődoboz, "
                 + eloszto + " lakáselosztó.</html>";
-        dlg.getContentPane().add(new JLabel(inf), BorderLayout.NORTH);
-        dlg.getContentPane().add(new JScrollPane(tree), BorderLayout.CENTER);
+        halado.add(new JLabel(inf), BorderLayout.NORTH);
+        halado.add(new JScrollPane(tree), BorderLayout.CENTER);
+        tabs.addTab("Haladó (összes csoport)", halado);
+        tabs.addChangeListener(ev -> {
+            if (tabs.getSelectedIndex() == 0) {
+                terv.kivalasztottCsoport = null;
+                terv.kivalasztottEl = null;
+                tree.clearSelection();
+                if (terv.helyisegek.isEmpty()) {
+                    terv.aktivHelyisegId = 0;
+                    terv.tapVarazsloLepes = false;
+                } else if (lepes[0] >= terv.helyisegek.size()) {
+                    terv.tapVarazsloLepes = true;
+                    terv.aktivHelyisegId = 0;
+                } else {
+                    terv.tapVarazsloLepes = false;
+                    terv.aktivHelyisegId = terv.helyisegek.get(lepes[0]).id;
+                }
+            } else {
+                terv.aktivHelyisegId = 0;
+                terv.tapVarazsloLepes = false;
+            }
+            alap.TervRajzLabel.repaint();
+        });
+        dlg.getContentPane().add(tabs, BorderLayout.CENTER);
         dlg.getContentPane().add(gombok, BorderLayout.SOUTH);
-        dlg.setPreferredSize(new Dimension(620, 560));
+        dlg.setPreferredSize(new Dimension(680, 640));
         dlg.pack();
         dlg.setLocationRelativeTo(alap);
+        if (!terv.helyisegek.isEmpty()) {
+            Helyiseg elso = terv.helyisegek.get(0);
+            JOptionPane.showMessageDialog(dlg,
+                    "Felismertem " + terv.helyisegek.size() + " helyiséget.\n"
+                            + "Most az elsőt nézzük: " + elso.nev + ".\n\n"
+                            + "A rajzon csak ez a helyiség és a szerelvényei látszanak. "
+                            + "Ha valami hiányzik, húzd ide a listából, állítsd a szabályokat, "
+                            + "majd generáld a nyomvonalat. Ha kész, lépj a következő helyiségre.",
+                    "Helyiség felismerve", JOptionPane.INFORMATION_MESSAGE);
+        }
         dlg.setVisible(true);
+    }
+
+    private static JPanel epitVarazslo(Tervezo alap, NyomvonalTerv terv, JTree tree,
+            DefaultTreeModel model, int[] lepes) {
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        JLabel cim = new JLabel();
+        cim.setFont(cim.getFont().deriveFont(Font.BOLD, 14f));
+        JTextArea leiras = new JTextArea(5, 40);
+        leiras.setEditable(false);
+        leiras.setLineWrap(true);
+        leiras.setWrapStyleWord(true);
+        leiras.setOpaque(false);
+        JTextField nevMezo = new JTextField();
+        DefaultListModel<NyomvonalCsomopont> listaModel = new DefaultListModel<>();
+        JList<NyomvonalCsomopont> lista = new JList<>(listaModel);
+        lista.setCellRenderer(new CsomopontListaRenderer());
+        JComboBox<NyomvonalCsomopont> hianyzok = new JComboBox<>();
+        hianyzok.setRenderer(new CsomopontListaRenderer());
+        JComboBox<NyomvonalSzabalyCsoport> szabCsop = new JComboBox<>();
+        JTextArea szabMagy = new JTextArea(6, 40);
+        szabMagy.setEditable(false);
+        szabMagy.setLineWrap(true);
+        szabMagy.setWrapStyleWord(true);
+        JButton hozzaad = new JButton("Szerelvény ehhez a helyiséghez");
+        JButton szabalyokGomb = new JButton("Szabályok ehhez a helyiséghez…");
+        JButton general = new JButton("Nyomvonal generálása erre a helyiségre");
+        JButton kovetkezo = new JButton("Kész, következő helyiség");
+        Runnable toltSzabCsop = () -> {
+            szabCsop.removeAllItems();
+            if (terv.szabalyRendszer != null) {
+                for (NyomvonalSzabalyCsoport sc : terv.szabalyRendszer.csoportok) {
+                    szabCsop.addItem(sc);
+                }
+            }
+        };
+        toltSzabCsop.run();
+        Runnable frissitSzabMagy = () -> {
+            if (!(szabCsop.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc)) {
+                szabMagy.setText("");
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append(sc.nev).append('\n');
+            if (sc.tap) {
+                sb.append("Ez a tápkötés (kötődoboz → lakáselosztó) szabálycsomagja. "
+                        + "A helyiségen belüli kábelekre a világítás/dugalj csoportot használd.\n\n");
+            } else {
+                sb.append("Ezekkel a súlyokkal fut a nyomvonal ebben a helyiségben.\n\n");
+            }
+            for (NyomvonalSzabaly s : sc.szabalyok) {
+                if (s.kod == null) {
+                    continue;
+                }
+                sb.append("• ").append(s.kod.cimke).append(" (").append(s.tipus).append(", ")
+                        .append(s.suly).append("): ").append(s.kod.magyarazat).append("\n\n");
+            }
+            szabMagy.setText(sb.toString());
+            szabMagy.setCaretPosition(0);
+        };
+        szabCsop.addActionListener(ev -> frissitSzabMagy.run());
+        frissitSzabMagy.run();
+        Runnable frissit = () -> {
+            boolean tapLepes = !terv.helyisegek.isEmpty() && lepes[0] >= terv.helyisegek.size();
+            terv.kivalasztottCsoport = null;
+            terv.kivalasztottEl = null;
+            tree.clearSelection();
+            listaModel.clear();
+            hianyzok.removeAllItems();
+            if (terv.helyisegek.isEmpty()) {
+                terv.aktivHelyisegId = 0;
+                terv.tapVarazsloLepes = false;
+                cim.setText("Nincs zárt helyiség a falvonalakból.");
+                leiras.setText("Rajzold körbe a szobákat falvonallal, majd nyisd újra a nyomvonal-tervezőt.");
+                nevMezo.setEnabled(false);
+                general.setEnabled(false);
+                kovetkezo.setEnabled(false);
+                alap.TervRajzLabel.repaint();
+                return;
+            }
+            if (tapLepes) {
+                terv.tapVarazsloLepes = true;
+                terv.aktivHelyisegId = 0;
+                cim.setText("Lakásszintű táp: kötődobozok → lakáselosztó");
+                leiras.setText("A helyiségek belső nyomvonalai megvannak. Most a kötődobozok "
+                        + "lakáselosztóra kötése készül. A rajzon a tápkötések és a dobozok látszanak. "
+                        + "A szabályoknál a „Táp” csoportot használd (folyosó/ajtó, 0 faláttörés).");
+                nevMezo.setText("");
+                nevMezo.setEnabled(false);
+                hozzaad.setEnabled(false);
+                general.setText("Tápnyomvonal generálása");
+                kovetkezo.setText("Nincs további helyiség");
+                kovetkezo.setEnabled(false);
+                for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                    if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ || c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ) {
+                        listaModel.addElement(c);
+                    }
+                }
+                valasszSzabalyCsoportot(szabCsop, "tap");
+            } else {
+                Helyiseg h = terv.helyisegek.get(lepes[0]);
+                terv.tapVarazsloLepes = false;
+                terv.aktivHelyisegId = h.id;
+                int sorszam = lepes[0] + 1;
+                cim.setText("Felismertem egy helyiséget: " + h.nev
+                        + "  (" + sorszam + "/" + terv.helyisegek.size() + ")");
+                NyomvonalCsomopont hub = terv.kotodobozAHelyisegben(h.id);
+                String hubSzoveg = hub == null
+                        ? "Kötődoboz: még nincs felismerve ebben a helyiségben — húzz ide egyet, vagy tedd falra."
+                        : "Kötődoboz: " + hub.rovidNev() + " (zöld KD a rajzon).";
+                leiras.setText("A rajzon ez a helyiség van kijelölve, csak az itteni szerelvények látszanak. "
+                        + hubSzoveg + " Ha a program valamit nem ismert fel ide, válaszd ki lent, és rendeld ide. "
+                        + "Állítsd a szabályokat (magyarázat jobbra/lent), majd generáld csak erre a szobára. "
+                        + "Ha a nyomvonal rendben van, lépj tovább.");
+                nevMezo.setEnabled(true);
+                nevMezo.setText(h.nev);
+                hozzaad.setEnabled(true);
+                general.setText("Nyomvonal generálása erre a helyiségre");
+                kovetkezo.setText(lepes[0] + 1 >= terv.helyisegek.size()
+                        ? "Kész, tovább a tápkötésre"
+                        : "Kész, következő helyiség");
+                kovetkezo.setEnabled(true);
+                for (NyomvonalCsomopont c : terv.osszesCsomopont) {
+                    if (c.helyisegId == h.id) {
+                        listaModel.addElement(c);
+                    } else if (c.osztaly != SzerelvenyOsztaly.ELÓSZTÓ) {
+                        hianyzok.addItem(c);
+                    }
+                }
+                valasszSzabalyCsoportot(szabCsop, "vilagitas");
+            }
+            alap.TervRajzLabel.repaint();
+        };
+        hozzaad.addActionListener(e -> {
+            if (lepes[0] >= terv.helyisegek.size()) {
+                return;
+            }
+            Object v = hianyzok.getSelectedItem();
+            if (!(v instanceof NyomvonalCsomopont c)) {
+                JOptionPane.showMessageDialog(panel, "Válassz egy szerelvényt, amit ide rendelsz.");
+                return;
+            }
+            NyomvonalTervezoService.hozzarendelSzerelvenyt(terv, c, terv.helyisegek.get(lepes[0]).id);
+            ujraFa(tree, model, terv);
+            frissit.run();
+        });
+        szabalyokGomb.addActionListener(e -> {
+            if (szabalyok(alap, terv)) {
+                toltSzabCsop.run();
+                frissitSzabMagy.run();
+                if (lepes[0] < terv.helyisegek.size()
+                        && szabCsop.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc
+                        && !sc.tap) {
+                    int hid = terv.helyisegek.get(lepes[0]).id;
+                    for (NyomvonalCsoport g : terv.csoportok) {
+                        if (g.helyisegId == hid) {
+                            g.szabalyCsoportKulcs = sc.kulcs;
+                        }
+                    }
+                }
+            }
+        });
+        general.addActionListener(e -> {
+            if (!terv.helyisegek.isEmpty() && lepes[0] < terv.helyisegek.size()) {
+                Helyiseg h = terv.helyisegek.get(lepes[0]);
+                String n = nevMezo.getText();
+                if (n != null && !n.isBlank()) {
+                    h.nev = n.trim();
+                }
+                if (szabCsop.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc && !sc.tap) {
+                    for (NyomvonalCsoport g : terv.csoportok) {
+                        if (g.helyisegId == h.id) {
+                            g.szabalyCsoportKulcs = sc.kulcs;
+                        }
+                    }
+                }
+                NyomvonalTervezoService.generalHelyiseget(alap, terv, h.id);
+            } else {
+                NyomvonalTervezoService.generalTapot(alap, terv);
+            }
+            ujraFa(tree, model, terv);
+            frissit.run();
+        });
+        kovetkezo.addActionListener(e -> {
+            if (lepes[0] < terv.helyisegek.size()) {
+                lepes[0]++;
+            }
+            frissit.run();
+        });
+        JPanel kozep = new JPanel(new GridBagLayout());
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.insets = new Insets(4, 4, 4, 4);
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.weightx = 1;
+        gc.gridx = 0;
+        gc.gridy = 0;
+        kozep.add(new JLabel("Helyiség neve:"), gc);
+        gc.gridx = 1;
+        kozep.add(nevMezo, gc);
+        gc.gridx = 0;
+        gc.gridy = 1;
+        gc.gridwidth = 2;
+        kozep.add(new JLabel("Szerelvények ebben a helyiségben:"), gc);
+        gc.gridy = 2;
+        gc.fill = GridBagConstraints.BOTH;
+        gc.weighty = 0.4;
+        kozep.add(new JScrollPane(lista), gc);
+        gc.gridy = 3;
+        gc.weighty = 0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        kozep.add(new JLabel("Fel nem ismert / más helyiséghez sorolt:"), gc);
+        gc.gridy = 4;
+        kozep.add(hianyzok, gc);
+        gc.gridy = 5;
+        kozep.add(hozzaad, gc);
+        gc.gridy = 6;
+        kozep.add(new JLabel("Szabálycsoport (magyarázat alább):"), gc);
+        gc.gridy = 7;
+        kozep.add(szabCsop, gc);
+        gc.gridy = 8;
+        gc.fill = GridBagConstraints.BOTH;
+        gc.weighty = 0.5;
+        kozep.add(new JScrollPane(szabMagy), gc);
+        JPanel also = new JPanel();
+        also.add(szabalyokGomb);
+        also.add(general);
+        also.add(kovetkezo);
+        panel.add(cim, BorderLayout.NORTH);
+        JPanel kozepCsomag = new JPanel(new BorderLayout(4, 4));
+        kozepCsomag.add(new JScrollPane(leiras), BorderLayout.NORTH);
+        kozepCsomag.add(kozep, BorderLayout.CENTER);
+        panel.add(kozepCsomag, BorderLayout.CENTER);
+        panel.add(also, BorderLayout.SOUTH);
+        frissit.run();
+        return panel;
+    }
+
+    private static void valasszSzabalyCsoportot(JComboBox<NyomvonalSzabalyCsoport> cb, String kulcs) {
+        for (int i = 0; i < cb.getItemCount(); i++) {
+            NyomvonalSzabalyCsoport sc = cb.getItemAt(i);
+            if (sc != null && kulcs.equals(sc.kulcs)) {
+                cb.setSelectedIndex(i);
+                return;
+            }
+        }
     }
 
     private static void bontKi(JTree tree) {
@@ -541,6 +831,25 @@ public final class NyomvonalTervDialog {
         JComboBox<NyomvonalSzabalyKod> katalogus = new JComboBox<>(NyomvonalSzabalyKod.values());
         JSpinner suly = new JSpinner(new SpinnerNumberModel(1.0, 0.0, 5000.0, 5.0));
         JComboBox<NyomvonalSzabalyTipus> tipus = new JComboBox<>(NyomvonalSzabalyTipus.values());
+        JTextArea magyarazat = new JTextArea(7, 36);
+        magyarazat.setEditable(false);
+        magyarazat.setLineWrap(true);
+        magyarazat.setWrapStyleWord(true);
+        Runnable irMagyarazatot = () -> {
+            StringBuilder sb = new StringBuilder();
+            if (katalogus.getSelectedItem() instanceof NyomvonalSzabalyKod kod) {
+                sb.append(kod.cimke).append('\n').append(kod.magyarazat).append("\n\n");
+            }
+            if (tipus.getSelectedItem() instanceof NyomvonalSzabalyTipus t) {
+                sb.append("Típus — ").append(t.cimke).append(": ").append(t.magyarazat).append("\n\n");
+            }
+            if (szab.getSelectedItem() instanceof NyomvonalSzabaly s && s.kod != null) {
+                sb.append("Kiválasztott szabály a csoportban: ").append(s.kod.cimke)
+                        .append(", súly ").append(s.suly).append(". ").append(s.kod.magyarazat);
+            }
+            magyarazat.setText(sb.toString());
+            magyarazat.setCaretPosition(0);
+        };
         Runnable toltSzab = () -> {
             szab.removeAllItems();
             if (csoportok.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc) {
@@ -549,14 +858,21 @@ public final class NyomvonalTervDialog {
                 }
             }
         };
-        csoportok.addActionListener(ev -> toltSzab.run());
+        csoportok.addActionListener(ev -> {
+            toltSzab.run();
+            irMagyarazatot.run();
+        });
         szab.addActionListener(ev -> {
             if (szab.getSelectedItem() instanceof NyomvonalSzabaly s) {
                 suly.setValue(s.suly);
                 tipus.setSelectedItem(s.tipus);
             }
+            irMagyarazatot.run();
         });
+        katalogus.addActionListener(ev -> irMagyarazatot.run());
+        tipus.addActionListener(ev -> irMagyarazatot.run());
         toltSzab.run();
+        irMagyarazatot.run();
         JButton ujCsop = new JButton("Új csoport");
         ujCsop.addActionListener(ev -> {
             String nev = JOptionPane.showInputDialog(alap, "Csoport neve:", "Új szabálycsoport",
@@ -595,6 +911,8 @@ public final class NyomvonalTervDialog {
         panel.add(katalogus);
         panel.add(new JLabel(""));
         panel.add(hozzaad);
+        panel.add(new JLabel("Mit jelent:"));
+        panel.add(new JScrollPane(magyarazat));
         int ok = JOptionPane.showConfirmDialog(alap, panel, "Összerakható nyomvonal-szabályrendszer",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) {
@@ -610,6 +928,12 @@ public final class NyomvonalTervDialog {
             terv.profil = sc.profil();
             if (terv.kivalasztottCsoport != null) {
                 terv.kivalasztottCsoport.szabalyCsoportKulcs = sc.kulcs;
+            } else if (terv.aktivHelyisegId > 0 && !sc.tap) {
+                for (NyomvonalCsoport g : terv.csoportok) {
+                    if (g.helyisegId == terv.aktivHelyisegId) {
+                        g.szabalyCsoportKulcs = sc.kulcs;
+                    }
+                }
             }
         }
         terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);

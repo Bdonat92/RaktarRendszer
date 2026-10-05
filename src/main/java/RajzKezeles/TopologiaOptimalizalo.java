@@ -58,7 +58,9 @@ public final class TopologiaOptimalizalo {
                 g.elek.add(z);
             }
         }
-        epitTapKotesek(terv);
+        if (terv.engedelyezTap) {
+            epitTapKotesek(terv);
+        }
     }
 
     private static void tisztitTapCsomopontok(NyomvonalCsoport g, NyomvonalTerv terv) {

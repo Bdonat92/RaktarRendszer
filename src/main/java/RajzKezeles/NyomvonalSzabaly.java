@@ -27,7 +27,7 @@ public final class NyomvonalSzabaly {
 
     @Override
     public String toString() {
-        String t = tipus == null ? "" : tipus.name();
+        String t = tipus == null ? "" : tipus.cimke;
         return (aktiv ? "" : "[ki] ") + kod + " · " + t + " · " + suly;
     }
 }

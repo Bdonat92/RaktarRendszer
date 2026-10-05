@@ -54,9 +54,105 @@ public final class NyomvonalTervezoService {
                 g.tapKabelFa = g.kabelFa;
             }
         }
-        TopologiaOptimalizalo.optimalizal(terv);
-        NyomvonalPlanner.tervezGeometriat(terv, rajz, alap.marany);
+        if (!terv.helyisegek.isEmpty()) {
+            terv.aktivHelyisegId = terv.helyisegek.get(0).id;
+        }
         return terv;
+    }
+
+    public static void generalHelyiseget(Tervezo alap, NyomvonalTerv terv, int helyisegId) {
+        if (terv == null || helyisegId <= 0) {
+            return;
+        }
+        terv.engedelyezTap = false;
+        terv.tapVarazsloLepes = false;
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (g.helyisegId == helyisegId) {
+                g.kihagy = false;
+                g.keziTopologia = false;
+            } else if (terv.keszHelyisegek.contains(g.helyisegId)) {
+                g.kihagy = false;
+                g.keziTopologia = true;
+            } else {
+                g.kihagy = true;
+            }
+        }
+        ujraszamol(alap, terv);
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (g.helyisegId == helyisegId) {
+                g.keziTopologia = true;
+            }
+        }
+        terv.keszHelyisegek.add(helyisegId);
+    }
+
+    public static void generalTapot(Tervezo alap, NyomvonalTerv terv) {
+        if (terv == null) {
+            return;
+        }
+        for (NyomvonalCsoport g : terv.csoportok) {
+            g.kihagy = false;
+            g.keziTopologia = true;
+        }
+        terv.engedelyezTap = true;
+        terv.tapVarazsloLepes = true;
+        terv.aktivHelyisegId = 0;
+        ujraszamol(alap, terv);
+    }
+
+    public static void hozzarendelSzerelvenyt(NyomvonalTerv terv, NyomvonalCsomopont c, int helyisegId) {
+        if (terv == null || c == null || helyisegId <= 0) {
+            return;
+        }
+        for (NyomvonalCsoport g : terv.csoportok) {
+            boolean benne = g.csomopontok.remove(c);
+            if (g.hub == c) {
+                g.hub = null;
+            }
+            if (benne) {
+                g.elek.clear();
+                g.keziTopologia = false;
+            }
+        }
+        c.helyisegId = helyisegId;
+        if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.EGYEB) {
+            return;
+        }
+        if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
+            for (NyomvonalCsoport g : terv.csoportok) {
+                if (g.helyisegId == helyisegId && g.hub == null) {
+                    g.hub = c;
+                }
+            }
+            return;
+        }
+        SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ
+                || c.osztaly == SzerelvenyOsztaly.LÁMPA)
+                ? SzerelvenyOsztaly.KAPCSOLÓ
+                : c.osztaly;
+        NyomvonalCsoport cel = null;
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (g.helyisegId == helyisegId && g.osztaly == csoportOsztaly) {
+                cel = g;
+                break;
+            }
+        }
+        if (cel == null) {
+            String kulcs = "h" + helyisegId + "-" + csoportOsztaly + "-" + c.falNezetElemId;
+            Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, helyisegId);
+            String szoba = h != null ? h.nev : "Helyiség";
+            String tipus = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "világítás";
+            cel = new NyomvonalCsoport(kulcs, szoba + " · " + tipus, csoportOsztaly, helyisegId, c.aramkorId);
+            cel.szabalyCsoportKulcs = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "vilagitas";
+            cel.hub = terv.kotodobozAHelyisegben(helyisegId);
+            terv.csoportok.add(cel);
+        }
+        if (!cel.csomopontok.contains(c)) {
+            cel.csomopontok.add(c);
+        }
+        if (cel.hub == null) {
+            cel.hub = terv.kotodobozAHelyisegben(helyisegId);
+        }
     }
 
     public static void ujraszamol(Tervezo alap, NyomvonalTerv terv) {

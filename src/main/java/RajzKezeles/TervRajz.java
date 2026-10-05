@@ -2048,15 +2048,20 @@ public class TervRajz extends JLabel {
             Stroke eredeti = g2d.getStroke();
             Color eredetiSzin = g2d.getColor();
             java.awt.Composite eredetiComp = g2d.getComposite();
-            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.18f));
             int i = 0;
             Color[] kitolt = {
                 new Color(52, 152, 219), new Color(46, 204, 113), new Color(241, 196, 15),
                 new Color(155, 89, 182), new Color(230, 126, 34)
             };
+            boolean csakAktiv = nyomvonalTerv.kivalasztottEl == null && nyomvonalTerv.kivalasztottCsoport == null
+                    && nyomvonalTerv.aktivHelyisegId > 0 && !nyomvonalTerv.tapVarazsloLepes;
             for (Helyiseg h : nyomvonalTerv.helyisegek) {
                 if (nyomvonalTerv.kivalasztottEl == null && nyomvonalTerv.kivalasztottCsoport != null
                         && h.id != nyomvonalTerv.kivalasztottCsoport.helyisegId) {
+                    i++;
+                    continue;
+                }
+                if (csakAktiv && h.id != nyomvonalTerv.aktivHelyisegId) {
                     i++;
                     continue;
                 }
@@ -2069,6 +2074,8 @@ public class TervRajz extends JLabel {
                     p.addPoint((int) Math.round(h.poligon.xpoints[k] * Oszto),
                             (int) Math.round(h.poligon.ypoints[k] * Oszto));
                 }
+                float alpha = csakAktiv && h.id == nyomvonalTerv.aktivHelyisegId ? 0.32f : 0.18f;
+                g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
                 g2d.setColor(kitolt[i % kitolt.length]);
                 g2d.fillPolygon(p);
                 i++;
@@ -2077,15 +2084,7 @@ public class TervRajz extends JLabel {
             float[] dashLanc = {10f, 6f};
             float[] dashHub = {4f, 4f};
             for (NyomvonalSzakasz sz : nyomvonalTerv.geometria) {
-                if (sz.falNezet || sz.csoport != null && sz.csoport.kihagy) {
-                    continue;
-                }
-                if (nyomvonalTerv.kivalasztottEl != null) {
-                    if (sz.el != nyomvonalTerv.kivalasztottEl) {
-                        continue;
-                    }
-                } else if (nyomvonalTerv.kivalasztottCsoport != null
-                        && sz.csoport != nyomvonalTerv.kivalasztottCsoport) {
+                if (sz.falNezet || !nyomvonalTerv.geometriaLatszik(sz)) {
                     continue;
                 }
                 int x1 = (int) Math.round(sz.x1 * Oszto);
@@ -2172,7 +2171,7 @@ public class TervRajz extends JLabel {
                 return c == g.csomopontok.get(ia) || c == g.csomopontok.get(ib);
             }
             if (terv.kivalasztottCsoport == null) {
-                return true;
+                return terv.csomopontLatszikVarazsloban(c);
             }
             NyomvonalCsoport g = terv.kivalasztottCsoport;
             if (c == g.hub) {

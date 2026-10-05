@@ -8,7 +8,7 @@ public final class NyomvonalCsomopont {
     public final int logX;
     public final int logY;
     public final SzerelvenyOsztaly osztaly;
-    public final int helyisegId;
+    public int helyisegId;
     public int aramkorId;
     public final String cimke;
     public final String pozicioOldal;

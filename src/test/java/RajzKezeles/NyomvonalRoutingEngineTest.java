@@ -57,6 +57,16 @@ class NyomvonalRoutingEngineTest {
     }
 
     @Test
+    void szabalyMagyarazatOlvasathato() {
+        for (NyomvonalSzabalyKod k : NyomvonalSzabalyKod.values()) {
+            assertTrue(k.magyarazat != null && k.magyarazat.length() > 24, k.cimke);
+        }
+        for (NyomvonalSzabalyTipus t : NyomvonalSzabalyTipus.values()) {
+            assertTrue(t.magyarazat != null && !t.magyarazat.isBlank());
+        }
+    }
+
+    @Test
     void kanyarEgyszerusites() {
         List<int[]> durva = List.of(
                 new int[] {0, 0},

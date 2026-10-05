@@ -39,6 +39,9 @@ public final class NyomvonalTervezoService {
         terv.helyisegek.addAll(HelyisegFelismero.felismer(rajz, alap.marany));
         gyujtSzerelvenyek(alap, rajz, terv);
         terv.profil = NyomvonalRoutingProfil.csaladiHaz();
+        if (terv.szabalyRendszer == null || terv.szabalyRendszer.csoportok.isEmpty()) {
+            terv.szabalyRendszer = NyomvonalSzabalyRendszer.alapertelmezett();
+        }
         terv.atjarok.addAll(NyomvonalAtjaroFelismero.gyujt(rajz, terv));
         terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
         Mysql mysql = alap.FoAblak.mysql;

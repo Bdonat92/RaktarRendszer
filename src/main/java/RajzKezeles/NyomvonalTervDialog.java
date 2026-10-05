@@ -275,6 +275,21 @@ public final class NyomvonalTervDialog {
                 ujraFa(tree, model, terv);
             }
         });
+        JMenuItem szabalyRend = new JMenuItem("Szabálycsoport ehhez…");
+        szabalyRend.addActionListener(ev -> {
+            if (terv.szabalyRendszer == null) {
+                terv.szabalyRendszer = NyomvonalSzabalyRendszer.alapertelmezett();
+            }
+            JComboBox<NyomvonalSzabalyCsoport> cb = new JComboBox<>(
+                    terv.szabalyRendszer.csoportok.toArray(NyomvonalSzabalyCsoport[]::new));
+            cb.setSelectedItem(terv.szabalyRendszer.byKulcs(g.szabalyCsoportKulcs));
+            int ok = JOptionPane.showConfirmDialog(alap, cb, "Szabálycsoport", JOptionPane.OK_CANCEL_OPTION);
+            if (ok == JOptionPane.OK_OPTION && cb.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc) {
+                g.szabalyCsoportKulcs = sc.kulcs;
+                NyomvonalTervezoService.frissitGeometriat(alap, terv);
+                ujraFa(tree, model, terv);
+            }
+        });
         pop.add(kihagy);
         pop.add(neLanc);
         pop.add(tap);
@@ -282,6 +297,7 @@ public final class NyomvonalTervDialog {
         pop.add(kabel);
         pop.add(auto);
         pop.add(szabaly);
+        pop.add(szabalyRend);
     }
 
     private static void elMenu(JPopupMenu pop, NyomvonalCsoport g, NyomvonalEl el, JTree tree,
@@ -515,38 +531,87 @@ public final class NyomvonalTervDialog {
     }
 
     private static boolean szabalyok(Tervezo alap, NyomvonalTerv terv) {
-        if (terv.profil == null) {
-            terv.profil = NyomvonalRoutingProfil.csaladiHaz();
+        if (terv.szabalyRendszer == null || terv.szabalyRendszer.csoportok.isEmpty()) {
+            terv.szabalyRendszer = NyomvonalSzabalyRendszer.alapertelmezett();
         }
-        NyomvonalRoutingProfil p = terv.profil;
-        JSpinner hossz = new JSpinner(new SpinnerNumberModel(p.hosszSuly, 0.0, 20.0, 0.5));
-        JSpinner fal = new JSpinner(new SpinnerNumberModel(p.falAttoresSuly, 0.0, 1000.0, 10.0));
-        JSpinner ajto = new JSpinner(new SpinnerNumberModel(p.ajtoBonusz, 0.0, 200.0, 5.0));
-        JSpinner foly = new JSpinner(new SpinnerNumberModel(p.folyosoBonusz, 0.0, 200.0, 5.0));
-        JSpinner maxA = new JSpinner(new SpinnerNumberModel(p.maxFalAttores, 0, 10, 1));
+        NyomvonalSzabalyRendszer r = terv.szabalyRendszer;
+        JComboBox<NyomvonalSzabalyCsoport> csoportok = new JComboBox<>(
+                r.csoportok.toArray(NyomvonalSzabalyCsoport[]::new));
+        JComboBox<NyomvonalSzabaly> szab = new JComboBox<>();
+        JComboBox<NyomvonalSzabalyKod> katalogus = new JComboBox<>(NyomvonalSzabalyKod.values());
+        JSpinner suly = new JSpinner(new SpinnerNumberModel(1.0, 0.0, 5000.0, 5.0));
+        JComboBox<NyomvonalSzabalyTipus> tipus = new JComboBox<>(NyomvonalSzabalyTipus.values());
+        Runnable toltSzab = () -> {
+            szab.removeAllItems();
+            if (csoportok.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc) {
+                for (NyomvonalSzabaly s : sc.szabalyok) {
+                    szab.addItem(s);
+                }
+            }
+        };
+        csoportok.addActionListener(ev -> toltSzab.run());
+        szab.addActionListener(ev -> {
+            if (szab.getSelectedItem() instanceof NyomvonalSzabaly s) {
+                suly.setValue(s.suly);
+                tipus.setSelectedItem(s.tipus);
+            }
+        });
+        toltSzab.run();
+        JButton ujCsop = new JButton("Új csoport");
+        ujCsop.addActionListener(ev -> {
+            String nev = JOptionPane.showInputDialog(alap, "Csoport neve:", "Új szabálycsoport",
+                    JOptionPane.PLAIN_MESSAGE);
+            if (nev == null || nev.isBlank()) {
+                return;
+            }
+            NyomvonalSzabalyCsoport n = r.ujCsoport(nev.trim());
+            csoportok.addItem(n);
+            csoportok.setSelectedItem(n);
+        });
+        JButton hozzaad = new JButton("Szabály hozzáadása");
+        hozzaad.addActionListener(ev -> {
+            if (!(csoportok.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc)) {
+                return;
+            }
+            NyomvonalSzabalyKod kod = (NyomvonalSzabalyKod) katalogus.getSelectedItem();
+            if (kod == null) {
+                return;
+            }
+            sc.szabalyok.add(new NyomvonalSzabaly(kod));
+            toltSzab.run();
+        });
         JPanel panel = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
-        panel.add(new JLabel("Hossz súlya:"));
-        panel.add(hossz);
-        panel.add(new JLabel("Faláttörés büntetés:"));
-        panel.add(fal);
-        panel.add(new JLabel("Ajtó előny:"));
-        panel.add(ajto);
-        panel.add(new JLabel("Folyosó előny:"));
-        panel.add(foly);
-        panel.add(new JLabel("Max. faláttörés:"));
-        panel.add(maxA);
-        int ok = JOptionPane.showConfirmDialog(alap, panel, "Nyomvonaltervezési szabályok",
+        panel.add(new JLabel("Szabálycsoport:"));
+        panel.add(csoportok);
+        panel.add(new JLabel(""));
+        panel.add(ujCsop);
+        panel.add(new JLabel("Szabály a csoportban:"));
+        panel.add(szab);
+        panel.add(new JLabel("Típus (hard/soft/előny):"));
+        panel.add(tipus);
+        panel.add(new JLabel("Súly / büntetés:"));
+        panel.add(suly);
+        panel.add(new JLabel("Katalógus:"));
+        panel.add(katalogus);
+        panel.add(new JLabel(""));
+        panel.add(hozzaad);
+        int ok = JOptionPane.showConfirmDialog(alap, panel, "Összerakható nyomvonal-szabályrendszer",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) {
             return false;
         }
-        p.hosszSuly = ((Number) hossz.getValue()).doubleValue();
-        p.falAttoresSuly = ((Number) fal.getValue()).doubleValue();
-        p.ajtoBonusz = ((Number) ajto.getValue()).doubleValue();
-        p.folyosoBonusz = ((Number) foly.getValue()).doubleValue();
-        p.maxFalAttores = ((Number) maxA.getValue()).intValue();
-        p.preferAjto = p.ajtoBonusz > 0;
-        p.preferFolyoso = p.folyosoBonusz > 0;
+        if (szab.getSelectedItem() instanceof NyomvonalSzabaly s) {
+            s.suly = ((Number) suly.getValue()).doubleValue();
+            if (tipus.getSelectedItem() instanceof NyomvonalSzabalyTipus t) {
+                s.tipus = t;
+            }
+        }
+        if (csoportok.getSelectedItem() instanceof NyomvonalSzabalyCsoport sc) {
+            terv.profil = sc.profil();
+            if (terv.kivalasztottCsoport != null) {
+                terv.kivalasztottCsoport.szabalyCsoportKulcs = sc.kulcs;
+            }
+        }
         terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
         return true;
     }

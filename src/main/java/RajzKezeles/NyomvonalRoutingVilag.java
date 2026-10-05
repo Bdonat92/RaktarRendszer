@@ -24,6 +24,7 @@ public final class NyomvonalRoutingVilag {
     public final List<Fal> falak = new ArrayList<>();
     public final List<Helyiseg> helyisegek = new ArrayList<>();
     public final List<NyomvonalAtjaro> atjarok = new ArrayList<>();
+    public FalMentiGraf graf;
     public NyomvonalRoutingProfil profil = NyomvonalRoutingProfil.csaladiHaz();
 
     public static NyomvonalRoutingVilag bolTerv(NyomvonalTerv terv) {
@@ -31,6 +32,7 @@ public final class NyomvonalRoutingVilag {
         if (terv == null) {
             return v;
         }
+        v.graf = terv.graf;
         v.profil = terv.profil != null ? terv.profil : NyomvonalRoutingProfil.csaladiHaz();
         if (terv.graf != null) {
             for (FalMentiGraf.FalEl f : terv.graf.falak) {

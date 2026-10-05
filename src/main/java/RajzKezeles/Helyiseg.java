@@ -25,7 +25,18 @@ public final class Helyiseg {
                 .replace('ö', 'o').replace('ő', 'o').replace('ü', 'u').replace('ű', 'u')
                 .replace('á', 'a').replace('é', 'e').replace('í', 'i').replace('ó', 'o').replace('ú', 'u');
         return n.contains("folyoso") || n.contains("kozlekedo") || n.contains("eloter")
-                || n.contains("kozlekedo");
+                || n.contains("kozlekedo") || nyultPoligon();
+    }
+
+    /** Hosszú, keskeny helyiség ≈ közlekedő. */
+    public boolean nyultPoligon() {
+        if (poligon == null || poligon.npoints < 3) {
+            return false;
+        }
+        java.awt.Rectangle r = poligon.getBounds();
+        double a = Math.max(r.width, r.height);
+        double b = Math.max(1, Math.min(r.width, r.height));
+        return a / b >= 2.15;
     }
 
     public boolean tartalmazLog(int x, int y) {

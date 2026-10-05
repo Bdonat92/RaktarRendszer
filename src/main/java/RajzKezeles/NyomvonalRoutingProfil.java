@@ -12,7 +12,7 @@ public final class NyomvonalRoutingProfil {
     public double feleslegesKanyarSuly = 5.0;
     public double folyosoBonusz = 18.0;
     public double ajtoBonusz = 40.0;
-    public int maxFalAttores = 2;
+    public int maxFalAttores = 0;
     public boolean preferFolyoso = true;
     public boolean preferAjto = true;
     public boolean derékszog = true;

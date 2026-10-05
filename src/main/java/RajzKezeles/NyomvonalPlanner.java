@@ -52,14 +52,11 @@ public final class NyomvonalPlanner {
             NyomvonalCsomopont a, NyomvonalCsomopont b, NyomvonalElSzerep szerep, Color szin,
             double marany, String felirat) {
         double mag = KabelSzabalyMotor.VEZETESI_MAGASSAG_CM;
-        if (a.falElemId == b.falElemId) {
-            FalMentiGraf.FalEl fal = terv.graf.falById(a.falElemId);
-            if (fal != null) {
-                addFalNezetU(terv, g, el, fal, a, b, mag, marany, szerep, szin);
-            }
+        FalMentiGraf.FalEl fa = terv.graf.falById(a.falElemId);
+        FalMentiGraf.FalEl fb = terv.graf.falById(b.falElemId);
+        if (a.falElemId > 0 && b.falElemId > 0 && a.falElemId == b.falElemId && fa != null) {
+            addFalNezetU(terv, g, el, fa, a, b, mag, marany, szerep, szin);
         } else {
-            FalMentiGraf.FalEl fa = terv.graf.falById(a.falElemId);
-            FalMentiGraf.FalEl fb = terv.graf.falById(b.falElemId);
             if (fa != null) {
                 addFalNezetDrop(terv, g, el, fa, a, mag, marany, NyomvonalElSzerep.FAL_DROP, szin);
             }
@@ -67,7 +64,7 @@ public final class NyomvonalPlanner {
                 addFalNezetDrop(terv, g, el, fb, b, mag, marany, NyomvonalElSzerep.FAL_DROP, szin);
             }
         }
-        NyomvonalUtEredmeny ut = NyomvonalRoutingEngine.tervez(a, b, terv);
+        NyomvonalUtEredmeny ut = NyomvonalRoutingEngine.tervez(a, b, terv, g, el);
         el.utEredmeny = ut;
         if (ut != null && ut.allapot != NyomvonalKotesAllapot.INVALID) {
             el.allapot = el.kezi ? NyomvonalKotesAllapot.MANUAL : ut.allapot;

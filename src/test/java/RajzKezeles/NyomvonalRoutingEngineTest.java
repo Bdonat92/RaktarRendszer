@@ -48,6 +48,15 @@ class NyomvonalRoutingEngineTest {
     }
 
     @Test
+    void tapSzabalyFolyosonNemAtTor() {
+        NyomvonalRoutingVilag v = haromSzobaFolyoso();
+        NyomvonalRoutingProfil p = new NyomvonalSzabalyCsoport("tap", "Táp", null, true).profil();
+        NyomvonalUtEredmeny r = NyomvonalRoutingEngine.tervezEgy(v, 20, 40, 1, 140, 60, 3, p);
+        assertTrue(r.folyoson, "a tápnak a folyosón kellene mennie");
+        assertEquals(0, r.falAttores);
+    }
+
+    @Test
     void kanyarEgyszerusites() {
         List<int[]> durva = List.of(
                 new int[] {0, 0},

@@ -40,6 +40,7 @@ public final class NyomvonalCsoportolo {
             if (g == null) {
                 String cim = csoportCim(c, csoportOsztaly, kor, terv);
                 g = new NyomvonalCsoport(kulcs, cim, csoportOsztaly, c.helyisegId, kor);
+                g.szabalyCsoportKulcs = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "vilagitas";
                 map.put(kulcs, g);
             }
             g.csomopontok.add(c);

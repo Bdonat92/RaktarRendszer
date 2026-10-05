@@ -23,6 +23,8 @@ public final class NyomvonalCsoport {
     public NyomvonalCsomopont tapEszkoz;
     public String tapCsoportKulcs;
     public Tervezo.TobbEszkozNyomvonalNode tapKabelFa;
+    /** Melyik összerakható szabálycsoportot használja (Táp, Dugalj, saját…). */
+    public String szabalyCsoportKulcs;
 
     public NyomvonalCsoport(String kulcs, String cimke, SzerelvenyOsztaly osztaly, int helyisegId, int aramkorId) {
         this.kulcs = kulcs;

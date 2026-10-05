@@ -234,17 +234,40 @@ public final class FalMentiGraf {
         if (falA == falB) {
             return List.of(pa, pb);
         }
-        List<int[]> falMenti = dijkstraSteiner(a, alongA, pa, b, alongB, pb);
+        List<int[]> falMenti = dijkstraSteiner(a, alongA, pa, b, alongB, pb, null);
         if (falMenti != null && falMenti.size() >= 2) {
             return falMenti;
         }
         return List.of();
     }
 
+    /** Fal-menti út csak a megadott falakon (helyiségen belül, ne a ház körül). */
+    public List<int[]> utLogSzobaban(int falA, double alongA, int falB, double alongB,
+            java.util.Collection<Integer> csakFalIdk) {
+        FalEl a = falById(falA);
+        FalEl b = falById(falB);
+        if (a == null || b == null) {
+            return List.of();
+        }
+        int[] pa = a.pontAlongLog(alongA);
+        int[] pb = b.pontAlongLog(alongB);
+        if (falA == falB) {
+            return List.of(pa, pb);
+        }
+        java.util.Set<Integer> set = csakFalIdk == null ? null : new java.util.HashSet<>(csakFalIdk);
+        if (set != null) {
+            set.add(falA);
+            set.add(falB);
+        }
+        List<int[]> falMenti = dijkstraSteiner(a, alongA, pa, b, alongB, pb, set);
+        return falMenti != null && falMenti.size() >= 2 ? falMenti : List.of(pa, pb);
+    }
+
     /**
      * Fal-menti út: a szerelvény a saját falán a sarokig, onnan a falvonal-gráfon, soha nem szeli át a szobát.
      */
-    private List<int[]> dijkstraSteiner(FalEl a, double alongA, int[] pa, FalEl b, double alongB, int[] pb) {
+    private List<int[]> dijkstraSteiner(FalEl a, double alongA, int[] pa, FalEl b, double alongB, int[] pb,
+            java.util.Set<Integer> csakFalIdk) {
         List<Csúcs> sarkok = new ArrayList<>(csucsok.values());
         int n = sarkok.size();
         int idxA = n;
@@ -267,6 +290,9 @@ public final class FalMentiGraf {
                 if (vi == null) {
                     continue;
                 }
+                if (!falElEngedett(u, v, csakFalIdk)) {
+                    continue;
+                }
                 double w = RajzCmSzamitas.logicalHosszCm(u.x, u.y, v.x, v.y, oszto, marany);
                 adj[ui].add(new int[] {vi});
                 wgh[ui].add(w);
@@ -278,6 +304,9 @@ public final class FalMentiGraf {
                 Csúcs v = sarkok.get(j);
                 double px = Math.hypot(u.x - v.x, u.y - v.y);
                 if (px > 0 && px <= OSSZEVON_PX) {
+                    if (!falElEngedett(u, v, csakFalIdk)) {
+                        continue;
+                    }
                     double w = RajzCmSzamitas.logicalHosszCm(u.x, u.y, v.x, v.y, oszto, marany);
                     adj[i].add(new int[] {j});
                     wgh[i].add(w);
@@ -347,6 +376,30 @@ public final class FalMentiGraf {
             }
         }
         return ki;
+    }
+
+    private boolean falElEngedett(Csúcs u, Csúcs v, java.util.Set<Integer> csakFalIdk) {
+        if (csakFalIdk == null) {
+            return true;
+        }
+        for (FalEl f : u.falak) {
+            if (v.falak.contains(f) && csakFalIdk.contains(f.falElemId)) {
+                return true;
+            }
+        }
+        boolean uOk = false;
+        boolean vOk = false;
+        for (FalEl f : u.falak) {
+            if (csakFalIdk.contains(f.falElemId)) {
+                uOk = true;
+            }
+        }
+        for (FalEl f : v.falak) {
+            if (csakFalIdk.contains(f.falElemId)) {
+                vOk = true;
+            }
+        }
+        return uOk && vOk;
     }
 
     private static void kotes(List<int[]>[] adj, List<Double>[] wgh, int a, Integer b, double w) {

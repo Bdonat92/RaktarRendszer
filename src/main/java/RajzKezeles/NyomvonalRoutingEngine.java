@@ -1,0 +1,456 @@
+package RajzKezeles;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+
+/**
+ * Háromszintű, súlyozott routing: helyiséggráf → átjáró → derékszögű geometria.
+ * A GUI csak {@link #tervez}-t hív; a szabályok a {@link NyomvonalRoutingProfil}-ban vannak.
+ */
+public final class NyomvonalRoutingEngine {
+
+    private NyomvonalRoutingEngine() {
+    }
+
+    public static NyomvonalUtEredmeny tervez(NyomvonalCsomopont a, NyomvonalCsomopont b, NyomvonalTerv terv) {
+        NyomvonalRoutingVilag v = terv.routingVilag != null
+                ? terv.routingVilag
+                : NyomvonalRoutingVilag.bolTerv(terv);
+        int ha = a.helyisegId;
+        int hb = b.helyisegId;
+        if (ha <= 0) {
+            Helyiseg h = HelyisegFelismero.helyisegPontnal(v.helyisegek, a.logX, a.logY);
+            ha = h != null ? h.id : 0;
+        }
+        if (hb <= 0) {
+            Helyiseg h = HelyisegFelismero.helyisegPontnal(v.helyisegek, b.logX, b.logY);
+            hb = h != null ? h.id : 0;
+        }
+        NyomvonalUtEredmeny fo = tervezEgy(v, a.logX, a.logY, ha, b.logX, b.logY, hb, v.profil);
+        NyomvonalUtEredmeny r2 = tervezEgy(v, a.logX, a.logY, ha, b.logX, b.logY, hb,
+                NyomvonalRoutingProfil.legrövidebb());
+        r2.indoklas = "Legrövidebb: " + r2.rovidIndok();
+        NyomvonalUtEredmeny r3 = tervezEgy(v, a.logX, a.logY, ha, b.logX, b.logY, hb,
+                NyomvonalRoutingProfil.minAttores());
+        r3.indoklas = "Legkevesebb áttörés: " + r3.rovidIndok();
+        fo.alternativak.add(r2);
+        fo.alternativak.add(r3);
+        return fo;
+    }
+
+    public static NyomvonalUtEredmeny tervezEgy(NyomvonalRoutingVilag v,
+            int x1, int y1, int hid1, int x2, int y2, int hid2, NyomvonalRoutingProfil p) {
+        NyomvonalUtEredmeny r = new NyomvonalUtEredmeny();
+        if (p == null) {
+            p = NyomvonalRoutingProfil.csaladiHaz();
+        }
+        List<Hop> hops = hid1 > 0 && hid2 > 0 && hid1 != hid2
+                ? dijkstraHelyiseg(v, hid1, hid2, p)
+                : List.of();
+        List<int[]> wp = new ArrayList<>();
+        wp.add(new int[] {x1, y1});
+        int ajtoDb = 0;
+        int attoresHelyiseg = 0;
+        boolean folyoso = false;
+        int curr = hid1;
+        for (Hop hop : hops) {
+            Helyiseg next = HelyisegFelismero.byId(v.helyisegek, hop.to);
+            if (next != null && next.folyosoE()) {
+                folyoso = true;
+            }
+            if (hop.ajto != null) {
+                ajtoDb++;
+                int[] k = hop.ajto.kozep();
+                NyomvonalRoutingVilag.Fal vilagFal = v.falById(hop.ajto.falElemId);
+                if (vilagFal != null) {
+                    int[][] ketto = ketOldalt(vilagFal, k[0], k[1], curr, hop.to, v);
+                    wp.add(ketto[0]);
+                    wp.add(ketto[1]);
+                } else {
+                    wp.add(k);
+                }
+            } else if (hop.falId > 0) {
+                attoresHelyiseg++;
+                NyomvonalRoutingVilag.Fal fal = v.falById(hop.falId);
+                if (fal != null) {
+                    int[] k = new int[] {(fal.x1 + fal.x2) / 2, (fal.y1 + fal.y2) / 2};
+                    int[][] ketto = ketOldalt(fal, k[0], k[1], curr, hop.to, v);
+                    wp.add(ketto[0]);
+                    wp.add(ketto[1]);
+                }
+            }
+            curr = hop.to;
+        }
+        wp.add(new int[] {x2, y2});
+        List<int[]> geom = new ArrayList<>();
+        for (int i = 1; i < wp.size(); i++) {
+            int[] a = wp.get(i - 1);
+            int[] b = wp.get(i);
+            List<int[]> darab = orthoMinKoltseg(a[0], a[1], b[0], b[1], v, p, hopFalId(hops, i));
+            if (geom.isEmpty()) {
+                geom.addAll(darab);
+            } else {
+                for (int k = 1; k < darab.size(); k++) {
+                    geom.add(darab.get(k));
+                }
+            }
+        }
+        geom = egyszerusit(geom);
+        r.pontok.addAll(geom);
+        r.ajtoDb = ajtoDb;
+        r.helyisegValtas = hops.size();
+        r.folyoson = folyoso;
+        r.falAttores = falAttoresDb(geom, v) + attoresHelyiseg;
+        r.hosszLog = hossz(geom);
+        r.tores = toresDb(geom);
+        r.koltseg = p.hosszSuly * r.hosszLog
+                + p.falAttoresSuly * r.falAttores
+                + p.helyisegValtasSuly * r.helyisegValtas
+                + p.torésSuly * r.tores
+                - (folyoso && p.preferFolyoso ? p.folyosoBonusz : 0)
+                - (p.preferAjto ? p.ajtoBonusz * ajtoDb : 0);
+        if (r.falAttores > p.maxFalAttores) {
+            r.allapot = NyomvonalKotesAllapot.REVIEW;
+        }
+        if (r.pontok.size() < 2) {
+            r.allapot = NyomvonalKotesAllapot.INVALID;
+        }
+        r.indoklas = epitIndok(r, p);
+        return r;
+    }
+
+    private static int hopFalId(List<Hop> hops, int wpIndex) {
+        return 0;
+    }
+
+    private static String epitIndok(NyomvonalUtEredmeny r, NyomvonalRoutingProfil p) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("+ %.0f hossz  ", r.hosszLog));
+        if (r.falAttores > 0) {
+            sb.append("- ").append(r.falAttores).append(" faláttörés  ");
+        } else {
+            sb.append("+ nincs faláttörés  ");
+        }
+        if (r.ajtoDb > 0) {
+            sb.append("+ ").append(r.ajtoDb).append(" ajtó  ");
+        }
+        if (r.folyoson) {
+            sb.append("+ folyosón  ");
+        }
+        sb.append(String.format("  (költség %.0f)", r.koltseg));
+        return sb.toString().trim();
+    }
+
+    private static List<Hop> dijkstraHelyiseg(NyomvonalRoutingVilag v, int start, int cel,
+            NyomvonalRoutingProfil p) {
+        Map<Integer, List<Hop>> adj = epitHelyisegGraf(v, p);
+        Map<Integer, Double> dist = new HashMap<>();
+        Map<Integer, Hop> prevHop = new HashMap<>();
+        Map<Integer, Integer> prev = new HashMap<>();
+        PriorityQueue<int[]> pq = new PriorityQueue<>(Comparator.comparingDouble(a -> dist.getOrDefault(a[0],
+                Double.POSITIVE_INFINITY)));
+        dist.put(start, 0.0);
+        pq.add(new int[] {start});
+        while (!pq.isEmpty()) {
+            int u = pq.poll()[0];
+            if (u == cel) {
+                break;
+            }
+            List<Hop> ki = adj.get(u);
+            if (ki == null) {
+                continue;
+            }
+            for (Hop e : ki) {
+                double nd = dist.get(u) + e.cost;
+                if (nd < dist.getOrDefault(e.to, Double.POSITIVE_INFINITY)) {
+                    dist.put(e.to, nd);
+                    prevHop.put(e.to, e);
+                    prev.put(e.to, u);
+                    pq.add(new int[] {e.to});
+                }
+            }
+        }
+        if (!prev.containsKey(cel) && start != cel) {
+            return List.of();
+        }
+        List<Hop> rev = new ArrayList<>();
+        int c = cel;
+        while (c != start) {
+            Hop h = prevHop.get(c);
+            if (h == null) {
+                break;
+            }
+            rev.add(h);
+            Integer vissza = prev.get(c);
+            if (vissza == null) {
+                break;
+            }
+            c = vissza;
+        }
+        java.util.Collections.reverse(rev);
+        return rev;
+    }
+
+    private static Map<Integer, List<Hop>> epitHelyisegGraf(NyomvonalRoutingVilag v, NyomvonalRoutingProfil p) {
+        Map<Integer, List<Hop>> adj = new HashMap<>();
+        for (NyomvonalAtjaro a : v.atjarok) {
+            if (a.helyisegA <= 0 || a.helyisegB <= 0 || a.helyisegA == a.helyisegB) {
+                continue;
+            }
+            double c = p.helyisegValtasSuly - (p.preferAjto ? p.ajtoBonusz : 0);
+            c -= folyosoBonusz(v, a.helyisegB, p);
+            adj.computeIfAbsent(a.helyisegA, k -> new ArrayList<>())
+                    .add(new Hop(a.helyisegB, Math.max(1, c), a, 0));
+            double c2 = p.helyisegValtasSuly - (p.preferAjto ? p.ajtoBonusz : 0);
+            c2 -= folyosoBonusz(v, a.helyisegA, p);
+            adj.computeIfAbsent(a.helyisegB, k -> new ArrayList<>())
+                    .add(new Hop(a.helyisegA, Math.max(1, c2), a, 0));
+        }
+        for (int i = 0; i < v.helyisegek.size(); i++) {
+            Helyiseg a = v.helyisegek.get(i);
+            for (int j = i + 1; j < v.helyisegek.size(); j++) {
+                Helyiseg b = v.helyisegek.get(j);
+                int falId = kozosFalId(a, b);
+                if (falId <= 0) {
+                    continue;
+                }
+                if (vanAjto(v, a.id, b.id)) {
+                    continue;
+                }
+                double c = p.helyisegValtasSuly + p.falAttoresSuly;
+                if (p.maxFalAttores <= 0) {
+                    c = 1e12;
+                }
+                adj.computeIfAbsent(a.id, k -> new ArrayList<>()).add(new Hop(b.id, c, null, falId));
+                adj.computeIfAbsent(b.id, k -> new ArrayList<>()).add(new Hop(a.id, c, null, falId));
+            }
+        }
+        return adj;
+    }
+
+    private static boolean vanAjto(NyomvonalRoutingVilag v, int a, int b) {
+        for (NyomvonalAtjaro t : v.atjarok) {
+            if ((t.helyisegA == a && t.helyisegB == b) || (t.helyisegA == b && t.helyisegB == a)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int kozosFalId(Helyiseg a, Helyiseg b) {
+        for (int id : a.falElemIdk) {
+            if (b.falElemIdk.contains(id)) {
+                return id;
+            }
+        }
+        return 0;
+    }
+
+    private static double folyosoBonusz(NyomvonalRoutingVilag v, int hid, NyomvonalRoutingProfil p) {
+        if (!p.preferFolyoso) {
+            return 0;
+        }
+        Helyiseg h = HelyisegFelismero.byId(v.helyisegek, hid);
+        return h != null && h.folyosoE() ? p.folyosoBonusz : 0;
+    }
+
+    private static int[][] ketOldalt(NyomvonalRoutingVilag.Fal fal, int mx, int my, int fromId, int toId,
+            NyomvonalRoutingVilag v) {
+        Helyiseg from = HelyisegFelismero.byId(v.helyisegek, fromId);
+        double[] n = PlanWallRules.wallNormal(fal.x1, fal.y1, fal.x2, fal.y2);
+        double nx = n[0];
+        double ny = n[1];
+        if (from != null) {
+            int[] k = from.kozepLog();
+            if (k != null && nx * (k[0] - mx) + ny * (k[1] - my) < 0) {
+                nx = -nx;
+                ny = -ny;
+            }
+        }
+        double d = 14;
+        return new int[][] {
+                {(int) Math.round(mx + nx * d), (int) Math.round(my + ny * d)},
+                {(int) Math.round(mx - nx * d), (int) Math.round(my - ny * d)}
+        };
+    }
+
+    static List<int[]> orthoMinKoltseg(int x1, int y1, int x2, int y2, NyomvonalRoutingVilag v,
+            NyomvonalRoutingProfil p, int ignoreFal) {
+        List<int[]> hv = lUt(x1, y1, x2, y2, true);
+        List<int[]> vh = lUt(x1, y1, x2, y2, false);
+        double ch = p.hosszSuly * hossz(hv) + p.falAttoresSuly * falAttoresDb(hv, v)
+                + p.torésSuly * toresDb(hv);
+        double cv = p.hosszSuly * hossz(vh) + p.falAttoresSuly * falAttoresDb(vh, v)
+                + p.torésSuly * toresDb(vh);
+        return ch <= cv ? hv : vh;
+    }
+
+    static List<int[]> lUt(int x1, int y1, int x2, int y2, boolean elobbVizszintes) {
+        List<int[]> ki = new ArrayList<>();
+        ki.add(new int[] {x1, y1});
+        if (elobbVizszintes) {
+            if (x1 != x2) {
+                ki.add(new int[] {x2, y1});
+            }
+            if (y1 != y2) {
+                ki.add(new int[] {x2, y2});
+            }
+        } else {
+            if (y1 != y2) {
+                ki.add(new int[] {x1, y2});
+            }
+            if (x1 != x2) {
+                ki.add(new int[] {x2, y2});
+            }
+        }
+        if (ki.size() < 2) {
+            ki.add(new int[] {x2, y2});
+        }
+        return ki;
+    }
+
+    static List<int[]> egyszerusit(List<int[]> p) {
+        if (p == null || p.size() < 3) {
+            return p == null ? List.of() : new ArrayList<>(p);
+        }
+        List<int[]> ki = new ArrayList<>();
+        ki.add(p.get(0).clone());
+        for (int i = 1; i < p.size(); i++) {
+            int[] q = p.get(i);
+            int[] last = ki.get(ki.size() - 1);
+            if (last[0] == q[0] && last[1] == q[1]) {
+                continue;
+            }
+            if (ki.size() >= 2) {
+                int[] a = ki.get(ki.size() - 2);
+                if (egyenesen(a, last, q)) {
+                    ki.set(ki.size() - 1, q.clone());
+                    continue;
+                }
+            }
+            ki.add(q.clone());
+        }
+        return ki;
+    }
+
+    private static boolean egyenesen(int[] a, int[] b, int[] c) {
+        return (a[0] == b[0] && b[0] == c[0]) || (a[1] == b[1] && b[1] == c[1]);
+    }
+
+    static int falAttoresDb(List<int[]> pontok, NyomvonalRoutingVilag v) {
+        int db = 0;
+        for (int i = 1; i < pontok.size(); i++) {
+            int[] p = pontok.get(i - 1);
+            int[] q = pontok.get(i);
+            for (NyomvonalRoutingVilag.Fal f : v.falak) {
+                if (metsziFalat(p[0], p[1], q[0], q[1], f) && !atjaronMegy(p, q, f, v)) {
+                    db++;
+                }
+            }
+        }
+        return db;
+    }
+
+    private static boolean atjaronMegy(int[] p, int[] q, NyomvonalRoutingVilag.Fal f, NyomvonalRoutingVilag v) {
+        for (NyomvonalAtjaro a : v.atjarok) {
+            if (a.falElemId != f.id) {
+                continue;
+            }
+            int[] m = metszespont(p[0], p[1], q[0], q[1], f.x1, f.y1, f.x2, f.y2);
+            if (m == null) {
+                continue;
+            }
+            double d = tavPontSzakasztol(m[0], m[1], a.x1, a.y1, a.x2, a.y2);
+            if (d < 22) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean metsziFalat(int x1, int y1, int x2, int y2, NyomvonalRoutingVilag.Fal f) {
+        if (!szakaszokMetszik(x1, y1, x2, y2, f.x1, f.y1, f.x2, f.y2)) {
+            return false;
+        }
+        int[] m = metszespont(x1, y1, x2, y2, f.x1, f.y1, f.x2, f.y2);
+        if (m == null) {
+            return true;
+        }
+        return Math.hypot(m[0] - x1, m[1] - y1) > 6 && Math.hypot(m[0] - x2, m[1] - y2) > 6;
+    }
+
+    private static boolean szakaszokMetszik(int ax, int ay, int bx, int by, int cx, int cy, int dx, int dy) {
+        long d1 = irany(cx, cy, dx, dy, ax, ay);
+        long d2 = irany(cx, cy, dx, dy, bx, by);
+        long d3 = irany(ax, ay, bx, by, cx, cy);
+        long d4 = irany(ax, ay, bx, by, dx, dy);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
+    private static long irany(int ax, int ay, int bx, int by, int px, int py) {
+        return (long) (px - ax) * (by - ay) - (long) (py - ay) * (bx - ax);
+    }
+
+    private static int[] metszespont(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4) {
+        double den = (double) (x1 - x2) * (y3 - y4) - (double) (y1 - y2) * (x3 - x4);
+        if (Math.abs(den) < 1e-6) {
+            return null;
+        }
+        double t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+        return new int[] {(int) Math.round(x1 + t * (x2 - x1)), (int) Math.round(y1 + t * (y2 - y1))};
+    }
+
+    private static double tavPontSzakasztol(int px, int py, int x1, int y1, int x2, int y2) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double len2 = dx * dx + dy * dy;
+        if (len2 < 1) {
+            return Math.hypot(px - x1, py - y1);
+        }
+        double t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    static double hossz(List<int[]> p) {
+        double s = 0;
+        for (int i = 1; i < p.size(); i++) {
+            s += Math.hypot(p.get(i)[0] - p.get(i - 1)[0], p.get(i)[1] - p.get(i - 1)[1]);
+        }
+        return s;
+    }
+
+    static int toresDb(List<int[]> p) {
+        int n = 0;
+        for (int i = 1; i < p.size() - 1; i++) {
+            int[] a = p.get(i - 1);
+            int[] b = p.get(i);
+            int[] c = p.get(i + 1);
+            int dx1 = b[0] - a[0];
+            int dy1 = b[1] - a[1];
+            int dx2 = c[0] - b[0];
+            int dy2 = c[1] - b[1];
+            if (dx1 * dx2 + dy1 * dy2 == 0 && (dx1 != 0 || dy1 != 0)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static final class Hop {
+        final int to;
+        final double cost;
+        final NyomvonalAtjaro ajto;
+        final int falId;
+
+        Hop(int to, double cost, NyomvonalAtjaro ajto, int falId) {
+            this.to = to;
+            this.cost = cost;
+            this.ajto = ajto;
+            this.falId = falId;
+        }
+    }
+}

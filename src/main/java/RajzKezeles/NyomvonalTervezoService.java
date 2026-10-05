@@ -38,6 +38,9 @@ public final class NyomvonalTervezoService {
         terv.graf = new FalMentiGraf(rajz, alap.marany);
         terv.helyisegek.addAll(HelyisegFelismero.felismer(rajz, alap.marany));
         gyujtSzerelvenyek(alap, rajz, terv);
+        terv.profil = NyomvonalRoutingProfil.csaladiHaz();
+        terv.atjarok.addAll(NyomvonalAtjaroFelismero.gyujt(rajz, terv));
+        terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
         Mysql mysql = alap.FoAblak.mysql;
         int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
         NyomvonalCsoportolo.csoportosit(terv, mysql, alaprajzId);
@@ -54,13 +57,19 @@ public final class NyomvonalTervezoService {
     }
 
     public static void ujraszamol(Tervezo alap, NyomvonalTerv terv) {
+        TervRajz rajz = (TervRajz) alap.TervRajzLabel;
+        terv.atjarok.clear();
+        terv.atjarok.addAll(NyomvonalAtjaroFelismero.gyujt(rajz, terv));
+        terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
         TopologiaOptimalizalo.optimalizal(terv);
-        NyomvonalPlanner.tervezGeometriat(terv, (TervRajz) alap.TervRajzLabel, alap.marany);
+        NyomvonalPlanner.tervezGeometriat(terv, rajz, alap.marany);
         alap.TervRajzLabel.repaint();
     }
 
     public static void frissitGeometriat(Tervezo alap, NyomvonalTerv terv) {
-        NyomvonalPlanner.tervezGeometriat(terv, (TervRajz) alap.TervRajzLabel, alap.marany);
+        TervRajz rajz = (TervRajz) alap.TervRajzLabel;
+        terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
+        NyomvonalPlanner.tervezGeometriat(terv, rajz, alap.marany);
         alap.TervRajzLabel.repaint();
     }
 

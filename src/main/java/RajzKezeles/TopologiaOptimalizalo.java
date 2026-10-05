@@ -25,12 +25,20 @@ public final class TopologiaOptimalizalo {
             if (g.keziTopologia) {
                 continue;
             }
+            List<NyomvonalEl> zarolt = new ArrayList<>();
+            for (NyomvonalEl e : g.elek) {
+                if (e.kezi || e.allapot == NyomvonalKotesAllapot.LOCKED
+                        || e.allapot == NyomvonalKotesAllapot.MANUAL) {
+                    zarolt.add(e);
+                }
+            }
             g.elek.clear();
             if (g.hub != null) {
                 g.csomopontok.removeIf(c -> c == g.hub);
             }
             tisztitTapCsomopontok(g, terv);
             if (g.kihagy || g.csomopontok.isEmpty()) {
+                g.elek.addAll(zarolt);
                 continue;
             }
             boolean dugaljLanc = g.osztaly == SzerelvenyOsztaly.DUGALJ && !g.neLancolj
@@ -41,6 +49,13 @@ public final class TopologiaOptimalizalo {
                 epitVilagitas(g, graf);
             } else {
                 epitCsillag(g, graf);
+            }
+            for (NyomvonalEl z : zarolt) {
+                if (z.szerep == NyomvonalElSzerep.TAP) {
+                    continue;
+                }
+                g.elek.removeIf(e -> e.aIndex == z.aIndex && e.bIndex == z.bIndex);
+                g.elek.add(z);
             }
         }
         epitTapKotesek(terv);
@@ -124,7 +139,10 @@ public final class TopologiaOptimalizalo {
     private static void epitTapKotesek(NyomvonalTerv terv) {
         FalMentiGraf graf = terv.graf;
         for (NyomvonalCsoport g : terv.csoportok) {
-            g.elek.removeIf(e -> e.szerep == NyomvonalElSzerep.TAP);
+            g.elek.removeIf(e -> e.szerep == NyomvonalElSzerep.TAP
+                    && !e.kezi
+                    && e.allapot != NyomvonalKotesAllapot.LOCKED
+                    && e.allapot != NyomvonalKotesAllapot.MANUAL);
         }
         java.util.Set<String> kesz = new java.util.HashSet<>();
         for (NyomvonalCsoport g : terv.csoportok) {
@@ -137,7 +155,7 @@ public final class TopologiaOptimalizalo {
                 continue;
             }
             String kulcs = from.falNezetElemId + ">" + to.falNezetElemId;
-            if (!kesz.add(kulcs)) {
+            if (vanZaroltTap(g, from, to) || !kesz.add(kulcs)) {
                 continue;
             }
             int ia = biztositCsomopont(g, from);
@@ -151,6 +169,20 @@ public final class TopologiaOptimalizalo {
             g.elek.add(new NyomvonalEl(ia, ib, NyomvonalElSzerep.TAP, d,
                     from.rovidNev() + " → " + to.rovidNev(), fa));
         }
+    }
+
+    private static boolean vanZaroltTap(NyomvonalCsoport g, NyomvonalCsomopont from, NyomvonalCsomopont to) {
+        for (NyomvonalEl e : g.elek) {
+            if (e.szerep != NyomvonalElSzerep.TAP) {
+                continue;
+            }
+            if (!(e.kezi || e.allapot == NyomvonalKotesAllapot.LOCKED
+                    || e.allapot == NyomvonalKotesAllapot.MANUAL)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     private static void epitMstLanc(NyomvonalCsoport g, FalMentiGraf graf) {

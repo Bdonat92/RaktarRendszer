@@ -17,6 +17,17 @@ public final class Helyiseg {
         this.falElemIdk = falElemIdk != null ? new ArrayList<>(falElemIdk) : new ArrayList<>();
     }
 
+    public boolean folyosoE() {
+        if (nev == null) {
+            return false;
+        }
+        String n = nev.toLowerCase(java.util.Locale.ROOT)
+                .replace('ö', 'o').replace('ő', 'o').replace('ü', 'u').replace('ű', 'u')
+                .replace('á', 'a').replace('é', 'e').replace('í', 'i').replace('ó', 'o').replace('ú', 'u');
+        return n.contains("folyoso") || n.contains("kozlekedo") || n.contains("eloter")
+                || n.contains("kozlekedo");
+    }
+
     public boolean tartalmazLog(int x, int y) {
         return poligon != null && poligon.contains(x, y);
     }

@@ -15,7 +15,9 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
 import javax.swing.JTree;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -260,11 +262,18 @@ public final class NyomvonalTervDialog {
                 ujraFa(tree, model, terv);
             }
         });
-        JMenuItem auto = new JMenuItem("Automatikus kötések újra");
+        JMenuItem auto = new JMenuItem("Automatikus kötések újra (zároltak maradnak)");
         auto.addActionListener(ev -> {
             g.keziTopologia = false;
             NyomvonalTervezoService.ujraszamol(alap, terv);
             ujraFa(tree, model, terv);
+        });
+        JMenuItem szabaly = new JMenuItem("Nyomvonal szabályok…");
+        szabaly.addActionListener(ev -> {
+            if (szabalyok(alap, terv)) {
+                NyomvonalTervezoService.frissitGeometriat(alap, terv);
+                ujraFa(tree, model, terv);
+            }
         });
         pop.add(kihagy);
         pop.add(neLanc);
@@ -272,6 +281,7 @@ public final class NyomvonalTervDialog {
         pop.add(ujKotes);
         pop.add(kabel);
         pop.add(auto);
+        pop.add(szabaly);
     }
 
     private static void elMenu(JPopupMenu pop, NyomvonalCsoport g, NyomvonalEl el, JTree tree,
@@ -305,6 +315,30 @@ public final class NyomvonalTervDialog {
         });
         pop.add(kabel);
         pop.add(torol);
+        JMenuItem zar = new JMenuItem(el.kezi || el.allapot == NyomvonalKotesAllapot.LOCKED
+                ? "Zárolás feloldása" : "Zárolás (ne írja felül)");
+        zar.addActionListener(ev -> {
+            if (el.kezi || el.allapot == NyomvonalKotesAllapot.LOCKED) {
+                el.kezi = false;
+                el.allapot = NyomvonalKotesAllapot.AUTO;
+            } else {
+                el.kezi = true;
+                el.allapot = NyomvonalKotesAllapot.LOCKED;
+            }
+            ujraFa(tree, model, terv);
+        });
+        pop.add(zar);
+        if (el.utEredmeny != null) {
+            JMenuItem miert = new JMenuItem("Miért ezt az útvonalat?");
+            miert.addActionListener(ev -> JOptionPane.showMessageDialog(alap,
+                    el.utEredmeny.indoklas + (el.utEredmeny.alternativak.isEmpty() ? ""
+                            : "\n\nAlternatívák:\n"
+                            + el.utEredmeny.alternativak.stream()
+                                    .map(a -> "• " + a.indoklas)
+                                    .reduce((x, y) -> x + "\n" + y).orElse("")),
+                    "Útvonal indoklása", JOptionPane.INFORMATION_MESSAGE));
+            pop.add(miert);
+        }
     }
 
     private static void ujKotes(NyomvonalCsoport g, Tervezo alap, NyomvonalTerv terv,
@@ -362,7 +396,10 @@ public final class NyomvonalTervDialog {
             sz = NyomvonalElSzerep.LANC;
         }
         Tervezo.TobbEszkozNyomvonalNode fa = g.kabelFa != null ? g.kabelFa.masolat() : null;
-        g.elek.add(new NyomvonalEl(ia, ib, sz, d, ca.rovidNev() + " → " + cb.rovidNev(), fa));
+        NyomvonalEl uj = new NyomvonalEl(ia, ib, sz, d, ca.rovidNev() + " → " + cb.rovidNev(), fa);
+        uj.kezi = true;
+        uj.allapot = NyomvonalKotesAllapot.MANUAL;
+        g.elek.add(uj);
         g.keziTopologia = true;
         NyomvonalTervezoService.frissitGeometriat(alap, terv);
         ujraFa(tree, model, terv);
@@ -475,6 +512,43 @@ public final class NyomvonalTervDialog {
             return null;
         }
         return KabelSzabalyMotor.egyEszkozbol(mysql, String.valueOf(v));
+    }
+
+    private static boolean szabalyok(Tervezo alap, NyomvonalTerv terv) {
+        if (terv.profil == null) {
+            terv.profil = NyomvonalRoutingProfil.csaladiHaz();
+        }
+        NyomvonalRoutingProfil p = terv.profil;
+        JSpinner hossz = new JSpinner(new SpinnerNumberModel(p.hosszSuly, 0.0, 20.0, 0.5));
+        JSpinner fal = new JSpinner(new SpinnerNumberModel(p.falAttoresSuly, 0.0, 1000.0, 10.0));
+        JSpinner ajto = new JSpinner(new SpinnerNumberModel(p.ajtoBonusz, 0.0, 200.0, 5.0));
+        JSpinner foly = new JSpinner(new SpinnerNumberModel(p.folyosoBonusz, 0.0, 200.0, 5.0));
+        JSpinner maxA = new JSpinner(new SpinnerNumberModel(p.maxFalAttores, 0, 10, 1));
+        JPanel panel = new JPanel(new java.awt.GridLayout(0, 2, 8, 6));
+        panel.add(new JLabel("Hossz súlya:"));
+        panel.add(hossz);
+        panel.add(new JLabel("Faláttörés büntetés:"));
+        panel.add(fal);
+        panel.add(new JLabel("Ajtó előny:"));
+        panel.add(ajto);
+        panel.add(new JLabel("Folyosó előny:"));
+        panel.add(foly);
+        panel.add(new JLabel("Max. faláttörés:"));
+        panel.add(maxA);
+        int ok = JOptionPane.showConfirmDialog(alap, panel, "Nyomvonaltervezési szabályok",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) {
+            return false;
+        }
+        p.hosszSuly = ((Number) hossz.getValue()).doubleValue();
+        p.falAttoresSuly = ((Number) fal.getValue()).doubleValue();
+        p.ajtoBonusz = ((Number) ajto.getValue()).doubleValue();
+        p.folyosoBonusz = ((Number) foly.getValue()).doubleValue();
+        p.maxFalAttores = ((Number) maxA.getValue()).intValue();
+        p.preferAjto = p.ajtoBonusz > 0;
+        p.preferFolyoso = p.folyosoBonusz > 0;
+        terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
+        return true;
     }
 
     private static void ujraFa(JTree tree, DefaultTreeModel model, NyomvonalTerv terv) {

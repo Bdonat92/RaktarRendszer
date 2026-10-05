@@ -7,6 +7,9 @@ public final class NyomvonalEl {
     public final double hosszCm;
     public String cimke;
     public Tervezo.TobbEszkozNyomvonalNode kabelFa;
+    public boolean kezi;
+    public NyomvonalKotesAllapot allapot = NyomvonalKotesAllapot.AUTO;
+    public NyomvonalUtEredmeny utEredmeny;
 
     public NyomvonalEl(int aIndex, int bIndex, NyomvonalElSzerep szerep, double hosszCm) {
         this(aIndex, bIndex, szerep, hosszCm, "", null);
@@ -48,6 +51,9 @@ public final class NyomvonalEl {
             case TAP -> "tápkötés";
             default -> "kötés";
         };
-        return sz + ": " + cimke + (e.isEmpty() ? "" : "  [" + e + "]");
+        String lock = kezi || allapot == NyomvonalKotesAllapot.LOCKED || allapot == NyomvonalKotesAllapot.MANUAL
+                ? " 🔒" : "";
+        String ind = utEredmeny != null ? "  (" + utEredmeny.rovidIndok() + ")" : "";
+        return sz + ": " + cimke + (e.isEmpty() ? "" : "  [" + e + "]") + lock + ind;
     }
 }

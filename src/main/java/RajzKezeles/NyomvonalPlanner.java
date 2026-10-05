@@ -67,7 +67,14 @@ public final class NyomvonalPlanner {
                 addFalNezetDrop(terv, g, el, fb, b, mag, marany, NyomvonalElSzerep.FAL_DROP, szin);
             }
         }
-        List<int[]> ortho = utMinFalAttoressel(a, b, terv);
+        NyomvonalUtEredmeny ut = NyomvonalRoutingEngine.tervez(a, b, terv);
+        el.utEredmeny = ut;
+        if (ut != null && ut.allapot != NyomvonalKotesAllapot.INVALID) {
+            el.allapot = el.kezi ? NyomvonalKotesAllapot.MANUAL : ut.allapot;
+        }
+        List<int[]> ortho = ut != null && ut.pontok.size() >= 2
+                ? ut.pontok
+                : utMinFalAttoressel(a, b, terv);
         List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP);
         List<int[]> vegso = ortogonalizal(sima);
         for (int i = 1; i < vegso.size(); i++) {

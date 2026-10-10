@@ -253,6 +253,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
     int aktivHelyisegMappaId = 0;
     String helyisegRajzNev = "Helyiség";
     boolean helyisegKiegeszites = false;
+    boolean helyisegElsoSzoba = false;
     int helyisegVarazsloLepes = 0;
     final Map<Integer, List<int[]>> helyisegTeglalapok = new HashMap<>();
     /**
@@ -4200,6 +4201,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 if (helyisegVarazsloLepes == HelyisegVarazslo.LEPES_KD
                         && SzerelvenyTaxonomia.osztalyoz(elem) == SzerelvenyOsztaly.KÖTŐDOBOZ) {
                     HelyisegVarazslo.kotodobozLerakva(Tervezo.this, elem);
+                } else if (helyisegVarazsloLepes == HelyisegVarazslo.LEPES_SZEKRENY
+                        && SzerelvenyTaxonomia.osztalyoz(elem) == SzerelvenyOsztaly.ELÓSZTÓ) {
+                    HelyisegVarazslo.szekrenyLerakva(Tervezo.this, elem);
                 }
             });
         });
@@ -4836,6 +4840,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     private void TervRajzLabelMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_TervRajzLabelMouseClicked
         if (SwingUtilities.isRightMouseButton(evt)) {
+            return;
+        }
+        if (isAlaprajzMod() && allapot != 63
+                && HelyisegVarazslo.falKattintas(this, evt.getX(), evt.getY())) {
             return;
         }
         if (falLefordulasHosszuLenyomElnyelKlik) {

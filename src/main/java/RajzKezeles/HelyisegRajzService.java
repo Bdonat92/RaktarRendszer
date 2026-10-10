@@ -24,20 +24,28 @@ public final class HelyisegRajzService {
             alap.jelezMeretaranyKell();
             return;
         }
-        String nev = JOptionPane.showInputDialog(alap,
-                "Helyiség neve (a mappa és a kismegszakító is ezt kapja):",
-                "Új helyiség", JOptionPane.PLAIN_MESSAGE);
+        boolean elso = HelyisegMappa.elsoHelyisegLesz(
+                alap.TervRajzLabel instanceof TervRajz t ? t : null);
+        String javasolt = elso ? HelyisegMappa.HAZTARTASI_NEV : "";
+        String uzenet = elso
+                ? "Elsőnek a háztartási helyiséget rajzold, ide kerül a lakáselosztó.\nHelyiség neve:"
+                : "Helyiség neve (a mappa és a kismegszakító is ezt kapja):";
+        String nev = (String) JOptionPane.showInputDialog(alap, uzenet,
+                elso ? "Háztartási helyiség" : "Új helyiség",
+                JOptionPane.PLAIN_MESSAGE, null, null, javasolt);
         if (nev == null) {
             return;
         }
         nev = nev.trim();
         if (nev.isEmpty()) {
-            nev = "Helyiség";
+            nev = elso ? HelyisegMappa.HAZTARTASI_NEV : "Helyiség";
         }
         alap.helyisegRajzNev = nev;
+        alap.helyisegElsoSzoba = elso;
         alap.helyisegKiegeszites = false;
         alap.allapot = ALLAPOT_SAROK1;
-        alap.frissitAllapotUzenet("Helyiség „" + nev + "”: jelöld ki a téglalap első sarkát.");
+        alap.frissitAllapotUzenet((elso ? "Háztartási helyiség" : "Helyiség")
+                + " „" + nev + "”: jelöld ki a téglalap első sarkát. A falak a belső oldalról nézve állnak (B/J).");
     }
 
     public static void inditKiegeszitest(Tervezo alap) {
@@ -170,7 +178,8 @@ public final class HelyisegRajzService {
         }
         String falNev = falEszkozNev(alap);
         String ertek = PlanWallRules.formatFalMeta(new PlanWallRules.FalOldalMeta());
-        for (int[] el : kulsoElek(rects)) {
+        for (int[] nyers : kulsoElek(rects)) {
+            int[] el = iranyBelsoJobb(nyers, rects);
             int id = alap.FoAblak.mysql.UjAlaprajzElem(alap.RajzId, "2", falNev, ertek,
                     el[0] + "", el[1] + "", el[2] + "", el[3] + "",
                     String.valueOf(mappaId), alap.Belmagassag, szin);
@@ -231,7 +240,12 @@ public final class HelyisegRajzService {
                         }
                         i++;
                     }
-                    elek.add(new int[] {xs[kezdo], ys[j], xs[i], ys[j]});
+                    // Belső oldalról nézve: a fal bal→jobb (óra járása), JOBB = belső.
+                    if (alatt) {
+                        elek.add(new int[] {xs[kezdo], ys[j], xs[i], ys[j]});
+                    } else {
+                        elek.add(new int[] {xs[i], ys[j], xs[kezdo], ys[j]});
+                    }
                 } else {
                     i++;
                 }
@@ -253,13 +267,37 @@ public final class HelyisegRajzService {
                         }
                         j++;
                     }
-                    elek.add(new int[] {xs[i], ys[kezdo], xs[i], ys[j]});
+                    if (bal) {
+                        elek.add(new int[] {xs[i], ys[kezdo], xs[i], ys[j]});
+                    } else {
+                        elek.add(new int[] {xs[i], ys[j], xs[i], ys[kezdo]});
+                    }
                 } else {
                     j++;
                 }
             }
         }
         return elek;
+    }
+
+    /**
+     * (x1,y1)→(x2,y2): a vándor jobbja a szoba belseje (falnézet a belső oldalról, B bal / J jobb).
+     */
+    static int[] iranyBelsoJobb(int[] el, List<int[]> rects) {
+        double dx = el[2] - el[0];
+        double dy = el[3] - el[1];
+        double len = Math.hypot(dx, dy);
+        if (len < 1e-6) {
+            return el;
+        }
+        double mx = (el[0] + el[2]) / 2.0;
+        double my = (el[1] + el[3]) / 2.0;
+        int px = (int) Math.round(mx + (-dy / len) * 8);
+        int py = (int) Math.round(my + (dx / len) * 8);
+        if (belul(rects, px, py)) {
+            return el;
+        }
+        return new int[] {el[2], el[3], el[0], el[1]};
     }
 
     private static boolean belul(List<int[]> rects, int x, int y) {

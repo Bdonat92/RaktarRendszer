@@ -11,6 +11,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 public final class HelyisegMappa {
 
     public static final String ERTEK = "helyiseg";
+    public static final String HAZTARTASI_NEV = "Háztartási helyiség";
 
     private HelyisegMappa() {
     }
@@ -28,6 +29,23 @@ public final class HelyisegMappa {
             return "";
         }
         return e.Tipus_nev == null ? "" : e.Tipus_nev;
+    }
+
+    public static int helyisegMappaDb(TervRajz rajz) {
+        int n = 0;
+        if (rajz == null) {
+            return 0;
+        }
+        for (RajzElem e : rajz.Elemek) {
+            if (mappaE(e)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    public static boolean elsoHelyisegLesz(TervRajz rajz) {
+        return helyisegMappaDb(rajz) == 0;
     }
 
     public static boolean vanHelyisegMappa(TervRajz rajz) {

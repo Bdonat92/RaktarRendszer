@@ -344,7 +344,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
             }
         });
         ikonEszkozGomb(btnHelyiseg, RajzBalSavIkonFactory.helyisegTeglalap(),
-                "Helyiség — név, mappa, saját 4 fal. Utána plusz terület vagy kötődoboz.");
+                "Helyiség — először háztartási + lakáselosztó, utána kötődoboz falra kattintva. Falak belső oldalról (B/J).");
         btnHelyisegPlus.addActionListener(evt -> {
             if (AlAblak != null) {
                 AlAblak.inditHelyisegKiegeszitest();

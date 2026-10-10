@@ -644,6 +644,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
             @Override
             public void mousePressed(MouseEvent evt) {
                 if (SwingUtilities.isRightMouseButton(evt)) {
+                    // Nyomvonal / táp: jobb klikk = kész (vagy görgetés), ne segédméret kék pötty.
+                    if (nyomvonalRajzolasJobbKlikkLezaras()) {
+                        return;
+                    }
                     if (referenciaMeresModAktiv()) {
                         referenciaMeresAktiv = true;
                         referenciaMeresX = evt.getX();
@@ -4312,10 +4316,19 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     private boolean referenciaMeresModAktiv() {
+        // Egyenes / nyomvonal (5,8,12,13): jobb klikk nem segédmérés.
         return switch (allapot) {
-            case 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46, 90, 91, 92, 93, 94 -> true;
+            case 3, 4, 6, 7, 9, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46, 90, 91, 92, 93, 94 -> true;
             default -> false;
         };
+    }
+
+    /** Táp / egyenes nyomvonal rajzolás: jobb klikk lezárás, ne referencia-mérés. */
+    private boolean nyomvonalRajzolasJobbKlikkLezaras() {
+        if (helyisegVarazsloLepes == HelyisegVarazslo.LEPES_TAP) {
+            return true;
+        }
+        return allapot == 5 || allapot == 8 || allapot == 12 || allapot == 13;
     }
 
     public void torolReferenciaMeres() {
@@ -4946,6 +4959,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 }
                 allapot = -1;
                 helyisegVarazsloLepes = HelyisegVarazslo.LEPES_NINCS;
+                torolReferenciaMeres();
                 frissitAllapotUzenet("Tápnyomvonal rajzolás kész.");
                 TervRajzLabel.repaint();
             }

@@ -33,33 +33,42 @@ public final class HelyisegDropService {
         }
         TervRajz rajz = (TervRajz) falAblak.TervRajzLabel;
         double marany = falAblak.getFalNezetKontext().marany();
+        if (marany <= 0.0) {
+            marany = falAblak.marany > 0.0 ? falAblak.marany : 1.0;
+        }
+        // Mennyezetig (fal magasság), nem a 230 cm vezetési magasságig.
         double falMag = falAblak.getFalNezetKontext().falMagassagCm();
-        double celCm = Math.min(KabelSzabalyMotor.VEZETESI_MAGASSAG_CM, falMag > 0 ? falMag : KabelSzabalyMotor.VEZETESI_MAGASSAG_CM);
-        int yPlafon = Math.max(1, RajzCmSzamitas.cmToPixel(celCm, marany));
+        double celCm = falMag > 0.0 ? falMag : KabelSzabalyMotor.VEZETESI_MAGASSAG_CM;
+        int yMennyezet = Math.max(1, RajzCmSzamitas.cmToPixel(celCm, marany));
         int x = kd.EgyenesX1 + Math.max(1, kd.EgyenesX2) / 2;
-        // Tipus 4: Y1 = padlótól, Y2 = magasság (px); egyébként végpont.
+        // Tipus 4: Y1 = padlótól (alsó él), Y2 = magasság (log px) → teteje = Y1+Y2.
         int yAlul = kd.Tipus == 4
                 ? kd.EgyenesY1 + Math.max(1, kd.EgyenesY2)
                 : Math.max(kd.EgyenesY1, kd.EgyenesY2);
-        int yFelso = Math.max(yAlul + 8, yPlafon);
+        if (yAlul >= yMennyezet) {
+            // Az ikon már a mennyezetnél / felette — rövid stub felfelé nem kell.
+            return 0;
+        }
+        int yFelso = yMennyezet;
+        double hosszCm = RajzCmSzamitas.pixelToCm(yFelso - yAlul, marany);
         String nev = kabelNev == null || kabelNev.isBlank() ? "Tápdrop" : kabelNev;
         String szin = "230,126,34";
         // Falnézeten mindig gyökér (0): az ikon mappája lehet árva alaprajzi helyiség-id.
         int mappa = 0;
         int id = falAblak.FoAblak.mysql.UjAlaprajzElem(falAblak.RajzId, "2", nev, nev,
-                x + "", yAlul + "", x + "", yFelso + "", String.valueOf(mappa), 0.0, szin);
+                x + "", yAlul + "", x + "", yFelso + "", String.valueOf(mappa), hosszCm, szin);
         if (id <= 0) {
             return 0;
         }
         RajzElem drop = new RajzElem(id, nev, 2, x, x, yAlul, yFelso,
-                new Color(230, 126, 34), szin, 0.0, rajz, mappa, nev, true);
+                new Color(230, 126, 34), szin, hosszCm, rajz, mappa, nev, true);
         falAblak.ertesitFalNezetSzinkron(id, drop);
         rajz.repaint();
         falAblak.frissitHelyiFaKonnyitve();
         return id;
     }
 
-    /** Lakáselosztó falnézetén is drop a vezetési magasságig. */
+    /** Lakáselosztó falnézetén is drop a mennyezetig. */
     public static boolean dropElosztohoz(Tervezo alap, String kabelNev) {
         int elosztoId = HelyisegAramkorService.keresElosztoElemId(alap);
         if (elosztoId <= 0) {

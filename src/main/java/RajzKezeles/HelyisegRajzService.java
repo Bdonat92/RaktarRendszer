@@ -40,12 +40,71 @@ public final class HelyisegRajzService {
         if (nev.isEmpty()) {
             nev = elso ? HelyisegMappa.HAZTARTASI_NEV : "Helyiség";
         }
+        // Első (háztartási) helyiségnél kérjük a falmagasságot; későbbi szobáknál ez az alapértelmezés.
+        if (elso || alap.Belmagassag <= 0.0) {
+            if (!kerdezEsBeallitFalMagassagot(alap)) {
+                return;
+            }
+        } else {
+            szinkronBelmagassagBmbol(alap);
+        }
         alap.helyisegRajzNev = nev;
         alap.helyisegElsoSzoba = elso;
         alap.helyisegKiegeszites = false;
         alap.allapot = ALLAPOT_SAROK1;
         alap.frissitAllapotUzenet((elso ? "Háztartási helyiség" : "Helyiség")
-                + " „" + nev + "”: jelöld ki a téglalap első sarkát. A falak a belső oldalról nézve állnak (B/J).");
+                + " „" + nev + "” (" + Math.round(alap.Belmagassag) + " cm): jelöld ki a téglalap első sarkát. "
+                + "A falak a belső oldalról nézve állnak (B/J).");
+    }
+
+    /** Eszköztár Bm + projekt falmagasság szinkron; háztartási / első helyiségnél bekérő. */
+    static boolean kerdezEsBeallitFalMagassagot(Tervezo alap) {
+        if (alap == null) {
+            return false;
+        }
+        double javasolt = alap.Belmagassag;
+        if (javasolt <= 0.0 && alap.EszkozTarAblak != null && alap.EszkozTarAblak.Bm != null) {
+            javasolt = FoSzal.Funkciok.SzovegDoublera(alap.EszkozTarAblak.Bm.getText());
+        }
+        if (javasolt <= 0.0) {
+            javasolt = 300.0;
+        }
+        String input = (String) JOptionPane.showInputDialog(alap,
+                "Fal magassága / belmagasság (cm):\n"
+                        + "Ez lesz a háztartási helyiség falainak és a falnézetek alapértelmezése.",
+                "Fal magasság", JOptionPane.PLAIN_MESSAGE, null, null,
+                String.valueOf((int) Math.round(javasolt)));
+        if (input == null) {
+            return false;
+        }
+        double cm = FoSzal.Funkciok.SzovegDoublera(input.trim());
+        if (cm <= 0.0) {
+            JOptionPane.showMessageDialog(alap, "Érvényes magasságot adj meg (cm).",
+                    "Fal magasság", JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        alap.Belmagassag = cm;
+        alap.mentProjektAlapMagassagCm(cm);
+        if (alap.EszkozTarAblak != null && alap.EszkozTarAblak.Bm != null) {
+            alap.EszkozTarAblak.Bm.setText(String.valueOf((int) Math.round(cm)));
+        }
+        return true;
+    }
+
+    static void szinkronBelmagassagBmbol(Tervezo alap) {
+        if (alap == null) {
+            return;
+        }
+        if (alap.EszkozTarAblak != null && alap.EszkozTarAblak.Bm != null
+                && !alap.EszkozTarAblak.Bm.getText().isBlank()) {
+            double cm = FoSzal.Funkciok.SzovegDoublera(alap.EszkozTarAblak.Bm.getText());
+            if (cm > 0.0) {
+                alap.Belmagassag = cm;
+            }
+        }
+        if (alap.Belmagassag <= 0.0) {
+            alap.Belmagassag = 300.0;
+        }
     }
 
     public static void inditKiegeszitest(Tervezo alap) {
@@ -98,6 +157,7 @@ public final class HelyisegRajzService {
 
     public static int letrehozHelyiseget(Tervezo alap, String nev, int x1, int y1, int x2, int y2) {
         TervRajz rajz = (TervRajz) alap.TervRajzLabel;
+        szinkronBelmagassagBmbol(alap);
         String[] cel = alap.helyisegSzinKod();
         String szin = cel[1];
         Color szinObj = alap.DolgozoSzin != null ? alap.DolgozoSzin : Color.DARK_GRAY;

@@ -39,11 +39,13 @@ public final class HelyisegAramkorService {
         if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
             alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
         }
+        // Ha a lakáselosztó pozíciónál még nem volt méret, itt kérdez (ne csendes 2×12).
         int szekrenyRajzId = SzekrenyService.biztositsSzekrenyRajz(
-                mysql, alaprajzId, szekrenyElemId, SzekrenyService.ESZKOZ_NEV);
+                mysql, alaprajzId, szekrenyElemId, SzekrenyService.ESZKOZ_NEV, alap);
         if (szekrenyRajzId <= 0) {
             JOptionPane.showMessageDialog(alap,
-                    "A lakáselosztó belső rajza nem jött létre. Próbáld megnyitni a szekrényt dupla kattintással.",
+                    "A lakáselosztó mérete nincs megadva, vagy a belső rajz nem jött létre.\n"
+                            + "Add meg a sor × modul számot, vagy nyisd meg a szekrényt dupla kattintással.",
                     "Kismegszakító", JOptionPane.WARNING_MESSAGE);
             return 0;
         }

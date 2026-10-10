@@ -216,7 +216,21 @@ public final class HelyisegVarazslo {
             falAblak.helyisegVarazsloLepes = LEPES_NINCS;
             falAblak.varakozoSzekrenyMegnyitasTorol();
         }
-        // Szekrény-nézet csak később (kismegszakítónál) — most a kötődoboz falválasztása következik.
+        // Sor × modul BEKÉRÉS most (kötődoboz / kismeg előtt), különben a kismeg 2×12-t lopna be.
+        if (falNezetElemId > 0 && alap != null && alap.FoAblak != null) {
+            int alaprajzId = FoSzal.Funkciok.SzovegSzamma(alap.RajzId);
+            if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
+                alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
+            }
+            int szekrenyRajzId = SzekrenyService.biztositsSzekrenyRajz(
+                    alap.FoAblak.mysql, alaprajzId, falNezetElemId,
+                    SzekrenyService.ESZKOZ_NEV, alap);
+            if (szekrenyRajzId <= 0) {
+                alap.frissitAllapotUzenet("Lakáselosztó méret megadása megszakítva — később a szekrény "
+                        + "dupla kattintásával is beállítható. Most a kötődoboz következik.");
+            }
+        }
+        // Szerkesztő nézet csak a kismegszakítónál nyílik — most a kötődoboz falválasztása jön.
         ugorjAlaprajzra(alap);
         JOptionPane.showMessageDialog(alap,
                 "Lakáselosztó pozíciója kész.\n\n"

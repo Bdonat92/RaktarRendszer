@@ -5013,10 +5013,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
             boolean helyisegVarazslo = HelyisegVarazslo.alaprajzPozicioKesz(this, visszaFal, mentettFalNezetElemId);
             boolean szekrenyNyilik = !helyisegVarazslo && visszaFal != null && visszaFal.varakozoSzekrenyMegnyitas;
             if (mentettFalNezetElemId > 0) {
-                frissitAllapotUzenet("Alaprajzi pozíció mentve (" + oldal + " oldal, "
-                        + Math.round(Math.abs(alaprajzGyorsPozMerolegesOffsetPx)) + " px, méret "
-                        + alaprajzGyorsPozJeloloMeretPx + " px).");
+                // Varázsló: ne írjuk felül a „kötődoboz falra” üzenetet.
                 if (!helyisegVarazslo) {
+                    frissitAllapotUzenet("Alaprajzi pozíció mentve (" + oldal + " oldal, "
+                            + Math.round(Math.abs(alaprajzGyorsPozMerolegesOffsetPx)) + " px, méret "
+                            + alaprajzGyorsPozJeloloMeretPx + " px).");
                     probalVarakozoSzekrenyMegnyit(mentettFalNezetElemId);
                 }
                 alaprajzGyorsPozFalNezetElemId = -1;
@@ -5025,7 +5026,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             frissitHelyiFaKonnyitve();
             allapot = -1;
             TervRajzLabel.repaint();
-            // Pozicionálás kész → vissza a falnézetre (varázslónál az alaprajzon maradunk).
+            // Pozicionálás kész → vissza a falnézetre (varázslónál az alaprajzon maradunk: KD falválasztás).
             if (!helyisegVarazslo && visszaFal != null && !szekrenyNyilik && visszaFal.isDisplayable()) {
                 SwingUtilities.invokeLater(visszaFal::aktivAblakFule);
             }

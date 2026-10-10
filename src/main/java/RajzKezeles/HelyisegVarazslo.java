@@ -210,19 +210,22 @@ public final class HelyisegVarazslo {
     }
 
     static void szekrenyPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {
-        int mappa = alap.aktivHelyisegMappaId > 0 ? alap.aktivHelyisegMappaId : falAblak.aktivHelyisegMappaId;
-        falAblak.helyisegVarazsloLepes = LEPES_NINCS;
-        falAblak.varakozoSzekrenyMegnyitasTorol();
-        alap.helyisegVarazsloLepes = LEPES_NINCS;
-        // Szekrény-nézet: a kismegszakítóhoz később kell; most még a kötődoboz jön.
-        if (falNezetElemId > 0) {
-            SwingUtilities.invokeLater(() ->
-                    SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, falNezetElemId,
-                            SzekrenyService.ESZKOZ_NEV));
+        int mappa = alap.aktivHelyisegMappaId > 0 ? alap.aktivHelyisegMappaId
+                : (falAblak != null ? falAblak.aktivHelyisegMappaId : 0);
+        if (falAblak != null) {
+            falAblak.helyisegVarazsloLepes = LEPES_NINCS;
+            falAblak.varakozoSzekrenyMegnyitasTorol();
         }
-        varVarFalKattintasra(alap, mappa, LEPES_FAL_KD,
-                "Lakáselosztó pozíciója kész. Kattints a falra, ahová a kötődoboz kerül (a háztartásiban is lesz KD).");
+        // Szekrény-nézet csak később (kismegszakítónál) — most a kötődoboz falválasztása következik.
         ugorjAlaprajzra(alap);
+        JOptionPane.showMessageDialog(alap,
+                "Lakáselosztó pozíciója kész.\n\n"
+                        + "Következő lépés: kötődoboz.\n"
+                        + "Kattints a falra az alaprajzon, ahová a kötődoboz kerül.\n"
+                        + "A falnézeten magasság / perem, majd ismét alaprajzi pozíció.",
+                "Kötődoboz lerakása", JOptionPane.INFORMATION_MESSAGE);
+        varVarFalKattintasra(alap, mappa, LEPES_FAL_KD,
+                "Kattints a falra, ahová a kötődoboz kerül.");
     }
 
     static void kotodobozPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {

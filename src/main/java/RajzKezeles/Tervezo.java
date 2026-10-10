@@ -2157,6 +2157,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         TervRajz rajz = (TervRajz) TervRajzLabel;
         rajz.Elemek.removeIf(e -> e != null && ids.contains(e.getId()));
+        // Törölt fal / falnézet elem után az árva jelölők ne maradjanak (különben „van elosztó” tévesen).
+        if (!rajz.falSzinkronJelolok.isEmpty()) {
+            rajz.falSzinkronJelolok.removeIf(jel -> jel != null
+                    && (ids.contains(jel.falElemId) || ids.contains(jel.falNezetElemId)));
+        }
         if (Tabla != null && Tabla.fa != null && Tabla.fa.tree != null) {
             Tabla.fa.tree.clearSelection();
         }
@@ -2170,6 +2175,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         final List<Integer> torlendo = new ArrayList<>(ids);
         final boolean falMod = isFalNezetMod();
+        final boolean alapMod = isAlaprajzMod();
         RAJZ_TORLES_EXECUTOR.execute(() -> {
             for (Integer tid : torlendo) {
                 if (tid == null || tid <= 0) {
@@ -2178,6 +2184,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 FoAblak.mysql.AdatTorol("rajzelem", "WHERE id='" + tid + "'");
                 if (falMod) {
                     RajzElemKapcsolatService.deleteByFalNezetElem(FoAblak.mysql, tid);
+                }
+                if (alapMod) {
+                    // Fal törlésekor a kapcsolt falnézeti jelölések is menjenek.
+                    FoAblak.mysql.ensureRajzElemKapcsolatSchema();
+                    FoAblak.mysql.AdatTorol("rajz_elem_kapcsolat", "WHERE fal_elem_id='" + tid + "'");
                 }
             }
         });

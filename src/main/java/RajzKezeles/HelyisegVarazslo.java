@@ -27,7 +27,7 @@ public final class HelyisegVarazslo {
             return;
         }
         alap.aktivHelyisegMappaId = mappaId;
-        boolean kellSzekreny = kellLakaseloszto(alap);
+        boolean kellSzekreny = kellLakaseloszto(alap, mappaId);
         String[] opciok = kellSzekreny
                 ? new String[] {"Plusz terület", "Lakáselosztó a falra", "Később"}
                 : new String[] {"Plusz terület", "Kötődoboz a falra", "Később"};
@@ -56,8 +56,21 @@ public final class HelyisegVarazslo {
         }
     }
 
+    /** Lakáselosztó kell, ha a rajzon nincs élő (nem törölt) elosztó. */
     static boolean kellLakaseloszto(Tervezo alap) {
-        return HelyisegAramkorService.keresElosztoElemId(alap) <= 0;
+        return kellLakaseloszto(alap, alap != null ? alap.aktivHelyisegMappaId : 0);
+    }
+
+    static boolean kellLakaseloszto(Tervezo alap, int mappaId) {
+        if (alap == null) {
+            return true;
+        }
+        // Élő elosztó: alaprajzi ikon / élő falhoz kötött jelölő / érvényes falnézet.
+        if (HelyisegAramkorService.keresElosztoElemId(alap) > 0) {
+            return false;
+        }
+        // Nincs élő elosztó → mindig lakáselosztó (háztartási / újrarajzolás törlés után).
+        return true;
     }
 
     public static void varVarFalKattintasra(Tervezo alap, int mappaId, int lepes, String uzenet) {

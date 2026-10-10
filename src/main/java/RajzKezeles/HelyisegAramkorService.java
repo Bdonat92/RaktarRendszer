@@ -135,17 +135,30 @@ public final class HelyisegAramkorService {
         if (alap == null) {
             return 0;
         }
-        TervRajz rajz = alap.TervRajzLabel instanceof TervRajz t ? t : null;
-        if (rajz != null) {
-            for (RajzElem e : rajz.Elemek) {
+        int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
+        if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
+            alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
+        }
+        Tervezo alapAblak = alap.isAlaprajzMod() ? alap
+                : (alaprajzId > 0 ? alap.findNyitottTervezoRajzId(alaprajzId) : null);
+        TervRajz alapRajz = alapAblak != null && alapAblak.TervRajzLabel instanceof TervRajz t ? t : null;
+        if (alapRajz == null && alap.TervRajzLabel instanceof TervRajz t && alap.isAlaprajzMod()) {
+            alapRajz = t;
+        }
+        if (alapRajz != null) {
+            for (RajzElem e : alapRajz.Elemek) {
                 if (e != null && e.Tipus == 4 && e.Megjelenit
                         && (SzekrenyService.isSzekrenyIkon(e.nev, e.Tipus_nev)
                         || SzerelvenyTaxonomia.osztalyoz(e) == SzerelvenyOsztaly.ELÓSZTÓ)) {
                     return e.getId();
                 }
             }
-            for (FalSzinkronJelolo jel : rajz.falSzinkronJelolok) {
-                if (jel == null || jel.falNezetElemId <= 0) {
+            // Csak élő falhoz kötött jelölő számít — törölt helyiség/fal után ne legyen „árva” elosztó.
+            for (FalSzinkronJelolo jel : alapRajz.falSzinkronJelolok) {
+                if (jel == null || jel.falNezetElemId <= 0 || !jel.megjelenit) {
+                    continue;
+                }
+                if (HelyisegMappa.keres(alapRajz, jel.falElemId) == null) {
                     continue;
                 }
                 if (SzekrenyService.isSzekrenyIkon(jel.cimke, jel.iconRef)
@@ -154,11 +167,18 @@ public final class HelyisegAramkorService {
                 }
             }
         }
-        if (alap.FoAblak != null && KezeloFelulet.ValtoAblak != null) {
+        if (alap.FoAblak != null && KezeloFelulet.ValtoAblak != null && alaprajzId > 0) {
             for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
                 java.awt.Component c = KezeloFelulet.ValtoAblak.getComponentAt(i);
                 if (!(c instanceof Tervezo t) || !t.isFalNezetMod()
+                        || t.getFalNezetKontext() == null
+                        || t.getFalNezetKontext().alaprajzRajzId() != alaprajzId
                         || !(t.TervRajzLabel instanceof TervRajz fr)) {
+                    continue;
+                }
+                // Ha a falnézet fala már nincs az alaprajzon, ez törölt helyiség maradéka.
+                if (alapRajz != null
+                        && HelyisegMappa.keres(alapRajz, t.getFalNezetKontext().falElemId()) == null) {
                     continue;
                 }
                 for (RajzElem e : fr.Elemek) {

@@ -299,11 +299,14 @@ public final class HelyisegVarazslo {
 
     static String valasztKabelt(Tervezo alap) {
         java.util.List<String> nevek = KabelSzabalyMotor.eszkozNevek(alap.FoAblak.mysql);
-        if (nevek.isEmpty()) {
-            return "NYM-J";
+        if (nevek == null || nevek.isEmpty()) {
+            JOptionPane.showMessageDialog(alap,
+                    "Nincs eszköz a „" + KabelSzabalyMotor.KABEL_KATEGORIA + "” mappában.",
+                    "Tápnyomvonal kábel", JOptionPane.WARNING_MESSAGE);
+            return null;
         }
         Object v = JOptionPane.showInputDialog(alap,
-                "Válaszd ki a tápkábelt (lakáselosztó ↔ kötődoboz):",
+                "Válaszd ki a tápkábelt („" + KabelSzabalyMotor.KABEL_KATEGORIA + "”):",
                 "Tápnyomvonal kábel", JOptionPane.QUESTION_MESSAGE, null, nevek.toArray(), nevek.get(0));
         return v == null ? null : v.toString();
     }

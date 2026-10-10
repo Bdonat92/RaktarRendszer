@@ -14,6 +14,8 @@ public final class KabelSzabalyMotor {
     public static final int MAX_LANC_DUGALJ = 4;
     public static final double VEZETESI_MAGASSAG_CM = 230.0;
     public static final double MAX_EL_HOSSZ_CM = 2500.0;
+    /** Eszköztár mappa: csak ebből a kategóriából választható kábel. */
+    public static final String KABEL_KATEGORIA = "Villanyszerelés - kábelek";
 
     private KabelSzabalyMotor() {
     }
@@ -81,8 +83,16 @@ public final class KabelSzabalyMotor {
         if (mysql == null) {
             return ki;
         }
+        String katEsc = KABEL_KATEGORIA.replace("'", "''");
         List<Map<String, Object>> sorok = mysql.lekerAdatok("eszkozok", List.of("nev", "tipus"),
-                "WHERE tipus='Egyenes' OR tipus='Egyenes - Magassággal'");
+                "WHERE (tipus='Egyenes' OR tipus='Egyenes - Magassággal')"
+                        + " AND kategoria='" + katEsc + "' ORDER BY nev");
+        if (sorok == null || sorok.isEmpty()) {
+            // Fallback: kategória név enyhe eltérése (ékezet / kötőjel).
+            sorok = mysql.lekerAdatok("eszkozok", List.of("nev", "tipus", "kategoria"),
+                    "WHERE (tipus='Egyenes' OR tipus='Egyenes - Magassággal')"
+                            + " AND LOWER(kategoria) LIKE '%k%bel%' ORDER BY nev");
+        }
         if (sorok == null) {
             return ki;
         }

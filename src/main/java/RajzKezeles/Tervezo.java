@@ -329,6 +329,35 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
     }
 
+    /**
+     * Helyiség-varázsló táp: kábel eszköz aktív, töréspontos rajzolás (bal = következő pont, jobb = kész).
+     */
+    public void inditTapNyomvonalRajzolast(String kabelNev, TobbEszkozNyomvonalNode fa) {
+        if (kabelNev == null || kabelNev.isBlank()) {
+            return;
+        }
+        torolTobbEszkozRajzMod();
+        EszkozNev = kabelNev;
+        if (fa != null) {
+            beallitNyomvonalFat(fa);
+        }
+        String tipus = FoAblak.mysql.Leker("eszkozok", "tipus",
+                "WHERE nev='" + kabelNev.replace("'", "''") + "'");
+        boolean magassaggal = "Egyenes - Magassággal".equals(tipus);
+        allapot = magassaggal ? 5 : 12;
+        helyisegVarazsloLepes = HelyisegVarazslo.LEPES_TAP;
+        if (TervRajzLabel instanceof TervRajz rajz) {
+            rajz.folyamatos = 0;
+            rajz.icon = null;
+        }
+        if (EszkozTarAblak != null && EszkozTarAblak.magassagpanel != null) {
+            EszkozTarAblak.magassagpanel.setVisible(magassaggal);
+        }
+        megjegyezUtolsoRajzMod(allapot, "Tápnyomvonal: " + kabelNev);
+        frissitAllapotUzenet("Tápnyomvonal (" + kabelNev
+                + "): első kattintás = kezdőpont, további bal katt = töréspont, jobb klikk = kész.");
+    }
+
     public String[] helyisegSzinKod() {
         String szin = "0,0,0";
         if (DolgozoSzin != null) {
@@ -2851,7 +2880,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
             if (EszkozTarAblak != null && EszkozTarAblak.magassagpanel != null) {
                 EszkozTarAblak.magassagpanel.setVisible(eredetiAllapot == 8);
             }
-            frissitAllapotUzenet("Szakasz mentve. Add meg a következő befejező pontot.");
+            frissitAllapotUzenet(helyisegVarazsloLepes == HelyisegVarazslo.LEPES_TAP
+                    ? "Táp szakasz mentve. Következő töréspont (bal katt), vagy jobb klikk = kész."
+                    : "Szakasz mentve. Add meg a következő befejező pontot.");
         } else {
             allapot = -1;
             torolTobbEszkozSzinMunkamenet();
@@ -4857,6 +4888,17 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     private void TervRajzLabelMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_TervRajzLabelMouseClicked
         if (SwingUtilities.isRightMouseButton(evt)) {
+            // Tápnyomvonal töréspontos rajzolás lezárása.
+            if (helyisegVarazsloLepes == HelyisegVarazslo.LEPES_TAP
+                    && (allapot == 5 || allapot == 8 || allapot == 12 || allapot == 13)) {
+                if (TervRajzLabel instanceof TervRajz rajz) {
+                    rajz.folyamatos = 0;
+                }
+                allapot = -1;
+                helyisegVarazsloLepes = HelyisegVarazslo.LEPES_NINCS;
+                frissitAllapotUzenet("Tápnyomvonal rajzolás kész.");
+                TervRajzLabel.repaint();
+            }
             return;
         }
         if (isAlaprajzMod() && allapot != 63
@@ -5387,7 +5429,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
             if (falLefordulasAktiv) {
                 vegX = x1;
             }
-            mentesEgyenesSzakasz(vegX, vegY, false);
+            // Helyiség táp: bal kattintás töréspont — folytatjuk a vonalat.
+            boolean tapTores = helyisegVarazsloLepes == HelyisegVarazslo.LEPES_TAP && !falLefordulasAktiv;
+            mentesEgyenesSzakasz(vegX, vegY, tapTores);
             falLefordulasAktiv = false;
         }
         else if (allapot == 9) //terület eszköz

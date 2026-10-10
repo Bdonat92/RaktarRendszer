@@ -89,6 +89,19 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
         return szekrenyRajzId;
     }
 
+    /** Külső beszúrás (pl. helyiség-varázsló kismegszakító) után újratölti a rácsot. */
+    public void frissitElemekKulsoleg() {
+        betoltElemek();
+        setStatus("Elemek frissítve.");
+    }
+
+    public static void frissitNyitottHaVan(int szekrenyRajzId) {
+        SzekrenyTervezo nyitott = SzekrenyService.keresNyitott(szekrenyRajzId);
+        if (nyitott != null) {
+            nyitott.frissitElemekKulsoleg();
+        }
+    }
+
     // ---------------------------------------------------------------- UI
 
     private void epitUI() {

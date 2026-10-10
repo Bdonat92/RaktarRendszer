@@ -1,7 +1,9 @@
 package RajzKezeles;
 
 import FoSzal.Funkciok;
+import FoSzal.KezeloFelulet;
 import java.awt.Color;
+import java.awt.Component;
 
 /**
  * Falnézet: kötődoboz / lakáselosztó fölé függőleges drop a vezetési magasságig.
@@ -11,43 +13,99 @@ public final class HelyisegDropService {
     private HelyisegDropService() {
     }
 
-    public static void dropKotodobozhoz(Tervezo falAblak, RajzElem kd, String kabelNev) {
+    /** Falnézeti elem fölé függőleges szakasz a vezetési magasságig (kábel névvel). */
+    public static boolean dropFalNezetElemhez(Tervezo falAblak, int falNezetElemId, String kabelNev) {
+        if (falAblak == null || !falAblak.isFalNezetMod() || falNezetElemId <= 0
+                || falAblak.getFalNezetKontext() == null) {
+            return false;
+        }
+        RajzElem ikon = HelyisegMappa.keres((TervRajz) falAblak.TervRajzLabel, falNezetElemId);
+        if (ikon == null) {
+            return false;
+        }
+        return dropKotodobozhoz(falAblak, ikon, kabelNev) > 0;
+    }
+
+    /** @return létrehozott rajzelem id, vagy 0 */
+    public static int dropKotodobozhoz(Tervezo falAblak, RajzElem kd, String kabelNev) {
         if (falAblak == null || !falAblak.isFalNezetMod() || kd == null || falAblak.getFalNezetKontext() == null) {
-            return;
+            return 0;
         }
         TervRajz rajz = (TervRajz) falAblak.TervRajzLabel;
         double marany = falAblak.getFalNezetKontext().marany();
         double falMag = falAblak.getFalNezetKontext().falMagassagCm();
-        double celCm = Math.min(KabelSzabalyMotor.VEZETESI_MAGASSAG_CM, falMag);
-        int yPlafon = RajzCmSzamitas.cmToPixel(celCm, marany);
+        double celCm = Math.min(KabelSzabalyMotor.VEZETESI_MAGASSAG_CM, falMag > 0 ? falMag : KabelSzabalyMotor.VEZETESI_MAGASSAG_CM);
+        int yPlafon = Math.max(1, RajzCmSzamitas.cmToPixel(celCm, marany));
         int x = kd.EgyenesX1 + Math.max(1, kd.EgyenesX2) / 2;
-        int yKd = kd.EgyenesY1 + Math.max(1, kd.EgyenesY2);
-        if (Math.abs(yPlafon - yKd) < 4) {
-            return;
-        }
+        // Tipus 4: Y1 = padlótól, Y2 = magasság (px); egyébként végpont.
+        int yAlul = kd.Tipus == 4
+                ? kd.EgyenesY1 + Math.max(1, kd.EgyenesY2)
+                : Math.max(kd.EgyenesY1, kd.EgyenesY2);
+        int yFelso = Math.max(yAlul + 8, yPlafon);
         String nev = kabelNev == null || kabelNev.isBlank() ? "Tápdrop" : kabelNev;
         String szin = "230,126,34";
+        int mappa = kd.mappa > 0 ? kd.mappa : 0;
         int id = falAblak.FoAblak.mysql.UjAlaprajzElem(falAblak.RajzId, "2", nev, nev,
-                x + "", yKd + "", x + "", yPlafon + "", "0", 0.0, szin);
+                x + "", yAlul + "", x + "", yFelso + "", String.valueOf(mappa), 0.0, szin);
         if (id <= 0) {
-            return;
+            return 0;
         }
-        new RajzElem(id, nev, 2, x, x, yKd, yPlafon,
-                new Color(230, 126, 34), szin, 0.0, rajz, 0, nev, true);
-        falAblak.ertesitFalNezetSzinkron(id, HelyisegMappa.keres(rajz, id));
+        RajzElem drop = new RajzElem(id, nev, 2, x, x, yAlul, yFelso,
+                new Color(230, 126, 34), szin, 0.0, rajz, mappa, nev, true);
+        falAblak.ertesitFalNezetSzinkron(id, drop);
         rajz.repaint();
+        falAblak.frissitHelyiFaKonnyitve();
+        return id;
     }
 
-    public static void dropElosztohoz(Tervezo alap, String kabelNev) {
+    /** Lakáselosztó falnézetén is drop a vezetési magasságig. */
+    public static boolean dropElosztohoz(Tervezo alap, String kabelNev) {
         int elosztoId = HelyisegAramkorService.keresElosztoElemId(alap);
         if (elosztoId <= 0) {
-            return;
+            return false;
         }
+        Tervezo fal = falAblakElosztohoz(alap, elosztoId);
+        if (fal == null) {
+            return false;
+        }
+        return dropFalNezetElemhez(fal, elosztoId, kabelNev);
+    }
+
+    /** KD + elosztó drop együtt. */
+    public static int dropMindketto(Tervezo alap, Tervezo kdFalAblak, int kdElemId, String kabelNev) {
+        int db = 0;
+        if (kdFalAblak != null && kdFalAblak.isFalNezetMod() && kdElemId > 0) {
+            if (dropFalNezetElemhez(kdFalAblak, kdElemId, kabelNev)) {
+                db++;
+            } else {
+                RajzElem kd = HelyisegMappa.keres((TervRajz) kdFalAblak.TervRajzLabel, kdElemId);
+                if (kd != null && dropKotodobozhoz(kdFalAblak, kd, kabelNev) > 0) {
+                    db++;
+                }
+            }
+        } else if (kdElemId > 0) {
+            Tervezo fal = falAblakElemhez(alap, kdElemId);
+            if (fal != null && dropFalNezetElemhez(fal, kdElemId, kabelNev)) {
+                db++;
+            }
+        }
+        if (dropElosztohoz(alap, kabelNev)) {
+            db++;
+        }
+        return db;
+    }
+
+    private static Tervezo falAblakElosztohoz(Tervezo alap, int elosztoId) {
         int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
         FalSzinkronJelolo jel = keresJelolo(alap, elosztoId);
         int falId = jel != null ? jel.falElemId : 0;
         if (falId <= 0) {
-            return;
+            // Nyitott falnézeteken keresünk.
+            Tervezo nyitott = keresFalNezetAblakElemhez(alap, elosztoId);
+            if (nyitott != null) {
+                return nyitott;
+            }
+            return null;
         }
         Tervezo fal = alap.findNyitottFalNezetAblak(alaprajzId, falId);
         if (fal == null) {
@@ -57,13 +115,43 @@ public final class HelyisegDropService {
                 fal = alap.findNyitottFalNezetAblak(alaprajzId, falId);
             }
         }
-        if (fal == null || !(fal.TervRajzLabel instanceof TervRajz)) {
-            return;
+        return fal;
+    }
+
+    private static Tervezo falAblakElemhez(Tervezo alap, int falNezetElemId) {
+        Tervezo nyitott = keresFalNezetAblakElemhez(alap, falNezetElemId);
+        if (nyitott != null) {
+            return nyitott;
         }
-        RajzElem ikon = keresIkonFalnezeten(fal, elosztoId);
-        if (ikon != null) {
-            dropKotodobozhoz(fal, ikon, kabelNev);
+        FalSzinkronJelolo jel = keresJelolo(alap, falNezetElemId);
+        if (jel == null || jel.falElemId <= 0) {
+            return null;
         }
+        int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
+        Tervezo fal = alap.findNyitottFalNezetAblak(alaprajzId, jel.falElemId);
+        if (fal == null) {
+            RajzElem falElem = keresFal(alap, jel.falElemId);
+            if (falElem != null) {
+                RajzFalNezetService.openFalNezetFromWall(alap.FoAblak, alap, falElem);
+                fal = alap.findNyitottFalNezetAblak(alaprajzId, jel.falElemId);
+            }
+        }
+        return fal;
+    }
+
+    private static Tervezo keresFalNezetAblakElemhez(Tervezo alap, int elemId) {
+        if (alap == null || alap.FoAblak == null || KezeloFelulet.ValtoAblak == null || elemId <= 0) {
+            return null;
+        }
+        for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+            Component c = KezeloFelulet.ValtoAblak.getComponentAt(i);
+            if (c instanceof Tervezo t && t.isFalNezetMod() && t.TervRajzLabel instanceof TervRajz fr) {
+                if (HelyisegMappa.keres(fr, elemId) != null) {
+                    return t;
+                }
+            }
+        }
+        return null;
     }
 
     private static FalSzinkronJelolo keresJelolo(Tervezo alap, int elemId) {
@@ -83,12 +171,5 @@ public final class HelyisegDropService {
             return null;
         }
         return HelyisegMappa.keres(rajz, falId);
-    }
-
-    private static RajzElem keresIkonFalnezeten(Tervezo fal, int id) {
-        if (!(fal.TervRajzLabel instanceof TervRajz rajz)) {
-            return null;
-        }
-        return HelyisegMappa.keres(rajz, id);
     }
 }

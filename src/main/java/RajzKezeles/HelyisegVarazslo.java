@@ -215,11 +215,22 @@ public final class HelyisegVarazslo {
     static void kotodobozPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {
         int mappa = alap.aktivHelyisegMappaId > 0 ? alap.aktivHelyisegMappaId : falAblak.aktivHelyisegMappaId;
         falAblak.helyisegVarazsloLepes = LEPES_NINCS;
-        alap.helyisegVarazsloLepes = LEPES_TAP;
         alap.helyisegElsoSzoba = false;
 
+        // 1) Kismegszakító a lakáselosztóba (láthatóan is frissül a szekrény-nézet).
+        int korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappa, falNezetElemId);
+
+        // 2) Kábel választás.
         String kabel = valasztKabelt(alap);
-        if (kabel == null || kabel.isBlank()) {
+        if (kabel == null) {
+            // Mégsem — de a kismegszakító már bent van.
+            alap.helyisegVarazsloLepes = LEPES_NINCS;
+            alap.frissitAllapotUzenet("Kábelválasztás megszakítva. A kismegszakító a lakáselosztóban van"
+                    + (korId > 0 ? " (áramkör #" + korId + ")" : "") + ".");
+            ugorjAlaprajzra(alap);
+            return;
+        }
+        if (kabel.isBlank()) {
             kabel = "NYM-J";
         }
         Tervezo.TobbEszkozNyomvonalNode fa = KabelSzabalyMotor.egyEszkozbol(alap.FoAblak.mysql, kabel);
@@ -230,25 +241,24 @@ public final class HelyisegVarazslo {
             }
         }
 
-        RajzElem kd = falAblak.isFalNezetMod()
-                ? HelyisegMappa.keres((TervRajz) falAblak.TervRajzLabel, falNezetElemId)
-                : null;
-        if (kd != null) {
-            HelyisegDropService.dropKotodobozhoz(falAblak, kd, kabel);
-        }
-        HelyisegDropService.dropElosztohoz(alap, kabel);
-        int korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappa, falNezetElemId);
+        // 3) Automatikus függőleges drop a KD és a lakáselosztó falnézetén.
+        int dropDb = HelyisegDropService.dropMindketto(alap, falAblak, falNezetElemId, kabel);
 
+        // 4) Alaprajz: töréspontos tápnyomvonal rajzolás.
+        alap.helyisegVarazsloLepes = LEPES_TAP;
         ugorjAlaprajzra(alap);
-        if (alap.EszkozTarAblak != null && kabel != null) {
-            alap.EszkozTarAblak.alkalmazEszkozValasztas(kabel);
-            if (fa != null) {
-                alap.beallitNyomvonalFat(fa);
-            }
-        }
-        alap.frissitAllapotUzenet("Kötődoboz kész"
-                + (korId > 0 ? ", áramkör #" + korId : "")
-                + ". Rajzold a tápnyomvonalat (" + kabel + ") a lakáselosztó és a kötődoboz között.");
+        final String kabelFinal = kabel;
+        final Tervezo.TobbEszkozNyomvonalNode faFinal = fa;
+        final int korFinal = korId;
+        final int dropFinal = dropDb;
+        SwingUtilities.invokeLater(() -> {
+            alap.inditTapNyomvonalRajzolast(kabelFinal, faFinal);
+            alap.frissitAllapotUzenet("Táp: falnézeti drop "
+                    + (dropFinal > 0 ? dropFinal + " db kész. " : "nem jött létre — ellenőrizd a falnézetet. ")
+                    + (korFinal > 0 ? "Áramkör #" + korFinal + ". " : "")
+                    + "Alaprajz: kattints a kezdőpontra, majd a töréspontokra (" + kabelFinal
+                    + "). Jobb klikk = kész.");
+        });
     }
 
     static void ugorjAlaprajzra(Tervezo alap) {

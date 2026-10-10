@@ -39,12 +39,12 @@ public final class HelyisegAramkorService {
         if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
             alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
         }
-        int szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyElemId);
+        int szekrenyRajzId = SzekrenyService.biztositsSzekrenyRajz(
+                mysql, alaprajzId, szekrenyElemId, SzekrenyService.ESZKOZ_NEV);
         if (szekrenyRajzId <= 0) {
-            SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, szekrenyElemId, SzekrenyService.ESZKOZ_NEV);
-            szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyElemId);
-        }
-        if (szekrenyRajzId <= 0) {
+            JOptionPane.showMessageDialog(alap,
+                    "A lakáselosztó belső rajza nem jött létre. Próbáld megnyitni a szekrényt dupla kattintással.",
+                    "Kismegszakító", JOptionPane.WARNING_MESSAGE);
             return 0;
         }
 
@@ -62,22 +62,29 @@ public final class HelyisegAramkorService {
         String tipusNev = valaszt.toString();
         int modul = Math.max(1, Funkciok.SzovegSzamma(
                 mysql.Leker("eszkozok", "modul_szelesseg", "WHERE nev='" + tipusNev.replace("'", "''") + "'")));
+        if (modul <= 0) {
+            modul = 1;
+        }
         String ikon = mysql.Leker("eszkozok", "ikon", "WHERE nev='" + tipusNev.replace("'", "''") + "'");
-        if (ikon == null) {
+        if (ikon == null || "null".equalsIgnoreCase(ikon)) {
             ikon = "";
         }
 
         int[] hely = elsoSzabadHely(mysql, szekrenyRajzId, modul);
         if (hely == null) {
             JOptionPane.showMessageDialog(alap,
-                    "A lakáselosztóban nincs szabad hely a kismegszakítónak.",
+                    "A lakáselosztóban nincs szabad hely a kismegszakítónak (" + modul + " TE).",
                     "Kismegszakító", JOptionPane.WARNING_MESSAGE);
             return 0;
         }
+        // x1=modulKezdo, y1=sorIndex, x2=modulSzelesseg TE, y2=1 (sor magasság jelölő)
         int eszkozId = mysql.UjAlaprajzElem(String.valueOf(szekrenyRajzId), "4",
                 tipusNev, ikon, String.valueOf(hely[1]), String.valueOf(hely[0]),
                 String.valueOf(modul), "1", "0", 0.0, "0,0,0");
         if (eszkozId <= 0) {
+            JOptionPane.showMessageDialog(alap,
+                    "A kismegszakító mentése a lakáselosztóba sikertelen volt.",
+                    "Kismegszakító", JOptionPane.ERROR_MESSAGE);
             return 0;
         }
         Color szin = Color.getHSBColor((Math.abs(eszkozId) % 12) / 12f, 0.75f, 0.85f);
@@ -87,6 +94,12 @@ public final class HelyisegAramkorService {
         mysql.aramkorAtnevez(korId, szoba, szinHex);
         if (kotodobozElemId > 0) {
             mysql.aramkorElemHozzaad(korId, kotodobozElemId);
+        }
+        SzekrenyTervezo.frissitNyitottHaVan(szekrenyRajzId);
+        // Ha még nincs nyitva a szekrény-nézet, nyissuk meg, hogy látszódjon a kismegszakító.
+        if (SzekrenyService.keresNyitott(szekrenyRajzId) == null) {
+            SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, szekrenyElemId, SzekrenyService.ESZKOZ_NEV);
+            SzekrenyTervezo.frissitNyitottHaVan(szekrenyRajzId);
         }
         alap.frissitAllapotUzenet("Kismegszakító a lakáselosztóban: „" + szoba + "” (" + tipusNev + ").");
         return korId;

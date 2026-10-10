@@ -81,6 +81,23 @@ public final class SzekrenyService {
         }
     }
 
+    /**
+     * Ha még nincs szekrény-rajz az ikonhoz, létrehozza alap mérettel (2×12), párbeszéd nélkül.
+     * @return szekrény {@code rajzok.id}, vagy 0 hiba esetén
+     */
+    public static int biztositsSzekrenyRajz(Mysql mysql, int alaprajzId, int szekrenyElemId, String eszkozNev) {
+        if (mysql == null || alaprajzId <= 0 || szekrenyElemId <= 0) {
+            return 0;
+        }
+        ensureSchema(mysql);
+        int rajzId = findSzekrenyRajzId(mysql, szekrenyElemId);
+        if (rajzId > 0) {
+            return rajzId;
+        }
+        int modul = alapModulPerSorEszkozbol(mysql, eszkozNev);
+        return mysql.UjSzekrenyRajz(alaprajzId, szekrenyElemId, 2, Math.max(12, modul));
+    }
+
     /** Az alaprajzi szekrény-ikonhoz tartozó szekrény-nézet rajz id-ja (0, ha még nincs). */
     public static int findSzekrenyRajzId(Mysql mysql, int szekrenyElemId) {
         if (mysql == null || szekrenyElemId <= 0) {

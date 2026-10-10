@@ -100,9 +100,14 @@ public final class HelyisegMappa {
 
     /**
      * Fa kijelölés vagy az aktív helyiség-mappa.
+     * Falnézeten mindig 0: az alaprajzi helyiség-mappa id ott árva lenne, és
+     * {@code RajzElemekGyors} nem töltené be az alá mentett elemeket.
      */
     public static int celMappaId(Tervezo alap) {
         if (alap == null) {
+            return 0;
+        }
+        if (alap.isFalNezetMod()) {
             return 0;
         }
         TervRajz rajz = alap.TervRajzLabel instanceof TervRajz t ? t : null;

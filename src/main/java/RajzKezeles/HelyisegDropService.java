@@ -44,7 +44,8 @@ public final class HelyisegDropService {
         int yFelso = Math.max(yAlul + 8, yPlafon);
         String nev = kabelNev == null || kabelNev.isBlank() ? "Tápdrop" : kabelNev;
         String szin = "230,126,34";
-        int mappa = kd.mappa > 0 ? kd.mappa : 0;
+        // Falnézeten mindig gyökér (0): az ikon mappája lehet árva alaprajzi helyiség-id.
+        int mappa = 0;
         int id = falAblak.FoAblak.mysql.UjAlaprajzElem(falAblak.RajzId, "2", nev, nev,
                 x + "", yAlul + "", x + "", yFelso + "", String.valueOf(mappa), 0.0, szin);
         if (id <= 0) {

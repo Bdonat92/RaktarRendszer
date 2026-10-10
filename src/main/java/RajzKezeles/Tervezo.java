@@ -808,9 +808,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         
         Map<Integer, List<Map<String, Object>>> gyerekekMap = new HashMap<>();
+        Set<Integer> idSet = new HashSet<>();
         for (Map<String, Object> rec : records) {
             int parentId = Funkciok.SzovegSzamma(rec.get("mappa").toString());
             gyerekekMap.computeIfAbsent(parentId, k -> new java.util.ArrayList<>()).add(rec);
+            idSet.add(Funkciok.SzovegSzamma(rec.get("id").toString()));
         }
 
         gyokerNode.removeAllChildren();
@@ -840,6 +842,36 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 }
                 egyRajzFaCsomopont(rec, hazFa, gyerekekMap);
             }
+        }
+
+        // Árva mappa (pl. alaprajzi helyiség-id a falnézeten): Ház elemek alá + DB javítás.
+        List<Integer> arvaIds = new ArrayList<>();
+        for (Map.Entry<Integer, List<Map<String, Object>>> entry : gyerekekMap.entrySet()) {
+            int parentId = entry.getKey();
+            if (parentId == 0 || idSet.contains(parentId)) {
+                continue;
+            }
+            for (Map<String, Object> rec : entry.getValue()) {
+                int rid = Funkciok.SzovegSzamma(rec.get("id").toString());
+                if (rid == hatterMappaId) {
+                    continue;
+                }
+                rec.put("mappa", "0");
+                egyRajzFaCsomopont(rec, hazFa, gyerekekMap);
+                arvaIds.add(rid);
+            }
+        }
+        if (!arvaIds.isEmpty() && FoAblak != null && FoAblak.mysql != null) {
+            final List<Integer> javitando = new ArrayList<>(arvaIds);
+            RAJZ_DB_EXECUTOR.execute(() -> {
+                for (int id : javitando) {
+                    try {
+                        FoAblak.mysql.AdatAtir("rajzelem", "mappa", "0", "WHERE id='" + id + "'");
+                    } catch (Exception ex) {
+                        logger.log(Level.WARNING, "Árva falnézet mappa javítás sikertelen: id=" + id, ex);
+                    }
+                }
+            });
         }
     }
 
@@ -3993,9 +4025,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 if (!letezoRajzElemId(Funkciok.SzovegSzamma(kivId))) {
                     kivId = "0";
                     Tabla.fa.tree.clearSelection();
-                    int helyMappa = HelyisegMappa.celMappaId(this);
-                    if (helyMappa > 0) {
-                        kivId = String.valueOf(helyMappa);
+                    if (!isFalNezetMod()) {
+                        int helyMappa = HelyisegMappa.celMappaId(this);
+                        if (helyMappa > 0) {
+                            kivId = String.valueOf(helyMappa);
+                        }
                     }
                     return new String[] {kivId, biztositsRajzSzin(szin)};
                 }
@@ -4013,9 +4047,14 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 }
             }
         }
-        int helyMappa = HelyisegMappa.celMappaId(this);
-        if (helyMappa > 0) {
-            kivId = String.valueOf(helyMappa);
+        // Falnézeten ne írjuk az alaprajzi helyiség-mappa id-t (árva szülő → üres újratöltés).
+        if (!isFalNezetMod()) {
+            int helyMappa = HelyisegMappa.celMappaId(this);
+            if (helyMappa > 0) {
+                kivId = String.valueOf(helyMappa);
+            }
+        } else if (!letezoRajzElemId(Funkciok.SzovegSzamma(kivId))) {
+            kivId = "0";
         }
         return new String[] {kivId, biztositsRajzSzin(szin)};
     }

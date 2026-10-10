@@ -309,6 +309,10 @@ public final class RajzFalNezetService {
         if (alaprajzId <= 0) {
             return null;
         }
+        Tervezo nyitott = focusNyitottFalNezet(fo, alaprajzAblak, alaprajzId, falElemId);
+        if (nyitott != null) {
+            return nyitott;
+        }
         int falNezetRajzId = findFalNezetRajzId(mysql, alaprajzId, falElemId);
         double oszto = ((TervRajz) alaprajzAblak.TervRajzLabel).Oszto;
         if (oszto <= 0.0) {
@@ -376,6 +380,23 @@ public final class RajzFalNezetService {
         return falAblak;
     }
 
+    /** Ha már nyitva van ugyanez a falnézet, fókuszálja a fület. */
+    private static Tervezo focusNyitottFalNezet(KezeloFelulet fo, Tervezo alaprajzAblak,
+            int alaprajzId, int falElemId) {
+        Tervezo nyitott = alaprajzAblak.findNyitottFalNezetAblak(alaprajzId, falElemId);
+        if (nyitott == null) {
+            return null;
+        }
+        try {
+            if (fo != null && fo.ValtoAblak != null) {
+                fo.ValtoAblak.setSelectedComponent(nyitott);
+            }
+        } catch (Exception ignored) {
+            // Fül fókusz opcionális
+        }
+        return nyitott;
+    }
+
     public static void openFalNezetFromWall(KezeloFelulet fo, Tervezo alaprajzAblak, RajzElem falElem) {
         if (fo == null || alaprajzAblak == null || falElem == null) {
             return;
@@ -409,6 +430,9 @@ public final class RajzFalNezetService {
         int alaprajzId = Funkciok.SzovegSzamma(alaprajzAblak.RajzId);
         int falElemId = falElem.getId();
         if (alaprajzId <= 0) {
+            return;
+        }
+        if (focusNyitottFalNezet(fo, alaprajzAblak, alaprajzId, falElemId) != null) {
             return;
         }
 

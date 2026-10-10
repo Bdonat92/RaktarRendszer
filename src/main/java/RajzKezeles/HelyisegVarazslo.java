@@ -5,7 +5,7 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 /**
- * Helyiség kész → plusz terület / falra kattintás (lakáselosztó, majd kötődoboz).
+ * Helyiség kész → falra kattintás → falnézet lerakás → alaprajzi pozíció → kapcsolat (választható kábel).
  */
 public final class HelyisegVarazslo {
 
@@ -16,7 +16,7 @@ public final class HelyisegVarazslo {
     public static final int LEPES_FAL_SZEKRENY = 4;
     /** Alaprajzon kattints a falra, ahová a kötődoboz kerül. */
     public static final int LEPES_FAL_KD = 5;
-    /** Falnézet: lakáselosztó ikon lerakása. */
+    /** Falnézet + alaprajzi pozicionálás: lakáselosztó. */
     public static final int LEPES_SZEKRENY = 6;
 
     private HelyisegVarazslo() {
@@ -34,9 +34,9 @@ public final class HelyisegVarazslo {
         String szoveg = kellSzekreny
                 ? "A háztartási helyiség alakja kész?\n"
                         + "Először a lakáselosztót tedd le: kattints a falra az alaprajzon.\n"
-                        + "A kötődoboz (ebben a helyiségben is lesz) utána jön, szintén falra kattintva."
+                        + "Falnézet → magasság beállítás → lerakás → alaprajzi pozíció → utána kötődoboz."
                 : "A helyiség alakja kész?\n"
-                        + "Kötődoboz: kattints a falra az alaprajzon (nem listából).";
+                        + "Kötődoboz: kattints a falra. Lerakás után az alaprajzon véglegesíted a pozíciót, majd választhatsz kábelt.";
         int v = JOptionPane.showOptionDialog(alap, szoveg, "Helyiség",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opciok, opciok[1]);
         if (v == 0) {
@@ -57,12 +57,13 @@ public final class HelyisegVarazslo {
     }
 
     static boolean kellLakaseloszto(Tervezo alap) {
-        return HelyisegAramkorService.keresEloszto(alap) == null;
+        return HelyisegAramkorService.keresElosztoElemId(alap) <= 0;
     }
 
     public static void varVarFalKattintasra(Tervezo alap, int mappaId, int lepes, String uzenet) {
         alap.aktivHelyisegMappaId = mappaId;
         alap.helyisegVarazsloLepes = lepes;
+        alap.helyisegVarazsloFalNezetElemId = 0;
         alap.allapot = -1;
         alap.frissitAllapotUzenet(uzenet);
     }
@@ -103,73 +104,163 @@ public final class HelyisegVarazslo {
         falAblak.aktivHelyisegMappaId = mappa;
         falAblak.helyisegVarazsloLepes = celLepes;
         falAblak.helyisegElsoSzoba = alap.helyisegElsoSzoba;
-        if (celLepes == LEPES_SZEKRENY && falAblak.EszkozTarAblak != null) {
-            falAblak.EszkozTarAblak.alkalmazEszkozValasztas(SzekrenyService.ESZKOZ_NEV);
-            falAblak.frissitAllapotUzenet("Tedd a lakáselosztót a falra (belső oldal). Utána a kötődoboz következik.");
-        } else if (celLepes == LEPES_KD) {
-            String kdNev = kotodobozEszkozNev(alap);
-            if (kdNev != null && falAblak.EszkozTarAblak != null) {
-                falAblak.EszkozTarAblak.alkalmazEszkozValasztas(kdNev);
+        falAblak.helyisegVarazsloFalNezetElemId = 0;
+        SwingUtilities.invokeLater(() -> {
+            if (celLepes == LEPES_SZEKRENY) {
+                aktivalSzekrenyEszkozt(falAblak);
+            } else {
+                aktivalKotodobozEszkozt(falAblak);
             }
-            falAblak.frissitAllapotUzenet("Tedd a kötődobozt a falra (belső oldalról nézve).");
+        });
+    }
+
+    /** Falnézet: lakáselosztó eszköz + magasság sáv + látható ikon a kurzor alatt. */
+    public static void aktivalSzekrenyEszkozt(Tervezo falAblak) {
+        if (falAblak == null || !falAblak.isFalNezetMod()) {
+            return;
+        }
+        if (falAblak.FoAblak != null && falAblak.FoAblak.mysql != null) {
+            SzekrenyService.ensureSchema(falAblak.FoAblak.mysql);
+        }
+        if (falAblak.EszkozTarAblak != null) {
+            falAblak.EszkozTarAblak.alkalmazEszkozValasztas(SzekrenyService.ESZKOZ_NEV);
+        }
+        // Biztosan beállítjuk, ha az eszköztárban nem volt találat / hiányzott az ikon.
+        falAblak.EszkozNev = SzekrenyService.ESZKOZ_NEV;
+        falAblak.allapot = 7;
+        falAblak.szekrenyEszkozLerakas = true;
+        falAblak.biztositsFalIkonPozicioSav();
+        falAblak.frissitFalIkonPozicioSavLathato(true);
+        if (falAblak.TervRajzLabel instanceof TervRajz rajz) {
+            rajz.folyamatos = 3;
+            rajz.icon = SzekrenyService.elonezetIkon(falAblak.FoAblak);
+            rajz.repaint();
+        }
+        falAblak.frissitAllapotUzenet(
+                "Lakáselosztó: állíts magasságot / peremet az alsó sávban, tedd a falra. Utána az alaprajzon véglegesíted a pozíciót.");
+    }
+
+    public static void aktivalKotodobozEszkozt(Tervezo falAblak) {
+        if (falAblak == null || !falAblak.isFalNezetMod()) {
+            return;
+        }
+        String kdNev = kotodobozEszkozNev(falAblak);
+        if (kdNev != null && falAblak.EszkozTarAblak != null) {
+            falAblak.EszkozTarAblak.alkalmazEszkozValasztas(kdNev);
+        }
+        falAblak.biztositsFalIkonPozicioSav();
+        falAblak.frissitFalIkonPozicioSavLathato(true);
+        falAblak.frissitAllapotUzenet(
+                "Kötődoboz: magasság / perem az alsó sávban, tedd a falra. Utána az alaprajzon véglegesíted a pozíciót, majd kábel.");
+    }
+
+    /**
+     * Falnézeti mentés után: még ne lépjünk tovább — várjuk az alaprajzi pozíció kattintását.
+     */
+    public static void megjegyezLerakottFalNezetElemet(Tervezo falAblak, RajzElem elem) {
+        if (falAblak == null || elem == null) {
+            return;
+        }
+        int lepes = falAblak.helyisegVarazsloLepes;
+        if (lepes != LEPES_SZEKRENY && lepes != LEPES_KD) {
+            return;
+        }
+        falAblak.helyisegVarazsloFalNezetElemId = elem.getId();
+        Tervezo alap = alaprajzAblak(falAblak);
+        if (alap != null) {
+            alap.helyisegVarazsloLepes = lepes;
+            alap.helyisegVarazsloFalNezetElemId = elem.getId();
+            alap.aktivHelyisegMappaId = falAblak.aktivHelyisegMappaId;
         }
     }
 
-    public static void szekrenyLerakva(Tervezo falAblak, RajzElem szekreny) {
-        if (falAblak == null || szekreny == null || falAblak.helyisegVarazsloLepes != LEPES_SZEKRENY) {
-            return;
+    /** Alaprajzi gyors pozíció (állapot 63) mentése után — kapcsolat / következő lépés. */
+    public static boolean alaprajzPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {
+        if (alap == null) {
+            return false;
         }
-        Tervezo alap = alaprajzAblak(falAblak);
-        int mappa = alap.aktivHelyisegMappaId;
+        Tervezo forras = falAblak != null ? falAblak : alap;
+        int lepes = forras.helyisegVarazsloLepes;
+        if (lepes != LEPES_SZEKRENY && lepes != LEPES_KD) {
+            lepes = alap.helyisegVarazsloLepes;
+        }
+        int elemId = falNezetElemId > 0 ? falNezetElemId : forras.helyisegVarazsloFalNezetElemId;
+        if (lepes == LEPES_SZEKRENY) {
+            szekrenyPozicioKesz(alap, forras, elemId);
+            return true;
+        }
+        if (lepes == LEPES_KD) {
+            kotodobozPozicioKesz(alap, forras, elemId);
+            return true;
+        }
+        return false;
+    }
+
+    static void szekrenyPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {
+        int mappa = alap.aktivHelyisegMappaId > 0 ? alap.aktivHelyisegMappaId : falAblak.aktivHelyisegMappaId;
         falAblak.helyisegVarazsloLepes = LEPES_NINCS;
-        varVarFalKattintasra(alap, mappa, LEPES_FAL_KD,
-                "Lakáselosztó kész. Kattints a falra, ahová a kötődoboz kerül (a háztartásiban is lesz KD).");
-        if (KezeloFelulet.ValtoAblak != null) {
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    KezeloFelulet.ValtoAblak.setSelectedComponent(alap);
-                } catch (Exception ignore) {
-                }
-            });
+        falAblak.varakozoSzekrenyMegnyitasTorol();
+        alap.helyisegVarazsloLepes = LEPES_NINCS;
+        // Szekrény-nézet: a kismegszakítóhoz később kell; most még a kötődoboz jön.
+        if (falNezetElemId > 0) {
+            SwingUtilities.invokeLater(() ->
+                    SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, falNezetElemId,
+                            SzekrenyService.ESZKOZ_NEV));
         }
+        varVarFalKattintasra(alap, mappa, LEPES_FAL_KD,
+                "Lakáselosztó pozíciója kész. Kattints a falra, ahová a kötődoboz kerül (a háztartásiban is lesz KD).");
+        ugorjAlaprajzra(alap);
     }
 
-    public static void kotodobozLerakva(Tervezo falAblak, RajzElem kd) {
-        if (falAblak == null || kd == null || falAblak.helyisegVarazsloLepes != LEPES_KD) {
-            return;
-        }
-        Tervezo alap = alaprajzAblak(falAblak);
-        int mappa = alap.aktivHelyisegMappaId;
-        int kdId = kd.getId();
-        int korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappa, kdId);
-        Tervezo.TobbEszkozNyomvonalNode fa = KabelSzabalyMotor.sablon(
-                alap.FoAblak.mysql, SzerelvenyOsztaly.ELÓSZTÓ);
-        String kabel = fa != null ? fa.nev : valasztKabelt(alap);
-        HelyisegDropService.dropKotodobozhoz(falAblak, kd, kabel);
-        if (alap != falAblak) {
-            HelyisegDropService.dropElosztohoz(alap, kabel);
-        }
+    static void kotodobozPozicioKesz(Tervezo alap, Tervezo falAblak, int falNezetElemId) {
+        int mappa = alap.aktivHelyisegMappaId > 0 ? alap.aktivHelyisegMappaId : falAblak.aktivHelyisegMappaId;
         falAblak.helyisegVarazsloLepes = LEPES_NINCS;
         alap.helyisegVarazsloLepes = LEPES_TAP;
         alap.helyisegElsoSzoba = false;
-        if (kabel != null && !kabel.isBlank() && alap.EszkozTarAblak != null) {
-            if (KezeloFelulet.ValtoAblak != null) {
-                try {
-                    KezeloFelulet.ValtoAblak.setSelectedComponent(alap);
-                } catch (Exception ignore) {
-                }
+
+        String kabel = valasztKabelt(alap);
+        if (kabel == null || kabel.isBlank()) {
+            kabel = "NYM-J";
+        }
+        Tervezo.TobbEszkozNyomvonalNode fa = KabelSzabalyMotor.egyEszkozbol(alap.FoAblak.mysql, kabel);
+        if (fa == null) {
+            fa = KabelSzabalyMotor.sablon(alap.FoAblak.mysql, SzerelvenyOsztaly.ELÓSZTÓ);
+            if (fa != null) {
+                kabel = fa.nev;
             }
+        }
+
+        RajzElem kd = falAblak.isFalNezetMod()
+                ? HelyisegMappa.keres((TervRajz) falAblak.TervRajzLabel, falNezetElemId)
+                : null;
+        if (kd != null) {
+            HelyisegDropService.dropKotodobozhoz(falAblak, kd, kabel);
+        }
+        HelyisegDropService.dropElosztohoz(alap, kabel);
+        int korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappa, falNezetElemId);
+
+        ugorjAlaprajzra(alap);
+        if (alap.EszkozTarAblak != null && kabel != null) {
             alap.EszkozTarAblak.alkalmazEszkozValasztas(kabel);
             if (fa != null) {
                 alap.beallitNyomvonalFat(fa);
             }
-            alap.frissitAllapotUzenet("Rajzold meg kézzel a tápnyomvonalat a lakáselosztó és a kötődoboz között ("
-                    + kabel + ").");
-        } else {
-            alap.frissitAllapotUzenet("Kötődoboz kész"
-                    + (korId > 0 ? ", áramkör #" + korId : "")
-                    + ".");
         }
+        alap.frissitAllapotUzenet("Kötődoboz kész"
+                + (korId > 0 ? ", áramkör #" + korId : "")
+                + ". Rajzold a tápnyomvonalat (" + kabel + ") a lakáselosztó és a kötődoboz között.");
+    }
+
+    static void ugorjAlaprajzra(Tervezo alap) {
+        if (alap == null || KezeloFelulet.ValtoAblak == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            try {
+                KezeloFelulet.ValtoAblak.setSelectedComponent(alap);
+            } catch (Exception ignore) {
+            }
+        });
     }
 
     static Tervezo alaprajzAblak(Tervezo falAblak) {
@@ -201,8 +292,9 @@ public final class HelyisegVarazslo {
         if (nevek.isEmpty()) {
             return "NYM-J";
         }
-        Object v = JOptionPane.showInputDialog(alap, "Tápkábel az alaprajzra:",
-                "Tápnyomvonal", JOptionPane.QUESTION_MESSAGE, null, nevek.toArray(), nevek.get(0));
-        return v == null ? nevek.get(0) : v.toString();
+        Object v = JOptionPane.showInputDialog(alap,
+                "Válaszd ki a tápkábelt (lakáselosztó ↔ kötődoboz):",
+                "Tápnyomvonal kábel", JOptionPane.QUESTION_MESSAGE, null, nevek.toArray(), nevek.get(0));
+        return v == null ? null : v.toString();
     }
 }

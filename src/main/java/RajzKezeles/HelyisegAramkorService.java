@@ -1,6 +1,7 @@
 package RajzKezeles;
 
 import FoSzal.Funkciok;
+import FoSzal.KezeloFelulet;
 import FoSzal.Mysql;
 import java.awt.Color;
 import java.util.ArrayList;
@@ -26,10 +27,11 @@ public final class HelyisegAramkorService {
         RajzElem mappa = HelyisegMappa.keres((TervRajz) alap.TervRajzLabel, helyisegMappaId);
         String szoba = mappa != null && mappa.nev != null && !mappa.nev.isBlank() ? mappa.nev.trim() : "Helyiség";
 
-        RajzElem szekrenyIkon = keresEloszto(alap);
-        if (szekrenyIkon == null) {
+        int szekrenyElemId = keresElosztoElemId(alap);
+        if (szekrenyElemId <= 0) {
             JOptionPane.showMessageDialog(alap,
-                    "Nincs lakáselosztó a rajzon. Tedd le a villamos szekrényt, majd a kismegszakító a helyiséghez kerül.",
+                    "Nincs lakáselosztó a rajzon (falnézeti ikon / alaprajzi jelölő). "
+                            + "Tedd le előbb a villamos szekrényt a háztartási helyiség falára.",
                     "Kismegszakító", JOptionPane.WARNING_MESSAGE);
             return 0;
         }
@@ -37,10 +39,10 @@ public final class HelyisegAramkorService {
         if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
             alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
         }
-        int szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyIkon.getId());
+        int szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyElemId);
         if (szekrenyRajzId <= 0) {
-            SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, szekrenyIkon.getId(), szekrenyIkon.nev);
-            szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyIkon.getId());
+            SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, szekrenyElemId, SzekrenyService.ESZKOZ_NEV);
+            szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyElemId);
         }
         if (szekrenyRajzId <= 0) {
             return 0;
@@ -90,18 +92,72 @@ public final class HelyisegAramkorService {
         return korId;
     }
 
+    /** Alaprajzi tipus-4 ikon, vagy falnézeti szekrény (jelölő / nyitott falnézet). */
     static RajzElem keresEloszto(Tervezo alap) {
-        TervRajz rajz = alap.TervRajzLabel instanceof TervRajz t ? t : null;
-        if (rajz == null) {
+        int id = keresElosztoElemId(alap);
+        if (id <= 0 || alap == null) {
             return null;
         }
-        for (RajzElem e : rajz.Elemek) {
-            if (e != null && e.Tipus == 4 && e.Megjelenit
-                    && SzerelvenyTaxonomia.osztalyoz(e) == SzerelvenyOsztaly.ELÓSZTÓ) {
+        if (alap.TervRajzLabel instanceof TervRajz rajz) {
+            RajzElem e = HelyisegMappa.keres(rajz, id);
+            if (e != null) {
                 return e;
             }
         }
+        if (alap.FoAblak != null && KezeloFelulet.ValtoAblak != null) {
+            for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+                java.awt.Component c = KezeloFelulet.ValtoAblak.getComponentAt(i);
+                if (c instanceof Tervezo t && t.isFalNezetMod() && t.TervRajzLabel instanceof TervRajz fr) {
+                    RajzElem e = HelyisegMappa.keres(fr, id);
+                    if (e != null) {
+                        return e;
+                    }
+                }
+            }
+        }
         return null;
+    }
+
+    static int keresElosztoElemId(Tervezo alap) {
+        if (alap == null) {
+            return 0;
+        }
+        TervRajz rajz = alap.TervRajzLabel instanceof TervRajz t ? t : null;
+        if (rajz != null) {
+            for (RajzElem e : rajz.Elemek) {
+                if (e != null && e.Tipus == 4 && e.Megjelenit
+                        && (SzekrenyService.isSzekrenyIkon(e.nev, e.Tipus_nev)
+                        || SzerelvenyTaxonomia.osztalyoz(e) == SzerelvenyOsztaly.ELÓSZTÓ)) {
+                    return e.getId();
+                }
+            }
+            for (FalSzinkronJelolo jel : rajz.falSzinkronJelolok) {
+                if (jel == null || jel.falNezetElemId <= 0) {
+                    continue;
+                }
+                if (SzekrenyService.isSzekrenyIkon(jel.cimke, jel.iconRef)
+                        || SzerelvenyTaxonomia.osztalyoz(jel) == SzerelvenyOsztaly.ELÓSZTÓ) {
+                    return jel.falNezetElemId;
+                }
+            }
+        }
+        if (alap.FoAblak != null && KezeloFelulet.ValtoAblak != null) {
+            for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+                java.awt.Component c = KezeloFelulet.ValtoAblak.getComponentAt(i);
+                if (!(c instanceof Tervezo t) || !t.isFalNezetMod()
+                        || !(t.TervRajzLabel instanceof TervRajz fr)) {
+                    continue;
+                }
+                for (RajzElem e : fr.Elemek) {
+                    if (e != null && e.Tipus == 4 && e.Megjelenit
+                            && (SzekrenyService.isSzekrenyIkon(e.nev, e.Tipus_nev)
+                            || SzerelvenyTaxonomia.osztalyoz(e) == SzerelvenyOsztaly.ELÓSZTÓ)) {
+                        return e.getId();
+                    }
+                }
+            }
+        }
+        return 0;
     }
 
     static List<String> kismegTipusok(Mysql mysql) {

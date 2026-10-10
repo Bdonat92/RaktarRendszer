@@ -8,7 +8,10 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.RenderingHints;
 import java.awt.Stroke;
+import java.awt.image.BufferedImage;
+import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -35,6 +38,40 @@ public final class SzekrenyService {
             return true;
         }
         return nev != null && nev.trim().equalsIgnoreCase(ESZKOZ_NEV);
+    }
+
+    /** Falnézet előnézet-ikon: DB ikon, ha van; különben rajzolt panel-szimbólum. */
+    public static ImageIcon elonezetIkon(KezeloFelulet fo) {
+        if (fo != null && fo.mysql != null) {
+            ensureSchema(fo.mysql);
+            String ikonAdat = fo.mysql.Leker("eszkozok", "ikon",
+                    "WHERE nev='" + ESZKOZ_NEV.replace("'", "''") + "'");
+            if (ikonAdat != null && !ikonAdat.isBlank() && !"null".equalsIgnoreCase(ikonAdat)) {
+                String ikonPath = ikonAdat;
+                if (ikonAdat.startsWith("file:")) {
+                    ikonPath = ikonAdat.substring(5);
+                } else if (!(ikonAdat.contains("\\") || ikonAdat.contains("/"))) {
+                    String base = fo.one_drive == null ? "" : fo.one_drive.trim();
+                    if ("Nincs".equalsIgnoreCase(base)) {
+                        base = "";
+                    }
+                    if (!base.isEmpty() && !base.endsWith("\\") && !base.endsWith("/")) {
+                        base = base + "\\";
+                    }
+                    ikonPath = base + "Kepek\\Villamos_icon\\" + ikonAdat + ".png";
+                }
+                ImageIcon ic = new ImageIcon(ikonPath);
+                if (ic.getIconWidth() > 0) {
+                    return ic;
+                }
+            }
+        }
+        BufferedImage img = new BufferedImage(48, 56, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        rajzolSzinkronJelolo(g, 24, 28, 40, new Color(40, 46, 58));
+        g.dispose();
+        return new ImageIcon(img);
     }
 
     public static void ensureSchema(Mysql mysql) {

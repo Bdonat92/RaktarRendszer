@@ -39,21 +39,17 @@ public final class HelyisegDropService {
     }
 
     public static void dropElosztohoz(Tervezo alap, String kabelNev) {
-        RajzElem el = HelyisegAramkorService.keresEloszto(alap);
-        if (el == null) {
+        int elosztoId = HelyisegAramkorService.keresElosztoElemId(alap);
+        if (elosztoId <= 0) {
             return;
         }
         int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
-        Tervezo fal = null;
-        if (el.Tipus == 4) {
-            // Falnézet ikon: a kapcsolt falnézeten drop.
-        }
-        FalSzinkronJelolo jel = keresJelolo(alap, el.getId());
+        FalSzinkronJelolo jel = keresJelolo(alap, elosztoId);
         int falId = jel != null ? jel.falElemId : 0;
         if (falId <= 0) {
             return;
         }
-        fal = alap.findNyitottFalNezetAblak(alaprajzId, falId);
+        Tervezo fal = alap.findNyitottFalNezetAblak(alaprajzId, falId);
         if (fal == null) {
             RajzElem falElem = keresFal(alap, falId);
             if (falElem != null) {
@@ -64,9 +60,9 @@ public final class HelyisegDropService {
         if (fal == null || !(fal.TervRajzLabel instanceof TervRajz)) {
             return;
         }
-        RajzElem kdSzeru = keresIkonFalnezeten(fal, el.getId());
-        if (kdSzeru != null) {
-            dropKotodobozhoz(fal, kdSzeru, kabelNev);
+        RajzElem ikon = keresIkonFalnezeten(fal, elosztoId);
+        if (ikon != null) {
+            dropKotodobozhoz(fal, ikon, kabelNev);
         }
     }
 

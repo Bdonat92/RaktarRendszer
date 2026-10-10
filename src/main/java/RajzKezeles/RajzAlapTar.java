@@ -113,6 +113,8 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         btnSegedvonal = new javax.swing.JButton();
         btnKapcsolatVonal = new javax.swing.JButton();
         btnNyomvonalTerv = new javax.swing.JButton();
+        btnHelyiseg = new javax.swing.JButton();
+        btnHelyisegPlus = new javax.swing.JButton();
         btnElemMozgat = new javax.swing.JButton();
         btnFalTukroz = new javax.swing.JButton();
         btnFalVonalElrejt = new javax.swing.JButton();
@@ -336,6 +338,20 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         btnNyomvonalTerv.addActionListener(evt -> btnNyomvonalTervActionPerformed(evt));
         ikonEszkozGomb(btnNyomvonalTerv, RajzBalSavIkonFactory.nyomvonalTerv(),
                 "Nyomvonal tervezése — helyiség/szerelvény felismerés, előnézet, jóváhagyásra rajzolás.");
+        btnHelyiseg.addActionListener(evt -> {
+            if (AlAblak != null) {
+                AlAblak.inditHelyisegRajzot();
+            }
+        });
+        ikonEszkozGomb(btnHelyiseg, RajzBalSavIkonFactory.helyisegTeglalap(),
+                "Helyiség — név, mappa, saját 4 fal. Utána plusz terület vagy kötődoboz.");
+        btnHelyisegPlus.addActionListener(evt -> {
+            if (AlAblak != null) {
+                AlAblak.inditHelyisegKiegeszitest();
+            }
+        });
+        ikonEszkozGomb(btnHelyisegPlus, RajzBalSavIkonFactory.helyisegPlus(),
+                "Helyiség plusz terület — a kijelölt szoba külső körvonala bővül.");
         btnElemMozgat.addActionListener(evt -> btnElemMozgatActionPerformed(evt));
         ikonEszkozGomb(btnElemMozgat, RajzBalSavIkonFactory.hatterMozgatIk(),
                 "Elem mozgatás — ikon, jelölő, szöveg és háttér elem (alaprajz és falnézet).");
@@ -507,6 +523,10 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         sav.add(btnKapcsolatVonal);
         sav.add(Box.createVerticalStrut(4));
         sav.add(btnNyomvonalTerv);
+        sav.add(Box.createVerticalStrut(4));
+        sav.add(btnHelyiseg);
+        sav.add(Box.createVerticalStrut(4));
+        sav.add(btnHelyisegPlus);
         sav.add(Box.createVerticalStrut(4));
         sav.add(btnElemMozgat);
         sav.add(Box.createVerticalStrut(4));
@@ -972,6 +992,8 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
     public javax.swing.JButton btnSegedvonal;
     public javax.swing.JButton btnKapcsolatVonal;
     public javax.swing.JButton btnNyomvonalTerv;
+    public javax.swing.JButton btnHelyiseg;
+    public javax.swing.JButton btnHelyisegPlus;
     public javax.swing.JButton btnElemMozgat;
     public javax.swing.JButton btnFalTukroz;
     public javax.swing.JButton btnFalVonalElrejt;

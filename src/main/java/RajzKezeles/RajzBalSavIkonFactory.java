@@ -262,6 +262,35 @@ public final class RajzBalSavIkonFactory {
         return new ImageIcon(img);
     }
 
+    public static ImageIcon helyisegTeglalap() {
+        BufferedImage img = ures();
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(41, 128, 185));
+        g.setStroke(new BasicStroke(2f));
+        g.drawRect(3, 4, 14, 12);
+        g.setColor(new Color(52, 152, 219));
+        g.drawLine(10, 16, 18, 16);
+        g.drawLine(18, 16, 18, 9);
+        g.dispose();
+        return new ImageIcon(img);
+    }
+
+    public static ImageIcon helyisegPlus() {
+        BufferedImage img = ures();
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new Color(41, 128, 185));
+        g.setStroke(new BasicStroke(2f));
+        g.drawRect(2, 5, 11, 10);
+        g.setColor(new Color(39, 174, 96));
+        g.setStroke(new BasicStroke(2.2f));
+        g.drawLine(16, 8, 16, 16);
+        g.drawLine(12, 12, 20, 12);
+        g.dispose();
+        return new ImageIcon(img);
+    }
+
     public static ImageIcon nyomvonalTerv() {
         BufferedImage img = ures();
         Graphics2D g = img.createGraphics();

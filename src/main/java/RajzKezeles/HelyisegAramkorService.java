@@ -1,0 +1,159 @@
+package RajzKezeles;
+
+import FoSzal.Funkciok;
+import FoSzal.Mysql;
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import javax.swing.JOptionPane;
+
+/**
+ * Lakáselosztóba kismegszakító a helyiség nevén, áramkör + kötődoboz hozzárendelés.
+ */
+public final class HelyisegAramkorService {
+
+    private HelyisegAramkorService() {
+    }
+
+    public static int biztositsKismegszakito(Tervezo alap, int helyisegMappaId, int kotodobozElemId) {
+        if (alap == null || helyisegMappaId <= 0) {
+            return 0;
+        }
+        Mysql mysql = alap.FoAblak.mysql;
+        mysql.ensureSzekrenyEszkozSeed();
+        mysql.ensureAramkorSchema();
+        RajzElem mappa = HelyisegMappa.keres((TervRajz) alap.TervRajzLabel, helyisegMappaId);
+        String szoba = mappa != null && mappa.nev != null && !mappa.nev.isBlank() ? mappa.nev.trim() : "Helyiség";
+
+        RajzElem szekrenyIkon = keresEloszto(alap);
+        if (szekrenyIkon == null) {
+            JOptionPane.showMessageDialog(alap,
+                    "Nincs lakáselosztó a rajzon. Tedd le a villamos szekrényt, majd a kismegszakító a helyiséghez kerül.",
+                    "Kismegszakító", JOptionPane.WARNING_MESSAGE);
+            return 0;
+        }
+        int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
+        if (alap.isFalNezetMod() && alap.getFalNezetKontext() != null) {
+            alaprajzId = alap.getFalNezetKontext().alaprajzRajzId();
+        }
+        int szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyIkon.getId());
+        if (szekrenyRajzId <= 0) {
+            SzekrenyService.openSzekrenyFromIcon(alap.FoAblak, alap, szekrenyIkon.getId(), szekrenyIkon.nev);
+            szekrenyRajzId = SzekrenyService.findSzekrenyRajzId(mysql, szekrenyIkon.getId());
+        }
+        if (szekrenyRajzId <= 0) {
+            return 0;
+        }
+
+        List<String> tipusok = kismegTipusok(mysql);
+        if (tipusok.isEmpty()) {
+            tipusok.add("Kismegszakító 1P (B16)");
+        }
+        Object valaszt = JOptionPane.showInputDialog(alap,
+                "Milyen kismegszakító kerüljön a lakáselosztóba a(z) „" + szoba + "” helyiséghez?",
+                "Kismegszakító", JOptionPane.QUESTION_MESSAGE, null,
+                tipusok.toArray(), tipusok.get(0));
+        if (valaszt == null) {
+            return 0;
+        }
+        String tipusNev = valaszt.toString();
+        int modul = Math.max(1, Funkciok.SzovegSzamma(
+                mysql.Leker("eszkozok", "modul_szelesseg", "WHERE nev='" + tipusNev.replace("'", "''") + "'")));
+        String ikon = mysql.Leker("eszkozok", "ikon", "WHERE nev='" + tipusNev.replace("'", "''") + "'");
+        if (ikon == null) {
+            ikon = "";
+        }
+
+        int[] hely = elsoSzabadHely(mysql, szekrenyRajzId, modul);
+        if (hely == null) {
+            JOptionPane.showMessageDialog(alap,
+                    "A lakáselosztóban nincs szabad hely a kismegszakítónak.",
+                    "Kismegszakító", JOptionPane.WARNING_MESSAGE);
+            return 0;
+        }
+        int eszkozId = mysql.UjAlaprajzElem(String.valueOf(szekrenyRajzId), "4",
+                tipusNev, ikon, String.valueOf(hely[1]), String.valueOf(hely[0]),
+                String.valueOf(modul), "1", "0", 0.0, "0,0,0");
+        if (eszkozId <= 0) {
+            return 0;
+        }
+        Color szin = Color.getHSBColor((Math.abs(eszkozId) % 12) / 12f, 0.75f, 0.85f);
+        String szinHex = String.format("%02X%02X%02X", szin.getRed(), szin.getGreen(), szin.getBlue());
+        int korId = mysql.aramkorFindOrCreate(alaprajzId, szekrenyRajzId, eszkozId,
+                szoba, 1, szinHex);
+        mysql.aramkorAtnevez(korId, szoba, szinHex);
+        if (kotodobozElemId > 0) {
+            mysql.aramkorElemHozzaad(korId, kotodobozElemId);
+        }
+        alap.frissitAllapotUzenet("Kismegszakító a lakáselosztóban: „" + szoba + "” (" + tipusNev + ").");
+        return korId;
+    }
+
+    static RajzElem keresEloszto(Tervezo alap) {
+        TervRajz rajz = alap.TervRajzLabel instanceof TervRajz t ? t : null;
+        if (rajz == null) {
+            return null;
+        }
+        for (RajzElem e : rajz.Elemek) {
+            if (e != null && e.Tipus == 4 && e.Megjelenit
+                    && SzerelvenyTaxonomia.osztalyoz(e) == SzerelvenyOsztaly.ELÓSZTÓ) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    static List<String> kismegTipusok(Mysql mysql) {
+        List<String> ki = new ArrayList<>();
+        List<Map<String, Object>> sorok = mysql.lekerAdatok("eszkozok",
+                java.util.Arrays.asList("nev"),
+                "WHERE kategoria='Elosztószekrény' AND LOWER(nev) LIKE '%kismeg%' ORDER BY nev");
+        for (Map<String, Object> r : sorok) {
+            String n = r.get("nev") == null ? "" : String.valueOf(r.get("nev"));
+            if (!n.isBlank()) {
+                ki.add(n);
+            }
+        }
+        return ki;
+    }
+
+    static int[] elsoSzabadHely(Mysql mysql, int szekrenyRajzId, int modulSzelesseg) {
+        int sor = Math.max(1, Funkciok.SzovegSzamma(
+                mysql.Leker("rajzok", "szekreny_sor", "WHERE id='" + szekrenyRajzId + "'")));
+        int modulPerSor = Math.max(1, Funkciok.SzovegSzamma(
+                mysql.Leker("rajzok", "szekreny_modul_per_sor", "WHERE id='" + szekrenyRajzId + "'")));
+        List<int[]> foglalt = new ArrayList<>();
+        List<Map<String, Object>> elemek = mysql.lekerAdatok("rajzelem",
+                java.util.Arrays.asList("x1", "y1", "x2"),
+                "WHERE rajzid='" + szekrenyRajzId + "' AND tipus='4'");
+        for (Map<String, Object> r : elemek) {
+            int mk = Funkciok.SzovegSzamma(String.valueOf(r.get("x1")));
+            int si = Funkciok.SzovegSzamma(String.valueOf(r.get("y1")));
+            int w = Math.max(1, Funkciok.SzovegSzamma(String.valueOf(r.get("x2"))));
+            foglalt.add(new int[] {si, mk, mk + w});
+        }
+        int w = Math.max(1, modulSzelesseg);
+        for (int s = 0; s < sor; s++) {
+            for (int m = 0; m + w <= modulPerSor; m++) {
+                if (!atfed(foglalt, s, m, w)) {
+                    return new int[] {s, m};
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean atfed(List<int[]> foglalt, int sor, int modul, int w) {
+        int veg = modul + w;
+        for (int[] f : foglalt) {
+            if (f[0] != sor) {
+                continue;
+            }
+            if (modul < f[2] && f[1] < veg) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

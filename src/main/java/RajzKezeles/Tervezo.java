@@ -249,6 +249,12 @@ public class Tervezo extends javax.swing.JInternalFrame {
     private int falNezetIkonSzabadHLog = -1;
     private boolean falNezetIkonSorolasEloAktiv = false;
     private boolean faliSzerelesTeruletMod = false;
+    /** Kijelölt / utoljára rajzolt helyiség-mappa (szerelvény öröklés). */
+    int aktivHelyisegMappaId = 0;
+    String helyisegRajzNev = "Helyiség";
+    boolean helyisegKiegeszites = false;
+    int helyisegVarazsloLepes = 0;
+    final Map<Integer, List<int[]>> helyisegTeglalapok = new HashMap<>();
     /**
      * Ha false, fülváltáskor elég a rajz repaint (a sorolt csoport meta már naprakész).
      * Falnézet / kapcsolat / sorolás módosítás után {@link #jelolAlaprajzSoroltMegjelenitesModosult()}.
@@ -306,6 +312,26 @@ public class Tervezo extends javax.swing.JInternalFrame {
         tobbEszkozNevek.clear();
         tobbEszkozNyomvonalFa = null;
         torolTobbEszkozSzinMunkamenet();
+    }
+
+    public void beallitNyomvonalFat(TobbEszkozNyomvonalNode fa) {
+        tobbEszkozNyomvonalFa = fa;
+        tobbEszkozNevek.clear();
+        if (fa != null) {
+            for (TobbEszkozNyomvonalNode gy : fa.gyerekek) {
+                if (gy != null && gy.nev != null && !gy.nev.isBlank()) {
+                    tobbEszkozNevek.add(gy.nev);
+                }
+            }
+        }
+    }
+
+    public String[] helyisegSzinKod() {
+        String szin = "0,0,0";
+        if (DolgozoSzin != null) {
+            szin = DolgozoSzin.getRed() + "," + DolgozoSzin.getGreen() + "," + DolgozoSzin.getBlue();
+        }
+        return new String[] {"0", szin};
     }
 
     public static final class TobbEszkozNyomvonalNode {
@@ -720,6 +746,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             } else {
                 elem = new RajzElem(id, nev, (TervRajz) TervRajzLabel, Mappa);
                 elem.Megjelenit = latszo;
+                elem.Tipus = tipus;
+                elem.Tipus_nev = tipus_nev;
             }
 
             DefaultMutableTreeNode hozza = new DefaultMutableTreeNode(elem);
@@ -809,6 +837,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
         } else {
             elem = new RajzElem(id, nev, (TervRajz) TervRajzLabel, mappa);
             elem.Megjelenit = latszo;
+            elem.Tipus = tipus;
+            elem.Tipus_nev = tipus_nev;
         }
 
         DefaultMutableTreeNode ujNode = new DefaultMutableTreeNode(elem);
@@ -2326,7 +2356,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     /** Fa újraépítés késleltetve — lerakás / mozgatás után ne blokkolja az EDT-t azonnal. */
-    private void frissitHelyiFaKonnyitve() {
+    void frissitHelyiFaKonnyitve() {
         if (Tabla == null || Tabla.fa == null) {
             return;
         }
@@ -3813,6 +3843,14 @@ public class Tervezo extends javax.swing.JInternalFrame {
         NyomvonalTervezoService.indit(this);
     }
 
+    public void inditHelyisegRajzot() {
+        HelyisegRajzService.inditTeglalapot(this);
+    }
+
+    public void inditHelyisegKiegeszitest() {
+        HelyisegRajzService.inditKiegeszitest(this);
+    }
+
     /**
      * Falnézet: ikon lerakása kézzel megadott BAL/JOBB perem + padló (cm) értékekből.
      * Eszköztár → magasság panel alatti „Lerak” gomb.
@@ -3904,6 +3942,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 if (!letezoRajzElemId(Funkciok.SzovegSzamma(kivId))) {
                     kivId = "0";
                     Tabla.fa.tree.clearSelection();
+                    int helyMappa = HelyisegMappa.celMappaId(this);
+                    if (helyMappa > 0) {
+                        kivId = String.valueOf(helyMappa);
+                    }
                     return new String[] {kivId, biztositsRajzSzin(szin)};
                 }
                 String helyiSzin = kivalasztott.SzinN == null ? "" : kivalasztott.SzinN.trim();
@@ -3919,6 +3961,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     }
                 }
             }
+        }
+        int helyMappa = HelyisegMappa.celMappaId(this);
+        if (helyMappa > 0) {
+            kivId = String.valueOf(helyMappa);
         }
         return new String[] {kivId, biztositsRajzSzin(szin)};
     }
@@ -4151,6 +4197,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
                 }
                 frissitHelyiFaKonnyitve();
                 TervRajzLabel.repaint();
+                if (helyisegVarazsloLepes == HelyisegVarazslo.LEPES_KD
+                        && SzerelvenyTaxonomia.osztalyoz(elem) == SzerelvenyOsztaly.KÖTŐDOBOZ) {
+                    HelyisegVarazslo.kotodobozLerakva(Tervezo.this, elem);
+                }
             });
         });
     }
@@ -4161,7 +4211,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     private boolean referenciaMeresModAktiv() {
         return switch (allapot) {
-            case 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46, 90, 91, 92 -> true;
+            case 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 19, 20, 40, 41, 42, 43, 44, 45, 46, 90, 91, 92, 93, 94 -> true;
             default -> false;
         };
     }
@@ -5035,7 +5085,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
         if (SwingUtilities.isLeftMouseButton(evt)
                 && (allapot == 3 || allapot == 5 || allapot == 6 || allapot == 12 || allapot == 16 || allapot == 60
-                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44 || allapot == 90)) 
+                || allapot == 19 || allapot == 40 || allapot == 42 || allapot == 44 || allapot == 90
+                || allapot == 93)) 
         {
             switch (allapot) {
                 case 3 -> {
@@ -5082,6 +5133,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     allapot = 91;
                     ((TervRajz) TervRajzLabel).folyamatos = 1;
                 }
+                case 93 -> {
+                    allapot = 94;
+                    ((TervRajz) TervRajzLabel).folyamatos = 2;
+                }
                 default -> {
                 }
             }
@@ -5095,6 +5150,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             ((TervRajz) TervRajzLabel).Y2 = y1;
             if (allapot == 62) {
                 frissitAllapotUzenet("Terület kijelölés: válaszd ki az átellenes sarkot. Tipp: bal alsóból jobb felsőbe húzva a belső oldal JOBB (J).");
+            } else if (allapot == 94) {
+                frissitAllapotUzenet("Helyiség: válaszd ki az átellenes sarkot.");
             } else if (allapot == 91) {
                 frissitAllapotUzenet("Méretvonal: jelöld ki a szakasz másik végét (Shift = vízszintes/függőleges).");
             } else {
@@ -5398,6 +5455,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
             TervRajzLabel.repaint();
             frissitAllapotUzenet("Területből létrehozva " + letrehozott + " fali szerelés falvonal. Belső oldal: JOBB (J).");
             allapot = -1;
+        }
+        else if (allapot == 94) {
+            HelyisegRajzService.lezarTeglalapot(this, x1, y1, evt.getX(), evt.getY());
         }
         else if (allapot == 7) //ikon eszköz
         {
@@ -5834,7 +5894,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             TervRajzLabel.repaint();
             frissitAllapotUzenet("A felület: " + TeglalapTeruletNm(x1, y1, x2, y2) + " nm");
         }
-        else if (allapot == 62) {
+        else if (allapot == 62 || allapot == 94) {
             x2 = evt.getX();
             y2 = evt.getY();
             ((TervRajz) TervRajzLabel).X1 = x1;
@@ -5842,7 +5902,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
             ((TervRajz) TervRajzLabel).X2 = x2;
             ((TervRajz) TervRajzLabel).Y2 = y2;
             TervRajzLabel.repaint();
-            frissitAllapotUzenet("Terület kijelölés aktív. Tipp: bal alsóból jobb felsőbe húzva a belső oldal JOBB (J).");
+            frissitAllapotUzenet(allapot == 94
+                    ? "Helyiség téglalap: kattints a másik sarokra."
+                    : "Terület kijelölés aktív. Tipp: bal alsóból jobb felsőbe húzva a belső oldal JOBB (J).");
         }
         else if (allapot == 41) {
             x2 = evt.getX();

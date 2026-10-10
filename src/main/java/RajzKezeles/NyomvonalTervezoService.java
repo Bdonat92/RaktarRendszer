@@ -38,6 +38,9 @@ public final class NyomvonalTervezoService {
         terv.graf = new FalMentiGraf(rajz, alap.marany);
         terv.helyisegek.addAll(HelyisegFelismero.felismer(rajz, alap.marany));
         gyujtSzerelvenyek(alap, rajz, terv);
+        if (HelyisegMappa.vanHelyisegMappa(rajz)) {
+            terv.engedelyezTap = false;
+        }
         terv.profil = NyomvonalRoutingProfil.csaladiHaz();
         if (terv.szabalyRendszer == null || terv.szabalyRendszer.csoportok.isEmpty()) {
             terv.szabalyRendszer = NyomvonalSzabalyRendszer.alapertelmezett();
@@ -257,8 +260,11 @@ public final class NyomvonalTervezoService {
             }
             int logX = (int) Math.round(jel.screenX / oszto);
             int logY = (int) Math.round(jel.screenY / oszto);
-            int hid = HelyisegFelismero.helyisegIdSzerelvenyhez(terv.helyisegek, terv.graf,
-                    jel.falElemId, along, jel.pozicioOldal, logX, logY);
+            int hid = HelyisegMappa.helyisegIdFalhoz(rajz, jel.falElemId);
+            if (hid <= 0) {
+                hid = HelyisegFelismero.helyisegIdSzerelvenyhez(terv.helyisegek, terv.graf,
+                        jel.falElemId, along, jel.pozicioOldal, logX, logY);
+            }
             double padlo = jel.magassagPadloCm > 0 ? jel.magassagPadloCm : 30.0;
             String cim = !jel.cimke.isBlank() ? jel.cimke : jel.iconRef;
             terv.osszesCsomopont.add(new NyomvonalCsomopont(
@@ -280,8 +286,14 @@ public final class NyomvonalTervezoService {
             FalMentiGraf.FalEl fal = terv.graf.nearestFal(logX, logY);
             int falId = fal != null ? fal.falElemId : 0;
             double along = fal != null ? terv.graf.alongCmAPonton(fal, logX, logY) : 0;
-            int hid = HelyisegFelismero.helyisegIdSzerelvenyhez(terv.helyisegek, terv.graf,
-                    falId, along, "", logX, logY);
+            int hid = HelyisegMappa.helyisegIdElemhez(rajz, e);
+            if (hid <= 0) {
+                hid = HelyisegMappa.helyisegIdFalhoz(rajz, falId);
+            }
+            if (hid <= 0) {
+                hid = HelyisegFelismero.helyisegIdSzerelvenyhez(terv.helyisegek, terv.graf,
+                        falId, along, "", logX, logY);
+            }
             terv.osszesCsomopont.add(new NyomvonalCsomopont(
                     e.getId(), falId, along, 220, logX, logY, osz, hid, e.nev, ""));
         }

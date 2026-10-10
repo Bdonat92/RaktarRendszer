@@ -11,6 +11,10 @@ public final class HelyisegFelismero {
     }
 
     public static List<Helyiseg> felismer(TervRajz rajz, double marany) {
+        List<Helyiseg> mappak = HelyisegMappa.helyisegek(rajz);
+        if (!mappak.isEmpty()) {
+            return mappak;
+        }
         FalMentiGraf graf = new FalMentiGraf(rajz, marany);
         return graf.helyisegek();
     }

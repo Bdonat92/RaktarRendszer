@@ -2190,9 +2190,23 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     RajzElemKapcsolatService.deleteByFalNezetElem(FoAblak.mysql, tid);
                 }
                 if (alapMod) {
-                    // Fal törlésekor a kapcsolt falnézeti jelölések is menjenek.
+                    // Fal törlésekor a kapcsolt falnézeti jelölések és árva FALNEZET rajzok is menjenek.
                     FoAblak.mysql.ensureRajzElemKapcsolatSchema();
                     FoAblak.mysql.AdatTorol("rajz_elem_kapcsolat", "WHERE fal_elem_id='" + tid + "'");
+                    FoAblak.mysql.ensureRajzFalNezetSchema();
+                    List<Map<String, Object>> falNezetRajzok = FoAblak.mysql.lekerAdatok(
+                            "rajzok", List.of("id"),
+                            "WHERE fal_elem_id='" + tid + "' AND UPPER(szemlelet_tipus)='FALNEZET'");
+                    if (falNezetRajzok != null) {
+                        for (Map<String, Object> fn : falNezetRajzok) {
+                            int fnId = Funkciok.SzovegSzamma(String.valueOf(fn.get("id")));
+                            if (fnId <= 0) {
+                                continue;
+                            }
+                            FoAblak.mysql.AdatTorol("rajzelem", "WHERE rajzid='" + fnId + "'");
+                            FoAblak.mysql.AdatTorol("rajzok", "WHERE id='" + fnId + "'");
+                        }
+                    }
                 }
             }
         });

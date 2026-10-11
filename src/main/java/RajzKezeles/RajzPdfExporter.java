@@ -137,7 +137,7 @@ public final class RajzPdfExporter {
         RajzElemKapcsolatService.refreshAlaprajzJelolok(mysql, alapAblak);
 
         List<FalExportSor> falOldalak = options.falNezetOldalak
-                ? betoltFalNezetOldalak(mysql, alaprajzId) : List.of();
+                ? betoltFalNezetOldalak(mysql, alaprajzId, alapRajz) : List.of();
         Map<Integer, String> falSorszamok = options.falSzamozas ? falSorszamMap(falOldalak) : Map.of();
 
         File parent = options.celFajl.getParentFile();
@@ -179,7 +179,11 @@ public final class RajzPdfExporter {
         }
     }
 
-    private static List<FalExportSor> betoltFalNezetOldalak(Mysql mysql, int alaprajzId) {
+    /**
+     * Csak olyan falnézet kerül a PDF-be, amelynek {@code fal_elem_id}-je még élő, látható
+     * falvonal az aktuális alaprajzon. A törölt helyiségek után DB-ben maradt FALNEZET sorok kimaradnak.
+     */
+    private static List<FalExportSor> betoltFalNezetOldalak(Mysql mysql, int alaprajzId, TervRajz alapRajz) {
         mysql.ensureRajzFalNezetSchema();
         List<Map<String, Object>> rows = mysql.lekerAdatok(
                 "rajzok",
@@ -197,6 +201,9 @@ public final class RajzPdfExporter {
             if (id <= 0 || falElemId <= 0) {
                 continue;
             }
+            if (!falLetezikAzAlaprajzon(alapRajz, falElemId)) {
+                continue;
+            }
             double hossz = toDouble(row.get("fal_hossz_cm"));
             double mag = toDouble(row.get("fal_magassag_cm"));
             if (mag <= 0) {
@@ -210,6 +217,22 @@ public final class RajzPdfExporter {
             lista.add(new FalExportSor(sor.rajzId, sor.falElemId, sor.falHosszCm, sor.falMagassagCm, "F" + s++));
         }
         return lista;
+    }
+
+    /** Élő, látható falvonal az alaprajz {@code Elemek} listáján (nem DB árva). */
+    private static boolean falLetezikAzAlaprajzon(TervRajz alapRajz, int falElemId) {
+        if (alapRajz == null || falElemId <= 0) {
+            return false;
+        }
+        for (RajzElem e : alapRajz.Elemek) {
+            if (e == null || e.getId() != falElemId || !e.Megjelenit) {
+                continue;
+            }
+            if ((e.Tipus == 1 || e.Tipus == 2) && PlanWallRules.isFalVonal(e)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<Integer, String> falSorszamMap(List<FalExportSor> falOldalak) {
@@ -243,8 +266,12 @@ public final class RajzPdfExporter {
 
         double marany = alapAblak.marany > 0 ? alapAblak.marany : 1.0;
         RajzElem falElem = alapAblak.falElemAzAlaprajzon(alaprajzId, falOldal.falElemId);
+        // Törölt / rejtett fal: ne rajzoljunk DB-árva falnézetet.
+        if (falElem == null || !falElem.Megjelenit || !PlanWallRules.isFalVonal(falElem)) {
+            return null;
+        }
         double falHosszCm = falOldal.falHosszCm;
-        if (falHosszCm <= 0 && falElem != null) {
+        if (falHosszCm <= 0) {
             falHosszCm = RajzFalNezetService.wallLengthCm(falElem, marany, alapRajz.Oszto);
         }
         if (falHosszCm <= 0) {

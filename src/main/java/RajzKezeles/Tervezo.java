@@ -257,6 +257,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
     int helyisegVarazsloLepes = 0;
     /** Falnézeten lerakott elem id — alaprajzi pozíció után a varázsló ehhez köt. */
     int helyisegVarazsloFalNezetElemId = 0;
+    /** Igaz: kötődoboz falválasztásnál bármely (korábbi) fal is választható, nem csak a helyiség saját falai. */
+    boolean helyisegKdBarmelyFal = false;
     final Map<Integer, List<int[]>> helyisegTeglalapok = new HashMap<>();
     /**
      * Ha false, fülváltáskor elég a rajz repaint (a sorolt csoport meta már naprakész).

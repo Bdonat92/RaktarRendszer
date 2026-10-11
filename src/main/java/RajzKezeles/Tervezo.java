@@ -5041,10 +5041,13 @@ public class Tervezo extends javax.swing.JInternalFrame {
             gyorsPozVisszaFalNezet = null;
             final int mentettFalNezetElemId = alaprajzGyorsPozFalNezetElemId;
             boolean helyisegVarazslo = HelyisegVarazslo.alaprajzPozicioKesz(this, visszaFal, mentettFalNezetElemId);
-            boolean szekrenyNyilik = !helyisegVarazslo && visszaFal != null && visszaFal.varakozoSzekrenyMegnyitas;
+            boolean internetNyomvonal = !helyisegVarazslo
+                    && InternetAljzatNyomvonalService.alaprajzPozicioUtan(this, visszaFal, mentettFalNezetElemId);
+            boolean maradAlaprajzon = helyisegVarazslo || internetNyomvonal;
+            boolean szekrenyNyilik = !maradAlaprajzon && visszaFal != null && visszaFal.varakozoSzekrenyMegnyitas;
             if (mentettFalNezetElemId > 0) {
-                // Varázsló: ne írjuk felül a „kötődoboz falra” üzenetet.
-                if (!helyisegVarazslo) {
+                // Varázsló / internet nyomvonal: ne írjuk felül az állapotüzenetet.
+                if (!maradAlaprajzon) {
                     frissitAllapotUzenet("Alaprajzi pozíció mentve (" + oldal + " oldal, "
                             + Math.round(Math.abs(alaprajzGyorsPozMerolegesOffsetPx)) + " px, méret "
                             + alaprajzGyorsPozJeloloMeretPx + " px).");
@@ -5056,8 +5059,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             frissitHelyiFaKonnyitve();
             allapot = -1;
             TervRajzLabel.repaint();
-            // Pozicionálás kész → vissza a falnézetre (varázslónál az alaprajzon maradunk: KD falválasztás).
-            if (!helyisegVarazslo && visszaFal != null && !szekrenyNyilik && visszaFal.isDisplayable()) {
+            // Pozicionálás kész → vissza a falnézetre (varázsló / internet nyomvonal: alaprajzon maradunk).
+            if (!maradAlaprajzon && visszaFal != null && !szekrenyNyilik && visszaFal.isDisplayable()) {
                 SwingUtilities.invokeLater(visszaFal::aktivAblakFule);
             }
             return;

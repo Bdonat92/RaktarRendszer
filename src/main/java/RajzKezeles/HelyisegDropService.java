@@ -84,25 +84,43 @@ public final class HelyisegDropService {
     /** KD + elosztó drop együtt. */
     public static int dropMindketto(Tervezo alap, Tervezo kdFalAblak, int kdElemId, String kabelNev) {
         int db = 0;
-        if (kdFalAblak != null && kdFalAblak.isFalNezetMod() && kdElemId > 0) {
-            if (dropFalNezetElemhez(kdFalAblak, kdElemId, kabelNev)) {
-                db++;
-            } else {
-                RajzElem kd = HelyisegMappa.keres((TervRajz) kdFalAblak.TervRajzLabel, kdElemId);
-                if (kd != null && dropKotodobozhoz(kdFalAblak, kd, kabelNev) > 0) {
-                    db++;
-                }
-            }
-        } else if (kdElemId > 0) {
-            Tervezo fal = falAblakElemhez(alap, kdElemId);
-            if (fal != null && dropFalNezetElemhez(fal, kdElemId, kabelNev)) {
-                db++;
-            }
+        if (dropEgyElemhez(alap, kdFalAblak, kdElemId, kabelNev)) {
+            db++;
         }
         if (dropElosztohoz(alap, kabelNev)) {
             db++;
         }
         return db;
+    }
+
+    /**
+     * Két falnézeti szerelvény fölé függőleges drop (pl. internet aljzat ↔ Modem kötődoboz).
+     * Az első ablak opcionális (ha null, jelölő / nyitott falnézet alapján nyit).
+     */
+    public static int dropKetElemhez(Tervezo alap, Tervezo falAblak1, int elemId1, int elemId2, String kabelNev) {
+        int db = 0;
+        if (dropEgyElemhez(alap, falAblak1, elemId1, kabelNev)) {
+            db++;
+        }
+        if (dropEgyElemhez(alap, null, elemId2, kabelNev)) {
+            db++;
+        }
+        return db;
+    }
+
+    private static boolean dropEgyElemhez(Tervezo alap, Tervezo falAblak, int elemId, String kabelNev) {
+        if (elemId <= 0) {
+            return false;
+        }
+        if (falAblak != null && falAblak.isFalNezetMod()) {
+            if (dropFalNezetElemhez(falAblak, elemId, kabelNev)) {
+                return true;
+            }
+            RajzElem e = HelyisegMappa.keres((TervRajz) falAblak.TervRajzLabel, elemId);
+            return e != null && dropKotodobozhoz(falAblak, e, kabelNev) > 0;
+        }
+        Tervezo fal = falAblakElemhez(alap, elemId);
+        return fal != null && dropFalNezetElemhez(fal, elemId, kabelNev);
     }
 
     private static Tervezo falAblakElosztohoz(Tervezo alap, int elosztoId) {

@@ -381,7 +381,7 @@ public final class HelyisegVarazslo {
         });
     }
 
-    /** Meglévő KD → kismegszakító a helyiség nevén; táp opcionális. */
+    /** Meglévő KD → opcionális kismegszakító; táp opcionális. */
     static void meglévőKdHozzarendel(Tervezo alap, int mappaId, int kdElemId) {
         if (alap == null || mappaId <= 0 || kdElemId <= 0) {
             return;
@@ -391,14 +391,26 @@ public final class HelyisegVarazslo {
         alap.helyisegElsoSzoba = false;
         alap.aktivHelyisegMappaId = mappaId;
 
-        int korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappaId, kdElemId);
-        int tap = JOptionPane.showConfirmDialog(alap,
+        String[] kismegOp = {"Igen", "Nem"};
+        int kismeg = JOptionPane.showOptionDialog(alap,
+                "Kell új kismegszakító a lakáselosztóba ehhez az összevont kötődobozhoz?\n"
+                        + "Közös tápnál általában NEM kell (már van kismegszakító).",
+                "Összevont kötődoboz",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, kismegOp, kismegOp[1]);
+        int korId = 0;
+        if (kismeg == 0) {
+            korId = HelyisegAramkorService.biztositsKismegszakito(alap, mappaId, kdElemId);
+        }
+
+        String[] tapOp = {"Igen", "Nem"};
+        int tap = JOptionPane.showOptionDialog(alap,
                 "A helyiség a meglévő (összevont) kötődobozhoz lett rendelve"
                         + (korId > 0 ? " — áramkör #" + korId : "") + ".\n\n"
                         + "Szeretnél új tápkábelt is rajzolni (lakáselosztó ↔ kötődoboz)?\n"
                         + "Közös tápnál általában NEM kell (a kábel már megvan).",
-                "Összevont kötődoboz", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (tap == JOptionPane.YES_OPTION) {
+                "Összevont kötődoboz",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, tapOp, tapOp[1]);
+        if (tap == 0) {
             String kabel = valasztKabelt(alap);
             if (kabel != null && !kabel.isBlank()) {
                 Tervezo.TobbEszkozNyomvonalNode fa = KabelSzabalyMotor.egyEszkozbol(alap.FoAblak.mysql, kabel);
@@ -416,7 +428,8 @@ public final class HelyisegVarazslo {
             }
         }
         alap.frissitAllapotUzenet("Összevont kötődoboz: a helyiség a meglévő KD-hez van rendelve"
-                + (korId > 0 ? " (áramkör #" + korId + ")" : "") + ".");
+                + (korId > 0 ? " (áramkör #" + korId + ")" : "")
+                + (kismeg == 0 ? "" : " — új kismegszakító nélkül") + ".");
         ugorjAlaprajzra(alap);
     }
 
@@ -486,16 +499,21 @@ public final class HelyisegVarazslo {
     }
 
     static String valasztKabelt(Tervezo alap) {
+        return valasztKabelt(alap,
+                "Válaszd ki a tápkábelt („" + KabelSzabalyMotor.KABEL_KATEGORIA + "”):",
+                "Tápnyomvonal kábel");
+    }
+
+    static String valasztKabelt(Tervezo alap, String uzenet, String cim) {
         java.util.List<String> nevek = KabelSzabalyMotor.eszkozNevek(alap.FoAblak.mysql);
         if (nevek == null || nevek.isEmpty()) {
             JOptionPane.showMessageDialog(alap,
                     "Nincs eszköz a „" + KabelSzabalyMotor.KABEL_KATEGORIA + "” mappában.",
-                    "Tápnyomvonal kábel", JOptionPane.WARNING_MESSAGE);
+                    cim, JOptionPane.WARNING_MESSAGE);
             return null;
         }
-        Object v = JOptionPane.showInputDialog(alap,
-                "Válaszd ki a tápkábelt („" + KabelSzabalyMotor.KABEL_KATEGORIA + "”):",
-                "Tápnyomvonal kábel", JOptionPane.QUESTION_MESSAGE, null, nevek.toArray(), nevek.get(0));
+        Object v = JOptionPane.showInputDialog(alap, uzenet, cim,
+                JOptionPane.QUESTION_MESSAGE, null, nevek.toArray(), nevek.get(0));
         return v == null ? null : v.toString();
     }
 

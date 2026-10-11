@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Áramkör + helyiség + típus → logikai nyomvonal-csoport.
+ * Szerelvények → induló nyomvonal-csoportok (helyiség / táp nélkül; internet kimarad).
  */
 public final class NyomvonalCsoportolo {
 
@@ -22,6 +22,9 @@ public final class NyomvonalCsoportolo {
         for (NyomvonalCsomopont c : terv.osszesCsomopont) {
             int kor = elemToKor.getOrDefault(c.falNezetElemId, 0);
             c.aramkorId = kor;
+            if (InternetAljzatNyomvonalService.isInternetAljzat(c.cimke, c.cimke)) {
+                continue;
+            }
             if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
                 dobozok.add(c);
                 continue;
@@ -29,20 +32,18 @@ public final class NyomvonalCsoportolo {
             if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.EGYEB) {
                 continue;
             }
-            if (c.helyisegId <= 0) {
-                continue;
-            }
             SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ
                     || c.osztaly == SzerelvenyOsztaly.LÁMPA)
                     ? SzerelvenyOsztaly.KAPCSOLÓ
                     : c.osztaly;
-            String kulcs = "h" + c.helyisegId + "-" + csoportOsztaly
+            String kulcs = "h" + Math.max(0, c.helyisegId) + "-" + csoportOsztaly
                     + (kor > 0 ? "-k" + kor : "");
             NyomvonalCsoport g = map.get(kulcs);
             if (g == null) {
-                String cim = csoportCim(c, csoportOsztaly, kor, terv);
-                g = new NyomvonalCsoport(kulcs, cim, csoportOsztaly, c.helyisegId, kor);
+                g = new NyomvonalCsoport(kulcs, csoportCim(c, csoportOsztaly, kor, terv),
+                        csoportOsztaly, Math.max(0, c.helyisegId), kor);
                 g.szabalyCsoportKulcs = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "vilagitas";
+                g.tapMod = NyomvonalTapMod.NINCS;
                 map.put(kulcs, g);
             }
             g.csomopontok.add(c);
@@ -53,13 +54,11 @@ public final class NyomvonalCsoportolo {
         for (NyomvonalCsoport g : map.values()) {
             g.hub = valasszHubot(g, dobozok, terv);
             if (g.hub == null) {
-                g.javasoltKotodoboz = "Nincs felismert kötődoboz a helyiségben — tedd falra, vagy nevezd kötődoboznak.";
+                g.javasoltKotodoboz = "Nincs kötődoboz a közelben — válassz hubot a csoportnál.";
             }
-            terv.csoportok.add(g);
-        }
-        nevezzHelyisegeket(terv, korCimke);
-        for (NyomvonalCsoport g : terv.csoportok) {
+            g.tapMod = NyomvonalTapMod.NINCS;
             g.cimke = csoportCimFriss(g, terv, korCimke);
+            terv.csoportok.add(g);
         }
         terv.csoportok.sort((a, b) -> a.cimke.compareToIgnoreCase(b.cimke));
     }
@@ -68,11 +67,8 @@ public final class NyomvonalCsoportolo {
             NyomvonalTerv terv) {
         NyomvonalCsomopont best = null;
         double bestD = Double.POSITIVE_INFINITY;
-        Helyiseg szoba = HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
         for (NyomvonalCsomopont d : dobozok) {
-            boolean ugyanaz = d.helyisegId == g.helyisegId;
-            boolean kozosFal = szoba != null && szoba.falElemIdk.contains(d.falElemId);
-            if (!ugyanaz && !kozosFal) {
+            if (g.helyisegId > 0 && d.helyisegId > 0 && d.helyisegId != g.helyisegId) {
                 continue;
             }
             double dcm = tavCsoporthoz(g, d, terv.graf);
@@ -81,9 +77,11 @@ public final class NyomvonalCsoportolo {
                 best = d;
             }
         }
-        if (best != null) {
+        if (best != null && (g.helyisegId <= 0 || best.helyisegId == g.helyisegId || bestD < 180)) {
             return best;
         }
+        best = null;
+        bestD = Double.POSITIVE_INFINITY;
         for (NyomvonalCsomopont d : dobozok) {
             double dcm = tavCsoporthoz(g, d, terv.graf);
             if (dcm < bestD) {
@@ -110,41 +108,41 @@ public final class NyomvonalCsoportolo {
         return min;
     }
 
-    private static void nevezzHelyisegeket(NyomvonalTerv terv, Map<Integer, String> korCimke) {
-        for (Helyiseg h : terv.helyisegek) {
-            java.util.Map<Integer, Integer> db = new java.util.HashMap<>();
-            for (NyomvonalCsomopont c : terv.osszesCsomopont) {
-                if (c.helyisegId != h.id || c.aramkorId <= 0) {
-                    continue;
-                }
-                db.merge(c.aramkorId, 1, Integer::sum);
-            }
-            int best = 0;
-            int bestN = 0;
-            int ossz = 0;
-            for (var e : db.entrySet()) {
-                ossz += e.getValue();
-                if (e.getValue() > bestN) {
-                    bestN = e.getValue();
-                    best = e.getKey();
-                }
-            }
-            if (best > 0 && bestN * 2 >= Math.max(1, ossz) && korCimke.containsKey(best)) {
-                h.aramkorId = best;
-                h.nev = korCimke.get(best);
-            }
+    private static String csoportCimFriss(NyomvonalCsoport g, NyomvonalTerv terv, Map<Integer, String> korCimke) {
+        String tipus = g.osztaly == SzerelvenyOsztaly.DUGALJ ? "Dugaljak"
+                : (g.osztaly == SzerelvenyOsztaly.KAPCSOLÓ ? "Világítás" : "Csoport");
+        String szoba = helyisegNev(terv, g.helyisegId);
+        String kor = korCimke.getOrDefault(g.aramkorId, "");
+        StringBuilder sb = new StringBuilder();
+        if (!szoba.isBlank()) {
+            sb.append(szoba).append(" · ");
         }
+        sb.append(tipus);
+        if (!kor.isBlank()) {
+            sb.append(" · ").append(kor);
+        } else if (g.csomopontok.size() == 1) {
+            sb.append(" · ").append(g.csomopontok.get(0).rovidNev());
+        } else {
+            sb.append(" (").append(g.csomopontok.size()).append(")");
+        }
+        return sb.toString();
     }
 
-    private static String csoportCimFriss(NyomvonalCsoport g, NyomvonalTerv terv, Map<Integer, String> korCimke) {
-        Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
-        String szoba = h != null ? h.nev : "Helyiség";
-        String tipus = g.osztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "világítás";
-        String kor = korCimke.getOrDefault(g.aramkorId, "");
-        if (!kor.isBlank() && !szoba.contains(kor)) {
-            return szoba + " · " + tipus + " · " + kor;
+    private static String csoportCim(NyomvonalCsomopont c, SzerelvenyOsztaly o, int kor, NyomvonalTerv terv) {
+        String tipus = o == SzerelvenyOsztaly.DUGALJ ? "Dugaljak" : "Világítás";
+        String szoba = helyisegNev(terv, c.helyisegId);
+        if (!szoba.isBlank()) {
+            return szoba + " · " + tipus;
         }
-        return szoba + " · " + tipus;
+        return tipus + (kor > 0 ? " · áramkör #" + kor : "");
+    }
+
+    private static String helyisegNev(NyomvonalTerv terv, int helyisegId) {
+        if (helyisegId <= 0) {
+            return "";
+        }
+        Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, helyisegId);
+        return h != null && h.nev != null ? h.nev.trim() : "";
     }
 
     private static Map<Integer, String> aramkorCimkek(Mysql mysql, int alaprajzId) {
@@ -171,19 +169,9 @@ public final class NyomvonalCsoportolo {
             if (nev.isBlank()) {
                 nev = "Áramkör";
             }
-            m.put(korId, nev + " " + (sorszam > 0 ? sorszam : 1) + ". kismegszakító");
+            m.put(korId, nev + (sorszam > 0 ? " " + sorszam + "." : ""));
         }
         return m;
-    }
-
-    private static String csoportCim(NyomvonalCsomopont c, SzerelvenyOsztaly o, int kor, NyomvonalTerv terv) {
-        Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, c.helyisegId);
-        String szoba = h != null ? h.nev : "Helyiség";
-        String tipus = o == SzerelvenyOsztaly.DUGALJ ? "dugalj-lánc" : "világítás (kapcsoló–lámpa)";
-        if (kor > 0) {
-            return szoba + " · " + tipus + " · áramkör #" + kor;
-        }
-        return szoba + " · " + tipus;
     }
 
     private static Map<Integer, Integer> elemAramkorMap(Mysql mysql, int alaprajzId) {

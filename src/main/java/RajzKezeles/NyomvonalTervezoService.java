@@ -2,10 +2,12 @@ package RajzKezeles;
 
 import FoSzal.Funkciok;
 import FoSzal.Mysql;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.JOptionPane;
 
 /**
- * Felismerés + topológia + előnézet + párbeszéd.
+ * Nyomvonal-csoportok összerakása + topológia + előnézet (táp / helyiség-varázsló nélkül).
  */
 public final class NyomvonalTervezoService {
 
@@ -21,9 +23,10 @@ public final class NyomvonalTervezoService {
             return;
         }
         NyomvonalTerv terv = epit(alap);
-        if (terv.csoportok.isEmpty() && terv.helyisegek.isEmpty()) {
+        if (terv.csoportok.isEmpty() && terv.osszesCsomopont.isEmpty()) {
             JOptionPane.showMessageDialog(alap,
-                    "Nem találtam fali szerelés falvonalat vagy szerelvényt a nyomvonal-tervezéshez.",
+                    "Nem találtam szerelvényt a nyomvonal-tervezéshez.\n"
+                            + "Tedd le a falnézeti ikonokat (dugalj, kapcsoló, lámpa, kötődoboz).",
                     "Nyomvonal tervezése", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -36,11 +39,12 @@ public final class NyomvonalTervezoService {
         NyomvonalTerv terv = new NyomvonalTerv();
         TervRajz rajz = (TervRajz) alap.TervRajzLabel;
         terv.graf = new FalMentiGraf(rajz, alap.marany);
+        // Routinghoz kellhet poligon — a helyiség-mappa a forrás, nem varázslós felismerés.
         terv.helyisegek.addAll(HelyisegFelismero.felismer(rajz, alap.marany));
         gyujtSzerelvenyek(alap, rajz, terv);
-        if (HelyisegMappa.vanHelyisegMappa(rajz)) {
-            terv.engedelyezTap = false;
-        }
+        terv.engedelyezTap = false;
+        terv.tapVarazsloLepes = false;
+        terv.aktivHelyisegId = 0;
         terv.profil = NyomvonalRoutingProfil.csaladiHaz();
         if (terv.szabalyRendszer == null || terv.szabalyRendszer.csoportok.isEmpty()) {
             terv.szabalyRendszer = NyomvonalSzabalyRendszer.alapertelmezett();
@@ -51,110 +55,147 @@ public final class NyomvonalTervezoService {
         int alaprajzId = Funkciok.SzovegSzamma(alap.RajzId);
         NyomvonalCsoportolo.csoportosit(terv, mysql, alaprajzId);
         for (NyomvonalCsoport g : terv.csoportok) {
+            g.tapMod = NyomvonalTapMod.NINCS;
             g.kabelFa = KabelSzabalyMotor.sablon(mysql, g.osztaly);
-            g.tapKabelFa = KabelSzabalyMotor.sablon(mysql, SzerelvenyOsztaly.ELÓSZTÓ);
-            if (g.tapKabelFa == null) {
-                g.tapKabelFa = g.kabelFa;
-            }
-        }
-        if (!terv.helyisegek.isEmpty()) {
-            terv.aktivHelyisegId = terv.helyisegek.get(0).id;
+            g.tapKabelFa = null;
         }
         return terv;
     }
 
+    /** @deprecated táp nem része az új tervezőnek */
+    @Deprecated
     public static void generalHelyiseget(Tervezo alap, NyomvonalTerv terv, int helyisegId) {
-        if (terv == null || helyisegId <= 0) {
-            return;
-        }
-        terv.engedelyezTap = false;
-        terv.tapVarazsloLepes = false;
-        for (NyomvonalCsoport g : terv.csoportok) {
-            if (g.helyisegId == helyisegId) {
-                g.kihagy = false;
-                g.keziTopologia = false;
-            } else if (terv.keszHelyisegek.contains(g.helyisegId)) {
-                g.kihagy = false;
-                g.keziTopologia = true;
-            } else {
-                g.kihagy = true;
-            }
-        }
-        ujraszamol(alap, terv);
-        for (NyomvonalCsoport g : terv.csoportok) {
-            if (g.helyisegId == helyisegId) {
-                g.keziTopologia = true;
-            }
-        }
-        terv.keszHelyisegek.add(helyisegId);
-    }
-
-    public static void generalTapot(Tervezo alap, NyomvonalTerv terv) {
         if (terv == null) {
             return;
         }
+        terv.engedelyezTap = false;
         for (NyomvonalCsoport g : terv.csoportok) {
-            g.kihagy = false;
-            g.keziTopologia = true;
+            g.kihagy = helyisegId > 0 && g.helyisegId != helyisegId;
+            g.keziTopologia = false;
         }
-        terv.engedelyezTap = true;
-        terv.tapVarazsloLepes = true;
-        terv.aktivHelyisegId = 0;
         ujraszamol(alap, terv);
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (!g.kihagy) {
+                g.keziTopologia = true;
+            }
+        }
     }
 
-    public static void hozzarendelSzerelvenyt(NyomvonalTerv terv, NyomvonalCsomopont c, int helyisegId) {
-        if (terv == null || c == null || helyisegId <= 0) {
+    /** @deprecated */
+    @Deprecated
+    public static void generalTapot(Tervezo alap, NyomvonalTerv terv) {
+        // no-op: tápokat a helyiség-rajzolás intézi
+    }
+
+    public static void generalElonezet(Tervezo alap, NyomvonalTerv terv) {
+        if (terv == null) {
             return;
         }
+        terv.engedelyezTap = false;
         for (NyomvonalCsoport g : terv.csoportok) {
-            boolean benne = g.csomopontok.remove(c);
-            if (g.hub == c) {
-                g.hub = null;
-            }
-            if (benne) {
-                g.elek.clear();
+            if (!g.kihagy) {
                 g.keziTopologia = false;
             }
         }
-        c.helyisegId = helyisegId;
-        if (c.osztaly == SzerelvenyOsztaly.ELÓSZTÓ || c.osztaly == SzerelvenyOsztaly.EGYEB) {
-            return;
+        ujraszamol(alap, terv);
+        for (NyomvonalCsoport g : terv.csoportok) {
+            if (!g.kihagy) {
+                g.keziTopologia = true;
+            }
         }
-        if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
-            for (NyomvonalCsoport g : terv.csoportok) {
-                if (g.helyisegId == helyisegId && g.hub == null) {
-                    g.hub = c;
+    }
+
+    public static NyomvonalCsoport ujCsoport(NyomvonalTerv terv, String cimke, SzerelvenyOsztaly osztaly) {
+        if (terv == null) {
+            return null;
+        }
+        SzerelvenyOsztaly o = osztaly == null ? SzerelvenyOsztaly.KAPCSOLÓ : osztaly;
+        String kulcs = "kezi-" + System.nanoTime();
+        String cim = cimke == null || cimke.isBlank() ? "Új csoport" : cimke.trim();
+        NyomvonalCsoport g = new NyomvonalCsoport(kulcs, cim, o, 0, 0);
+        g.szabalyCsoportKulcs = o == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "vilagitas";
+        g.tapMod = NyomvonalTapMod.NINCS;
+        terv.csoportok.add(g);
+        return g;
+    }
+
+    public static NyomvonalCsoport egyesitCsoportokat(NyomvonalTerv terv, List<NyomvonalCsoport> forrasok) {
+        if (terv == null || forrasok == null || forrasok.size() < 2) {
+            return null;
+        }
+        NyomvonalCsoport cel = forrasok.get(0);
+        for (int i = 1; i < forrasok.size(); i++) {
+            NyomvonalCsoport masik = forrasok.get(i);
+            if (masik == null || masik == cel) {
+                continue;
+            }
+            for (NyomvonalCsomopont c : new ArrayList<>(masik.csomopontok)) {
+                if (!cel.csomopontok.contains(c)) {
+                    cel.csomopontok.add(c);
                 }
             }
+            if (cel.hub == null) {
+                cel.hub = masik.hub;
+            }
+            if (cel.kabelFa == null) {
+                cel.kabelFa = masik.kabelFa;
+            }
+            masik.csomopontok.clear();
+            masik.elek.clear();
+            masik.kihagy = true;
+            terv.csoportok.remove(masik);
+        }
+        cel.keziTopologia = false;
+        cel.elek.clear();
+        cel.cimke = cel.cimke + " (összevont)";
+        return cel;
+    }
+
+    public static void atmozgatCsomopontot(NyomvonalTerv terv, NyomvonalCsomopont c, NyomvonalCsoport cel) {
+        if (terv == null || c == null || cel == null) {
             return;
         }
-        SzerelvenyOsztaly csoportOsztaly = (c.osztaly == SzerelvenyOsztaly.KAPCSOLÓ
-                || c.osztaly == SzerelvenyOsztaly.LÁMPA)
-                ? SzerelvenyOsztaly.KAPCSOLÓ
-                : c.osztaly;
-        NyomvonalCsoport cel = null;
         for (NyomvonalCsoport g : terv.csoportok) {
-            if (g.helyisegId == helyisegId && g.osztaly == csoportOsztaly) {
-                cel = g;
-                break;
+            if (g == cel) {
+                continue;
+            }
+            if (g.csomopontok.remove(c)) {
+                g.elek.clear();
+                g.keziTopologia = false;
+            }
+            if (g.hub == c) {
+                g.hub = null;
             }
         }
-        if (cel == null) {
-            String kulcs = "h" + helyisegId + "-" + csoportOsztaly + "-" + c.falNezetElemId;
-            Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, helyisegId);
-            String szoba = h != null ? h.nev : "Helyiség";
-            String tipus = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "világítás";
-            cel = new NyomvonalCsoport(kulcs, szoba + " · " + tipus, csoportOsztaly, helyisegId, c.aramkorId);
-            cel.szabalyCsoportKulcs = csoportOsztaly == SzerelvenyOsztaly.DUGALJ ? "dugalj" : "vilagitas";
-            cel.hub = terv.kotodobozAHelyisegben(helyisegId);
-            terv.csoportok.add(cel);
+        if (c.osztaly == SzerelvenyOsztaly.KÖTŐDOBOZ) {
+            cel.hub = c;
+            return;
         }
         if (!cel.csomopontok.contains(c)) {
             cel.csomopontok.add(c);
         }
-        if (cel.hub == null) {
-            cel.hub = terv.kotodobozAHelyisegben(helyisegId);
+        cel.elek.clear();
+        cel.keziTopologia = false;
+    }
+
+    public static void hozzarendelSzerelvenyt(NyomvonalTerv terv, NyomvonalCsomopont c, int helyisegId) {
+        if (terv == null || c == null) {
+            return;
+        }
+        if (helyisegId > 0) {
+            c.helyisegId = helyisegId;
+        }
+        NyomvonalCsoport cel = terv.kivalasztottCsoport;
+        if (cel == null) {
+            for (NyomvonalCsoport g : terv.csoportok) {
+                if (g.helyisegId == helyisegId && !g.kihagy) {
+                    cel = g;
+                    break;
+                }
+            }
+        }
+        if (cel != null) {
+            atmozgatCsomopontot(terv, c, cel);
         }
     }
 
@@ -172,11 +213,10 @@ public final class NyomvonalTervezoService {
                 g.keziTopologia = false;
             }
         }
-        c.helyisegId = 0;
     }
 
     public static boolean kattintasSzerelvenyre(Tervezo alap, NyomvonalTerv terv, int sx, int sy) {
-        if (alap == null || terv == null || !terv.szerelvenyValasztasMod || terv.aktivHelyisegId <= 0) {
+        if (alap == null || terv == null || !terv.szerelvenyValasztasMod) {
             return false;
         }
         NyomvonalCsomopont c = talalCsomopontot(alap, terv, sx, sy);
@@ -222,6 +262,7 @@ public final class NyomvonalTervezoService {
 
     public static void ujraszamol(Tervezo alap, NyomvonalTerv terv) {
         TervRajz rajz = (TervRajz) alap.TervRajzLabel;
+        terv.engedelyezTap = false;
         terv.atjarok.clear();
         terv.atjarok.addAll(NyomvonalAtjaroFelismero.gyujt(rajz, terv));
         terv.routingVilag = NyomvonalRoutingVilag.bolTerv(terv);
@@ -252,6 +293,10 @@ public final class NyomvonalTervezoService {
             if (jel.falNezetElemId > 0 && !marVan.add(jel.falNezetElemId)) {
                 continue;
             }
+            String cim = !jel.cimke.isBlank() ? jel.cimke : jel.iconRef;
+            if (InternetAljzatNyomvonalService.isInternetAljzat(cim, jel.iconRef)) {
+                continue;
+            }
             SzerelvenyOsztaly osz = SzerelvenyTaxonomia.osztalyoz(jel);
             FalMentiGraf.FalEl fal = terv.graf.falById(jel.falElemId);
             double along = jel.pozicioPeremCm;
@@ -266,7 +311,6 @@ public final class NyomvonalTervezoService {
                         jel.falElemId, along, jel.pozicioOldal, logX, logY);
             }
             double padlo = jel.magassagPadloCm > 0 ? jel.magassagPadloCm : 30.0;
-            String cim = !jel.cimke.isBlank() ? jel.cimke : jel.iconRef;
             terv.osszesCsomopont.add(new NyomvonalCsomopont(
                     jel.falNezetElemId, jel.falElemId, along, padlo, logX, logY, osz, hid, cim, jel.pozicioOldal));
         }
@@ -275,6 +319,9 @@ public final class NyomvonalTervezoService {
                 continue;
             }
             if (e.getId() > 0 && !marVan.add(e.getId())) {
+                continue;
+            }
+            if (InternetAljzatNyomvonalService.isInternetAljzat(e.nev, e.Tipus_nev)) {
                 continue;
             }
             SzerelvenyOsztaly osz = SzerelvenyTaxonomia.osztalyoz(e);

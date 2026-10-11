@@ -18,12 +18,12 @@ public final class NyomvonalCsoport {
     public boolean neLancolj;
     public boolean keziTopologia;
     public String javasoltKotodoboz;
-    /** Alapból a kötődoboz a lakáselosztóra megy; a párbeszédben átállítható. */
-    public NyomvonalTapMod tapMod = NyomvonalTapMod.ELOSZTO;
+    /** Régi tápútvonal — az új rendszerben alapból NINCS (nem tervezünk tápokat). */
+    public NyomvonalTapMod tapMod = NyomvonalTapMod.NINCS;
     public NyomvonalCsomopont tapEszkoz;
     public String tapCsoportKulcs;
     public Tervezo.TobbEszkozNyomvonalNode tapKabelFa;
-    /** Melyik összerakható szabálycsoportot használja (Táp, Dugalj, saját…). */
+    /** Routing szabálycsoport kulcs (dugalj / vilagitas / saját). */
     public String szabalyCsoportKulcs;
 
     public NyomvonalCsoport(String kulcs, String cimke, SzerelvenyOsztaly osztaly, int helyisegId, int aramkorId) {
@@ -44,28 +44,29 @@ public final class NyomvonalCsoport {
         if (neLancolj) {
             extra += " [csillag]";
         }
-        if (javasoltKotodoboz != null && hub == null) {
-            extra += " [nincs kötődoboz]";
+        if (hub == null) {
+            extra += " [nincs hub]";
         }
-        if (tapMod == NyomvonalTapMod.NINCS) {
-            extra += " [nincs táp]";
+        String kab = kabelOsszegzes();
+        if (!kab.isBlank()) {
+            extra += " · " + kab;
         }
-        int n = csomopontok.size();
-        return cimke + " (" + n + " db)" + extra;
+        return cimke + " (" + csomopontok.size() + " db)" + extra;
+    }
+
+    public String kabelOsszegzes() {
+        if (kabelFa == null || kabelFa.nev == null || kabelFa.nev.isBlank()) {
+            return "";
+        }
+        int n = 1 + (kabelFa.gyerekek == null ? 0 : kabelFa.gyerekek.size());
+        if (n <= 1) {
+            return kabelFa.nev;
+        }
+        return n + " kábel: " + kabelFa.nev
+                + (kabelFa.gyerekek.isEmpty() ? "" : " +" + kabelFa.gyerekek.size());
     }
 
     public String tapLeiras() {
-        if (tapMod == NyomvonalTapMod.NINCS) {
-            return "Táp: nincs";
-        }
-        String honnan = hub != null ? hub.rovidNev() : "kötődoboz";
-        return switch (tapMod) {
-            case ESZKOZ -> "Táp: " + honnan + " → "
-                    + (tapEszkoz != null ? tapEszkoz.rovidNev() : "(válassz szerelvényt)");
-            case CSOPORT -> "Táp: " + honnan + " → csoport "
-                    + (tapCsoportKulcs != null ? tapCsoportKulcs : "(válassz)");
-            case ELOSZTO -> "Táp: " + honnan + " → lakáselosztó";
-            case NINCS -> "Táp: nincs";
-        };
+        return "Táp: nem része a tervezőnek (helyiségrajznál készül)";
     }
 }

@@ -12,10 +12,10 @@ import java.util.Map;
  */
 public final class NyomvonalPlanner {
 
-    /** Ennél közelebb a falhoz = „falon generálódott”, mellé tesszük. */
-    private static final double FAL_KOZEL_LOG = 10.0;
-    /** Cél távolság a faltól, ha eltoljuk. */
-    private static final double FAL_MELLETT_LOG = 14.0;
+    /** Ennél közelebb a falhoz (cm) = mellé toljuk. */
+    private static final double FAL_KOZEL_CM = 18.0;
+    /** Cél távolság a faltól (cm). */
+    private static final double FAL_MELLETT_CM = NyomvonalRoutingEngine.FAL_MELLETT_CM;
 
     private NyomvonalPlanner() {
     }
@@ -69,16 +69,11 @@ public final class NyomvonalPlanner {
         if (ut != null && ut.allapot != NyomvonalKotesAllapot.INVALID) {
             el.allapot = el.kezi ? NyomvonalKotesAllapot.MANUAL : ut.allapot;
         }
-        List<int[]> vegso;
-        if (ut != null && ut.falMenti && ut.pontok.size() >= 2) {
-            vegso = ut.pontok;
-        } else {
-            List<int[]> ortho = ut != null && ut.pontok.size() >= 2
-                    ? ut.pontok
-                    : utMinFalAttoressel(a, b, terv);
-            List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP);
-            vegso = ortogonalizal(sima);
-        }
+        List<int[]> ortho = ut != null && ut.pontok.size() >= 2
+                ? ut.pontok
+                : utMinFalAttoressel(a, b, terv);
+        List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP, marany);
+        List<int[]> vegso = ortogonalizal(sima);
         for (int i = 1; i < vegso.size(); i++) {
             int[] p = vegso.get(i - 1);
             int[] q = vegso.get(i);
@@ -275,13 +270,14 @@ public final class NyomvonalPlanner {
             nx = -nx;
             ny = -ny;
         }
+        double off = 14.0;
         int[] pFrom = new int[] {
-                (int) Math.round(mx + nx * FAL_MELLETT_LOG),
-                (int) Math.round(my + ny * FAL_MELLETT_LOG)
+                (int) Math.round(mx + nx * off),
+                (int) Math.round(my + ny * off)
         };
         int[] pTo = new int[] {
-                (int) Math.round(mx - nx * FAL_MELLETT_LOG),
-                (int) Math.round(my - ny * FAL_MELLETT_LOG)
+                (int) Math.round(mx - nx * off),
+                (int) Math.round(my - ny * off)
         };
         return new int[][] {pFrom, pTo};
     }
@@ -423,27 +419,38 @@ public final class NyomvonalPlanner {
      * A szoba belsejében maradó szakaszt nem húzzuk a falhoz.
      */
     private static List<int[]> falMelleCsakHaKozel(List<int[]> pontok, NyomvonalTerv terv, NyomvonalCsoport g,
-            boolean tap) {
+            boolean tap, double marany) {
         List<int[]> ki = new ArrayList<>();
         Helyiseg h = tap ? null : HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
+        double oszto = terv.graf != null ? terv.graf.oszto : 1.0;
+        double m = marany > 0 ? marany : (terv.graf != null ? terv.graf.marany : 1.0);
+        double kozelLog = RajzCmSzamitas.cmToLogical(FAL_KOZEL_CM, oszto, m);
+        double mellettLog = RajzCmSzamitas.cmToLogical(FAL_MELLETT_CM, oszto, m);
+        if (kozelLog < 6) {
+            kozelLog = 10;
+        }
+        if (mellettLog < 8) {
+            mellettLog = 14;
+        }
         for (int i = 0; i < pontok.size(); i++) {
             int[] p = pontok.get(i);
             boolean vegpont = i == 0 || i == pontok.size() - 1;
             if (tap && !vegpont) {
                 ki.add(p.clone());
             } else {
-                ki.add(eltolHaFalKozeleben(p[0], p[1], terv.graf, h));
+                ki.add(eltolHaFalKozeleben(p[0], p[1], terv.graf, h, kozelLog, mellettLog));
             }
         }
         return ki;
     }
 
-    private static int[] eltolHaFalKozeleben(int x, int y, FalMentiGraf graf, Helyiseg h) {
+    private static int[] eltolHaFalKozeleben(int x, int y, FalMentiGraf graf, Helyiseg h,
+            double kozelLog, double mellettLog) {
         if (graf == null) {
             return new int[] {x, y};
         }
         double d = graf.tavLegkozelebbiFalhoz(x, y);
-        if (d >= FAL_KOZEL_LOG) {
+        if (d >= kozelLog) {
             return new int[] {x, y};
         }
         FalMentiGraf.FalEl fal = graf.nearestFal(x, y);
@@ -460,14 +467,21 @@ public final class NyomvonalPlanner {
                 ny = -ny;
             }
         }
-        double kell = FAL_MELLETT_LOG - d;
+        double kell = mellettLog - d;
         if (kell < 0.5) {
             return new int[] {x, y};
         }
-        return new int[] {
+        int[] p = new int[] {
                 (int) Math.round(x + nx * kell),
                 (int) Math.round(y + ny * kell)
         };
+        if (h != null && h.poligon != null && !h.poligon.contains(p[0], p[1])) {
+            p = new int[] {
+                    (int) Math.round(x - nx * kell),
+                    (int) Math.round(y - ny * kell)
+            };
+        }
+        return p;
     }
 
     private static void addFalNezetU(NyomvonalTerv terv, NyomvonalCsoport g, NyomvonalEl el, FalMentiGraf.FalEl fal,

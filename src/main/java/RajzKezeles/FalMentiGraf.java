@@ -56,8 +56,8 @@ public final class FalMentiGraf {
 
     public final List<FalEl> falak = new ArrayList<>();
     private final Map<Long, Csúcs> csucsok = new HashMap<>();
-    private final double oszto;
-    private final double marany;
+    final double oszto;
+    final double marany;
 
     public FalMentiGraf(TervRajz rajz, double marany) {
         this.oszto = rajz != null && rajz.Oszto > 0 ? rajz.Oszto : 1.0;

@@ -30,4 +30,13 @@ public final class RajzCmSzamitas {
         }
         return (int) Math.round(cm / marany);
     }
+
+    /** Logikai rajz-egység: {@code cm / (oszto * marany)}. */
+    public static double cmToLogical(double cm, double oszto, double marany) {
+        if (cm <= 0.0 || marany <= 0.0) {
+            return 0.0;
+        }
+        double o = oszto > 0.0 ? oszto : 1.0;
+        return cm / (o * marany);
+    }
 }

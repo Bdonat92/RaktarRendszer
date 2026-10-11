@@ -355,6 +355,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         if (EszkozTarAblak != null && EszkozTarAblak.magassagpanel != null) {
             EszkozTarAblak.magassagpanel.setVisible(magassaggal);
         }
+        if (NyomvonalSzinService.kellUjSzin(DolgozoSzin)) {
+            NyomvonalSzinService.alkalmazAutomatikusSzin(this);
+        }
         megjegyezUtolsoRajzMod(allapot, "Tápnyomvonal: " + kabelNev);
         frissitAllapotUzenet("Tápnyomvonal (" + kabelNev
                 + "): első kattintás = kezdőpont, további bal katt = töréspont, jobb klikk = kész.");
@@ -2849,8 +2852,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
                         + primaryNev + (tobbEszkozNevek.isEmpty() ? "" : " + " + String.join(", ", tobbEszkozNevek))
                         + " — bal: alaprajz, falra: bal gomb 1 mp");
         ujTobbEszkozSzinMunkamenet();
-        DolgozoSzin = Color.BLACK;
-        DolgozoSzinN = "Fekete";
+        NyomvonalSzinService.alkalmazAutomatikusSzin(this);
     }
 
     public void beallitTobbEszkozRajzMod(TobbEszkozNyomvonalNode nyomvonalFa, String primaryTipus) {
@@ -2912,6 +2914,12 @@ public class Tervezo extends javax.swing.JInternalFrame {
         String[] cel = aktualisMappaEsSzin();
         String kivId = cel[0];
         String rajzSzin = cel[1];
+        boolean nyomvonal = tipus == 2
+                || (tipus == 1 && !PlanWallRules.isFaliSzerelésNev(EszkozNev));
+        if (nyomvonal) {
+            Color vonalSzin = NyomvonalSzinService.biztositDolgozoSzin(this);
+            rajzSzin = NyomvonalSzinService.rgbKod(vonalSzin);
+        }
         int id = FoAblak.mysql.UjAlaprajzElem(RajzId, tipus + "", EszkozNev, ertek, UjX1 + "", UjY1 + "", UjX2 + "", UjY2 + "",
                 effektivMappaId(kivId), Belmagassag, rajzSzin);
         RajzElem elem = new RajzElem(id, EszkozNev, tipus, UjX1, UjX2, UjY1, UjY2, DolgozoSzin, DolgozoSzinN, Belmagassag,

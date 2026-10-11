@@ -688,10 +688,15 @@ public class EszkozTar extends javax.swing.JInternalFrame {
             AlAblak.torolReferenciaMeres();
             AlAblak.megjegyezUtolsoRajzMod(AlAblak.allapot, AlAblak.Txt.getText());
             this.hide();
-            Random rand = new Random();
-            int szam = rand.nextInt(((TervRajz) AlAblak.TervRajzLabel).Szinek.size());
-            AlAblak.DolgozoSzin = Color.BLACK;
-            AlAblak.DolgozoSzinN = "Fekete";
+            String tipus = FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE nev='" + eszkozNev + "'");
+            boolean kabelVonal = ("Egyenes".equals(tipus) || "Egyenes - Magassággal".equals(tipus))
+                    && !PlanWallRules.isFaliSzerelésNev(eszkozNev);
+            if (kabelVonal) {
+                NyomvonalSzinService.alkalmazAutomatikusSzin(AlAblak);
+            } else {
+                AlAblak.DolgozoSzin = Color.BLACK;
+                AlAblak.DolgozoSzinN = "Fekete";
+            }
         }
     }
     

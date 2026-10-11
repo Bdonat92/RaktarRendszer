@@ -52,7 +52,8 @@ public final class HelyisegDropService {
         int yFelso = yMennyezet;
         double hosszCm = RajzCmSzamitas.pixelToCm(yFelso - yAlul, marany);
         String nev = kabelNev == null || kabelNev.isBlank() ? "Tápdrop" : kabelNev;
-        String szin = "230,126,34";
+        Color dropSzin = NyomvonalSzinService.biztositDolgozoSzin(falAblak);
+        String szin = NyomvonalSzinService.rgbKod(dropSzin);
         // Falnézeten mindig gyökér (0): az ikon mappája lehet árva alaprajzi helyiség-id.
         int mappa = 0;
         int id = falAblak.FoAblak.mysql.UjAlaprajzElem(falAblak.RajzId, "2", nev, nev,
@@ -61,7 +62,7 @@ public final class HelyisegDropService {
             return 0;
         }
         RajzElem drop = new RajzElem(id, nev, 2, x, x, yAlul, yFelso,
-                new Color(230, 126, 34), szin, hosszCm, rajz, mappa, nev, true);
+                dropSzin, szin, hosszCm, rajz, mappa, nev, true);
         falAblak.ertesitFalNezetSzinkron(id, drop);
         rajz.repaint();
         falAblak.frissitHelyiFaKonnyitve();
@@ -78,17 +79,27 @@ public final class HelyisegDropService {
         if (fal == null) {
             return false;
         }
+        NyomvonalSzinService.masolSzin(alap, fal);
         return dropFalNezetElemhez(fal, elosztoId, kabelNev);
     }
 
     /** KD + elosztó drop együtt. */
     public static int dropMindketto(Tervezo alap, Tervezo kdFalAblak, int kdElemId, String kabelNev) {
+        Color c = NyomvonalSzinService.biztositDolgozoSzin(alap);
+        if (kdFalAblak != null) {
+            NyomvonalSzinService.masolSzin(alap, kdFalAblak);
+        }
         int db = 0;
         if (dropEgyElemhez(alap, kdFalAblak, kdElemId, kabelNev)) {
             db++;
         }
         if (dropElosztohoz(alap, kabelNev)) {
             db++;
+        }
+        // Az alaprajzi táp ugyanazt a színt örökölje.
+        if (alap != null) {
+            alap.DolgozoSzin = c;
+            alap.DolgozoSzinN = NyomvonalSzinService.rgbKod(c);
         }
         return db;
     }
@@ -98,12 +109,20 @@ public final class HelyisegDropService {
      * Az első ablak opcionális (ha null, jelölő / nyitott falnézet alapján nyit).
      */
     public static int dropKetElemhez(Tervezo alap, Tervezo falAblak1, int elemId1, int elemId2, String kabelNev) {
+        Color c = NyomvonalSzinService.biztositDolgozoSzin(alap);
+        if (falAblak1 != null) {
+            NyomvonalSzinService.masolSzin(alap, falAblak1);
+        }
         int db = 0;
         if (dropEgyElemhez(alap, falAblak1, elemId1, kabelNev)) {
             db++;
         }
         if (dropEgyElemhez(alap, null, elemId2, kabelNev)) {
             db++;
+        }
+        if (alap != null) {
+            alap.DolgozoSzin = c;
+            alap.DolgozoSzinN = NyomvonalSzinService.rgbKod(c);
         }
         return db;
     }
@@ -113,6 +132,7 @@ public final class HelyisegDropService {
             return false;
         }
         if (falAblak != null && falAblak.isFalNezetMod()) {
+            NyomvonalSzinService.masolSzin(alap, falAblak);
             if (dropFalNezetElemhez(falAblak, elemId, kabelNev)) {
                 return true;
             }
@@ -120,7 +140,11 @@ public final class HelyisegDropService {
             return e != null && dropKotodobozhoz(falAblak, e, kabelNev) > 0;
         }
         Tervezo fal = falAblakElemhez(alap, elemId);
-        return fal != null && dropFalNezetElemhez(fal, elemId, kabelNev);
+        if (fal == null) {
+            return false;
+        }
+        NyomvonalSzinService.masolSzin(alap, fal);
+        return dropFalNezetElemhez(fal, elemId, kabelNev);
     }
 
     private static Tervezo falAblakElosztohoz(Tervezo alap, int elosztoId) {

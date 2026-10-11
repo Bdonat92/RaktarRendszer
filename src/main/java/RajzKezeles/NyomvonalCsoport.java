@@ -35,13 +35,7 @@ public final class NyomvonalCsoport {
     }
 
     public Color szin() {
-        if (osztaly == SzerelvenyOsztaly.DUGALJ) {
-            return new Color(230, 126, 34);
-        }
-        if (osztaly == SzerelvenyOsztaly.KAPCSOLÓ || osztaly == SzerelvenyOsztaly.LÁMPA) {
-            return new Color(52, 152, 219);
-        }
-        return new Color(155, 89, 182);
+        return NyomvonalSzinService.szinKulcsbol(kulcs, aramkorId, osztaly);
     }
 
     @Override

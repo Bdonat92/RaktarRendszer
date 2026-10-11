@@ -337,7 +337,7 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
                 "Kapcsolat (szaggatott görbe): 1) kapcsoló pont, 2) lámpa pont, 3) görbület — kattintással mentés.");
         btnNyomvonalTerv.addActionListener(evt -> btnNyomvonalTervActionPerformed(evt));
         ikonEszkozGomb(btnNyomvonalTerv, RajzBalSavIkonFactory.nyomvonalTerv(),
-                "Nyomvonal tervezése — helyiség/szerelvény felismerés, előnézet, jóváhagyásra rajzolás.");
+                "Nyomvonal csoportok — összerakás, több kábel, előnézet, alkalmazás a rajzra.");
         btnHelyiseg.addActionListener(evt -> {
             if (AlAblak != null) {
                 AlAblak.inditHelyisegRajzot();

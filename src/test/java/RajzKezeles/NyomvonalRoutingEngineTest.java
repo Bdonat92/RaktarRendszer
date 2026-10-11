@@ -88,10 +88,26 @@ class NyomvonalRoutingEngineTest {
         Helyiseg h = new Helyiseg(1, "Szoba", p, List.of());
         List<int[]> ut = NyomvonalRoutingEngine.szobaBeliOrthoUt(h, null, 10, 5, 190, 95);
         assertTrue(ut.size() >= 2);
+        assertTrue(ut.size() <= 4, "max 1–2 törés (kevés töréspont)");
         for (int i = 1; i < ut.size(); i++) {
             int[] a = ut.get(i - 1);
             int[] b = ut.get(i);
             assertTrue(a[0] == b[0] || a[1] == b[1], "csak derékszögű szakasz");
+        }
+    }
+
+    @Test
+    void kisZigZagOsszevonas() {
+        List<int[]> zig = List.of(
+                new int[] {0, 0},
+                new int[] {40, 0},
+                new int[] {40, 5},
+                new int[] {80, 5},
+                new int[] {80, 40});
+        List<int[]> s = NyomvonalRoutingEngine.osszevonKisToréseket(new java.util.ArrayList<>(zig), 12);
+        assertTrue(s.size() < zig.size());
+        for (int i = 1; i < s.size(); i++) {
+            assertTrue(s.get(i - 1)[0] == s.get(i)[0] || s.get(i - 1)[1] == s.get(i)[1]);
         }
     }
 

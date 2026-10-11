@@ -58,43 +58,90 @@ public final class NyomvonalRoutingEngine {
     }
 
     /**
-     * Szobán belül: derékszögű út, fal mellett ~40 cm; szobák között: átjáró + ortho.
-     * Nem falvonalon megy, nem átlós egyenessel.
+     * Egyszerű derékszögű útvonal: fal mellett ~40 cm, max 1–2 törés szobánként,
+     * ajtónál egy pont (nincs falra tapadó zig-zag).
      */
     static NyomvonalUtEredmeny tervezFalrol(NyomvonalRoutingVilag v, NyomvonalCsomopont a, NyomvonalCsomopont b,
             int hid1, int hid2, NyomvonalRoutingProfil p) {
         if (p == null) {
             p = NyomvonalRoutingProfil.csaladiHaz();
         }
-        boolean masikSzoba = hid1 > 0 && hid2 > 0 && hid1 != hid2;
-        if (!masikSzoba) {
-            Helyiseg sz = HelyisegFelismero.byId(v.helyisegek, hid1 > 0 ? hid1 : a.helyisegId);
-            if (sz == null) {
-                sz = HelyisegFelismero.helyisegPontnal(v.helyisegek, a.logX, a.logY);
-            }
-            if (sz != null && sz.poligon != null && sz.poligon.npoints >= 3) {
-                int[] pa = falPont(v, a);
-                int[] pb = falPont(v, b);
-                List<int[]> geom = szobaBeliOrthoUt(sz, v.graf, pa[0], pa[1], pb[0], pb[1]);
-                NyomvonalUtEredmeny r0 = new NyomvonalUtEredmeny();
-                r0.falMenti = false;
-                r0.pontok.addAll(geom);
-                kitoltMetrika(r0, List.of(), geom, v, p);
-                return r0;
-            }
-            return tervezEgy(v, a.logX, a.logY, hid1, b.logX, b.logY, hid2, p);
-        }
-        // Több szoba: átjárókkal, derékszögű szakaszokkal.
-        List<Hop> hops = dijkstraHelyiseg(v, hid1, hid2, p);
-        NyomvonalUtEredmeny r = tervezEgy(v, a.logX, a.logY, hid1, b.logX, b.logY, hid2, p);
+        int[] pa = falPont(v, a);
+        int[] pb = falPont(v, b);
+        List<Hop> hops = hid1 > 0 && hid2 > 0 && hid1 != hid2
+                ? dijkstraHelyiseg(v, hid1, hid2, p) : List.of();
+        List<int[]> geom = egyszeruOrthoUt(v, pa[0], pa[1], hid1 > 0 ? hid1 : a.helyisegId,
+                pb[0], pb[1], hid2 > 0 ? hid2 : b.helyisegId, hops);
+        NyomvonalUtEredmeny r = new NyomvonalUtEredmeny();
         r.falMenti = false;
-        if (r.pontok.size() >= 2) {
-            List<int[]> ort = ortogonalizalPontok(r.pontok);
-            r.pontok.clear();
-            r.pontok.addAll(egyszerusit(ort));
-            kitoltMetrika(r, hops, r.pontok, v, p);
-        }
+        r.pontok.addAll(geom);
+        kitoltMetrika(r, hops, geom, v, p);
         return r;
+    }
+
+    /**
+     * Waypointok: beljebb húzott végpontok + ajtóközepek; közöttük egy-egy L;
+     * utána a kis lépcsőzetes törések összevonása.
+     */
+    static List<int[]> egyszeruOrthoUt(NyomvonalRoutingVilag v,
+            int x1, int y1, int hid1, int x2, int y2, int hid2, List<Hop> hops) {
+        double oszto = v.graf != null ? v.graf.oszto : 1.0;
+        double marany = v.graf != null ? v.graf.marany : 1.0;
+        double off = falMellettLog(oszto, marany);
+        double minJog = Math.max(off * 0.7, RajzCmSzamitas.cmToLogical(25, oszto, marany));
+        if (minJog < 10) {
+            minJog = 12;
+        }
+
+        Helyiseg h1 = HelyisegFelismero.byId(v.helyisegek, hid1);
+        if (h1 == null) {
+            h1 = HelyisegFelismero.helyisegPontnal(v.helyisegek, x1, y1);
+        }
+        Helyiseg h2 = HelyisegFelismero.byId(v.helyisegek, hid2);
+        if (h2 == null) {
+            h2 = HelyisegFelismero.helyisegPontnal(v.helyisegek, x2, y2);
+        }
+
+        List<int[]> wp = new ArrayList<>();
+        int[] start = belsoPontOffset(h1, v.graf, x1, y1, off);
+        int[] end = belsoPontOffset(h2, v.graf, x2, y2, off);
+        wp.add(start);
+        if (hops != null) {
+            for (Hop hop : hops) {
+                if (hop.ajto != null) {
+                    int[] k = hop.ajto.kozep();
+                    // Egyetlen ajtópont — nem két oldal a falra tapadva.
+                    wp.add(new int[] {k[0], k[1]});
+                } else if (hop.falId > 0) {
+                    NyomvonalRoutingVilag.Fal fal = v.falById(hop.falId);
+                    if (fal != null) {
+                        wp.add(new int[] {(fal.x1 + fal.x2) / 2, (fal.y1 + fal.y2) / 2});
+                    }
+                }
+            }
+        }
+        wp.add(end);
+
+        List<int[]> geom = new ArrayList<>();
+        for (int i = 1; i < wp.size(); i++) {
+            int[] a = wp.get(i - 1);
+            int[] b = wp.get(i);
+            Helyiseg sz = (i == 1) ? h1 : (i == wp.size() - 1 ? h2 : null);
+            List<int[]> darab = legjobbL(a[0], a[1], b[0], b[1], sz, v.graf);
+            if (geom.isEmpty()) {
+                geom.addAll(darab);
+            } else {
+                for (int k = 1; k < darab.size(); k++) {
+                    geom.add(darab.get(k));
+                }
+            }
+        }
+        return osszevonKisToréseket(egyszerusit(geom), minJog);
+    }
+
+    static double falMellettLog(double oszto, double marany) {
+        double off = RajzCmSzamitas.cmToLogical(FAL_MELLETT_CM, oszto, marany);
+        return off < 8 ? 14 : off;
     }
 
     /**
@@ -104,22 +151,107 @@ public final class NyomvonalRoutingEngine {
     static List<int[]> szobaBeliOrthoUt(Helyiseg sz, FalMentiGraf graf, int x1, int y1, int x2, int y2) {
         double oszto = graf != null ? graf.oszto : 1.0;
         double marany = graf != null ? graf.marany : 1.0;
-        double off = RajzCmSzamitas.cmToLogical(FAL_MELLETT_CM, oszto, marany);
-        if (off < 8) {
-            off = 14;
-        }
+        double off = falMellettLog(oszto, marany);
         int[] a = belsoPontOffset(sz, graf, x1, y1, off);
         int[] b = belsoPontOffset(sz, graf, x2, y2, off);
-        List<int[]> hv = orthoL(a[0], a[1], b[0], b[1], true);
-        List<int[]> vh = orthoL(a[0], a[1], b[0], b[1], false);
-        List<int[]> best = jobbOrtho(hv, vh, sz, graf);
+        List<int[]> best = legjobbL(a[0], a[1], b[0], b[1], sz, graf);
         if (kimegyPoligonbol(best, sz)) {
             List<int[]> u = orthoUViaKozep(a, b, sz, off);
             if (!kimegyPoligonbol(u, sz) && u.size() >= 2) {
                 best = u;
             }
         }
-        return egyszerusit(best);
+        double minJog = Math.max(off * 0.7, RajzCmSzamitas.cmToLogical(25, oszto, marany));
+        return osszevonKisToréseket(egyszerusit(best), minJog < 10 ? 12 : minJog);
+    }
+
+    private static List<int[]> legjobbL(int x1, int y1, int x2, int y2, Helyiseg sz, FalMentiGraf graf) {
+        List<int[]> hv = orthoL(x1, y1, x2, y2, true);
+        List<int[]> vh = orthoL(x1, y1, x2, y2, false);
+        return jobbOrtho(hv, vh, sz, graf);
+    }
+
+    /**
+     * Lépcsőzetes apró zig-zag (H–V–H / V–H–V rövid középső) összevonása derékszög megtartásával.
+     */
+    static List<int[]> osszevonKisToréseket(List<int[]> p, double minJog) {
+        if (p == null || p.size() < 3) {
+            return p == null ? List.of() : new ArrayList<>(p);
+        }
+        List<int[]> ki = egyszerusit(p);
+        boolean valtozott = true;
+        int ved = 0;
+        while (valtozott && ++ved < 40 && ki.size() >= 4) {
+            valtozott = false;
+            for (int i = 0; i + 3 < ki.size(); i++) {
+                int[] a = ki.get(i);
+                int[] b = ki.get(i + 1);
+                int[] c = ki.get(i + 2);
+                int[] d = ki.get(i + 3);
+                // H–V–H lépcső, rövid V
+                if (a[1] == b[1] && b[0] == c[0] && c[1] == d[1]
+                        && Math.abs(c[1] - b[1]) < minJog) {
+                    // Maradjon az a.y szint: a → (d.x, a.y) → d
+                    ki.set(i + 1, new int[] {d[0], a[1]});
+                    ki.remove(i + 2);
+                    valtozott = true;
+                    break;
+                }
+                // V–H–V lépcső, rövid H
+                if (a[0] == b[0] && b[1] == c[1] && c[0] == d[0]
+                        && Math.abs(c[0] - b[0]) < minJog) {
+                    ki.set(i + 1, new int[] {a[0], d[1]});
+                    ki.remove(i + 2);
+                    valtozott = true;
+                    break;
+                }
+            }
+            if (valtozott) {
+                ki = egyszerusit(ki);
+            }
+        }
+        // 3 pontos rövid szár: ha a sarok egyik szára nagyon rövid, told össze.
+        valtozott = true;
+        ved = 0;
+        while (valtozott && ++ved < 20 && ki.size() >= 3) {
+            valtozott = false;
+            for (int i = 1; i < ki.size() - 1; i++) {
+                int[] a = ki.get(i - 1);
+                int[] b = ki.get(i);
+                int[] c = ki.get(i + 1);
+                boolean sarok = (a[0] == b[0] && b[1] == c[1]) || (a[1] == b[1] && b[0] == c[0]);
+                if (!sarok) {
+                    continue;
+                }
+                double d1 = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                double d2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+                if (d1 < minJog && d2 >= minJog) {
+                    // Rövid A–B: sarok legyen C magasságán/szélességén A vonalából.
+                    if (a[1] == b[1]) {
+                        ki.set(i - 1, new int[] {a[0], c[1]});
+                    } else {
+                        ki.set(i - 1, new int[] {c[0], a[1]});
+                    }
+                    ki.remove(i);
+                    valtozott = true;
+                    break;
+                }
+                if (d2 < minJog && d1 >= minJog) {
+                    if (b[1] == c[1]) {
+                        ki.set(i + 1, new int[] {c[0], a[1]});
+                    } else {
+                        ki.set(i + 1, new int[] {a[0], c[1]});
+                    }
+                    ki.remove(i);
+                    valtozott = true;
+                    break;
+                }
+            }
+            if (valtozott) {
+                ki = egyszerusit(ki);
+            }
+        }
+        return egyszerusit(ki);
     }
 
     private static List<int[]> orthoL(int x1, int y1, int x2, int y2, boolean eloszorVizszintes) {
@@ -309,55 +441,8 @@ public final class NyomvonalRoutingEngine {
         List<Hop> hops = hid1 > 0 && hid2 > 0 && hid1 != hid2
                 ? dijkstraHelyiseg(v, hid1, hid2, p)
                 : List.of();
-        List<int[]> wp = new ArrayList<>();
-        wp.add(new int[] {x1, y1});
-        int ajtoDb = 0;
-        int attoresHelyiseg = 0;
-        boolean folyoso = false;
-        int curr = hid1;
-        for (Hop hop : hops) {
-            Helyiseg next = HelyisegFelismero.byId(v.helyisegek, hop.to);
-            if (next != null && next.folyosoE()) {
-                folyoso = true;
-            }
-            if (hop.ajto != null) {
-                ajtoDb++;
-                int[] k = hop.ajto.kozep();
-                NyomvonalRoutingVilag.Fal vilagFal = v.falById(hop.ajto.falElemId);
-                if (vilagFal != null) {
-                    int[][] ketto = ketOldalt(vilagFal, k[0], k[1], curr, hop.to, v);
-                    wp.add(ketto[0]);
-                    wp.add(ketto[1]);
-                } else {
-                    wp.add(k);
-                }
-            } else if (hop.falId > 0) {
-                attoresHelyiseg++;
-                NyomvonalRoutingVilag.Fal fal = v.falById(hop.falId);
-                if (fal != null) {
-                    int[] k = new int[] {(fal.x1 + fal.x2) / 2, (fal.y1 + fal.y2) / 2};
-                    int[][] ketto = ketOldalt(fal, k[0], k[1], curr, hop.to, v);
-                    wp.add(ketto[0]);
-                    wp.add(ketto[1]);
-                }
-            }
-            curr = hop.to;
-        }
-        wp.add(new int[] {x2, y2});
-        List<int[]> geom = new ArrayList<>();
-        for (int i = 1; i < wp.size(); i++) {
-            int[] a = wp.get(i - 1);
-            int[] b = wp.get(i);
-            List<int[]> darab = orthoMinKoltseg(a[0], a[1], b[0], b[1], v, p, hopFalId(hops, i));
-            if (geom.isEmpty()) {
-                geom.addAll(darab);
-            } else {
-                for (int k = 1; k < darab.size(); k++) {
-                    geom.add(darab.get(k));
-                }
-            }
-        }
-        geom = egyszerusit(geom);
+        List<int[]> geom = egyszeruOrthoUt(v, x1, y1, hid1, x2, y2, hid2, hops);
+        r.falMenti = false;
         r.pontok.addAll(geom);
         kitoltMetrika(r, hops, geom, v, p);
         return r;

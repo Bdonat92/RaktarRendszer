@@ -72,8 +72,13 @@ public final class NyomvonalPlanner {
         List<int[]> ortho = ut != null && ut.pontok.size() >= 2
                 ? ut.pontok
                 : utMinFalAttoressel(a, b, terv);
-        List<int[]> sima = falMelleCsakHaKozel(ortho, terv, g, szerep == NyomvonalElSzerep.TAP, marany);
-        List<int[]> vegso = ortogonalizal(sima);
+        // A routing már beljebb / derékszögű — csak enyhe fal-közeli tippelés a végpontokon,
+        // ne hozzunk létre új zig-zagot a köztes töréseknél.
+        List<int[]> sima = falMelleCsakVegpontokon(ortho, terv, g, marany);
+        double oszto = terv.graf != null ? terv.graf.oszto : 1.0;
+        double minJog = RajzCmSzamitas.cmToLogical(25, oszto, marany > 0 ? marany : 1.0);
+        List<int[]> vegso = NyomvonalRoutingEngine.osszevonKisToréseket(
+                ortogonalizal(sima), minJog < 10 ? 12 : minJog);
         for (int i = 1; i < vegso.size(); i++) {
             int[] p = vegso.get(i - 1);
             int[] q = vegso.get(i);
@@ -418,10 +423,13 @@ public final class NyomvonalPlanner {
      * Ha a pont a falvonalra (vagy közvetlenül rá) esik, beljebb, a falra merőlegesen eltoljuk.
      * A szoba belsejében maradó szakaszt nem húzzuk a falhoz.
      */
-    private static List<int[]> falMelleCsakHaKozel(List<int[]> pontok, NyomvonalTerv terv, NyomvonalCsoport g,
-            boolean tap, double marany) {
+    private static List<int[]> falMelleCsakVegpontokon(List<int[]> pontok, NyomvonalTerv terv,
+            NyomvonalCsoport g, double marany) {
         List<int[]> ki = new ArrayList<>();
-        Helyiseg h = tap ? null : HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
+        if (pontok == null || pontok.isEmpty()) {
+            return ki;
+        }
+        Helyiseg h = HelyisegFelismero.byId(terv.helyisegek, g.helyisegId);
         double oszto = terv.graf != null ? terv.graf.oszto : 1.0;
         double m = marany > 0 ? marany : (terv.graf != null ? terv.graf.marany : 1.0);
         double kozelLog = RajzCmSzamitas.cmToLogical(FAL_KOZEL_CM, oszto, m);
@@ -435,10 +443,10 @@ public final class NyomvonalPlanner {
         for (int i = 0; i < pontok.size(); i++) {
             int[] p = pontok.get(i);
             boolean vegpont = i == 0 || i == pontok.size() - 1;
-            if (tap && !vegpont) {
-                ki.add(p.clone());
-            } else {
+            if (vegpont) {
                 ki.add(eltolHaFalKozeleben(p[0], p[1], terv.graf, h, kozelLog, mellettLog));
+            } else {
+                ki.add(p.clone());
             }
         }
         return ki;

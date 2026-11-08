@@ -43,6 +43,7 @@ public final class RajzPdfExportDialog extends JDialog {
     private final JCheckBox chkIkonok = new JCheckBox("Ikonok", true);
     private final JCheckBox chkJelolok = new JCheckBox("Infó / figyelmeztetés", true);
     private final JCheckBox chkSegedHatter = new JCheckBox("Segéd- és háttérrajz elemek", true);
+    private final JCheckBox chkSzoveg = new JCheckBox("Szöveg", true);
     private final JCheckBox chkKapcsolatok = new JCheckBox("Kapcsolatok (íves segédek)", true);
     private final JCheckBox chkFalNezetOldalak = new JCheckBox("Falnézet oldalak hozzáadása", true);
     private final JCheckBox chkFalSzamozas = new JCheckBox("Falnézetek számozása az alaprajzon", true);
@@ -116,6 +117,7 @@ public final class RajzPdfExportDialog extends JDialog {
         tipusPanel.add(chkIkonok);
         tipusPanel.add(chkJelolok);
         tipusPanel.add(chkSegedHatter);
+        tipusPanel.add(chkSzoveg);
         tipusPanel.add(chkKapcsolatok);
 
         JPanel opcioPanel = new JPanel(new GridLayout(0, 1, 4, 4));
@@ -356,6 +358,8 @@ public final class RajzPdfExportDialog extends JDialog {
             tipusok.add(RajzSegedvonal.TIPUS);
             tipusok.add(TervRajz.TIPUS_HATTER_TEGLALAP);
             tipusok.add(TervRajz.TIPUS_HATTER_KOR);
+        }
+        if (chkSzoveg.isSelected()) {
             tipusok.add(TervRajz.TIPUS_HATTER_SZOVEG);
         }
         if (chkKapcsolatok.isSelected()) {
@@ -502,6 +506,7 @@ public final class RajzPdfExportDialog extends JDialog {
         s.ikonok = chkIkonok.isSelected();
         s.jelolok = chkJelolok.isSelected();
         s.segedHatter = chkSegedHatter.isSelected();
+        s.szoveg = chkSzoveg.isSelected();
         s.kapcsolatok = chkKapcsolatok.isSelected();
         s.falNezetOldalak = chkFalNezetOldalak.isSelected();
         s.falSzamozas = chkFalSzamozas.isSelected();
@@ -531,6 +536,7 @@ public final class RajzPdfExportDialog extends JDialog {
         chkIkonok.setSelected(s.ikonok);
         chkJelolok.setSelected(s.jelolok);
         chkSegedHatter.setSelected(s.segedHatter);
+        chkSzoveg.setSelected(s.szoveg);
         chkKapcsolatok.setSelected(s.kapcsolatok);
         chkFalNezetOldalak.setSelected(s.falNezetOldalak);
         chkFalSzamozas.setSelected(s.falSzamozas);

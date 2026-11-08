@@ -33,6 +33,8 @@ public final class RajzPdfExportSablonTar {
         public boolean ikonok = true;
         public boolean jelolok = true;
         public boolean segedHatter = true;
+        /** Szöveg elemek (típus 33). A régi sablonokban nincs mező: alapból bekapcsolva marad. */
+        public boolean szoveg = true;
         public boolean kapcsolatok = true;
         public boolean falNezetOldalak = true;
         public boolean falSzamozas = true;
@@ -140,6 +142,7 @@ public final class RajzPdfExportSablonTar {
         s.ikonok = eredeti.ikonok;
         s.jelolok = eredeti.jelolok;
         s.segedHatter = eredeti.segedHatter;
+        s.szoveg = eredeti.szoveg;
         s.kapcsolatok = eredeti.kapcsolatok;
         s.falNezetOldalak = eredeti.falNezetOldalak;
         s.falSzamozas = eredeti.falSzamozas;

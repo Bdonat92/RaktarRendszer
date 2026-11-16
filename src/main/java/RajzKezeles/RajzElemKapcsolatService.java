@@ -46,13 +46,23 @@ public final class RajzElemKapcsolatService {
         if (!(falNezetAblak.TervRajzLabel instanceof TervRajz rajz)) {
             return;
         }
-        mysql.ensureRajzElemKapcsolatSchema();
-        double falHosszCm = kontext.falHosszCm();
-        double falMagassagCm = kontext.falMagassagCm();
-        double marany = kontext.marany();
+        applyKapcsolatPoziciokToRajz(mysql, falNezetRajzId, rajz,
+                kontext.falHosszCm(), kontext.falMagassagCm(), kontext.marany(), true);
+    }
+
+    /**
+     * A képernyőn látott falnézet forrása a kapcsolat cm-pozíciója, nem a nyers {@code rajzelem} x/y.
+     * PDF exportnál {@code persistRajzelem=false}: csak a kirajzolandó másolatot igazítjuk.
+     */
+    public static void applyKapcsolatPoziciokToRajz(Mysql mysql, int falNezetRajzId, TervRajz rajz,
+            double falHosszCm, double falMagassagCm, double marany, boolean persistRajzelem) {
+        if (mysql == null || rajz == null || falNezetRajzId <= 0) {
+            return;
+        }
         if (falHosszCm <= 0.0 || falMagassagCm <= 0.0 || marany <= 0.0) {
             return;
         }
+        mysql.ensureRajzElemKapcsolatSchema();
         List<Map<String, Object>> sorok = mysql.lekerAdatok(
                 "rajz_elem_kapcsolat",
                 List.of("fal_nezet_elem_id", "pozicio_along_fal_cm", "pozicio_oldal", "pozicio_perem_cm",
@@ -89,8 +99,10 @@ public final class RajzElemKapcsolatService {
             }
             elem.EgyenesX1 = xy[0];
             elem.EgyenesY1 = xy[1];
-            mysql.AdatAtir("rajzelem", "x1", String.valueOf(xy[0]), "WHERE id='" + elemId + "'");
-            mysql.AdatAtir("rajzelem", "y1", String.valueOf(xy[1]), "WHERE id='" + elemId + "'");
+            if (persistRajzelem) {
+                mysql.AdatAtir("rajzelem", "x1", String.valueOf(xy[0]), "WHERE id='" + elemId + "'");
+                mysql.AdatAtir("rajzelem", "y1", String.valueOf(xy[1]), "WHERE id='" + elemId + "'");
+            }
         }
     }
 

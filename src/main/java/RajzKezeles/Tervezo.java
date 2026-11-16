@@ -1472,18 +1472,46 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     public Tervezo findNyitottFalNezetAblak(int alaprajzId, int falElemId) {
-        if (alaprajzId <= 0 || falElemId <= 0 || FoAblak == null || FoAblak.ValtoAblak == null) {
+        if (alaprajzId <= 0 || falElemId <= 0 || FoAblak == null) {
             return null;
         }
-        for (int i = 0; i < FoAblak.ValtoAblak.getTabCount(); i++) {
-            Component comp = FoAblak.ValtoAblak.getComponentAt(i);
-            if (comp instanceof Tervezo t && t.isFalNezetMod() && t.falNezetKontext != null
-                    && t.falNezetKontext.alaprajzRajzId() == alaprajzId
-                    && t.falNezetKontext.falElemId() == falElemId) {
-                return t;
+        if (FoAblak.ValtoAblak != null) {
+            for (int i = 0; i < FoAblak.ValtoAblak.getTabCount(); i++) {
+                Tervezo t = falNezetAblakKomponensbol(FoAblak.ValtoAblak.getComponentAt(i), alaprajzId, falElemId);
+                if (t != null) {
+                    return t;
+                }
+            }
+        }
+        if (FoAblak.TartalomTerulet != null) {
+            for (javax.swing.JInternalFrame frame : FoAblak.TartalomTerulet.getAllFrames()) {
+                Tervezo t = falNezetAblakKomponensbol(frame, alaprajzId, falElemId);
+                if (t != null) {
+                    return t;
+                }
             }
         }
         return null;
+    }
+
+    private static Tervezo falNezetAblakKomponensbol(Component comp, int alaprajzId, int falElemId) {
+        if (comp instanceof Tervezo t && t.falNezetKontextEgyezik(alaprajzId, falElemId)) {
+            return t;
+        }
+        if (comp instanceof java.awt.Container c) {
+            for (Component child : c.getComponents()) {
+                if (child instanceof Tervezo t && t.falNezetKontextEgyezik(alaprajzId, falElemId)) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean falNezetKontextEgyezik(int alaprajzId, int falElemId) {
+        return isFalNezetMod() && falNezetKontext != null
+                && falNezetKontext.alaprajzRajzId() == alaprajzId
+                && falNezetKontext.falElemId() == falElemId;
     }
 
     private FalSzinkronJelolo keresFalSzinkronJelolo(int falNezetElemId) {

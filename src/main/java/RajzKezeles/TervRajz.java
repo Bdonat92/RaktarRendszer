@@ -386,8 +386,8 @@ public class TervRajz extends JLabel {
             exportUtolsoLogikaiMagassag = h;
             exportUtolsoKepSkala = skala;
             exportIkonSkala = skala;
-            // Tisztított falnézet export: piros pozíció-feliratok elrejtve, azonos méret 1×,
-            // ikonok a méretvonalak után. A szerkesztő nézetet nem érinti (csak export közben aktív).
+            // Tisztított falnézet export: azonos cm-méret csak egyszer, ikonok a feliratok alatt.
+            // A szerkesztő nézetet nem érinti (csak export közben aktív).
             exportFalNezetTisztitott = true;
             exportRajzoltPeremCm.clear();
             exportRajzoltMagassagCm.clear();
@@ -1979,10 +1979,10 @@ public class TervRajz extends JLabel {
                 }
             }
             if (falNezetMod) {
-                rajzolFalNezetCadMeretek(g2d);
                 if (exportFalNezetTisztitott) {
                     rajzolFalNezetExportIkonok(g2d);
                 }
+                rajzolFalNezetCadMeretek(g2d);
             } else {
                 if (!falSzinkronJelolok.isEmpty()) {
                     rajzolFalSzinkronJelolok(g2d);
@@ -2687,18 +2687,13 @@ public class TervRajz extends JLabel {
                 rajzolFalNezetMeretSzovegVonalban(g2d, vSzoveg, dimX, padloY, dimX, cy, meretSzin, 6 * cad);
             }
 
-            // Export (tisztított kimenet): a piros betűs ikon-pozíció feliratot nem rajzoljuk,
-            // csak a rajzelemek és a méretek látszanak.
-            if (!exportFalNezetTisztitott) {
-                g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f));
-                Color feliratSzin = elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43);
-                // A pozíció-feliratot a szimbólum FÖLÉ tesszük, és sorolt (közeli) elemeknél
-                // egymás fölé rétegezzük, hogy ne takarják a szerelvényt.
-                int feliratBaseline = elohnezeti
-                        ? cy - 6
-                        : decluttMeretFeliratBaseline(g2d, meret.meretFelirat, cx + 8, cyTop - 8);
-                rajzolFalNezetMeretSzoveg(g2d, meret.meretFelirat, cx + 8, feliratBaseline, feliratSzin);
-            }
+            // A piros B/J pozíciófelirat a képernyőn és a PDF-ben ugyanaz (pl. B40 · 30).
+            g2d.setFont(g2d.getFont().deriveFont(Font.BOLD, 10f * cad));
+            Color feliratSzin = elohnezeti ? new Color(41, 128, 185) : new Color(192, 57, 43);
+            int feliratBaseline = elohnezeti
+                    ? cy - 6
+                    : decluttMeretFeliratBaseline(g2d, meret.meretFelirat, cx + 8, cyTop - 8);
+            rajzolFalNezetMeretSzoveg(g2d, meret.meretFelirat, cx + 8, feliratBaseline, feliratSzin);
             g2d.setStroke(eredeti);
             g2d.setFont(eredetiFont);
         }
@@ -2738,10 +2733,8 @@ public class TervRajz extends JLabel {
             FontMetrics fm = g2d.getFontMetrics();
             int w = fm.stringWidth(szoveg);
             int h = fm.getHeight();
-            if (!exportFalNezetTisztitott) {
-                g2d.setColor(new Color(255, 255, 255, 230));
-                g2d.fillRoundRect(x - 3, baseline - fm.getAscent() - 2, w + 6, h + 3, 6, 6);
-            }
+            g2d.setColor(new Color(255, 255, 255, 230));
+            g2d.fillRoundRect(x - 3, baseline - fm.getAscent() - 2, w + 6, h + 3, 6, 6);
             g2d.setColor(szin);
             g2d.drawString(szoveg, x, baseline);
         }
@@ -2802,10 +2795,8 @@ public class TervRajz extends JLabel {
             g2d.rotate(szog);
             int tx = -tw / 2;
             int baseline = fm.getAscent() / 2;
-            if (!exportFalNezetTisztitott) {
-                g2d.setColor(new Color(255, 255, 255, 230));
-                g2d.fillRoundRect(tx - 3, baseline - fm.getAscent() - 2, tw + 6, th + 3, 6, 6);
-            }
+            g2d.setColor(new Color(255, 255, 255, 230));
+            g2d.fillRoundRect(tx - 3, baseline - fm.getAscent() - 2, tw + 6, th + 3, 6, 6);
             g2d.setColor(szin);
             g2d.drawString(szoveg, tx, baseline);
             g2d.setTransform(regi);

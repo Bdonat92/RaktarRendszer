@@ -520,7 +520,7 @@ public final class RajzFalNezetService {
     /**
      * Egyenes magassággal (tipus 1) → {@code belmagassag}; egyébként DB mező.
      */
-    private static double falMagassagCmFromWallElem(Mysql mysql, RajzElem falElem) {
+    static double falMagassagCmFromWallElem(Mysql mysql, RajzElem falElem) {
         if (falElem == null) {
             return 0.0;
         }
@@ -572,7 +572,7 @@ public final class RajzFalNezetService {
         }
     }
 
-    private static String buildFalCim(RajzElem fal, double hosszCm, double magassagCm) {
+    static String buildFalCim(RajzElem fal, double hosszCm, double magassagCm) {
         String nev = fal.nev != null && !fal.nev.trim().isEmpty() ? fal.nev.trim() : ("Fal #" + fal.getId());
         return nev + " (" + Math.round(hosszCm) + "×" + Math.round(magassagCm) + " cm)";
     }

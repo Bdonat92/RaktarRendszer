@@ -159,7 +159,7 @@ public final class RajzPdfExporter {
 
             Map<Integer, Integer> falElemCelOldal = new LinkedHashMap<>();
             for (FalExportSor falOldal : falOldalak) {
-                BufferedImage falKep = renderFalNezet(mysql, alapAblak, falOldal, options);
+                BufferedImage falKep = renderFalNezet(mysql, source, alapAblak, falOldal, options);
                 if (falKep != null) {
                     int oldalIndex = doc.getNumberOfPages();
                     addImagePage(doc, falKep);
@@ -252,16 +252,26 @@ public final class RajzPdfExporter {
         }
     }
 
-    private static BufferedImage renderFalNezet(Mysql mysql, Tervezo alapAblak, FalExportSor falOldal,
+    private static BufferedImage renderFalNezet(Mysql mysql, Tervezo source, Tervezo alapAblak, FalExportSor falOldal,
             ExportOptions options) {
         if (!(alapAblak.TervRajzLabel instanceof TervRajz alapRajz)) {
             return null;
         }
         int alaprajzId = Funkciok.SzovegSzamma(alapAblak.RajzId);
-        // Nyitott falnézet ablak: pontosan azt exportáljuk, amit a programban látsz.
-        Tervezo nyitottFal = alapAblak.findNyitottFalNezetAblak(alaprajzId, falOldal.falElemId);
+        // Nyitott falnézet: a képernyőn látott magasság és ikonpozíció, nem a régi DB-másolat.
+        Tervezo nyitottFal = keresNyitottFalNezet(source, alapAblak, alaprajzId, falOldal.falElemId);
         if (nyitottFal != null && nyitottFal.TervRajzLabel instanceof TervRajz liveRajz && liveRajz.falNezetMod) {
-            return exportFalNezetKep(liveRajz, falOldal, options);
+            String eredetiCim = liveRajz.falNezetCim;
+            String sorszam = falOldal.sorszam;
+            if (sorszam != null && !sorszam.isBlank()
+                    && (eredetiCim == null || !eredetiCim.startsWith(sorszam + " "))) {
+                liveRajz.falNezetCim = sorszam + " – " + (eredetiCim == null ? "" : eredetiCim);
+            }
+            try {
+                return exportFalNezetKep(liveRajz, falOldal, options);
+            } finally {
+                liveRajz.falNezetCim = eredetiCim;
+            }
         }
 
         double marany = alapAblak.marany > 0 ? alapAblak.marany : 1.0;
@@ -270,15 +280,23 @@ public final class RajzPdfExporter {
         if (falElem == null || !falElem.Megjelenit || !PlanWallRules.isFalVonal(falElem)) {
             return null;
         }
-        double falHosszCm = falOldal.falHosszCm;
+        double falHosszCm = RajzFalNezetService.wallLengthCm(falElem, marany, alapRajz.Oszto);
         if (falHosszCm <= 0) {
-            falHosszCm = RajzFalNezetService.wallLengthCm(falElem, marany, alapRajz.Oszto);
+            falHosszCm = falOldal.falHosszCm;
         }
         if (falHosszCm <= 0) {
             return null;
         }
+        // Ugyanaz a magasság, mint a falnézet megnyitásakor: a fal belmagassága, nem a 270 cm-es alapértelmezés.
+        double falMagassagCm = RajzFalNezetService.falMagassagCmFromWallElem(mysql, falElem);
+        if (falMagassagCm <= 0) {
+            falMagassagCm = falOldal.falMagassagCm;
+        }
+        if (falMagassagCm <= 0) {
+            falMagassagCm = DEFAULT_FAL_MAGASSAG_CM;
+        }
         int vaszonW = FalNezetKoordinata.vaszonLogSzelessegPx(falHosszCm, marany);
-        int vaszonH = FalNezetKoordinata.vaszonLogMagassagPx(falOldal.falMagassagCm, marany);
+        int vaszonH = FalNezetKoordinata.vaszonLogMagassagPx(falMagassagCm, marany);
         int displayW = FalNezetKoordinata.teljesKepSzelesseg(vaszonW);
         int displayH = FalNezetKoordinata.teljesKepMagassag(vaszonH);
 
@@ -290,9 +308,9 @@ public final class RajzPdfExporter {
         TervRajz falRajz = new TervRajz();
         falRajz.falNezetMod = true;
         falRajz.falNezetFalHosszCm = falHosszCm;
-        falRajz.falNezetMagassagCm = falOldal.falMagassagCm;
+        falRajz.falNezetMagassagCm = falMagassagCm;
         falRajz.falNezetMarany = marany;
-        falRajz.falNezetCim = falOldal.sorszam + " – " + falCim(falElem, falHosszCm, falOldal.falMagassagCm);
+        falRajz.falNezetCim = falOldal.sorszam + " – " + RajzFalNezetService.buildFalCim(falElem, falHosszCm, falMagassagCm);
         falRajz.ikonAlapMappa = alapRajz.ikonAlapMappa;
         falRajz.setSize(displayW, displayH);
         falRajz.setMegjelenitettRajzMeret(displayW, displayH);
@@ -301,13 +319,28 @@ public final class RajzPdfExporter {
                     PlanWallRules.ensureFalMetaErtek(PlanWallRules.elemErtek(falElem))));
         }
         betoltRajzElemek(mysql, falRajzId, falRajz);
-        double vh = FalNezetKoordinata.vaszonLogMagassagPx(falOldal.falMagassagCm, marany);
+        double vh = FalNezetKoordinata.vaszonLogMagassagPx(falMagassagCm, marany);
         for (RajzElem e : falRajz.Elemek) {
             if (e != null && e.getId() > 0) {
                 FalNezetKoordinata.konvertalElemLogPadlora(e, vh);
             }
         }
+        RajzElemKapcsolatService.applyKapcsolatPoziciokToRajz(
+                mysql, falRajzId, falRajz, falHosszCm, falMagassagCm, marany, false);
         return exportFalNezetKep(falRajz, falOldal, options);
+    }
+
+    /** A megnyitott falnézet ablak (fül, lebegő keret, vagy maga az export forrása). */
+    private static Tervezo keresNyitottFalNezet(Tervezo source, Tervezo alapAblak, int alaprajzId, int falElemId) {
+        if (source != null && source.isFalNezetMod() && source.getFalNezetKontext() != null
+                && source.getFalNezetKontext().alaprajzRajzId() == alaprajzId
+                && source.getFalNezetKontext().falElemId() == falElemId) {
+            return source;
+        }
+        if (alapAblak == null) {
+            return null;
+        }
+        return alapAblak.findNyitottFalNezetAblak(alaprajzId, falElemId);
     }
 
     private static BufferedImage exportFalNezetKep(TervRajz falRajz, FalExportSor falOldal, ExportOptions options) {
@@ -587,12 +620,6 @@ public final class RajzPdfExporter {
             return 1.0;
         }
         return Math.max(1.0, Math.min(ALAPRAJZ_EXPORT_SCALE, MAX_EXPORT_IMAGE_DIMENSION / max));
-    }
-
-    private static String falCim(RajzElem fal, double hosszCm, double magassagCm) {
-        String nev = fal != null && fal.nev != null && !fal.nev.trim().isEmpty()
-                ? fal.nev.trim() : "Falnézet";
-        return nev + " (" + Math.round(hosszCm) + "x" + Math.round(magassagCm) + " cm)";
     }
 
     private static boolean kellGeometriaiKonstruktor(int tipus) {

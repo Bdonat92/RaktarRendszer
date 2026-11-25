@@ -1,0 +1,32 @@
+package MunkaKezeles.gipszarajanlat;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Egy felület kiszámolt sora. Az összegek forintra kerekítettek. */
+public class GipszSorEredmeny {
+
+    public String helyiseg = "";
+    public String megnevezes = "";
+    public String egyseg = "";
+    public double mennyiseg;
+    public double oraPerEgyseg;
+    /** A pótlékhoz használt munkamagasság, plafon fölött is a tényleges érték. */
+    public double magassagM;
+    public double magassagSzorzo = 1;
+    public boolean magassagEgyedi;
+    /** A pótlékhoz használt hordási távolság. */
+    public double tavolsagM;
+    public double tavolsagSzorzo = 1;
+    public boolean tavolsagEgyedi;
+    public double alakSzorzo = 1;
+    public double ora;
+    public double oradij;
+    public double munkadij;
+    public double anyag;
+    /** osszesen / mennyiseg, ha a mennyiség pozitív. */
+    public double egysegar;
+    public double osszesen;
+    public String keplet = "";
+    public List<GipszAnyagSor> anyagSorok = new ArrayList<>();
+}

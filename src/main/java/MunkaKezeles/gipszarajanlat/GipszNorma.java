@@ -1,0 +1,29 @@
+package MunkaKezeles.gipszarajanlat;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Beépítési norma. A q2Benne csak jelzés, a számítás nem ad hozzá külön Q2 tételt. */
+public class GipszNorma {
+
+    public int id;
+    public String kategoria = "";
+    public String kod = "";
+    public String nev = "";
+    /** m2, fm vagy db. */
+    public String egyseg = "m2";
+    public double oraPerEgyseg;
+    /** 0,08 = 8%. */
+    public double hulladek = 0.08;
+    public double alakSzorzo = 1;
+    public boolean q2Benne;
+    public int sorrend;
+    public boolean aktiv = true;
+    /** 0, ha nincs vázkiosztás. */
+    public double oszlopKiosztasM;
+    /** 0, 1 vagy 2 oldal. */
+    public int lapOldal;
+    /** Réteg oldalanként. */
+    public int lapReteg;
+    public List<GipszNormaAnyag> anyagok = new ArrayList<>();
+}

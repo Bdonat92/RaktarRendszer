@@ -2742,6 +2742,18 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         });
         jMenu9.add(ArajanlatIrMenu);
 
+        javax.swing.JMenuItem gipszArajanlatMenu = new javax.swing.JMenuItem();
+        gipszArajanlatMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        gipszArajanlatMenu.setForeground(new java.awt.Color(62, 101, 128));
+        gipszArajanlatMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/zone_money.png"))); // NOI18N
+        gipszArajanlatMenu.setText("Gipszkarton árajánlat");
+        gipszArajanlatMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                GipszArajanlatMenuActionPerformed(evt);
+            }
+        });
+        jMenu9.add(gipszArajanlatMenu);
+
         RajzKiolvasBtn.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         RajzKiolvasBtn.setForeground(new java.awt.Color(62, 101, 128));
         RajzKiolvasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Clipboard.png"))); // NOI18N
@@ -3133,6 +3145,17 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         ArajanlatIras ArajanlatIras = new ArajanlatIras(this);
         ArajanlatIras.show();
     }//GEN-LAST:event_ArajanlatIrMenuActionPerformed
+
+    private void GipszArajanlatMenuActionPerformed(java.awt.event.ActionEvent evt) {
+        try {
+            MunkaKezeles.gipszarajanlat.GipszArajanlatAblak ablak = new MunkaKezeles.gipszarajanlat.GipszArajanlatAblak(this);
+            ablak.show();
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Gipszkarton árajánlat megnyitása", ex);
+            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a gipszkarton árajánlatot: " + ex.getMessage(),
+                    "Hiba", JOptionPane.ERROR_MESSAGE);
+        }
+    }
 
     private void SzerszamListaActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_SzerszamListaActionPerformed
         SzerszamLista SzerszamLista = new SzerszamLista(this);

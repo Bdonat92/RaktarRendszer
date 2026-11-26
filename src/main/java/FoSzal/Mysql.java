@@ -34,28 +34,44 @@ public class Mysql {
         }
     }
 
-    // Adatbázis konfiguráció
-    private String Hoszt = "jdbc:mysql://borota-k.hu:3306/borotakh_vallalat";
-    private String Driver = "com.mysql.cj.jdbc.Driver";
-    private String MysqlNev = "borotakh_root";
-    private String MysqlJelszo = "Borota12";
+    // Adatbázis konfiguráció. Az indítás előtti ellenőrzés ugyanezeket olvassa.
+    static final String DB_HOST = "borota-k.hu";
+    static final int DB_PORT = 3306;
+    static final String DB_SCHEMA = "borotakh_vallalat";
+    static final String DB_USER = "borotakh_root";
+    static final String DB_JELSZO = "Borota12";
+    static final String DB_JELSZO_EDGAR = "borota";
+    static final String DB_DRIVER = "com.mysql.cj.jdbc.Driver";
+
+    private String Hoszt = inditasiJdbcUrl();
+    private String Driver = DB_DRIVER;
+    private String MysqlNev = DB_USER;
+    private String MysqlJelszo = inditasiJelszo();
     /*private String Hoszt = "jdbc:mysql://localhost:3306/vallalat";
     private String Driver = "com.mysql.jdbc.Driver";
     private String MysqlNev = "admin";
     private String MysqlJelszo = "Borota12";*/
+
+    static String inditasiJdbcUrl() {
+        return "jdbc:mysql://" + DB_HOST + ":" + DB_PORT + "/" + DB_SCHEMA
+                + "?useSSL=false&useUnicode=true&characterEncoding=UTF-8&connectTimeout=8000";
+    }
+
+    static String inditasiJelszo() {
+        if ("Edgar".equals(System.getProperty("user.name"))) {
+            return DB_JELSZO_EDGAR;
+        }
+        return DB_JELSZO;
+    }
     
     // Konstruktor
     public Mysql(KezeloFelulet ablak) {
         FoAblak = ablak;
         
-        if (System.getProperty("user.name").equals("Edgar")) {
-            MysqlJelszo = "borota";
-        }
         try {
             HikariConfig config = new HikariConfig();
             // autoReconnect nem szükséges, a pool kezeli az újrakapcsolást
-            config.setJdbcUrl(Hoszt
-                    + "?useSSL=false&useUnicode=true&characterEncoding=UTF-8");
+            config.setJdbcUrl(Hoszt);
             config.setDriverClassName(Driver);
             config.setUsername(MysqlNev);
             config.setPassword(MysqlJelszo);
@@ -75,6 +91,10 @@ public class Mysql {
 
     // Segédfüggvény: kapcsolat beszerzése
     public Connection getConnection() throws SQLException {
+        if (dataSource == null) {
+            throw new SQLException("Nincs adatbázis-kapcsolat (" + DB_HOST + ":" + DB_PORT
+                    + ", séma: " + DB_SCHEMA + ", felhasználó: " + DB_USER + ").");
+        }
         return dataSource.getConnection();
     }
 

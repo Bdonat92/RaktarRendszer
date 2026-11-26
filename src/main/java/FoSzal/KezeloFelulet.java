@@ -370,7 +370,10 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         } catch (ParseException ex) {
             logger.log(Level.SEVERE, "Hiba történt", ex);
         }
-        long kulonbseg = mai.getTime() - elozo.getTime();
+        long kulonbseg = 0;
+        if (elozo != null && mai != null) {
+            kulonbseg = mai.getTime() - elozo.getTime();
+        }
         final long napok = (kulonbseg / (60 * 60 * 1000))/24;
         //new EnaploOfflineFajl();
         
@@ -3468,8 +3471,17 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     public static void main(String args[]) {
         System.setProperty("user.timezone", "Europe/Budapest");
         TimeZone.setDefault(TimeZone.getTimeZone("Europe/Budapest"));
+        try {
+            if (!InditasEllenorzes.ellenoriz()) {
+                System.exit(1);
+            }
+        } catch (Throwable ex) {
+            InditasEllenorzes.varatlanHiba(ex);
+            return;
+        }
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
+                try {
                 //if(System.getProperty("user.name").equals(RaktarGepNev)) {
                     KezeloFelulet Ablak1 = new KezeloFelulet();
                     if (TrustedDeviceService.isTrustedDevice(Ablak1)) {
@@ -3490,6 +3502,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                     Betolto Betolt = new Betolto();
                     Betolt.setVisible(true);
                 }*/
+                } catch (Throwable ex) {
+                    InditasEllenorzes.varatlanHiba(ex);
+                }
             }
         });
     }

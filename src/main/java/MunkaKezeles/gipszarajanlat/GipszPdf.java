@@ -91,7 +91,6 @@ public final class GipszPdf {
                 ajanlat == null ? "" : ajanlat.megrendelo,
                 ajanlat == null ? "" : ajanlat.helyszin);
         vevoiTabla(doc, betuk, adat);
-        kiszallasBlokk(doc, betuk, adat.utazasKepletRovid, adat.utazasDij);
         osszesito(doc, betuk, ajanlat, adat);
         megjegyzesBlokk(doc, betuk, megjegyzes(ajanlat));
     }
@@ -116,7 +115,18 @@ public final class GipszPdf {
             ures.setSpacingBefore(12f);
             doc.add(ures);
         }
-        kiszallasBlokk(doc, betuk, adat.utazasKeplet, adat.utazasDij);
+        belsoKiszallas(doc, betuk, adat.utazasKeplet);
+    }
+
+    private static void belsoKiszallas(Document doc, Betuk betuk, String szoveg) throws DocumentException {
+        Paragraph cim = new Paragraph(betuk.t("Beépített kiszállás"), betuk.cimke);
+        cim.setSpacingBefore(12f);
+        cim.setSpacingAfter(2f);
+        doc.add(cim);
+        String sorSzoveg = szoveg == null || szoveg.isBlank() ? "Nincs beépített kiszállás." : szoveg;
+        Paragraph sor = new Paragraph(betuk.t(sorSzoveg), betuk.kis);
+        sor.setLeading(14f);
+        doc.add(sor);
     }
 
     private static void fejlec(Document doc, Betuk betuk, byte[] logo, float logoMm,
@@ -320,7 +330,6 @@ public final class GipszPdf {
         belso.setWidthPercentage(100);
         osszegSor(belso, betuk, "Anyag nettó", ft(adat.anyagNetto), false, false);
         osszegSor(belso, betuk, "Munkadíj", ft(adat.munkadijNetto), false, false);
-        osszegSor(belso, betuk, "Kiszállás", ft(adat.utazasDij), false, false);
         osszegSor(belso, betuk, kedvezmenyCimke(ajanlat), ft(adat.kedvezmeny), false, false);
         osszegSor(belso, betuk, "Nettó", ft(adat.netto), true, false);
         osszegSor(belso, betuk, afaCimke(ajanlat), ft(adat.afa), true, false);

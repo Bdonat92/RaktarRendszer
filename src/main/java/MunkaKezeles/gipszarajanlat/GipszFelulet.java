@@ -11,6 +11,12 @@ public class GipszFelulet {
     public String nev = "";
     public double hosszM;
     public double magassagM;
+    /** Katalóguson kívüli sor. A normaId ilyenkor 0. */
+    public boolean egyedi;
+    /** m2, fm vagy db, ha a sor egyedi. */
+    public String egyediEgyseg = "";
+    public double egyediOra;
+    public double egyediAnyagAr;
     /** null = a norma egysége szerint számított mennyiség. */
     public Double mennyisegKezi;
     /** null = a helyiség belmagassága. */

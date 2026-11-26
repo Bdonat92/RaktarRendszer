@@ -18,6 +18,10 @@ public class GipszArajanlat {
     public double utazasKm;
     /** 0 = a gipsz beállítás óradíja. */
     public double oradij;
+    /** Hányan végzik a munkát. Alap 2, a számításban legalább 1. */
+    public int letszam = 2;
+    /** Napi munkaóra. 0 esetén a beállítás, az is 0 esetén 8. */
+    public double napiOra;
     /** A számítás ezt használja, nem esik vissza a beállításra. */
     public double afaSzazalek;
     public double kedvezmenySzazalek;

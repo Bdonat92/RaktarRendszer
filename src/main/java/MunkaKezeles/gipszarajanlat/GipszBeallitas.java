@@ -21,6 +21,8 @@ public class GipszBeallitas {
     /** E fölött a távolságszorzó nem nő tovább, a sor egyedi. */
     public double tavolsagPlafonM = 80;
     public double utazasKmPerOra = 60;
+    /** Napi munkaóra a munkanap és a kiszállások számához. */
+    public double napiOra = 8;
     /** 27, ha a beallitasok tábla Afa kulcsa nem olvasható. */
     public double afaSzazalek = 27;
 }

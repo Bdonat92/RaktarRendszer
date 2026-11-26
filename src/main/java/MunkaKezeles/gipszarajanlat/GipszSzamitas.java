@@ -68,19 +68,11 @@ public final class GipszSzamitas {
             }
         }
 
-        double egyIrany = arajanlat == null ? 0 : arajanlat.utazasKm;
-        double sebesseg = beallitas.utazasKmPerOra;
-        double odaVissza = egyIrany * 2;
-        double utazasOra = sebesseg > 0 ? odaVissza / sebesseg : 0;
-        double utazasDij = kerekFt(utazasOra * oradij);
-        eredmeny.utazasKm = odaVissza;
-        eredmeny.utazasOra = utazasOra;
-        eredmeny.utazasDij = utazasDij;
-        eredmeny.utazasKeplet = utazasKeplet(egyIrany, sebesseg, oradij, utazasOra, utazasDij);
+        beepitKiszallas(arajanlat, beallitas, eredmeny, oradij);
 
         double kedvezmenySzazalek = arajanlat == null ? 0 : arajanlat.kedvezmenySzazalek;
         double afaSzazalek = arajanlat == null ? 0 : arajanlat.afaSzazalek;
-        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto + utazasDij;
+        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto;
         eredmeny.kedvezmeny = szazalekFt(alap, kedvezmenySzazalek);
         eredmeny.netto = alap - eredmeny.kedvezmeny;
         eredmeny.afa = szazalekFt(eredmeny.netto, afaSzazalek);
@@ -90,12 +82,13 @@ public final class GipszSzamitas {
 
     private static GipszSorEredmeny szamolSor(GipszHelyiseg helyiseg, GipszFelulet felulet, GipszNorma norma,
             GipszBeallitas beallitas, double oradij) {
+        boolean egyedi = egyediSor(felulet);
         GipszSorEredmeny sor = new GipszSorEredmeny();
         sor.helyiseg = helyiseg.nev == null ? "" : helyiseg.nev;
-        sor.megnevezes = megnevezes(felulet, norma);
-        sor.egyseg = norma == null || norma.egyseg == null ? "" : norma.egyseg;
-        sor.mennyiseg = mennyiseg(felulet, norma);
-        sor.oraPerEgyseg = norma == null ? 0 : norma.oraPerEgyseg;
+        sor.megnevezes = megnevezes(felulet, norma, egyedi);
+        sor.egyseg = egyedi ? egyediEgyseg(felulet) : (norma == null || norma.egyseg == null ? "" : norma.egyseg);
+        sor.mennyiseg = egyedi ? egyediMennyiseg(felulet) : mennyiseg(felulet, norma);
+        sor.oraPerEgyseg = egyedi ? felulet.egyediOra : (norma == null ? 0 : norma.oraPerEgyseg);
 
         double munkamagassag = felulet.munkamagassagM != null
                 ? felulet.munkamagassagM
@@ -117,7 +110,9 @@ public final class GipszSzamitas {
         sor.oradij = oradij;
         sor.ora = sor.mennyiseg * sor.oraPerEgyseg * magassag.szorzo * tavolsag.szorzo * alak;
         sor.munkadij = kerekFt(sor.ora * oradij);
-        sor.anyagSorok = anyagSorok(norma, felulet, sor.mennyiseg);
+        sor.anyagSorok = egyedi
+                ? egyediAnyag(felulet, sor.mennyiseg, sor.egyseg)
+                : anyagSorok(norma, felulet, sor.mennyiseg);
         double anyag = 0;
         for (GipszAnyagSor anyagSor : sor.anyagSorok) {
             anyag += anyagSor.osszesen;
@@ -129,15 +124,61 @@ public final class GipszSzamitas {
         return sor;
     }
 
-    private static String megnevezes(GipszFelulet felulet, GipszNorma norma) {
+    private static boolean egyediSor(GipszFelulet felulet) {
+        return felulet.egyedi && felulet.normaId <= 0;
+    }
+
+    private static String megnevezes(GipszFelulet felulet, GipszNorma norma, boolean egyedi) {
         String nev = felulet.nev == null ? "" : felulet.nev.trim();
         if (!nev.isEmpty()) {
             return nev;
+        }
+        if (egyedi) {
+            return "Egyedi tétel";
         }
         if (norma != null && norma.nev != null) {
             return norma.nev;
         }
         return "";
+    }
+
+    /** Kézi mennyiség. m2-nél, ha az üres: méret1 × méret2. fm: Méret 1. db: 1. */
+    private static double egyediMennyiseg(GipszFelulet felulet) {
+        if (felulet.mennyisegKezi != null) {
+            return felulet.mennyisegKezi;
+        }
+        String egyseg = egysegKulcs(felulet.egyediEgyseg);
+        if ("m²".equals(egyseg)) {
+            egyseg = "m2";
+        }
+        if ("m2".equals(egyseg)) {
+            double netto = felulet.hosszM * felulet.magassagM;
+            return netto < 0 ? 0 : netto;
+        }
+        if ("fm".equals(egyseg)) {
+            return felulet.hosszM;
+        }
+        if ("db".equals(egyseg)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static String egyediEgyseg(GipszFelulet felulet) {
+        String kulcs = egysegKulcs(felulet.egyediEgyseg);
+        if ("m²".equals(kulcs)) {
+            return "m2";
+        }
+        if ("m2".equals(kulcs) || "fm".equals(kulcs) || "db".equals(kulcs)) {
+            return kulcs;
+        }
+        return felulet.egyediEgyseg == null ? "" : felulet.egyediEgyseg.trim();
+    }
+
+    private static List<GipszAnyagSor> egyediAnyag(GipszFelulet felulet, double mennyiseg, String egyseg) {
+        List<GipszAnyagSor> sorok = new ArrayList<>();
+        sorok.add(anyagSor("Anyag", egyseg, mennyiseg, felulet.egyediAnyagAr));
+        return sorok;
     }
 
     private static double mennyiseg(GipszFelulet felulet, GipszNorma norma) {
@@ -351,9 +392,131 @@ public final class GipszSzamitas {
         return szoveg.toString();
     }
 
-    private static String utazasKeplet(double egyIranyKm, double kmPerOra, double oradij, double ora, double dij) {
-        return rugalmas(egyIranyKm) + " km × 2 / " + rugalmas(kmPerOra) + " km/h × "
-                + ft(oradij) + " Ft = " + tizedes(ora, 2) + " óra = " + ft(dij) + " Ft";
+    private static void beepitKiszallas(GipszArajanlat arajanlat, GipszBeallitas beallitas,
+            GipszSzamitasEredmeny eredmeny, double oradij) {
+        double osszOra = 0;
+        if (eredmeny.sorok != null) {
+            for (GipszSorEredmeny sor : eredmeny.sorok) {
+                if (sor != null) {
+                    osszOra += sor.ora;
+                }
+            }
+        }
+        int letszam = letszam(arajanlat);
+        double napi = napiOra(arajanlat, beallitas);
+        int nap = munkanap(osszOra, letszam, napi);
+        int kiszallasok = osszOra > 0 ? nap : 0;
+        double egyIrany = arajanlat == null ? 0 : arajanlat.utazasKm;
+        double sebesseg = beallitas.utazasKmPerOra;
+        double egyFordulo = sebesseg > 0 ? (egyIrany * 2.0) / sebesseg : 0;
+        double utazasOra = kiszallasok * egyFordulo * letszam;
+        double utazasDij = osszOra > 0 ? kerekFt(utazasOra * oradij) : 0;
+        szetosztKiszallas(eredmeny, osszOra, utazasDij);
+
+        double munka = 0;
+        if (eredmeny.sorok != null) {
+            for (GipszSorEredmeny sor : eredmeny.sorok) {
+                if (sor != null) {
+                    munka += sor.munkadij;
+                }
+            }
+        }
+        eredmeny.munkadijNetto = munka;
+        eredmeny.osszOra = osszOra;
+        eredmeny.letszam = letszam;
+        eredmeny.napiOra = napi;
+        eredmeny.munkanap = nap;
+        eredmeny.kiszallasokSzama = kiszallasok;
+        eredmeny.egyForduloOra = egyFordulo;
+        eredmeny.utazasKm = egyIrany * 2.0;
+        eredmeny.utazasOra = utazasOra;
+        eredmeny.utazasDij = utazasDij;
+        eredmeny.utazasKeplet = utazasKeplet(osszOra, letszam, napi, nap, kiszallasok, egyIrany, sebesseg,
+                egyFordulo, utazasOra, oradij, utazasDij);
+    }
+
+    private static int letszam(GipszArajanlat arajanlat) {
+        int ertek = arajanlat == null ? 2 : arajanlat.letszam;
+        if (ertek < 1) {
+            return 1;
+        }
+        return ertek;
+    }
+
+    private static double napiOra(GipszArajanlat arajanlat, GipszBeallitas beallitas) {
+        if (arajanlat != null && arajanlat.napiOra > 0) {
+            return arajanlat.napiOra;
+        }
+        if (beallitas != null && beallitas.napiOra > 0) {
+            return beallitas.napiOra;
+        }
+        return 8;
+    }
+
+    private static int munkanap(double osszOra, int letszam, double napiOra) {
+        if (osszOra <= 0) {
+            return 0;
+        }
+        double nevezo = letszam * napiOra;
+        if (nevezo <= 0) {
+            return 0;
+        }
+        double hanyados = osszOra / nevezo;
+        double egesz = Math.rint(hanyados);
+        int nap;
+        if (Math.abs(hanyados - egesz) < 1e-6) {
+            nap = (int) egesz;
+        } else {
+            nap = (int) Math.ceil(hanyados);
+        }
+        if (nap < 1) {
+            return 1;
+        }
+        return nap;
+    }
+
+    private static void szetosztKiszallas(GipszSzamitasEredmeny eredmeny, double osszOra, double utazasDij) {
+        if (eredmeny.sorok == null || osszOra <= 0 || utazasDij == 0) {
+            return;
+        }
+        double kiosztott = 0;
+        GipszSorEredmeny utolso = null;
+        for (GipszSorEredmeny sor : eredmeny.sorok) {
+            if (sor == null || sor.ora <= 0) {
+                continue;
+            }
+            double resz = kerekFt(utazasDij * (sor.ora / osszOra));
+            sor.munkadij += resz;
+            kiosztott += resz;
+            utolso = sor;
+            if (resz != 0) {
+                String eddig = sor.keplet == null ? "" : sor.keplet;
+                sor.keplet = eddig + " + beépített kiszállás " + ft(resz) + " Ft";
+            }
+            frissitSorOsszeg(sor);
+        }
+        if (utolso != null) {
+            double maradek = kerekFt(utazasDij - kiosztott);
+            if (maradek != 0) {
+                utolso.munkadij += maradek;
+                frissitSorOsszeg(utolso);
+            }
+        }
+    }
+
+    private static void frissitSorOsszeg(GipszSorEredmeny sor) {
+        sor.osszesen = sor.anyag + sor.munkadij;
+        sor.egysegar = sor.mennyiseg > 0 ? sor.osszesen / sor.mennyiseg : 0;
+    }
+
+    private static String utazasKeplet(double osszOra, int letszam, double napiOra, int munkanap, int kiszallasok,
+            double egyIranyKm, double kmPerOra, double egyFordulo, double utazasOra, double oradij, double dij) {
+        return "Össz óra " + tizedes(osszOra, 2) + " / (" + letszam + " fő × " + rugalmas(napiOra)
+                + " óra/nap) = " + munkanap + " munkanap, " + kiszallasok + " kiszállás. Egy forduló: "
+                + rugalmas(egyIranyKm) + " km × 2 / " + rugalmas(kmPerOra) + " km/h = " + tizedes(egyFordulo, 2)
+                + " óra. Utazás: " + kiszallasok + " × " + tizedes(egyFordulo, 2) + " óra × " + letszam
+                + " fő × " + ft(oradij) + " Ft = " + tizedes(utazasOra, 2) + " óra = " + ft(dij)
+                + " Ft, beépítve a munkadíjba.";
     }
 
     private static double kerekFt(double ertek) {

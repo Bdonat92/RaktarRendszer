@@ -197,24 +197,8 @@ public final class GipszExcel {
         }
 
         r++;
-        boolean vanKeplet = !adat.utazasKepletRovid.isEmpty();
-        Row kisz = sheet.createRow(r);
-        kisz.setHeightInPoints(20f);
-        sav(kisz, 0, 4, "Kiszállás", vanKeplet ? st.kiszCim : st.kiszCimVonal);
-        szamCella(kisz, 5, adat.utazasDij, vanKeplet ? st.kiszPenz : st.kiszPenzVonal);
-        r++;
-        if (vanKeplet) {
-            Row keplet = sheet.createRow(r);
-            keplet.setHeightInPoints(18f);
-            sav(keplet, 0, V_UTOLSO, adat.utazasKepletRovid, st.kiszKeplet);
-            magassag(keplet, adat.utazasKepletRovid, 110);
-            r++;
-        }
-
-        r++;
         r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false);
         r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false);
-        r = osszegSor(sheet, r, "Kiszállás", adat.utazasDij, st.osszegCimke, st.osszegPenz, false);
         r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false);
         r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false);
         r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false);
@@ -295,24 +279,15 @@ public final class GipszExcel {
         }
 
         Row kiszallas = sheet.createRow(r);
-        kiszallas.setHeightInPoints(20f);
-        uresCella(kiszallas, 0, st.kiSzoveg);
-        szovegCella(kiszallas, 1, "Kiszállás", st.kiSzoveg);
-        szamCella(kiszallas, 2, adat.utazasKm, st.kiMenny);
-        szovegCella(kiszallas, 3, "km", st.kiKozep);
-        uresCella(kiszallas, 4, st.kiSzoveg);
-        uresCella(kiszallas, 5, st.kiSzoveg);
-        uresCella(kiszallas, 6, st.kiSzoveg);
-        uresCella(kiszallas, 7, st.kiSzoveg);
-        uresCella(kiszallas, 8, st.kiSzoveg);
-        uresCella(kiszallas, 9, st.kiSzoveg);
-        szamCella(kiszallas, 10, adat.utazasOra, st.kiMenny);
-        szamCella(kiszallas, 11, adat.oradij, st.kiPenz);
-        szamCella(kiszallas, 12, adat.utazasDij, st.kiPenz);
-        uresCella(kiszallas, 13, st.kiSzoveg);
-        szamCella(kiszallas, 14, adat.utazasDij, st.kiPenz);
-        szovegCella(kiszallas, 15, adat.utazasKeplet, st.kiKeplet);
-        kepletMagassag(kiszallas, adat.utazasKeplet);
+        kiszallas.setHeightInPoints(36f);
+        szovegCella(kiszallas, 0, "Beépített kiszállás", st.kiSzoveg);
+        String keplet = adat.utazasKeplet == null ? "" : adat.utazasKeplet;
+        szovegCella(kiszallas, 1, keplet, st.kiKeplet);
+        for (int oszlop = 2; oszlop <= utolso; oszlop++) {
+            uresCella(kiszallas, oszlop, st.kiSzoveg);
+        }
+        osszevon(sheet, r, 1, utolso);
+        kepletMagassag(kiszallas, keplet);
         r++;
 
         sheet.createFreezePane(0, fejlecSor + 1);

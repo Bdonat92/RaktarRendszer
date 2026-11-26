@@ -8,11 +8,21 @@ public class GipszSzamitasEredmeny {
 
     public List<GipszSorEredmeny> sorok = new ArrayList<>();
     public double anyagNetto;
-    /** Csak a felületek munkadíja, kiszállás nélkül. */
+    /** A tételek munkadíja, a beépített kiszállással együtt. */
     public double munkadijNetto;
+    /** A tételek órája, kiszállás nélkül. */
+    public double osszOra;
+    public int letszam = 2;
+    public double napiOra = 8;
+    public int munkanap;
+    public int kiszallasokSzama;
+    /** Egy oda-vissza út órában, egy főre. */
+    public double egyForduloOra;
     /** Oda-vissza kilométer. */
     public double utazasKm;
+    /** A brigád összes fizetett utazási órája. */
     public double utazasOra;
+    /** A munkadíjba beépített kiszállási díj. A végösszeghez külön nem adódik. */
     public double utazasDij;
     public double kedvezmeny;
     public double netto;

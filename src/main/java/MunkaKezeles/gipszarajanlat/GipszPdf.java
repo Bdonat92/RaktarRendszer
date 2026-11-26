@@ -69,10 +69,37 @@ public final class GipszPdf {
             writer.setPageEvent(new Lablec(betuk));
             doc.open();
             try {
-                String cim = ajanlat == null || ajanlat.nev == null || ajanlat.nev.isBlank() ? "Árajánlat" : ajanlat.nev.trim();
-                doc.addTitle(cim);
-                doc.addSubject("Gipszkarton árajánlat");
+                String cim = ajanlat == null ? "Árajánlat" : ajanlat.dokumentumCim();
+                String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
+                doc.addTitle(nev.isEmpty() ? cim : nev);
+                doc.addSubject(cim);
                 vevoi(doc, betuk, logo, ajanlat, adat);
+            } finally {
+                doc.close();
+            }
+        }
+    }
+
+    public static void mentBelso(GipszArajanlat ajanlat, GipszSzamitasEredmeny eredmeny, GipszBeallitas beallitas, File file) throws Exception {
+        if (file == null) {
+            throw new IllegalArgumentException("Hiányzó célfájl.");
+        }
+        File szulo = file.getParentFile();
+        if (szulo != null && !szulo.isDirectory() && !szulo.mkdirs()) {
+            throw new IOException("A célmappa nem hozható létre: " + szulo.getAbsolutePath());
+        }
+        Adat adat = new Adat(eredmeny, beallitas);
+        Betuk betuk = Betuk.betolt();
+        byte[] logo = logoBajtok();
+        Document doc = new Document(PageSize.A4, 40f, 40f, 34f, 52f);
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            PdfWriter writer = PdfWriter.getInstance(doc, out);
+            writer.setPageEvent(new Lablec(betuk));
+            doc.open();
+            try {
+                doc.addTitle("Belső kalkuláció");
+                doc.addSubject("Belső kalkuláció");
+                belso(doc, betuk, logo, ajanlat, adat);
             } finally {
                 doc.close();
             }
@@ -84,7 +111,8 @@ public final class GipszPdf {
         String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
         int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
         String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
-        fejlec(doc, betuk, logo, 28f, "Árajánlat", nev, datum, erv);
+        String cim = ajanlat == null ? "Árajánlat" : ajanlat.dokumentumCim();
+        fejlec(doc, betuk, logo, 28f, cim, nev, datum, erv);
         adatBlokk(doc, betuk,
                 ajanlat == null ? "" : ajanlat.megrendelo,
                 ajanlat == null ? "" : ajanlat.helyszin);
@@ -113,7 +141,33 @@ public final class GipszPdf {
             ures.setSpacingBefore(12f);
             doc.add(ures);
         }
+        belsoOsszeg(doc, betuk, adat);
         belsoKiszallas(doc, betuk, adat.utazasKeplet);
+        belsoHulladek(doc, betuk, adat);
+    }
+
+    private static void belsoOsszeg(Document doc, Betuk betuk, Adat adat) throws DocumentException {
+        String emelet = adat.emelet <= 0 ? "földszint" : adat.emelet + ". emelet";
+        String szoveg = "Létszám: " + adat.letszam + " fő. Napi óra: " + menny(adat.napiOra)
+                + ". Összes óra: " + menny(adat.osszOra) + ". Munkanap: " + adat.munkanap
+                + ". Emelet: " + emelet + ", szorzó " + menny(adat.emeletSzorzo) + ".";
+        Paragraph sor = new Paragraph(betuk.t(szoveg), betuk.kis);
+        sor.setSpacingBefore(14f);
+        sor.setLeading(14f);
+        doc.add(sor);
+    }
+
+    private static void belsoHulladek(Document doc, Betuk betuk, Adat adat) throws DocumentException {
+        String szoveg = "Hulladék: " + menny(adat.hulladekM3) + " m3 (bontásból " + menny(adat.bontasM3)
+                + ", építésből " + menny(adat.epitesM3) + "). Konténer: " + adat.kontenerDb + " db, "
+                + ft(adat.kontenerDij) + ". Pakolás: " + ft(adat.pakolasDij) + ". Elszállítás: " + ft(adat.elszallitasDij) + ".";
+        if (!adat.hulladekElszallitas) {
+            szoveg = szoveg + " A kapcsoló ki van, a vevői ajánlaton nincs hulladéksor.";
+        }
+        Paragraph sor = new Paragraph(betuk.t(szoveg), betuk.kis);
+        sor.setSpacingBefore(6f);
+        sor.setLeading(14f);
+        doc.add(sor);
     }
 
     private static void belsoKiszallas(Document doc, Betuk betuk, String szoveg) throws DocumentException {
@@ -431,6 +485,16 @@ public final class GipszPdf {
         mennyiseg.setSpacingAfter(0f);
         doc.add(mennyiseg);
 
+        String meret = "Óra: " + menny(sor.ora)
+                + ". Magasság: " + menny(sor.magassagM) + " m × " + menny(sor.magassagSzorzo)
+                + ". Vízszintes hordás: " + menny(sor.tavolsagM) + " m × " + menny(sor.tavolsagSzorzo)
+                + ". Emelet szorzó: " + menny(sor.emeletSzorzo)
+                + ". Alak: " + menny(sor.alakSzorzo) + ".";
+        Paragraph meretSor = new Paragraph(betuk.t(meret), betuk.kis);
+        meretSor.setSpacingBefore(1f);
+        meretSor.setLeading(12f);
+        doc.add(meretSor);
+
         if (sor.keplet != null && !sor.keplet.isBlank()) {
             Paragraph keplet = new Paragraph(betuk.t(sor.keplet), betuk.keplet);
             keplet.setSpacingBefore(2f);
@@ -630,10 +694,7 @@ public final class GipszPdf {
     }
 
     private static boolean helyisegFejlecKell(Map<String, List<GipszSorEredmeny>> csoportok, String nev) {
-        if (nev != null && !nev.isEmpty()) {
-            return true;
-        }
-        return csoportok.size() > 1;
+        return nev != null && !nev.isEmpty();
     }
 
     private static String megjegyzes(GipszArajanlat ajanlat) {
@@ -827,6 +888,14 @@ public final class GipszPdf {
         final double elszallitasDij;
         final String utazasKeplet;
         final String utazasKepletRovid;
+        final int letszam;
+        final double napiOra;
+        final double osszOra;
+        final int munkanap;
+        final int emelet;
+        final double emeletSzorzo;
+        final double bontasM3;
+        final double epitesM3;
 
         Adat(GipszSzamitasEredmeny eredmeny, GipszBeallitas beallitas) {
             double anyag = 0;
@@ -843,6 +912,14 @@ public final class GipszPdf {
             double pakolasDij = 0;
             double elszallitasDij = 0;
             String keplet = "";
+            int letszam = 2;
+            double napiOra = 8;
+            double osszOra = 0;
+            int munkanap = 0;
+            int emelet = 0;
+            double emeletSzorzo = 1;
+            double bontasM3 = 0;
+            double epitesM3 = 0;
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
             if (eredmeny != null) {
                 if (eredmeny.sorok != null) {
@@ -862,6 +939,14 @@ public final class GipszPdf {
                 pakolasDij = tiszta(eredmeny.pakolasDij);
                 elszallitasDij = tiszta(eredmeny.elszallitasDij);
                 keplet = eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet.trim();
+                letszam = eredmeny.letszam;
+                napiOra = tiszta(eredmeny.napiOra);
+                osszOra = tiszta(eredmeny.osszOra);
+                munkanap = eredmeny.munkanap;
+                emelet = eredmeny.emelet;
+                emeletSzorzo = tiszta(eredmeny.emeletSzorzo);
+                bontasM3 = tiszta(eredmeny.bontasM3);
+                epitesM3 = tiszta(eredmeny.epitesM3);
             }
             if (keplet.isEmpty()) {
                 keplet = sebessegSzoveg(beallitas);
@@ -882,6 +967,14 @@ public final class GipszPdf {
             this.elszallitasDij = elszallitasDij;
             this.utazasKeplet = keplet;
             this.utazasKepletRovid = rovid(keplet);
+            this.letszam = letszam;
+            this.napiOra = napiOra;
+            this.osszOra = osszOra;
+            this.munkanap = munkanap;
+            this.emelet = emelet;
+            this.emeletSzorzo = emeletSzorzo;
+            this.bontasM3 = bontasM3;
+            this.epitesM3 = epitesM3;
         }
     }
 

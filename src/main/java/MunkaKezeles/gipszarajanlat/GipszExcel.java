@@ -118,7 +118,8 @@ public final class GipszExcel {
 
         Row cim = sheet.createRow(0);
         cim.setHeightInPoints(vanLogo ? 34f : 28f);
-        sav(cim, tol, V_UTOLSO, "Árajánlat", st.cim);
+        String dokumentum = ajanlat == null ? "Árajánlat" : ajanlat.dokumentumCim();
+        sav(cim, tol, V_UTOLSO, dokumentum, st.cim);
 
         Row alcim = sheet.createRow(1);
         alcim.setHeightInPoints(vanLogo ? 22f : 18f);
@@ -604,10 +605,7 @@ public final class GipszExcel {
     }
 
     private static boolean helyisegFejlecKell(Map<String, List<GipszSorEredmeny>> csoportok, String nev) {
-        if (nev != null && !nev.isEmpty()) {
-            return true;
-        }
-        return csoportok.size() > 1;
+        return nev != null && !nev.isEmpty();
     }
 
     private static String megjegyzes(GipszArajanlat ajanlat) {

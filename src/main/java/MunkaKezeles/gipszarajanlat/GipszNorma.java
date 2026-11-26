@@ -13,8 +13,10 @@ public class GipszNorma {
     /** m2, fm vagy db. */
     public String egyseg = "m2";
     public double oraPerEgyseg;
-    /** 0,05 = 5%. */
+    /** 0,05 = 5%. Ha hulladekSajat hamis, a közös alap hulladék érvényes. */
     public double hulladek = 0.05;
+    /** Igaz, ha ezt a százalékot a normánál írták felül, nem a közös alapot követi. */
+    public boolean hulladekSajat;
     public double alakSzorzo = 1;
     public boolean q2Benne;
     public int sorrend;

@@ -49,7 +49,7 @@ public class GipszTarolo {
     private static final String FEJ_OSZLOPOK
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
-            + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet";
+            + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus";
 
     private static volatile boolean semaKesz;
 
@@ -90,7 +90,9 @@ public class GipszTarolo {
                 try (Statement st = conn.createStatement()) {
                     st.executeUpdate("UPDATE gipsz_norma SET hulladek=0.05 WHERE hulladek IN (0.08, 0.10)");
                     st.executeUpdate("UPDATE gipsz_beallitas SET oradij=7000 WHERE oradij=7500");
+                    st.executeUpdate("UPDATE gipsz_norma SET hulladek_sajat=1 WHERE hulladek_sajat=0 AND ABS(hulladek-0.05)>0.0000001");
                 }
+                valaszfalKarbantartas(conn);
                 GipszTermekParosito.parosit(conn);
                 conn.commit();
             } catch (SQLException ex) {
@@ -515,6 +517,7 @@ public class GipszTarolo {
             + "egyseg VARCHAR(16) NOT NULL DEFAULT 'm2', "
             + "ora_per_egyseg DOUBLE NOT NULL DEFAULT 0, "
             + "hulladek DOUBLE NOT NULL DEFAULT 0.05, "
+            + "hulladek_sajat TINYINT(1) NOT NULL DEFAULT 0, "
             + "alak_szorzo DOUBLE NOT NULL DEFAULT 1, "
             + "q2_benne TINYINT(1) NOT NULL DEFAULT 0, "
             + "sorrend INT NOT NULL DEFAULT 0, "
@@ -558,6 +561,7 @@ public class GipszTarolo {
             + "hulladek_elszallitas TINYINT(1) NOT NULL DEFAULT 0, "
             + "vizszintes_hordas_m DOUBLE NOT NULL DEFAULT 0, "
             + "emelet INT NOT NULL DEFAULT 0, "
+            + "tipus VARCHAR(40) NOT NULL DEFAULT 'Árajánlat', "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -633,6 +637,8 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_beallitas", "emelet_potlek", "DOUBLE NOT NULL DEFAULT 0.10");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "vizszintes_hordas_m", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "emelet", "INT NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "tipus", "VARCHAR(40) NOT NULL DEFAULT 'Árajánlat'");
+        oszlopHaHianyzik(conn, "gipsz_norma", "hulladek_sajat", "TINYINT(1) NOT NULL DEFAULT 0");
     }
 
     private static void oszlopHaHianyzik(Connection conn, String tabla, String oszlop, String definicio)
@@ -756,8 +762,8 @@ public class GipszTarolo {
 
     private int beszurNorma(Connection conn, GipszNorma norma) throws SQLException {
         String sql = "INSERT INTO gipsz_norma (kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, "
-                + "alak_szorzo, q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "alak_szorzo, q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             normaParameterek(ps, norma);
             ps.executeUpdate();
@@ -768,11 +774,11 @@ public class GipszTarolo {
 
     private int frissitNorma(Connection conn, GipszNorma norma) throws SQLException {
         String sql = "UPDATE gipsz_norma SET kategoria=?, kod=?, nev=?, egyseg=?, ora_per_egyseg=?, hulladek=?, "
-                + "alak_szorzo=?, q2_benne=?, sorrend=?, aktiv=?, oszlop_kiosztas_m=?, lap_oldal=?, lap_reteg=? "
-                + "WHERE id=?";
+                + "alak_szorzo=?, q2_benne=?, sorrend=?, aktiv=?, oszlop_kiosztas_m=?, lap_oldal=?, lap_reteg=?, "
+                + "hulladek_sajat=? WHERE id=?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             normaParameterek(ps, norma);
-            ps.setInt(14, norma.id);
+            ps.setInt(15, norma.id);
             return ps.executeUpdate();
         }
     }
@@ -791,6 +797,7 @@ public class GipszTarolo {
         ps.setDouble(11, norma.oszlopKiosztasM);
         ps.setInt(12, norma.lapOldal);
         ps.setInt(13, norma.lapReteg);
+        ps.setBoolean(14, norma.hulladekSajat);
     }
 
     private void torolNormaAnyagok(Connection conn, int normaId) throws SQLException {
@@ -843,7 +850,7 @@ public class GipszTarolo {
     private List<GipszNorma> lekerNormak(Connection conn) throws SQLException {
         List<GipszNorma> lista = new ArrayList<>();
         String sql = "SELECT id, kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, alak_szorzo, "
-                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg "
+                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat "
                 + "FROM gipsz_norma ORDER BY " + KATEGORIA_RENDEZES + ", sorrend, id";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
@@ -896,6 +903,7 @@ public class GipszTarolo {
         norma.oszlopKiosztasM = rs.getDouble("oszlop_kiosztas_m");
         norma.lapOldal = rs.getInt("lap_oldal");
         norma.lapReteg = rs.getInt("lap_reteg");
+        norma.hulladekSajat = rs.getInt("hulladek_sajat") != 0;
         return norma;
     }
 
@@ -922,10 +930,10 @@ public class GipszTarolo {
             String sql = "UPDATE gipsz_arajanlat SET munkaid=?, nev=?, megrendelo=?, helyszin=?, datum=?, "
                     + "ervenyes_nap=?, utazas_km=?, oradij=?, afa_szazalek=?, kedvezmeny_szazalek=?, megjegyzes=?, "
                     + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
-                    + "vizszintes_hordas_m=?, emelet=? WHERE id=?";
+                    + "vizszintes_hordas_m=?, emelet=?, tipus=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(18, arajanlat.id);
+                ps.setInt(19, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -933,8 +941,8 @@ public class GipszTarolo {
         }
         String sql = "INSERT INTO gipsz_arajanlat (munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, "
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
-                + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -969,6 +977,7 @@ public class GipszTarolo {
         ps.setBoolean(15, arajanlat.hulladekElszallitas);
         ps.setDouble(16, Math.max(0, arajanlat.vizszintesHordasM));
         ps.setInt(17, Math.max(0, arajanlat.emelet));
+        ps.setString(18, arajanlat.dokumentumCim());
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1111,6 +1120,8 @@ public class GipszTarolo {
         arajanlat.hulladekElszallitas = rs.getInt("hulladek_elszallitas") != 0;
         arajanlat.vizszintesHordasM = rs.getDouble("vizszintes_hordas_m");
         arajanlat.emelet = Math.max(0, rs.getInt("emelet"));
+        String tipus = ures(rs.getString("tipus"));
+        arajanlat.tipus = "Felmérési napló".equals(tipus) ? tipus : "Árajánlat";
         return arajanlat;
     }
 
@@ -1439,6 +1450,42 @@ public class GipszTarolo {
         }
     }
 
+    private void valaszfalKarbantartas(Connection conn) throws SQLException {
+        String sql = "SELECT id, kategoria, kod, nev, oszlop_kiosztas_m FROM gipsz_norma";
+        List<int[]> azonositok = new ArrayList<>();
+        List<String> nevek = new ArrayList<>();
+        List<Double> kiosztasok = new ArrayList<>();
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                if (!GipszTermekParosito.valaszfal(rs.getString("kategoria"), rs.getString("kod"), rs.getString("nev"))) {
+                    continue;
+                }
+                azonositok.add(new int[]{rs.getInt("id")});
+                nevek.add(ures(rs.getString("nev")));
+                kiosztasok.add(rs.getDouble("oszlop_kiosztas_m"));
+            }
+        }
+        String frissit = "UPDATE gipsz_norma SET nev=?, oszlop_kiosztas_m=? WHERE id=?";
+        try (PreparedStatement ps = conn.prepareStatement(frissit)) {
+            for (int i = 0; i < azonositok.size(); i++) {
+                String nev = nevek.get(i);
+                String ujNev = nev;
+                if (!nev.toLowerCase(Locale.ROOT).contains("szigetelt")) {
+                    ujNev = nev.isEmpty() ? "szigetelt" : nev + ", szigetelt";
+                }
+                double kiosztas = kiosztasok.get(i);
+                double ujKiosztas = Math.abs(kiosztas - 0.60d) < 0.011d ? 0.625d : kiosztas;
+                if (ujNev.equals(nev) && Math.abs(ujKiosztas - kiosztas) < 1e-9) {
+                    continue;
+                }
+                ps.setString(1, ujNev);
+                ps.setDouble(2, ujKiosztas);
+                ps.setInt(3, azonositok.get(i)[0]);
+                ps.executeUpdate();
+            }
+        }
+    }
+
     private static String kodKulcs(String kod) {
         return kod == null ? "" : kod.trim().toLowerCase(Locale.ROOT);
     }
@@ -1446,32 +1493,32 @@ public class GipszTarolo {
     private static List<GipszNorma> alapNormak() {
         List<GipszNorma> lista = new ArrayList<>();
         GipszNormaAnyag gyapot = anyag("GYAPOT", "m2", 1);
-        hozzaad(lista, "50-es fal", "VF50-11", "CW 50 válaszfal, 1 réteg/oldal", "m2", 0.68, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "50-es fal", "VF50-22", "CW 50 válaszfal, 2 réteg/oldal", "m2", 1.00, 0.08, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-11", "CW 75, 1 réteg/oldal", "m2", 0.70, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-22", "CW 75, 2 réteg/oldal", "m2", 1.05, 0.08, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-33", "CW 75 válaszfal, 3 réteg/oldal, tűzgátló", "m2", 1.35, 0.08, 1, true, 2, 3, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-11-SZ", "CW 75, 1 réteg + szigetelés", "m2", 0.78, 0.08, 1, true, 2, 1, 0.60, gyapot);
-        hozzaad(lista, "75-ös fal", "VF75-22-SZ", "CW 75 válaszfal, 2 réteg/oldal + ásványgyapot", "m2", 1.12, 0.08, 1, true, 2, 2, 0.60, gyapot);
-        hozzaad(lista, "75-ös fal", "VF75-11-IMP", "Impregnált válaszfal, 1 réteg/oldal", "m2", 0.75, 0.10, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-22-IMP", "CW 75 impregnált válaszfal, 2 réteg/oldal", "m2", 1.10, 0.10, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "75-ös fal", "VF75-11-TUZ", "CW 75 tűzgátló lapos válaszfal, 1 réteg/oldal", "m2", 0.85, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-11", "CW 100, 1 réteg/oldal", "m2", 0.70, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-22", "CW 100, 2 réteg/oldal", "m2", 1.05, 0.08, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-33", "CW 100 válaszfal, 3 réteg/oldal, tűzgátló", "m2", 1.35, 0.08, 1, true, 2, 3, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-11-SZ", "CW 100 válaszfal, 1 réteg/oldal + ásványgyapot", "m2", 0.78, 0.08, 1, true, 2, 1, 0.60, gyapot);
-        hozzaad(lista, "100-as fal", "VF100-22-SZ", "CW 100 válaszfal, 2 réteg/oldal + ásványgyapot", "m2", 1.12, 0.08, 1, true, 2, 2, 0.60, gyapot);
-        hozzaad(lista, "100-as fal", "VF100-11-IMP", "CW 100 impregnált válaszfal, 1 réteg/oldal", "m2", 0.75, 0.10, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-11-TUZ", "CW 100 tűzgátló lapos válaszfal, 1 réteg/oldal", "m2", 0.85, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-22-TUZ", "CW 100 tűzgátló válaszfal, 2 réteg/oldal", "m2", 1.25, 0.08, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-DV", "CW 100 dupla váz, installációs fal, 1 réteg/oldal", "m2", 0.95, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "100-as fal", "VF100-DV-SZ", "CW 100 dupla váz + ásványgyapot, 1 réteg/oldal", "m2", 1.05, 0.08, 1, true, 2, 1, 0.60, gyapot);
-        hozzaad(lista, "125-ös fal", "VF125-11", "CW 125 válaszfal, 1 réteg/oldal", "m2", 0.70, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "125-ös fal", "VF125-22", "CW 125 válaszfal, 2 réteg/oldal", "m2", 1.05, 0.08, 1, true, 2, 2, 0.60);
-        hozzaad(lista, "125-ös fal", "VF125-11-SZ", "CW 125 válaszfal, 1 réteg/oldal + ásványgyapot", "m2", 0.78, 0.08, 1, true, 2, 1, 0.60, gyapot);
-        hozzaad(lista, "125-ös fal", "VF125-HG", "CW 125 hanggátló ikerváz, 2 réteg/oldal + ásványgyapot", "m2", 1.30, 0.08, 1, true, 2, 2, 0.60, gyapot);
-        hozzaad(lista, "150-es fal", "VF150-11", "CW 150 válaszfal, 1 réteg/oldal", "m2", 0.70, 0.08, 1, true, 2, 1, 0.60);
-        hozzaad(lista, "150-es fal", "VF150-22", "CW 150 válaszfal, 2 réteg/oldal", "m2", 1.05, 0.08, 1, true, 2, 2, 0.60);
+        hozzaad(lista, "50-es fal", "VF50-11", "CW 50 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.68, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "50-es fal", "VF50-22", "CW 50 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.00, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-11", "CW 75, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-22", "CW 75, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-33", "CW 75 válaszfal, 3 réteg/oldal, tűzgátló, szigetelt", "m2", 1.35, 0.08, 1, true, 2, 3, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-11-SZ", "CW 75, 1 réteg + szigetelés, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-22-SZ", "CW 75 válaszfal, 2 réteg/oldal + ásványgyapot, szigetelt", "m2", 1.12, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-11-IMP", "Impregnált válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.75, 0.10, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-22-IMP", "CW 75 impregnált válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.10, 0.10, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "75-ös fal", "VF75-11-TUZ", "CW 75 tűzgátló lapos válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.85, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-11", "CW 100, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-22", "CW 100, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-33", "CW 100 válaszfal, 3 réteg/oldal, tűzgátló, szigetelt", "m2", 1.35, 0.08, 1, true, 2, 3, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-11-SZ", "CW 100 válaszfal, 1 réteg/oldal + ásványgyapot, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-22-SZ", "CW 100 válaszfal, 2 réteg/oldal + ásványgyapot, szigetelt", "m2", 1.12, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-11-IMP", "CW 100 impregnált válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.75, 0.10, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-11-TUZ", "CW 100 tűzgátló lapos válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.85, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-22-TUZ", "CW 100 tűzgátló válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.25, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-DV", "CW 100 dupla váz, installációs fal, 1 réteg/oldal, szigetelt", "m2", 0.95, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "100-as fal", "VF100-DV-SZ", "CW 100 dupla váz + ásványgyapot, 1 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "125-ös fal", "VF125-11", "CW 125 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "125-ös fal", "VF125-22", "CW 125 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "125-ös fal", "VF125-11-SZ", "CW 125 válaszfal, 1 réteg/oldal + ásványgyapot, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "125-ös fal", "VF125-HG", "CW 125 hanggátló ikerváz, 2 réteg/oldal + ásványgyapot, szigetelt", "m2", 1.30, 0.08, 1, true, 2, 2, 0.625, gyapot);
+        hozzaad(lista, "150-es fal", "VF150-11", "CW 150 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
+        hozzaad(lista, "150-es fal", "VF150-22", "CW 150 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
 
         hozzaad(lista, "Előtétfal", "EF-RAG", "Előtétfal, ragasztott, 1 réteg", "m2", 0.40, 0.08, 1, true, 1, 1, 0);
         hozzaad(lista, "Előtétfal", "EF-CD-11", "CD vázas előtétfal, 1 réteg", "m2", 0.55, 0.08, 1, true, 1, 1, 0.60);
@@ -1573,7 +1620,7 @@ public class GipszTarolo {
         hozzaad(lista, "Szerelvény", "REV50", "Revíziós ajtó 50×50", "db", 0.55, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Szerelvény", "REV60", "Revíziós ajtó 60×60", "db", 0.70, 0, 1, false, 0, 0, 0);
 
-        hozzaad(lista, "Íves", "IV-FAL", "Íves válaszfal, 1 réteg/oldal", "m2", 1.40, 0.15, 1.40, true, 2, 1, 0.30);
+        hozzaad(lista, "Íves", "IV-FAL", "Íves válaszfal, 1 réteg/oldal, szigetelt", "m2", 1.40, 0.15, 1.40, true, 2, 1, 0.30, gyapot);
         hozzaad(lista, "Íves", "IV-EF", "Íves előtétfal, 1 réteg", "m2", 1.15, 0.15, 1.40, true, 1, 1, 0.30);
         hozzaad(lista, "Íves", "IV-AM", "Íves álmennyezet, 1 réteg", "m2", 1.35, 0.15, 1.40, true, 1, 1, 0.30);
 

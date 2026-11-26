@@ -60,7 +60,9 @@ final class GipszTermekParosito {
                         if (anyag.termekId != null && !lapCsere) {
                             continue;
                         }
-                        Termek talalat = valaszt(termekek, norma, anyag.szerep);
+                        Termek talalat = "GYAPOT".equals(anyag.szerep) && valaszfal(norma.kategoria, norma.kod, norma.nev)
+                                ? ursaDf39(termekek, norma)
+                                : valaszt(termekek, norma, anyag.szerep);
                         if (talalat == null || (anyag.termekId != null && anyag.termekId == talalat.id)) {
                             continue;
                         }
@@ -97,6 +99,10 @@ final class GipszTermekParosito {
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CDKERESZT')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='fm' AND (n.kod LIKE '%UA%' OR n.nev LIKE '%UA borda%') "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='LEMEZCSAVAR')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE (n.kod LIKE 'VF%' OR n.nev LIKE '%válaszfal%' OR n.nev LIKE '%valaszfal%' "
+                + "OR (n.kategoria LIKE '%fal%' AND n.kategoria NOT LIKE '%előtét%' AND n.kategoria NOT LIKE '%Előtét%' AND n.kategoria NOT LIKE '%elotet%')) "
+                + "AND n.nev NOT LIKE '%bont%' AND n.kategoria NOT LIKE '%lmennyezet%' "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='GYAPOT')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma_anyag a JOIN gipsz_norma n ON n.id=a.norma_id "
                 + "JOIN termekek t ON t.id=a.termek_id WHERE a.szerep='LAP' "
                 + "AND n.kod NOT LIKE '%IMP%' AND n.kod NOT LIKE '%TUZ%' "
@@ -265,6 +271,80 @@ final class GipszTermekParosito {
         }
         if (m2 && mennyezet && dupla) {
             biztos(conn, norma, megvan, lista, "CDKERESZT", "fm", 1.6d);
+        }
+        if (m2 && valaszfal(norma.kategoria, norma.kod, norma.nev)) {
+            biztos(conn, norma, megvan, lista, "GYAPOT", "m2", 1d);
+        }
+    }
+
+    static boolean valaszfal(String kategoria, String kod, String nev) {
+        String kat = kulcs(kategoria);
+        String k = kod == null ? "" : kod.toUpperCase(Locale.ROOT);
+        String n = kulcs(nev);
+        if (kat.contains("elotet") || n.contains("elotet") || k.startsWith("EF")) {
+            return false;
+        }
+        if (kat.contains("mennyezet") || kat.contains("tetoter") || k.startsWith("AM")) {
+            return false;
+        }
+        if (n.contains("bont")) {
+            return false;
+        }
+        if (k.startsWith("VF")) {
+            return true;
+        }
+        if (kat.contains("fal") && (kat.contains("es fal") || kat.endsWith(" fal"))) {
+            return true;
+        }
+        return n.contains("valaszfal");
+    }
+
+    private static Termek ursaDf39(List<Termek> termekek, Norma norma) {
+        List<Termek> ursak = new ArrayList<>();
+        for (Termek termek : termekek) {
+            String nev = termek.kulcs;
+            if (nev.contains("ursa") && (nev.contains("df39") || nev.contains("df 39"))) {
+                ursak.add(termek);
+            }
+        }
+        if (ursak.isEmpty()) {
+            return null;
+        }
+        int cel = 0;
+        try {
+            String szam = vastagsag(norma.kod, norma.nev);
+            if (!szam.isEmpty()) {
+                cel = Integer.parseInt(szam);
+            }
+        } catch (NumberFormatException ex) {
+            cel = 0;
+        }
+        int[] sorrend = ursaSorrend(cel);
+        for (int mm : sorrend) {
+            for (Termek termek : ursak) {
+                if (vastagsagBenne(termek.kulcs, Integer.toString(mm))) {
+                    return termek;
+                }
+            }
+        }
+        ursak.sort(Comparator.comparingInt((Termek t) -> t.nev.length()).thenComparing(t -> t.nev));
+        return ursak.get(0);
+    }
+
+    private static int[] ursaSorrend(int mm) {
+        switch (mm) {
+            case 50:
+                return new int[]{50, 75, 100, 120, 150};
+            case 75:
+                return new int[]{75, 50, 100, 120, 150};
+            case 100:
+                return new int[]{100, 120, 75, 150, 50};
+            case 125:
+                return new int[]{120, 100, 150, 75, 50};
+            case 150:
+                return new int[]{150, 120, 100, 75, 50};
+            default:
+                return new int[]{50, 75, 100, 120, 150};
         }
     }
 

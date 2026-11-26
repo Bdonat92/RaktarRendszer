@@ -57,6 +57,7 @@ public class GipszNormaAblak extends JInternalFrame {
         "Termék", "Egység", "Mennyiség", "Beszállító", "Egységár", "Összesen"
     };
 
+    private boolean beallitasCsend;
     private final KezeloFelulet foAblak;
     private final Runnable mentve;
 
@@ -219,6 +220,36 @@ public class GipszNormaAblak extends JInternalFrame {
         y = sor(panel, y, "Utazási sebesség (km/h)", sebessegMezo);
         y = sor(panel, y, "Napi munkaóra", napiOraMezo);
         y = sor(panel, y, "Alap hulladék %", hulladekMezo);
+        hulladekMezo.getDocument().addDocumentListener(new DocumentListener() {
+            private void friss() {
+                if (beallitasCsend) {
+                    return;
+                }
+                Double szazalek = GipszArajanlatAblak.olvas(hulladekMezo.getText());
+                if (szazalek != null && beallitas != null) {
+                    beallitas.hulladek = Math.max(0, szazalek / 100d);
+                }
+                if (!normaTabla.isEditing()) {
+                    normaModell.fireTableDataChanged();
+                }
+                anyagFrissit();
+            }
+
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                friss();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                friss();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                friss();
+            }
+        });
         y = sor(panel, y, "Konténer m3", kontenerM3Mezo);
         y = sor(panel, y, "Konténer Ft/db", kontenerFtMezo);
         y = sor(panel, y, "Pakolás óra/m3", pakolasMezo);
@@ -315,6 +346,15 @@ public class GipszNormaAblak extends JInternalFrame {
     }
 
     private void beallitasMezo() {
+        beallitasCsend = true;
+        try {
+            beallitasMezoKitolt();
+        } finally {
+            beallitasCsend = false;
+        }
+    }
+
+    private void beallitasMezoKitolt() {
         oradijMezo.setText(GipszArajanlatAblak.szam(beallitas.oradij));
         magViszonyMezo.setText(GipszArajanlatAblak.szam(beallitas.magassagViszonyitasM));
         magPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.magassagPotlek * 100d));
@@ -601,7 +641,7 @@ public class GipszNormaAblak extends JInternalFrame {
                 case 5:
                     return GipszArajanlatAblak.szam(n.oraPerEgyseg);
                 case 6:
-                    return GipszArajanlatAblak.szam(n.hulladek * 100d);
+                    return GipszArajanlatAblak.szam(effektivHulladek(n) * 100d);
                 case 7:
                     return GipszArajanlatAblak.szam(n.alakSzorzo);
                 case 8:
@@ -647,7 +687,13 @@ public class GipszNormaAblak extends JInternalFrame {
                 case 6:
                     Double hull = GipszArajanlatAblak.olvas(szoveg);
                     if (hull != null) {
-                        n.hulladek = hull / 100d;
+                        double alap = alapHulladekMost() * 100d;
+                        if (!n.hulladekSajat && Math.abs(hull - alap) < 0.05d) {
+                            n.hulladek = alapHulladekMost();
+                        } else {
+                            n.hulladekSajat = true;
+                            n.hulladek = Math.max(0, hull / 100d);
+                        }
                     }
                     break;
                 case 7:
@@ -678,7 +724,25 @@ public class GipszNormaAblak extends JInternalFrame {
                     return;
             }
             jelol(n);
+            if (columnIndex == 6 || columnIndex == 9 || columnIndex == 10) {
+                anyagFrissit();
+            }
         }
+    }
+
+    private double effektivHulladek(GipszNorma n) {
+        if (n != null && n.hulladekSajat) {
+            return Math.max(0, n.hulladek);
+        }
+        return alapHulladekMost();
+    }
+
+    private double alapHulladekMost() {
+        Double szazalek = GipszArajanlatAblak.olvas(hulladekMezo.getText());
+        if (szazalek == null) {
+            return beallitas == null || beallitas.hulladek < 0 ? 0.05 : beallitas.hulladek;
+        }
+        return Math.max(0, szazalek / 100d);
     }
 
     private final class AnyagModell extends AbstractTableModel {
@@ -780,7 +844,7 @@ public class GipszNormaAblak extends JInternalFrame {
         }
     }
 
-    private static String mennyisegSzoveg(GipszNorma n, GipszNormaAnyag a) {
+    private String mennyisegSzoveg(GipszNorma n, GipszNormaAnyag a) {
         String szerep = szerep(a);
         if ("TIPLI".equals(szerep)) {
             return GipszArajanlatAblak.szam(a.mennyisegPerEgyseg) + " / fm vezető";
@@ -796,18 +860,20 @@ public class GipszNormaAblak extends JInternalFrame {
         return GipszArajanlatAblak.szam(megjelenitett);
     }
 
-    private static Double fixMennyiseg(GipszNorma n, GipszNormaAnyag a) {
+    private Double fixMennyiseg(GipszNorma n, GipszNormaAnyag a) {
         String szerep = szerep(a);
-        if (n != null && "LAP".equals(szerep) && n.lapOldal > 0 && n.lapReteg > 0) {
-            return n.lapOldal * (double) n.lapReteg * (1d + n.hulladek);
-        }
         if (n != null && n.oszlopKiosztasM > 0 && ("OSZLOP".equals(szerep) || "VEZETO".equals(szerep))) {
             return null;
         }
         if ("TIPLI".equals(szerep)) {
             return null;
         }
-        return a.mennyisegPerEgyseg;
+        boolean koteselem = szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "FUGESZTO".equals(szerep);
+        double szorzo = koteselem ? 1d : 1d + effektivHulladek(n);
+        if (n != null && "LAP".equals(szerep) && n.lapOldal > 0 && n.lapReteg > 0) {
+            return n.lapOldal * (double) n.lapReteg * szorzo;
+        }
+        return a.mennyisegPerEgyseg * szorzo;
     }
 
     private static String szerep(GipszNormaAnyag a) {

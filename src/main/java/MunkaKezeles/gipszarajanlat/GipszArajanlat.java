@@ -10,6 +10,8 @@ public class GipszArajanlat {
     /** Kapcsolt munka, ha van. A számítás nem használja. */
     public Integer munkaid;
     public String nev = "";
+    /** Árajánlat vagy Felmérési napló. Új dokumentumnál Árajánlat. */
+    public String tipus = "Árajánlat";
     public String megrendelo = "";
     public String helyszin = "";
     public Date datum;
@@ -35,4 +37,8 @@ public class GipszArajanlat {
     public boolean hulladekElszallitas;
     public String megjegyzes = "";
     public List<GipszHelyiseg> helyisegek = new ArrayList<>();
+
+    public String dokumentumCim() {
+        return "Felmérési napló".equals(tipus) ? "Felmérési napló" : "Árajánlat";
+    }
 }

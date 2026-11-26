@@ -3,7 +3,9 @@ package MunkaKezeles.gipszarajanlat;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.RoundingMode;
+import java.nio.file.Files;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
@@ -16,8 +18,10 @@ import java.util.Map;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.ClientAnchor;
 import org.apache.poi.ss.usermodel.DataFormat;
 import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Footer;
 import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.PageMargin;
@@ -25,9 +29,12 @@ import org.apache.poi.ss.usermodel.PrintSetup;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFClientAnchor;
 import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFDrawing;
 import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -49,11 +56,27 @@ public final class GipszExcel {
     private static final String[] ANYAG_FEJLEC = {
         "Helyiség", "Tétel", "Anyag név", "Egység", "Mennyiség", "Egységár", "Összesen"
     };
+    private static final int IGAZ_BAL = 0;
+    private static final int IGAZ_KOZEP = 1;
+    private static final int IGAZ_JOBB = 2;
+    private static final int[] BELSO_IGAZ = {
+        IGAZ_BAL, IGAZ_BAL, IGAZ_JOBB, IGAZ_KOZEP, IGAZ_JOBB,
+        IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB,
+        IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_BAL
+    };
+    private static final int[] ANYAG_IGAZ = {
+        IGAZ_BAL, IGAZ_BAL, IGAZ_BAL, IGAZ_KOZEP, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB
+    };
 
-    private static final byte[] FEJLEC_SZIN = {(byte) 226, (byte) 230, (byte) 234};
-    private static final byte[] HELYISEG_SZIN = {(byte) 214, (byte) 228, (byte) 240};
-    private static final byte[] KISZALLAS_SZIN = {(byte) 255, (byte) 243, (byte) 214};
-    private static final byte[] BRUTTO_SZIN = {(byte) 214, (byte) 233, (byte) 214};
+    private static final byte[] NARANCS = {(byte) 232, 106, 23};
+    private static final byte[] VILAGOS_NARANCS = {(byte) 255, (byte) 244, (byte) 236};
+    private static final byte[] SOTET = {58, 58, 58};
+    private static final byte[] KOZEP = {110, 110, 110};
+    private static final byte[] HAJSZAL = {(byte) 228, (byte) 228, (byte) 228};
+    private static final byte[] SAV = {(byte) 247, (byte) 247, (byte) 247};
+
+    private static final int EMU_MM = 36000;
+    private static final int V_UTOLSO = 5;
 
     private GipszExcel() {
     }
@@ -67,9 +90,10 @@ public final class GipszExcel {
             throw new IOException("A célmappa nem hozható létre: " + szulo.getAbsolutePath());
         }
         Adat adat = new Adat(eredmeny, beallitas);
+        byte[] logo = logoBajtok();
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             Stilusok st = new Stilusok(wb);
-            vevoi(wb, st, ajanlat, adat);
+            vevoi(wb, st, ajanlat, adat, logo);
             belso(wb, st, ajanlat, adat);
             anyagok(wb, st, ajanlat, adat);
             String cim = ajanlat == null || ajanlat.nev == null || ajanlat.nev.isBlank() ? "Árajánlat" : ajanlat.nev.trim();
@@ -82,120 +106,180 @@ public final class GipszExcel {
         }
     }
 
-    private static void vevoi(XSSFWorkbook wb, Stilusok st, GipszArajanlat ajanlat, Adat adat) {
+    private static void vevoi(XSSFWorkbook wb, Stilusok st, GipszArajanlat ajanlat, Adat adat, byte[] logo) {
         XSSFSheet sheet = wb.createSheet("Vevői");
-        fulSzin(sheet, 47, 84, 150);
-        lap(sheet, false);
-        szelesseg(sheet, 42, 14, 12, 18, 18);
+        fulSzin(sheet, NARANCS);
+        lap(sheet, true);
+        szelesseg(sheet, 20, 32, 14, 12, 22, 18);
+        boolean vanLogo = logo != null && logo.length > 0;
+        int tol = vanLogo ? 1 : 0;
 
-        int r = 0;
-        r = cimSor(sheet, r, "Árajánlat", st.cim, 5);
-        r = meta(sheet, r, "Ajánlat neve", ajanlat == null ? "" : ajanlat.nev, st.metaCimke, st.metaErtek);
-        r = meta(sheet, r, "Megrendelő", ajanlat == null ? "" : ajanlat.megrendelo, st.metaCimke, st.metaErtek);
-        r = meta(sheet, r, "Helyszín", ajanlat == null ? "" : ajanlat.helyszin, st.metaCimke, st.metaErtek);
-        r = meta(sheet, r, "Dátum", datumSzoveg(ajanlat == null ? null : ajanlat.datum), st.metaCimke, st.metaErtek);
-        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
-        r = meta(sheet, r, "Érvényesség", ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap), st.metaCimke, st.metaErtek);
+        String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
+        String datum = fejlecJobb(ajanlat);
+
+        Row cim = sheet.createRow(0);
+        cim.setHeightInPoints(vanLogo ? 34f : 28f);
+        sav(cim, tol, V_UTOLSO, "Árajánlat", st.cim);
+
+        Row alcim = sheet.createRow(1);
+        alcim.setHeightInPoints(vanLogo ? 22f : 18f);
+        sav(alcim, tol, V_UTOLSO, nev, st.alcim);
+        magassag(alcim, nev, 70);
+
+        Row jobb = sheet.createRow(2);
+        jobb.setHeightInPoints(vanLogo ? 26f : 20f);
+        if (vanLogo) {
+            uresCella(jobb, 0, st.vonalJobb);
+            sav(jobb, 1, V_UTOLSO, datum, st.vonalJobb);
+        } else {
+            sav(jobb, 0, V_UTOLSO, datum, st.vonalJobb);
+        }
+        if (vanLogo) {
+            logoBeszur(sheet, logo);
+        }
+
+        int r = 4;
+        Row cimkek = sheet.createRow(r);
+        cimkek.setHeightInPoints(15f);
+        sav(cimkek, 0, 2, "Megrendelő", st.metaCimke);
+        sav(cimkek, 3, 5, "Helyszín", st.metaCimke);
         r++;
+        String megrendelo = ajanlat == null || ajanlat.megrendelo == null ? "" : ajanlat.megrendelo;
+        String helyszin = ajanlat == null || ajanlat.helyszin == null ? "" : ajanlat.helyszin;
+        Row ertekek = sheet.createRow(r);
+        ertekek.setHeightInPoints(20f);
+        sav(ertekek, 0, 2, megrendelo, st.metaErtek);
+        sav(ertekek, 3, 5, helyszin, st.metaErtek);
+        magassag(ertekek, megrendelo, 58);
+        magassag(ertekek, helyszin, 48);
+        r += 2;
 
         int fejlecSor = r;
-        r = fejlec(sheet, r, VEVOI_FEJLEC, st.fejlec);
+        r = vevoiFejlec(sheet, r, st);
 
         Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
+        boolean feher = true;
+        boolean volt = false;
         for (Map.Entry<String, List<GipszSorEredmeny>> bejegyzes : csoportok.entrySet()) {
             if (helyisegFejlecKell(csoportok, bejegyzes.getKey())) {
                 String felirat = bejegyzes.getKey().isEmpty() ? "—" : bejegyzes.getKey();
-                r = helyisegSor(sheet, r, felirat, st.helyiseg, 5);
+                Row hely = sheet.createRow(r);
+                hely.setHeightInPoints(20f);
+                sav(hely, 0, V_UTOLSO, felirat, st.helyiseg);
+                r++;
             }
             for (GipszSorEredmeny sor : bejegyzes.getValue()) {
+                volt = true;
+                boolean savos = !feher;
+                feher = !feher;
                 Row row = sheet.createRow(r);
-                szovegCella(row, 0, sor.megnevezes, st.szoveg);
-                szamCella(row, 1, sor.mennyiseg, st.mennyiseg);
-                szovegCella(row, 2, sor.egyseg, st.kozep);
-                szamCella(row, 3, sor.egysegar, st.penz);
-                szamCella(row, 4, sor.osszesen, st.penz);
+                row.setHeightInPoints(20f);
+                CellStyle szoveg = savos ? st.szovegSav : st.szoveg;
+                CellStyle kozep = savos ? st.kozepSav : st.kozep;
+                CellStyle menny = savos ? st.mennySav : st.menny;
+                CellStyle penz = savos ? st.penzSav : st.penz;
+                szovegCella(row, 0, sor.megnevezes, szoveg);
+                uresCella(row, 1, szoveg);
+                osszevon(sheet, r, 0, 1);
+                szamCella(row, 2, sor.mennyiseg, menny);
+                szovegCella(row, 3, sor.egyseg, kozep);
+                szamCella(row, 4, sor.egysegar, penz);
+                szamCella(row, 5, sor.osszesen, penz);
+                magassag(row, sor.megnevezes, 46);
                 r++;
             }
         }
-
-        Row kiszallas = sheet.createRow(r);
-        szovegCella(kiszallas, 0, "Kiszállás", st.kiszallasSzoveg);
-        szovegCella(kiszallas, 1, adat.utazasKepletRovid, st.kiszallasKeplet);
-        uresCella(kiszallas, 2, st.kiszallasKeplet);
-        uresCella(kiszallas, 3, st.kiszallasKeplet);
-        szamCella(kiszallas, 4, adat.utazasDij, st.kiszallasPenz);
-        osszevon(sheet, r, 1, 3);
-        if (adat.utazasKepletRovid.length() > 70) {
-            kiszallas.setHeightInPoints(32f);
+        if (!volt) {
+            Row ures = sheet.createRow(r);
+            ures.setHeightInPoints(20f);
+            sav(ures, 0, V_UTOLSO, "Nincs tétel.", st.kis);
+            r++;
         }
-        r += 2;
 
-        r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz);
-        r = osszegSor(sheet, r, "Munkadíj nettó", adat.munkadijNetto, st.osszegCimke, st.osszegPenz);
-        r = osszegSor(sheet, r, "Kiszállás", adat.utazasDij, st.osszegCimke, st.osszegPenz);
-        r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz);
-        r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag);
-        r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimke, st.osszegPenz);
-        osszegSor(sheet, r, "Bruttó", adat.brutto, st.bruttoCimke, st.bruttoPenz);
-        r += 2;
+        r++;
+        boolean vanKeplet = !adat.utazasKepletRovid.isEmpty();
+        Row kisz = sheet.createRow(r);
+        kisz.setHeightInPoints(20f);
+        sav(kisz, 0, 4, "Kiszállás", vanKeplet ? st.kiszCim : st.kiszCimVonal);
+        szamCella(kisz, 5, adat.utazasDij, vanKeplet ? st.kiszPenz : st.kiszPenzVonal);
+        r++;
+        if (vanKeplet) {
+            Row keplet = sheet.createRow(r);
+            keplet.setHeightInPoints(18f);
+            sav(keplet, 0, V_UTOLSO, adat.utazasKepletRovid, st.kiszKeplet);
+            magassag(keplet, adat.utazasKepletRovid, 110);
+            r++;
+        }
+
+        r++;
+        r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false);
+        r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false);
+        r = osszegSor(sheet, r, "Kiszállás", adat.utazasDij, st.osszegCimke, st.osszegPenz, false);
+        r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false);
+        r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false);
+        r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false);
+        r = osszegSor(sheet, r, "Bruttó", adat.brutto, st.bruttoCimke, st.bruttoPenz, true);
+        r++;
 
         String megjegyzes = megjegyzes(ajanlat);
         if (!megjegyzes.isBlank()) {
             Row fej = sheet.createRow(r);
-            szovegCella(fej, 0, "Megjegyzés", st.metaCimke);
-            osszevon(sheet, r, 0, 4);
+            fej.setHeightInPoints(16f);
+            sav(fej, 0, V_UTOLSO, "Megjegyzés", st.metaCimke);
             r++;
             Row szoveg = sheet.createRow(r);
-            szovegCella(szoveg, 0, megjegyzes, st.megjegyzes);
-            uresCella(szoveg, 1, st.megjegyzes);
-            uresCella(szoveg, 2, st.megjegyzes);
-            uresCella(szoveg, 3, st.megjegyzes);
-            uresCella(szoveg, 4, st.megjegyzes);
-            osszevon(sheet, r, 0, 4);
-            int sorok = 1 + megjegyzes.length() / 90;
-            for (int i = 0; i < megjegyzes.length(); i++) {
-                if (megjegyzes.charAt(i) == '\n') {
-                    sorok++;
-                }
-            }
-            szoveg.setHeightInPoints(Math.min(120f, sorok * 16f));
+            szoveg.setHeightInPoints(20f);
+            sav(szoveg, 0, V_UTOLSO, megjegyzes, st.megjegyzes);
+            magassag(szoveg, megjegyzes, 100);
+            r++;
         }
 
         sheet.createFreezePane(0, fejlecSor + 1);
-        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, 4));
+        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, V_UTOLSO));
+        nyomtatasiTerulet(sheet, r - 1);
     }
 
     private static void belso(XSSFWorkbook wb, Stilusok st, GipszArajanlat ajanlat, Adat adat) {
         XSSFSheet sheet = wb.createSheet("Belső");
-        fulSzin(sheet, 196, 122, 48);
+        fulSzin(sheet, SOTET);
         lap(sheet, true);
         szelesseg(sheet, 18, 32, 12, 10, 13, 12, 14, 12, 14, 12, 10, 14, 14, 14, 14, 62);
+        int utolso = BELSO_FEJLEC.length - 1;
 
         int r = 0;
-        r = cimSor(sheet, r, "Belső kalkuláció", st.cim, BELSO_FEJLEC.length);
+        Row cim = sheet.createRow(r);
+        cim.setHeightInPoints(24f);
+        sav(cim, 0, utolso, "BOROTA — belső kalkuláció", st.belsoCim);
+        r++;
         if (ajanlat != null && ajanlat.nev != null && !ajanlat.nev.isBlank()) {
-            r = cimSor(sheet, r, ajanlat.nev.trim(), st.alcim, BELSO_FEJLEC.length);
+            Row nev = sheet.createRow(r);
+            nev.setHeightInPoints(18f);
+            sav(nev, 0, utolso, ajanlat.nev.trim(), st.belsoNev);
+            r++;
         }
         r++;
-        int fejlecSor = r;
-        r = fejlec(sheet, r, BELSO_FEJLEC, st.fejlec);
 
+        int fejlecSor = r;
+        r = fejlec(sheet, r, BELSO_FEJLEC, BELSO_IGAZ, st);
+
+        boolean volt = false;
         for (GipszSorEredmeny sor : adat.sorok) {
             if (sor == null) {
                 continue;
             }
+            volt = true;
             Row row = sheet.createRow(r);
             szovegCella(row, 0, sor.helyiseg, st.szoveg);
             szovegCella(row, 1, sor.megnevezes, st.szoveg);
-            szamCella(row, 2, sor.mennyiseg, st.mennyiseg);
+            szamCella(row, 2, sor.mennyiseg, st.menny);
             szovegCella(row, 3, sor.egyseg, st.kozep);
-            szamCella(row, 4, sor.oraPerEgyseg, st.szorzo);
-            szamCella(row, 5, sor.magassagM, st.szorzo);
-            szamCella(row, 6, sor.magassagSzorzo, st.szorzo);
-            szamCella(row, 7, sor.tavolsagM, st.szorzo);
-            szamCella(row, 8, sor.tavolsagSzorzo, st.szorzo);
-            szamCella(row, 9, sor.alakSzorzo, st.szorzo);
-            szamCella(row, 10, sor.ora, st.szorzo);
+            szamCella(row, 4, sor.oraPerEgyseg, st.menny);
+            szamCella(row, 5, sor.magassagM, st.menny);
+            szamCella(row, 6, sor.magassagSzorzo, st.menny);
+            szamCella(row, 7, sor.tavolsagM, st.menny);
+            szamCella(row, 8, sor.tavolsagSzorzo, st.menny);
+            szamCella(row, 9, sor.alakSzorzo, st.menny);
+            szamCella(row, 10, sor.ora, st.menny);
             szamCella(row, 11, sor.oradij, st.penz);
             szamCella(row, 12, sor.munkadij, st.penz);
             szamCella(row, 13, sor.anyag, st.penz);
@@ -204,45 +288,63 @@ public final class GipszExcel {
             kepletMagassag(row, sor.keplet);
             r++;
         }
+        if (!volt) {
+            Row ures = sheet.createRow(r);
+            sav(ures, 0, utolso, "Nincs tétel.", st.kis);
+            r++;
+        }
 
         Row kiszallas = sheet.createRow(r);
-        uresCella(kiszallas, 0, st.kiszallasSzoveg);
-        szovegCella(kiszallas, 1, "Kiszállás", st.kiszallasSzoveg);
-        szamCella(kiszallas, 2, adat.utazasKm, st.kiszallasMennyiseg);
-        szovegCella(kiszallas, 3, "km", st.kiszallasKozep);
-        uresCella(kiszallas, 4, st.kiszallasSzoveg);
-        uresCella(kiszallas, 5, st.kiszallasSzoveg);
-        uresCella(kiszallas, 6, st.kiszallasSzoveg);
-        uresCella(kiszallas, 7, st.kiszallasSzoveg);
-        uresCella(kiszallas, 8, st.kiszallasSzoveg);
-        uresCella(kiszallas, 9, st.kiszallasSzoveg);
-        szamCella(kiszallas, 10, adat.utazasOra, st.kiszallasSzorzo);
-        szamCella(kiszallas, 11, adat.oradij, st.kiszallasPenz);
-        szamCella(kiszallas, 12, adat.utazasDij, st.kiszallasPenz);
-        uresCella(kiszallas, 13, st.kiszallasSzoveg);
-        szamCella(kiszallas, 14, adat.utazasDij, st.kiszallasPenz);
-        szovegCella(kiszallas, 15, adat.utazasKeplet, st.kiszallasKeplet);
+        kiszallas.setHeightInPoints(20f);
+        uresCella(kiszallas, 0, st.kiSzoveg);
+        szovegCella(kiszallas, 1, "Kiszállás", st.kiSzoveg);
+        szamCella(kiszallas, 2, adat.utazasKm, st.kiMenny);
+        szovegCella(kiszallas, 3, "km", st.kiKozep);
+        uresCella(kiszallas, 4, st.kiSzoveg);
+        uresCella(kiszallas, 5, st.kiSzoveg);
+        uresCella(kiszallas, 6, st.kiSzoveg);
+        uresCella(kiszallas, 7, st.kiSzoveg);
+        uresCella(kiszallas, 8, st.kiSzoveg);
+        uresCella(kiszallas, 9, st.kiSzoveg);
+        szamCella(kiszallas, 10, adat.utazasOra, st.kiMenny);
+        szamCella(kiszallas, 11, adat.oradij, st.kiPenz);
+        szamCella(kiszallas, 12, adat.utazasDij, st.kiPenz);
+        uresCella(kiszallas, 13, st.kiSzoveg);
+        szamCella(kiszallas, 14, adat.utazasDij, st.kiPenz);
+        szovegCella(kiszallas, 15, adat.utazasKeplet, st.kiKeplet);
         kepletMagassag(kiszallas, adat.utazasKeplet);
+        r++;
 
         sheet.createFreezePane(0, fejlecSor + 1);
-        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, BELSO_FEJLEC.length - 1));
+        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, utolso));
+        nyomtatasiTerulet(sheet, r - 1);
     }
 
     private static void anyagok(XSSFWorkbook wb, Stilusok st, GipszArajanlat ajanlat, Adat adat) {
         XSSFSheet sheet = wb.createSheet("Anyagok");
-        fulSzin(sheet, 70, 130, 80);
-        lap(sheet, false);
-        szelesseg(sheet, 20, 34, 34, 12, 14, 16, 16);
+        fulSzin(sheet, KOZEP);
+        lap(sheet, true);
+        szelesseg(sheet, 22, 34, 36, 12, 14, 16, 18);
+        int utolso = ANYAG_FEJLEC.length - 1;
 
         int r = 0;
-        r = cimSor(sheet, r, "Anyagok", st.cim, ANYAG_FEJLEC.length);
+        Row cim = sheet.createRow(r);
+        cim.setHeightInPoints(24f);
+        sav(cim, 0, utolso, "Anyagok", st.belsoCim);
+        r++;
         if (ajanlat != null && ajanlat.nev != null && !ajanlat.nev.isBlank()) {
-            r = cimSor(sheet, r, ajanlat.nev.trim(), st.alcim, ANYAG_FEJLEC.length);
+            Row nev = sheet.createRow(r);
+            nev.setHeightInPoints(18f);
+            sav(nev, 0, utolso, ajanlat.nev.trim(), st.belsoNev);
+            r++;
         }
         r++;
-        int fejlecSor = r;
-        r = fejlec(sheet, r, ANYAG_FEJLEC, st.fejlec);
 
+        int fejlecSor = r;
+        r = fejlec(sheet, r, ANYAG_FEJLEC, ANYAG_IGAZ, st);
+
+        boolean feher = true;
+        boolean volt = false;
         for (GipszSorEredmeny sor : adat.sorok) {
             if (sor == null || sor.anyagSorok == null) {
                 continue;
@@ -251,20 +353,66 @@ public final class GipszExcel {
                 if (anyag == null) {
                     continue;
                 }
+                volt = true;
+                boolean savos = !feher;
+                feher = !feher;
                 Row row = sheet.createRow(r);
-                szovegCella(row, 0, sor.helyiseg, st.szoveg);
-                szovegCella(row, 1, sor.megnevezes, st.szoveg);
-                szovegCella(row, 2, anyag.nev, st.szoveg);
-                szovegCella(row, 3, anyag.egyseg, st.kozep);
-                szamCella(row, 4, anyag.mennyiseg, st.mennyiseg);
-                szamCella(row, 5, anyag.egysegar, st.penz);
-                szamCella(row, 6, anyag.osszesen, st.penz);
+                row.setHeightInPoints(18f);
+                szovegCella(row, 0, sor.helyiseg, savos ? st.szovegSav : st.szoveg);
+                szovegCella(row, 1, sor.megnevezes, savos ? st.szovegSav : st.szoveg);
+                szovegCella(row, 2, anyag.nev, savos ? st.szovegSav : st.szoveg);
+                szovegCella(row, 3, anyag.egyseg, savos ? st.kozepSav : st.kozep);
+                szamCella(row, 4, anyag.mennyiseg, savos ? st.mennySav : st.menny);
+                szamCella(row, 5, anyag.egysegar, savos ? st.penzSav : st.penz);
+                szamCella(row, 6, anyag.osszesen, savos ? st.penzSav : st.penz);
                 r++;
             }
         }
+        if (!volt) {
+            Row ures = sheet.createRow(r);
+            sav(ures, 0, utolso, "Nincs tétel.", st.kis);
+            r++;
+        }
 
         sheet.createFreezePane(0, fejlecSor + 1);
-        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, ANYAG_FEJLEC.length - 1));
+        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, utolso));
+        nyomtatasiTerulet(sheet, r - 1);
+    }
+
+    private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st) {
+        Row row = sheet.createRow(rowIdx);
+        row.setHeightInPoints(22f);
+        szovegCella(row, 0, VEVOI_FEJLEC[0], st.fejBal);
+        uresCella(row, 1, st.fejBal);
+        osszevon(sheet, rowIdx, 0, 1);
+        szovegCella(row, 2, VEVOI_FEJLEC[1], st.fejJobb);
+        szovegCella(row, 3, VEVOI_FEJLEC[2], st.fejKozep);
+        szovegCella(row, 4, VEVOI_FEJLEC[3], st.fejJobb);
+        szovegCella(row, 5, VEVOI_FEJLEC[4], st.fejJobb);
+        return rowIdx + 1;
+    }
+
+    private static void logoBeszur(XSSFSheet sheet, byte[] logo) {
+        try {
+            int idx = sheet.getWorkbook().addPicture(logo, Workbook.PICTURE_TYPE_PNG);
+            XSSFDrawing rajz = sheet.createDrawingPatriarch();
+            int x1 = 2 * EMU_MM;
+            int y1 = Math.round(1.5f * EMU_MM);
+            int szeles = 28 * EMU_MM;
+            int magas = Math.round(28f * 222f / 248f * EMU_MM);
+            int sor0 = pontEmu(34f);
+            int sor1 = pontEmu(22f);
+            int yVege = y1 + magas - sor0 - sor1;
+            XSSFClientAnchor horgony = new XSSFClientAnchor(x1, y1, x1 + szeles, yVege, 0, 0, 0, 2);
+            horgony.setAnchorType(ClientAnchor.AnchorType.MOVE_DONT_RESIZE);
+            rajz.createPicture(horgony, idx);
+        } catch (Exception ex) {
+            // A lap logó nélkül is érvényes.
+        }
+    }
+
+    private static int pontEmu(float pont) {
+        return Math.round(pont * 12700f);
     }
 
     private static void lap(XSSFSheet sheet, boolean fekvo) {
@@ -274,14 +422,21 @@ public final class GipszExcel {
         nyomtatas.setFitWidth((short) 1);
         nyomtatas.setFitHeight((short) 0);
         sheet.setFitToPage(true);
+        sheet.setDisplayGridlines(false);
+        sheet.setPrintGridlines(false);
+        sheet.setHorizontallyCenter(true);
         sheet.setMargin(PageMargin.LEFT, 0.5);
         sheet.setMargin(PageMargin.RIGHT, 0.5);
-        sheet.setMargin(PageMargin.TOP, 0.6);
+        sheet.setMargin(PageMargin.TOP, 0.55);
         sheet.setMargin(PageMargin.BOTTOM, 0.6);
+        sheet.setMargin(PageMargin.FOOTER, 0.3);
+        Footer lablec = sheet.getFooter();
+        lablec.setLeft("BOROTA");
+        lablec.setRight("&P");
     }
 
-    private static void fulSzin(XSSFSheet sheet, int r, int g, int b) {
-        sheet.setTabColor(new XSSFColor(new byte[]{(byte) r, (byte) g, (byte) b}, null));
+    private static void fulSzin(XSSFSheet sheet, byte[] rgb) {
+        sheet.setTabColor(new XSSFColor(rgb, null));
     }
 
     private static void szelesseg(Sheet sheet, int... karakter) {
@@ -290,56 +445,44 @@ public final class GipszExcel {
         }
     }
 
-    private static int cimSor(Sheet sheet, int rowIdx, String cim, CellStyle stilus, int oszlopok) {
-        Row row = sheet.createRow(rowIdx);
-        row.setHeightInPoints(28f);
-        szovegCella(row, 0, cim, stilus);
-        for (int i = 1; i < oszlopok; i++) {
-            uresCella(row, i, stilus);
+    private static void nyomtatasiTerulet(XSSFSheet sheet, int utolsoSor) {
+        int sor = Math.max(0, utolsoSor);
+        int oszlop = 0;
+        Row elso = sheet.getRow(0);
+        if (elso != null && elso.getLastCellNum() > 1) {
+            oszlop = elso.getLastCellNum() - 1;
         }
-        osszevon(sheet, rowIdx, 0, oszlopok - 1);
-        return rowIdx + 1;
+        sheet.getWorkbook().setPrintArea(sheet.getWorkbook().getSheetIndex(sheet), 0, oszlop, 0, sor);
     }
 
-    private static int meta(Sheet sheet, int rowIdx, String cimke, String ertek, CellStyle cimkeSt, CellStyle ertekSt) {
+    private static int fejlec(Sheet sheet, int rowIdx, String[] oszlopok, int[] igazitas, Stilusok st) {
         Row row = sheet.createRow(rowIdx);
-        szovegCella(row, 0, cimke, cimkeSt);
-        szovegCella(row, 1, ertek, ertekSt);
-        uresCella(row, 2, ertekSt);
-        uresCella(row, 3, ertekSt);
-        uresCella(row, 4, ertekSt);
-        osszevon(sheet, rowIdx, 1, 4);
-        return rowIdx + 1;
-    }
-
-    private static int fejlec(Sheet sheet, int rowIdx, String[] oszlopok, CellStyle stilus) {
-        Row row = sheet.createRow(rowIdx);
-        row.setHeightInPoints(oszlopok.length > 8 ? 32f : 20f);
+        row.setHeightInPoints(oszlopok.length > 8 ? 36f : 22f);
         for (int i = 0; i < oszlopok.length; i++) {
+            int igaz = igazitas == null || i >= igazitas.length ? IGAZ_KOZEP : igazitas[i];
+            CellStyle stilus = igaz == IGAZ_BAL ? st.fejBal : igaz == IGAZ_JOBB ? st.fejJobb : st.fejKozep;
             szovegCella(row, i, oszlopok[i], stilus);
         }
         return rowIdx + 1;
     }
 
-    private static int helyisegSor(Sheet sheet, int rowIdx, String nev, CellStyle stilus, int oszlopok) {
+    private static int osszegSor(Sheet sheet, int rowIdx, String cimke, double ertek, CellStyle cimkeSt, CellStyle penzSt, boolean brutto) {
         Row row = sheet.createRow(rowIdx);
-        szovegCella(row, 0, nev, stilus);
-        for (int i = 1; i < oszlopok; i++) {
-            uresCella(row, i, stilus);
-        }
-        osszevon(sheet, rowIdx, 0, oszlopok - 1);
+        row.setHeightInPoints(brutto ? 24f : 18f);
+        szovegCella(row, 4, cimke, cimkeSt);
+        szamCella(row, 5, ertek, penzSt);
         return rowIdx + 1;
     }
 
-    private static int osszegSor(Sheet sheet, int rowIdx, String cimke, double ertek, CellStyle cimkeSt, CellStyle penzSt) {
-        Row row = sheet.createRow(rowIdx);
-        szovegCella(row, 0, cimke, cimkeSt);
-        uresCella(row, 1, cimkeSt);
-        uresCella(row, 2, cimkeSt);
-        uresCella(row, 3, cimkeSt);
-        szamCella(row, 4, ertek, penzSt);
-        osszevon(sheet, rowIdx, 0, 3);
-        return rowIdx + 1;
+    private static void sav(Row row, int tol, int ig, String szoveg, CellStyle stilus) {
+        for (int i = tol; i <= ig; i++) {
+            if (i == tol) {
+                szovegCella(row, i, szoveg, stilus);
+            } else {
+                uresCella(row, i, stilus);
+            }
+        }
+        osszevon(row.getSheet(), row.getRowNum(), tol, ig);
     }
 
     private static void osszevon(Sheet sheet, int row, int tol, int ig) {
@@ -368,6 +511,30 @@ public final class GipszExcel {
         Cell cella = row.createCell(col);
         if (stilus != null) {
             cella.setCellStyle(stilus);
+        }
+    }
+
+    private static void magassag(Row row, String szoveg, int szelesseg) {
+        if (szoveg == null || szoveg.isEmpty() || szelesseg < 8) {
+            return;
+        }
+        int sorok = 1;
+        int n = 0;
+        for (int i = 0; i < szoveg.length(); i++) {
+            char ch = szoveg.charAt(i);
+            if (ch == '\n') {
+                sorok++;
+                n = 0;
+            } else if (n >= szelesseg) {
+                sorok++;
+                n = 1;
+            } else {
+                n++;
+            }
+        }
+        float kell = Math.min(sorok, 6) * 16f;
+        if (kell > row.getHeightInPoints()) {
+            row.setHeightInPoints(kell);
         }
     }
 
@@ -431,6 +598,23 @@ public final class GipszExcel {
             return "ÁFA";
         }
         return "ÁFA (" + szazalek(ajanlat.afaSzazalek) + ")";
+    }
+
+    private static String fejlecJobb(GipszArajanlat ajanlat) {
+        String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
+        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
+        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        StringBuilder sb = new StringBuilder();
+        if (!datum.isEmpty()) {
+            sb.append("Dátum: ").append(datum);
+        }
+        if (!erv.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append("     ");
+            }
+            sb.append("Érvényes: ").append(erv);
+        }
+        return sb.toString();
     }
 
     private static String datumNyers(Object datum) {
@@ -534,6 +718,28 @@ public final class GipszExcel {
         return "Sebesség " + formazott(tiszta(beallitas.utazasKmPerOra), "#,##0.##") + " km/h";
     }
 
+    private static byte[] logoBajtok() {
+        try (InputStream in = GipszExcel.class.getResourceAsStream("/borota-logo.png")) {
+            if (in != null) {
+                return in.readAllBytes();
+            }
+        } catch (IOException ex) {
+            // A fájlútvonal a tartalék.
+        }
+        File fajl = new File(System.getProperty("user.dir", "."), "src/main/resources/borota-logo.png");
+        if (!fajl.isFile()) {
+            fajl = new File("src/main/resources/borota-logo.png");
+        }
+        if (!fajl.isFile()) {
+            return null;
+        }
+        try {
+            return Files.readAllBytes(fajl.toPath());
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
     private static final class Adat {
         final List<GipszSorEredmeny> sorok;
         final double anyagNetto;
@@ -600,22 +806,35 @@ public final class GipszExcel {
     private static final class Stilusok {
         final CellStyle cim;
         final CellStyle alcim;
+        final CellStyle vonalJobb;
         final CellStyle metaCimke;
         final CellStyle metaErtek;
-        final CellStyle fejlec;
+        final CellStyle belsoCim;
+        final CellStyle belsoNev;
+        final CellStyle fejBal;
+        final CellStyle fejKozep;
+        final CellStyle fejJobb;
         final CellStyle helyiseg;
         final CellStyle szoveg;
+        final CellStyle szovegSav;
         final CellStyle kozep;
-        final CellStyle mennyiseg;
+        final CellStyle kozepSav;
+        final CellStyle menny;
+        final CellStyle mennySav;
         final CellStyle penz;
-        final CellStyle szorzo;
+        final CellStyle penzSav;
         final CellStyle keplet;
-        final CellStyle kiszallasSzoveg;
-        final CellStyle kiszallasKozep;
-        final CellStyle kiszallasMennyiseg;
-        final CellStyle kiszallasPenz;
-        final CellStyle kiszallasSzorzo;
-        final CellStyle kiszallasKeplet;
+        final CellStyle kis;
+        final CellStyle kiszCim;
+        final CellStyle kiszCimVonal;
+        final CellStyle kiszPenz;
+        final CellStyle kiszPenzVonal;
+        final CellStyle kiszKeplet;
+        final CellStyle kiSzoveg;
+        final CellStyle kiKozep;
+        final CellStyle kiMenny;
+        final CellStyle kiPenz;
+        final CellStyle kiKeplet;
         final CellStyle osszegCimke;
         final CellStyle osszegPenz;
         final CellStyle osszegCimkeVastag;
@@ -626,91 +845,127 @@ public final class GipszExcel {
 
         Stilusok(XSSFWorkbook wb) {
             DataFormat df = wb.createDataFormat();
-            short penzFmt = df.getFormat("#,##0.## \"Ft\"");
-            short mennyFmt = df.getFormat("#,##0.##");
-            short szorzoFmt = df.getFormat("0.00");
+            short penzFmt = df.getFormat("#,##0 \"Ft\"");
+            short mennyFmt = df.getFormat("#,##0.00");
 
-            XSSFFont cimFont = betu(wb, true, (short) 18);
-            cimFont.setColor(new XSSFColor(new byte[]{25, 48, 82}, null));
-            XSSFFont alcimFont = betu(wb, true, (short) 12);
-            alcimFont.setColor(new XSSFColor(new byte[]{25, 48, 82}, null));
-            XSSFFont vastag = betu(wb, true, (short) 10);
-            XSSFFont normal = betu(wb, false, (short) 10);
-            XSSFFont fejFont = betu(wb, true, (short) 9);
-            XSSFFont kis = betu(wb, false, (short) 9);
+            XSSFFont cimFont = betu(wb, true, (short) 20, SOTET);
+            XSSFFont nevFont = betu(wb, true, (short) 13, NARANCS);
+            XSSFFont belsoCimFont = betu(wb, true, (short) 14, SOTET);
+            XSSFFont belsoNevFont = betu(wb, true, (short) 12, NARANCS);
+            XSSFFont vastag = betu(wb, true, (short) 10, SOTET);
+            XSSFFont vastagNagy = betu(wb, true, (short) 11, SOTET);
+            XSSFFont normal = betu(wb, false, (short) 10, SOTET);
+            XSSFFont fejFont = betu(wb, true, (short) 9, null);
+            fejFont.setColor(IndexedColors.WHITE.getIndex());
+            XSSFFont bruttoFont = betu(wb, true, (short) 12, null);
+            bruttoFont.setColor(IndexedColors.WHITE.getIndex());
+            XSSFFont szurke = betu(wb, false, (short) 9, KOZEP);
+            XSSFFont szurkeKis = betu(wb, false, (short) 8, KOZEP);
+            XSSFFont helyFont = betu(wb, true, (short) 10, SOTET);
 
-            cim = wb.createCellStyle();
-            cim.setFont(cimFont);
-            cim.setVerticalAlignment(VerticalAlignment.CENTER);
+            cim = lapos(wb, cimFont, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            alcim = lapos(wb, nevFont, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            vonalJobb = lapos(wb, szurke, HorizontalAlignment.RIGHT, null, (short) 0, false, true);
+            metaCimke = lapos(wb, szurkeKis, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            metaErtek = lapos(wb, vastagNagy, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            belsoCim = lapos(wb, belsoCimFont, HorizontalAlignment.LEFT, null, (short) 0, false, true);
+            belsoNev = lapos(wb, belsoNevFont, HorizontalAlignment.LEFT, null, (short) 0, false, false);
 
-            alcim = wb.createCellStyle();
-            alcim.setFont(alcimFont);
-            alcim.setVerticalAlignment(VerticalAlignment.CENTER);
+            fejBal = lapos(wb, fejFont, HorizontalAlignment.LEFT, NARANCS, (short) 0, true, false);
+            fejKozep = lapos(wb, fejFont, HorizontalAlignment.CENTER, NARANCS, (short) 0, true, false);
+            fejJobb = lapos(wb, fejFont, HorizontalAlignment.RIGHT, NARANCS, (short) 0, true, false);
+            fejBal.setIndention((short) 1);
+            fejJobb.setIndention((short) 1);
 
-            metaCimke = wb.createCellStyle();
-            metaCimke.setFont(vastag);
-            metaCimke.setVerticalAlignment(VerticalAlignment.CENTER);
+            helyiseg = lapos(wb, helyFont, HorizontalAlignment.LEFT, VILAGOS_NARANCS, (short) 0, false, false);
+            helyiseg.setIndention((short) 1);
 
-            metaErtek = wb.createCellStyle();
-            metaErtek.setFont(normal);
-            metaErtek.setVerticalAlignment(VerticalAlignment.CENTER);
+            szoveg = lapos(wb, normal, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            szovegSav = lapos(wb, normal, HorizontalAlignment.LEFT, SAV, (short) 0, true, false);
+            kozep = lapos(wb, normal, HorizontalAlignment.CENTER, null, (short) 0, false, false);
+            kozepSav = lapos(wb, normal, HorizontalAlignment.CENTER, SAV, (short) 0, false, false);
+            menny = lapos(wb, normal, HorizontalAlignment.RIGHT, null, mennyFmt, false, false);
+            mennySav = lapos(wb, normal, HorizontalAlignment.RIGHT, SAV, mennyFmt, false, false);
+            penz = lapos(wb, normal, HorizontalAlignment.RIGHT, null, penzFmt, false, false);
+            penzSav = lapos(wb, normal, HorizontalAlignment.RIGHT, SAV, penzFmt, false, false);
+            hajszal(szoveg);
+            hajszal(szovegSav);
+            hajszal(kozep);
+            hajszal(kozepSav);
+            hajszal(menny);
+            hajszal(mennySav);
+            hajszal(penz);
+            hajszal(penzSav);
+            szoveg.setIndention((short) 1);
+            szovegSav.setIndention((short) 1);
+            menny.setIndention((short) 1);
+            mennySav.setIndention((short) 1);
+            penz.setIndention((short) 1);
+            penzSav.setIndention((short) 1);
 
-            fejlec = keretes(wb, fejFont, HorizontalAlignment.CENTER, FEJLEC_SZIN, (short) 0, true);
+            keplet = lapos(wb, szurke, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            hajszal(keplet);
+            kis = lapos(wb, szurke, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            hajszal(kis);
+            kis.setIndention((short) 1);
 
-            helyiseg = keretes(wb, vastag, HorizontalAlignment.LEFT, HELYISEG_SZIN, (short) 0, false);
-            XSSFFont helyFont = betu(wb, true, (short) 10);
-            helyFont.setColor(new XSSFColor(new byte[]{25, 48, 82}, null));
-            helyiseg.setFont(helyFont);
+            kiszCim = lapos(wb, vastag, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            kiszCim.setIndention((short) 1);
+            kiszCimVonal = lapos(wb, vastag, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            hajszal(kiszCimVonal);
+            kiszCimVonal.setIndention((short) 1);
+            kiszPenz = lapos(wb, vastag, HorizontalAlignment.RIGHT, null, penzFmt, false, false);
+            kiszPenz.setIndention((short) 1);
+            kiszPenzVonal = lapos(wb, vastag, HorizontalAlignment.RIGHT, null, penzFmt, false, false);
+            hajszal(kiszPenzVonal);
+            kiszPenzVonal.setIndention((short) 1);
+            kiszKeplet = lapos(wb, szurke, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            hajszal(kiszKeplet);
+            kiszKeplet.setIndention((short) 1);
 
-            szoveg = keretes(wb, normal, HorizontalAlignment.LEFT, null, (short) 0, true);
-            kozep = keretes(wb, normal, HorizontalAlignment.CENTER, null, (short) 0, false);
-            mennyiseg = keretes(wb, normal, HorizontalAlignment.RIGHT, null, mennyFmt, false);
-            penz = keretes(wb, normal, HorizontalAlignment.RIGHT, null, penzFmt, false);
-            szorzo = keretes(wb, normal, HorizontalAlignment.RIGHT, null, szorzoFmt, false);
-            keplet = keretes(wb, kis, HorizontalAlignment.LEFT, null, (short) 0, true);
+            kiSzoveg = lapos(wb, vastag, HorizontalAlignment.LEFT, VILAGOS_NARANCS, (short) 0, true, false);
+            kiKozep = lapos(wb, normal, HorizontalAlignment.CENTER, VILAGOS_NARANCS, (short) 0, false, false);
+            kiMenny = lapos(wb, normal, HorizontalAlignment.RIGHT, VILAGOS_NARANCS, mennyFmt, false, false);
+            kiPenz = lapos(wb, vastag, HorizontalAlignment.RIGHT, VILAGOS_NARANCS, penzFmt, false, false);
+            kiKeplet = lapos(wb, szurke, HorizontalAlignment.LEFT, VILAGOS_NARANCS, (short) 0, true, false);
 
-            XSSFFont kiszFont = betu(wb, true, (short) 10);
-            kiszallasSzoveg = keretes(wb, kiszFont, HorizontalAlignment.LEFT, KISZALLAS_SZIN, (short) 0, true);
-            kiszallasKozep = keretes(wb, normal, HorizontalAlignment.CENTER, KISZALLAS_SZIN, (short) 0, false);
-            kiszallasMennyiseg = keretes(wb, normal, HorizontalAlignment.RIGHT, KISZALLAS_SZIN, mennyFmt, false);
-            kiszallasPenz = keretes(wb, vastag, HorizontalAlignment.RIGHT, KISZALLAS_SZIN, penzFmt, false);
-            kiszallasSzorzo = keretes(wb, normal, HorizontalAlignment.RIGHT, KISZALLAS_SZIN, szorzoFmt, false);
-            kiszallasKeplet = keretes(wb, kis, HorizontalAlignment.LEFT, KISZALLAS_SZIN, (short) 0, true);
+            osszegCimke = lapos(wb, normal, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            hajszal(osszegCimke);
+            osszegCimke.setIndention((short) 1);
+            osszegPenz = lapos(wb, normal, HorizontalAlignment.RIGHT, null, penzFmt, false, false);
+            hajszal(osszegPenz);
+            osszegPenz.setIndention((short) 1);
+            osszegCimkeVastag = lapos(wb, vastag, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            hajszal(osszegCimkeVastag);
+            osszegCimkeVastag.setIndention((short) 1);
+            osszegPenzVastag = lapos(wb, vastag, HorizontalAlignment.RIGHT, null, penzFmt, false, false);
+            hajszal(osszegPenzVastag);
+            osszegPenzVastag.setIndention((short) 1);
+            bruttoCimke = lapos(wb, bruttoFont, HorizontalAlignment.LEFT, NARANCS, (short) 0, false, false);
+            bruttoCimke.setIndention((short) 1);
+            bruttoPenz = lapos(wb, bruttoFont, HorizontalAlignment.RIGHT, NARANCS, penzFmt, false, false);
+            bruttoPenz.setIndention((short) 1);
 
-            osszegCimke = keretes(wb, normal, HorizontalAlignment.LEFT, null, (short) 0, false);
-            osszegPenz = keretes(wb, normal, HorizontalAlignment.RIGHT, null, penzFmt, false);
-            osszegCimkeVastag = keretes(wb, vastag, HorizontalAlignment.LEFT, null, (short) 0, false);
-            osszegPenzVastag = keretes(wb, vastag, HorizontalAlignment.RIGHT, null, penzFmt, false);
-            bruttoCimke = keretes(wb, vastag, HorizontalAlignment.LEFT, BRUTTO_SZIN, (short) 0, false);
-            bruttoPenz = keretes(wb, vastag, HorizontalAlignment.RIGHT, BRUTTO_SZIN, penzFmt, false);
-
-            megjegyzes = wb.createCellStyle();
-            megjegyzes.setFont(normal);
-            megjegyzes.setWrapText(true);
+            megjegyzes = lapos(wb, normal, HorizontalAlignment.LEFT, null, (short) 0, true, false);
             megjegyzes.setVerticalAlignment(VerticalAlignment.TOP);
         }
 
-        private static XSSFFont betu(XSSFWorkbook wb, boolean vastag, short pont) {
+        private static XSSFFont betu(XSSFWorkbook wb, boolean vastag, short pont, byte[] szin) {
             XSSFFont font = wb.createFont();
-            font.setFontName("Calibri");
+            font.setFontName("Arial");
             font.setBold(vastag);
             font.setFontHeightInPoints(pont);
+            if (szin != null) {
+                font.setColor(new XSSFColor(szin, null));
+            }
             return font;
         }
 
-        private static CellStyle keretes(XSSFWorkbook wb, XSSFFont font, HorizontalAlignment align, byte[] rgb, short formatum, boolean tores) {
+        private static XSSFCellStyle lapos(XSSFWorkbook wb, XSSFFont font, HorizontalAlignment align, byte[] rgb, short formatum, boolean tores, boolean narancsVonal) {
             XSSFCellStyle st = wb.createCellStyle();
             st.setFont(font);
             st.setAlignment(align);
             st.setVerticalAlignment(VerticalAlignment.CENTER);
-            st.setBorderBottom(BorderStyle.THIN);
-            st.setBorderTop(BorderStyle.THIN);
-            st.setBorderLeft(BorderStyle.THIN);
-            st.setBorderRight(BorderStyle.THIN);
-            st.setBottomBorderColor(IndexedColors.GREY_40_PERCENT.getIndex());
-            st.setTopBorderColor(IndexedColors.GREY_40_PERCENT.getIndex());
-            st.setLeftBorderColor(IndexedColors.GREY_40_PERCENT.getIndex());
-            st.setRightBorderColor(IndexedColors.GREY_40_PERCENT.getIndex());
             st.setWrapText(tores);
             if (formatum != 0) {
                 st.setDataFormat(formatum);
@@ -719,7 +974,20 @@ public final class GipszExcel {
                 st.setFillPattern(FillPatternType.SOLID_FOREGROUND);
                 st.setFillForegroundColor(new XSSFColor(rgb, null));
             }
+            if (narancsVonal) {
+                st.setBorderBottom(BorderStyle.MEDIUM);
+                st.setBottomBorderColor(new XSSFColor(NARANCS, null));
+            }
             return st;
+        }
+
+        private static void hajszal(CellStyle stilus) {
+            XSSFCellStyle st = (XSSFCellStyle) stilus;
+            st.setBorderBottom(BorderStyle.THIN);
+            st.setBottomBorderColor(new XSSFColor(HAJSZAL, null));
+            st.setBorderTop(BorderStyle.NONE);
+            st.setBorderLeft(BorderStyle.NONE);
+            st.setBorderRight(BorderStyle.NONE);
         }
     }
 }

@@ -23,8 +23,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import javax.swing.AbstractCellEditor;
 import javax.swing.BorderFactory;
-import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
@@ -51,6 +51,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellEditor;
 import ui.theme.AppTheme;
 
 /**
@@ -80,6 +81,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         "Munkamagasság", "Hordás m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen"
     };
 
+    private static final String[] KATEGORIA_SORREND = {
+        "Válaszfal", "Előtétfal", "Álmennyezet", "Tetőtér", "Akna",
+        "Felületképzés", "Nyílás és élképzés", "Szerelvény", "Íves", "Egyéb"
+    };
+
+    private static final String MINDEN_KATEGORIA = "Minden kategória";
+    private static final String NINCS_MUNKA = "— nincs kapcsolt munka —";
+
     private final KezeloFelulet foAblak;
 
     private GipszTarolo tarolo;
@@ -90,8 +99,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private List<GipszNorma> normakMind = new ArrayList<>();
 
     private int csend;
+    private int szuroCsend;
+    private boolean munkaComboTolt;
     private String utolsoSzamitasHiba;
 
+    private final JComboBox<Object> munkaBox = new JComboBox<>();
     private final JTextField nevMezo = new JTextField(16);
     private final JTextField megrendeloMezo = new JTextField(16);
     private final JTextField helyszinMezo = new JTextField(16);
@@ -111,6 +123,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private final FeluletModell feluletModell = new FeluletModell();
     private final JTable feluletTabla = new JTable(feluletModell);
+    private JComboBox<String> kategoriaBox;
+    private final JTextField rendszerKeres = new JTextField(16);
     private JComboBox<GipszNorma> rendszerBox;
 
     private final JTextArea keplet = new JTextArea(3, 40);
@@ -182,7 +196,33 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private JPanel fejlec() {
         JPanel panel = new JPanel(new GridBagLayout());
         panel.setBorder(BorderFactory.createTitledBorder("Ajánlat"));
-        int y = 0;
+        munkaBox.setPrototypeDisplayValue("000  Munka neve — helyszín címe, hosszabb utca");
+        munkaBox.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof GipszTarolo.MunkaSor) {
+                    setText(((GipszTarolo.MunkaSor) value).felirat());
+                } else {
+                    setText(value == null ? "" : String.valueOf(value));
+                }
+                return this;
+            }
+        });
+        munkaBox.addActionListener(e -> munkaKivalasztva());
+        JPanel munkaSor = new JPanel(new BorderLayout(6, 0));
+        munkaSor.add(munkaBox, BorderLayout.CENTER);
+        munkaSor.add(gomb("Új munka", this::ujMunkaDialog), BorderLayout.EAST);
+        GridBagConstraints mc = grid(0, 0);
+        mc.weightx = 0;
+        mc.fill = GridBagConstraints.NONE;
+        panel.add(new JLabel("Munka"), mc);
+        mc = grid(1, 0);
+        mc.gridwidth = 3;
+        mc.weightx = 1;
+        mc.fill = GridBagConstraints.HORIZONTAL;
+        panel.add(munkaSor, mc);
+        int y = 1;
         mezo(panel, 0, y, "Ajánlat neve", nevMezo);
         mezo(panel, 2, y, "Megrendelő", megrendeloMezo);
         y++;
@@ -263,10 +303,29 @@ public class GipszArajanlatAblak extends JInternalFrame {
         panel.setBorder(BorderFactory.createTitledBorder("Felületek"));
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         gombok.add(gomb("Felület a katalógusból", this::feluletKatalogusbol));
+        gombok.add(gomb("Kapcsolódó tétel", this::kapcsolodoTetel));
         gombok.add(gomb("Felület törlése", this::feluletTorol));
         gombok.add(gomb("Nyílás hozzáadása", this::nyilasHozzaad));
         gombok.add(gomb("Nyílás törlése", this::nyilasTorol));
-        panel.add(gombok, BorderLayout.NORTH);
+        kategoriaBox = new JComboBox<>();
+        kategoriaBox.setPrototypeDisplayValue("Nyílás és élképzés");
+        kategoriaBox.addActionListener(e -> szuroValtozott());
+        rendszerKeres.setToolTipText("Üresen a kategória tételei látszanak. Kereséskor a kód és a név minden kategóriában.");
+        rendszerKeres.getDocument().addDocumentListener(new UresDoc() {
+            @Override
+            void valtozott() {
+                szuroValtozott();
+            }
+        });
+        JPanel szuro = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        szuro.add(new JLabel("Kategória"));
+        szuro.add(kategoriaBox);
+        szuro.add(new JLabel("Keresés"));
+        szuro.add(rendszerKeres);
+        JPanel eszkoz = new JPanel(new BorderLayout(0, 4));
+        eszkoz.add(gombok, BorderLayout.NORTH);
+        eszkoz.add(szuro, BorderLayout.SOUTH);
+        panel.add(eszkoz, BorderLayout.NORTH);
 
         feluletTabla.setRowHeight(26);
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -298,15 +357,16 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         });
         rendszerBox = new JComboBox<>();
+        rendszerBox.setMaximumRowCount(14);
         rendszerBox.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                setText(value instanceof GipszNorma ? normaFelirat((GipszNorma) value) : "");
+                setText(value instanceof GipszNorma ? rendszerFelirat((GipszNorma) value) : "");
                 return this;
             }
         });
-        feluletTabla.getColumnModel().getColumn(COL_RENDSZER).setCellEditor(new DefaultCellEditor(rendszerBox));
+        feluletTabla.getColumnModel().getColumn(COL_RENDSZER).setCellEditor(new RendszerSzerkeszto());
 
         JPanel kozep = new JPanel(new BorderLayout(0, 4));
         kozep.add(new JScrollPane(feluletTabla), BorderLayout.CENTER);
@@ -727,87 +787,193 @@ public class GipszArajanlatAblak extends JInternalFrame {
             info("Nincs aktív norma a katalógusban.");
             return;
         }
-        GipszNorma valasztott = katalogusDialog(aktiv);
+        GipszNorma valasztott = katalogusDialog(aktiv, "Felület a katalógusból");
         if (valasztott == null) {
             return;
         }
+        feluletBeszur(h, valasztott, h.feluletek == null ? 0 : h.feluletek.size(), false, null);
+    }
+
+    private void kapcsolodoTetel() {
+        GipszHelyiseg h = kijeloltHelyiseg();
+        GipszFelulet forras = kijeloltFelulet();
+        if (h == null || forras == null) {
+            info("Válasszon felületet a kapcsolódó tételhez.");
+            return;
+        }
+        List<GipszNorma> kiegeszitok = new ArrayList<>();
+        for (GipszNorma n : rendezettNormak(true)) {
+            if (n != null && kiegeszitoKategoria(kategoriaNev(n))) {
+                kiegeszitok.add(n);
+            }
+        }
+        if (kiegeszitok.isEmpty()) {
+            info("Nincs kiegészítő tétel a katalógusban.");
+            return;
+        }
+        GipszNorma valasztott = katalogusDialog(kiegeszitok, "Kapcsolódó tétel");
+        if (valasztott == null) {
+            return;
+        }
+        String forrasEgyseg = egyseg(forras);
+        String celEgyseg = egysegNorma(valasztott);
+        Double orokolt = null;
+        boolean uresMennyiseg = !m2(celEgyseg);
+        if (m2(forrasEgyseg) && m2(celEgyseg)) {
+            orokolt = feluletNetto(forras);
+            uresMennyiseg = false;
+        }
+        int index = feluletTabla.getSelectedRow() + 1;
+        feluletBeszur(h, valasztott, index, uresMennyiseg, orokolt);
+    }
+
+    private void feluletBeszur(GipszHelyiseg h, GipszNorma valasztott, int index, boolean uresMennyiseg, Double mennyisegKezi) {
         if (h.feluletek == null) {
             h.feluletek = new ArrayList<>();
         }
         GipszFelulet f = new GipszFelulet();
         f.normaId = valasztott.id;
         f.nev = valasztott.nev == null ? "" : valasztott.nev;
-        f.hosszM = 0;
         String egyseg = egysegNorma(valasztott);
-        f.magassagM = m2(egyseg) ? h.belmagassagM : 0;
-        f.mennyisegKezi = db(egyseg) ? Double.valueOf(1) : null;
+        if (uresMennyiseg) {
+            f.hosszM = 0;
+            f.magassagM = 0;
+            f.mennyisegKezi = db(egyseg) ? Double.valueOf(0) : null;
+        } else if (mennyisegKezi != null) {
+            f.hosszM = 0;
+            f.magassagM = 0;
+            f.mennyisegKezi = mennyisegKezi;
+        } else {
+            f.hosszM = 0;
+            f.magassagM = m2(egyseg) ? h.belmagassagM : 0;
+            f.mennyisegKezi = db(egyseg) ? Double.valueOf(1) : null;
+        }
         f.munkamagassagM = null;
         f.hordasiTavolsagM = null;
         f.alakSzorzo = 0;
-        f.sorrend = h.feluletek.size();
         f.nyilasok = new ArrayList<>();
-        h.feluletek.add(f);
+        if (index < 0 || index > h.feluletek.size()) {
+            index = h.feluletek.size();
+        }
+        h.feluletek.add(index, f);
+        sorrendFeluletek(h);
         feluletModell.fireTableDataChanged();
-        int sor = h.feluletek.size() - 1;
-        feluletTabla.setRowSelectionInterval(sor, sor);
+        feluletTabla.setRowSelectionInterval(index, index);
         szamolEsFrissit();
     }
 
-    private GipszNorma katalogusDialog(List<GipszNorma> aktiv) {
-        DefaultListModel<Object> model = new DefaultListModel<>();
-        String elozo = null;
-        for (GipszNorma n : aktiv) {
-            String kat = n.kategoria == null || n.kategoria.isBlank() ? "Egyéb" : n.kategoria.trim();
-            if (!kat.equals(elozo)) {
-                model.addElement(kat);
-                elozo = kat;
-            }
-            model.addElement(n);
+    private double feluletNetto(GipszFelulet f) {
+        if (f == null) {
+            return 0;
         }
-        JList<Object> lista = new JList<>(model);
+        if (f.mennyisegKezi != null) {
+            return f.mennyisegKezi;
+        }
+        int row = feluletTabla.getSelectedRow();
+        GipszSorEredmeny sor = sorEredmeny(row);
+        if (sor != null) {
+            return sor.mennyiseg;
+        }
+        double netto = f.hosszM * f.magassagM;
+        if (f.nyilasok != null) {
+            for (GipszNyilas ny : f.nyilasok) {
+                if (ny != null) {
+                    netto -= ny.terulet();
+                }
+            }
+        }
+        return netto < 0 ? 0 : netto;
+    }
+
+    private GipszNorma katalogusDialog(List<GipszNorma> aktiv, String cim) {
+        JComboBox<String> katBox = new JComboBox<>();
+        katBox.addItem(MINDEN_KATEGORIA);
+        for (String kat : kategoriak(aktiv)) {
+            katBox.addItem(kat);
+        }
+        if (katBox.getItemCount() > 1) {
+            katBox.setSelectedIndex(1);
+        }
+        JTextField keres = new JTextField(18);
+        keres.setToolTipText("Kód vagy név. Kitöltve minden kategóriában keres.");
+        DefaultListModel<GipszNorma> model = new DefaultListModel<>();
+        JList<GipszNorma> lista = new JList<>(model);
         lista.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        lista.setVisibleRowCount(16);
         lista.setCellRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
                 if (value instanceof GipszNorma) {
-                    GipszNorma n = (GipszNorma) value;
-                    setText("    " + ((n.kod == null ? "" : n.kod + " ") + (n.nev == null ? "" : n.nev)).trim());
-                    setFont(getFont().deriveFont(Font.PLAIN));
-                } else {
-                    setText(String.valueOf(value));
-                    setFont(getFont().deriveFont(Font.BOLD));
+                    boolean kategoriaIs = MINDEN_KATEGORIA.equals(String.valueOf(katBox.getSelectedItem()))
+                            || (keres.getText() != null && !keres.getText().isBlank());
+                    setText(tetelFelirat((GipszNorma) value, kategoriaIs));
                 }
                 return this;
             }
         });
+        Runnable toltes = () -> {
+            String szoveg = keres.getText();
+            boolean vanKeres = szoveg != null && !szoveg.isBlank();
+            String kat = katBox.getSelectedItem() == null ? MINDEN_KATEGORIA : String.valueOf(katBox.getSelectedItem());
+            model.clear();
+            for (GipszNorma n : aktiv) {
+                if (n == null) {
+                    continue;
+                }
+                if (!vanKeres && !MINDEN_KATEGORIA.equals(kat) && !kategoriaNev(n).equals(kat)) {
+                    continue;
+                }
+                if (vanKeres && !illeszkedik(n, szoveg)) {
+                    continue;
+                }
+                model.addElement(n);
+            }
+            if (!model.isEmpty()) {
+                lista.setSelectedIndex(0);
+            }
+        };
+        katBox.addActionListener(e -> toltes.run());
+        keres.getDocument().addDocumentListener(new UresDoc() {
+            @Override
+            void valtozott() {
+                toltes.run();
+            }
+        });
+        toltes.run();
         final GipszNorma[] valasztott = new GipszNorma[1];
-        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Felület a katalógusból", Dialog.ModalityType.APPLICATION_MODAL);
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), cim, Dialog.ModalityType.APPLICATION_MODAL);
         JButton ok = new JButton("Felvesz");
         ok.addActionListener(e -> {
-            if (lista.getSelectedValue() instanceof GipszNorma) {
-                valasztott[0] = (GipszNorma) lista.getSelectedValue();
-                dialog.dispose();
-            } else {
-                info("Válasszon rendszert, ne csak kategóriát.");
+            if (lista.getSelectedValue() == null) {
+                info("Válasszon tételt.");
+                return;
             }
+            valasztott[0] = lista.getSelectedValue();
+            dialog.dispose();
         });
         lista.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && lista.getSelectedValue() instanceof GipszNorma) {
+                if (e.getClickCount() == 2 && lista.getSelectedValue() != null) {
                     ok.doClick();
                 }
             }
         });
         JButton megse = new JButton("Mégse");
         megse.addActionListener(e -> dialog.dispose());
+        JPanel szuro = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        szuro.add(new JLabel("Kategória"));
+        szuro.add(katBox);
+        szuro.add(new JLabel("Keresés"));
+        szuro.add(keres);
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         gombok.add(megse);
         gombok.add(ok);
+        dialog.getContentPane().add(szuro, BorderLayout.NORTH);
         dialog.getContentPane().add(new JScrollPane(lista), BorderLayout.CENTER);
         dialog.getContentPane().add(gombok, BorderLayout.SOUTH);
-        dialog.setSize(460, 420);
+        dialog.setSize(640, 460);
         dialog.setLocationRelativeTo(SwingUtilities.getWindowAncestor(this));
         dialog.setVisible(true);
         return valasztott[0];
@@ -928,6 +1094,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
             helyisegMezoKitolt();
             rendszerListaFrissit();
+            munkaComboToltes();
             feluletModell.fireTableDataChanged();
         });
         szamolEsFrissit();
@@ -1146,12 +1313,75 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (rendszerBox == null) {
             return;
         }
+        kategoriaBoxFrissit();
         Object kijelolt = rendszerBox.getSelectedItem();
         rendszerBox.removeAllItems();
-        for (GipszNorma n : rendezettNormak(false)) {
+        for (GipszNorma n : szurtNormak()) {
             rendszerBox.addItem(n);
         }
-        rendszerBox.setSelectedItem(kijelolt);
+        if (kijelolt instanceof GipszNorma) {
+            rendszerBox.setSelectedItem(kijelolt);
+        }
+    }
+
+    private void kategoriaBoxFrissit() {
+        if (kategoriaBox == null) {
+            return;
+        }
+        Object elozo = kategoriaBox.getSelectedItem();
+        szuroCsend++;
+        try {
+            kategoriaBox.removeAllItems();
+            kategoriaBox.addItem(MINDEN_KATEGORIA);
+            for (String kat : kategoriak(rendezettNormak(false))) {
+                kategoriaBox.addItem(kat);
+            }
+            if (elozo != null) {
+                kategoriaBox.setSelectedItem(elozo);
+            }
+            if (elozo == null && kategoriaBox.getItemCount() > 1) {
+                kategoriaBox.setSelectedIndex(1);
+            } else if (kategoriaBox.getSelectedIndex() < 0 && kategoriaBox.getItemCount() > 0) {
+                kategoriaBox.setSelectedIndex(kategoriaBox.getItemCount() > 1 ? 1 : 0);
+            }
+        } finally {
+            szuroCsend--;
+        }
+    }
+
+    private void szuroValtozott() {
+        if (szuroCsend > 0) {
+            return;
+        }
+        szerkesztesLezar();
+        rendszerListaFrissit();
+    }
+
+    private List<GipszNorma> szurtNormak() {
+        String keres = rendszerKeres.getText();
+        boolean vanKeres = keres != null && !keres.isBlank();
+        List<GipszNorma> lista = new ArrayList<>();
+        for (GipszNorma n : rendezettNormak(false)) {
+            if (n == null) {
+                continue;
+            }
+            if (!vanKeres && !kategoriaIllik(n)) {
+                continue;
+            }
+            if (vanKeres && !illeszkedik(n, keres)) {
+                continue;
+            }
+            lista.add(n);
+        }
+        return lista;
+    }
+
+    private boolean kategoriaIllik(GipszNorma n) {
+        if (kategoriaBox == null || kategoriaBox.getSelectedItem() == null) {
+            return true;
+        }
+        String kat = String.valueOf(kategoriaBox.getSelectedItem());
+        return MINDEN_KATEGORIA.equals(kat) || kategoriaNev(n).equals(kat);
     }
 
     private List<GipszNorma> rendezettNormak(boolean csakAktiv) {
@@ -1178,7 +1408,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         List<GipszNorma> lista = new ArrayList<>(map.values());
         lista.sort(Comparator
-                .comparing((GipszNorma n) -> n.kategoria == null ? "" : n.kategoria, String.CASE_INSENSITIVE_ORDER)
+                .comparingInt((GipszNorma n) -> kategoriaSorrend(kategoriaNev(n)))
                 .thenComparingInt(n -> n.sorrend)
                 .thenComparing(n -> n.kod == null ? "" : n.kod, String.CASE_INSENSITIVE_ORDER));
         return lista;
@@ -1200,6 +1430,162 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         }
         return null;
+    }
+
+    private String rendszerFelirat(GipszNorma n) {
+        boolean minden = kategoriaBox != null && MINDEN_KATEGORIA.equals(String.valueOf(kategoriaBox.getSelectedItem()));
+        boolean keres = rendszerKeres.getText() != null && !rendszerKeres.getText().isBlank();
+        return tetelFelirat(n, minden || keres);
+    }
+
+    private static String tetelFelirat(GipszNorma n, boolean kategoriaIs) {
+        String kod = n.kod == null ? "" : n.kod.trim();
+        String nev = n.nev == null ? "" : n.nev.trim();
+        String egyseg = egysegNorma(n);
+        String szoveg = (kod + "  " + nev).trim();
+        if (!egyseg.isEmpty()) {
+            szoveg = szoveg + "  (" + egyseg + ")";
+        }
+        if (!n.aktiv) {
+            szoveg = szoveg + " (inaktív)";
+        }
+        if (kategoriaIs) {
+            szoveg = kategoriaNev(n) + " — " + szoveg;
+        }
+        return szoveg;
+    }
+
+    private static String kategoriaNev(GipszNorma n) {
+        if (n == null || n.kategoria == null || n.kategoria.isBlank()) {
+            return "Egyéb";
+        }
+        return n.kategoria.trim();
+    }
+
+    private static int kategoriaSorrend(String kat) {
+        for (int i = 0; i < KATEGORIA_SORREND.length; i++) {
+            if (KATEGORIA_SORREND[i].equalsIgnoreCase(kat)) {
+                return i;
+            }
+        }
+        return KATEGORIA_SORREND.length;
+    }
+
+    private static List<String> kategoriak(List<GipszNorma> forras) {
+        List<String> talalt = new ArrayList<>();
+        if (forras != null) {
+            for (GipszNorma n : forras) {
+                String kat = kategoriaNev(n);
+                if (!talalt.contains(kat)) {
+                    talalt.add(kat);
+                }
+            }
+        }
+        List<String> rendezett = new ArrayList<>();
+        for (String fix : KATEGORIA_SORREND) {
+            if (talalt.contains(fix)) {
+                rendezett.add(fix);
+            }
+        }
+        for (String kat : talalt) {
+            if (!rendezett.contains(kat)) {
+                rendezett.add(kat);
+            }
+        }
+        return rendezett;
+    }
+
+    private static boolean illeszkedik(GipszNorma n, String keres) {
+        if (keres == null || keres.isBlank()) {
+            return true;
+        }
+        String q = keres.trim().toLowerCase(HU);
+        String szoveg = ((n.kod == null ? "" : n.kod) + " " + (n.nev == null ? "" : n.nev) + " " + kategoriaNev(n)).toLowerCase(HU);
+        return szoveg.contains(q);
+    }
+
+    private static boolean kiegeszitoKategoria(String kat) {
+        return "Felületképzés".equals(kat)
+                || "Nyílás és élképzés".equals(kat)
+                || "Szerelvény".equals(kat)
+                || "Egyéb".equals(kat);
+    }
+
+    private void munkaKivalasztva() {
+        if (munkaComboTolt || !hangos() || ajanlat == null) {
+            return;
+        }
+        Object v = munkaBox.getSelectedItem();
+        if (v instanceof GipszTarolo.MunkaSor) {
+            GipszTarolo.MunkaSor sor = (GipszTarolo.MunkaSor) v;
+            ajanlat.munkaid = sor.id;
+            nevMezo.setText(sor.nev);
+            helyszinMezo.setText(sor.cim);
+        } else if (NINCS_MUNKA.equals(v)) {
+            ajanlat.munkaid = null;
+        }
+    }
+
+    private void munkaComboToltes() {
+        if (tarolo == null) {
+            return;
+        }
+        Integer id = ajanlat == null ? null : ajanlat.munkaid;
+        List<GipszTarolo.MunkaSor> munkak;
+        try {
+            munkak = tarolo.listazMunkak();
+        } catch (Exception ex) {
+            munkak = new ArrayList<>();
+        }
+        munkaComboTolt = true;
+        try {
+            munkaBox.removeAllItems();
+            munkaBox.addItem(NINCS_MUNKA);
+            GipszTarolo.MunkaSor talalat = null;
+            for (GipszTarolo.MunkaSor sor : munkak) {
+                munkaBox.addItem(sor);
+                if (id != null && sor.id == id) {
+                    talalat = sor;
+                }
+            }
+            if (talalat != null) {
+                munkaBox.setSelectedItem(talalat);
+            } else if (munkaBox.getItemCount() > 0) {
+                munkaBox.setSelectedIndex(0);
+            }
+        } finally {
+            munkaComboTolt = false;
+        }
+    }
+
+    private void ujMunkaDialog() {
+        if (tarolo == null || ajanlat == null) {
+            hiba("Az adattár nem elérhető.");
+            return;
+        }
+        JTextField nev = new JTextField(24);
+        JTextField cim = new JTextField(24);
+        JPanel panel = new JPanel(new GridBagLayout());
+        mezoEgy(panel, 0, "Munka neve", nev);
+        mezoEgy(panel, 1, "Cím", cim);
+        int valasz = JOptionPane.showConfirmDialog(this, panel, "Új munka", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (valasz != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            int id = tarolo.ujMunka(nev.getText(), cim.getText());
+            ajanlat.munkaid = id;
+            munkaComboToltes();
+            nevMezo.setText(nev.getText().trim());
+            helyszinMezo.setText(cim.getText().trim());
+        } catch (Exception ex) {
+            String uzenet = ex.getMessage();
+            if (uzenet == null || uzenet.isBlank()) {
+                hiba(ex);
+            } else {
+                hiba(uzenet);
+            }
+        }
     }
 
     private String normaFelirat(GipszNorma n) {
@@ -1694,6 +2080,88 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return;
             }
             szamolEsFrissit();
+        }
+    }
+
+    private final class RendszerSzerkeszto extends AbstractCellEditor implements TableCellEditor {
+        private boolean szerkeszt;
+
+        private RendszerSzerkeszto() {
+            rendszerBox.addActionListener(e -> {
+                if (szerkeszt) {
+                    stopCellEditing();
+                }
+            });
+        }
+
+        @Override
+        public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
+            szerkeszt = false;
+            if (value instanceof GipszNorma) {
+                GipszNorma n = (GipszNorma) value;
+                boolean latszik = false;
+                for (GipszNorma jelolt : szurtNormak()) {
+                    if (jelolt.id == n.id) {
+                        latszik = true;
+                        break;
+                    }
+                }
+                if (!latszik && rendszerKeres.getText() != null && !rendszerKeres.getText().isBlank()) {
+                    szuroCsend++;
+                    try {
+                        rendszerKeres.setText("");
+                    } finally {
+                        szuroCsend--;
+                    }
+                }
+                kategoriaIgazit(n);
+            } else {
+                rendszerListaFrissit();
+            }
+            rendszerBox.setSelectedItem(value);
+            szerkeszt = true;
+            return rendszerBox;
+        }
+
+        @Override
+        public Object getCellEditorValue() {
+            return rendszerBox.getSelectedItem();
+        }
+
+        @Override
+        public boolean stopCellEditing() {
+            szerkeszt = false;
+            return super.stopCellEditing();
+        }
+    }
+
+    private void kategoriaIgazit(GipszNorma n) {
+        if (kategoriaBox == null || n == null) {
+            rendszerListaFrissit();
+            return;
+        }
+        String kat = kategoriaNev(n);
+        szuroCsend++;
+        try {
+            kategoriaBox.setSelectedItem(kat);
+            if (!kat.equals(String.valueOf(kategoriaBox.getSelectedItem()))) {
+                kategoriaBox.addItem(kat);
+                kategoriaBox.setSelectedItem(kat);
+            }
+        } finally {
+            szuroCsend--;
+        }
+        rendszerListaFrissit();
+        boolean bent = false;
+        for (int i = 0; i < rendszerBox.getItemCount(); i++) {
+            GipszNorma jelolt = rendszerBox.getItemAt(i);
+            if (jelolt != null && jelolt.id == n.id) {
+                bent = true;
+                break;
+            }
+        }
+        if (!bent) {
+            rendszerBox.addItem(n);
         }
     }
 

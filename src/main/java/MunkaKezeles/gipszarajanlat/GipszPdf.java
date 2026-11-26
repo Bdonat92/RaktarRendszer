@@ -6,18 +6,24 @@ import com.itextpdf.text.Document;
 import com.itextpdf.text.DocumentException;
 import com.itextpdf.text.Element;
 import com.itextpdf.text.Font;
+import com.itextpdf.text.Image;
 import com.itextpdf.text.PageSize;
 import com.itextpdf.text.Paragraph;
 import com.itextpdf.text.Phrase;
 import com.itextpdf.text.Rectangle;
 import com.itextpdf.text.pdf.BaseFont;
+import com.itextpdf.text.pdf.ColumnText;
+import com.itextpdf.text.pdf.PdfContentByte;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
+import com.itextpdf.text.pdf.PdfPageEventHelper;
 import com.itextpdf.text.pdf.PdfWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.RoundingMode;
+import java.nio.file.Files;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
@@ -29,17 +35,19 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Gipszkarton árajánlat PDF: vevői oldal, majd műhelykalkuláció.
+ * Gipszkarton árajánlat PDF: vevői oldal, majd belső kalkuláció.
  * A számokat a kapott eredményből írja ki, nem számol újra.
  */
 public final class GipszPdf {
 
-    private static final BaseColor CIM_SZIN = new BaseColor(25, 48, 82);
-    private static final BaseColor VONAL = new BaseColor(186, 194, 204);
-    private static final BaseColor FEJLEC_HATTER = new BaseColor(226, 230, 234);
-    private static final BaseColor HELYISEG_HATTER = new BaseColor(214, 228, 240);
-    private static final BaseColor KISZALLAS_HATTER = new BaseColor(255, 243, 214);
-    private static final BaseColor BRUTTO_HATTER = new BaseColor(214, 233, 214);
+    private static final BaseColor NARANCS = new BaseColor(232, 106, 23);
+    private static final BaseColor SOTET = new BaseColor(58, 58, 58);
+    private static final BaseColor KOZEP = new BaseColor(110, 110, 110);
+    private static final BaseColor VILAGOS_NARANCS = new BaseColor(255, 244, 236);
+    private static final BaseColor HAJSZAL = new BaseColor(228, 228, 228);
+    private static final BaseColor VILAGOS_SZURKE = new BaseColor(247, 247, 247);
+
+    private static final float[] OSZLOP = {3.8f, 1.15f, 0.9f, 1.35f, 1.5f};
 
     private GipszPdf() {
     }
@@ -53,110 +61,47 @@ public final class GipszPdf {
             throw new IOException("A célmappa nem hozható létre: " + szulo.getAbsolutePath());
         }
         Adat adat = new Adat(eredmeny, beallitas);
-        Document doc = new Document(PageSize.A4, 40f, 40f, 42f, 40f);
+        Betuk betuk = Betuk.betolt();
+        byte[] logo = logoBajtok();
+        Document doc = new Document(PageSize.A4, 40f, 40f, 34f, 52f);
         try (FileOutputStream out = new FileOutputStream(file)) {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
+            writer.setPageEvent(new Lablec(betuk));
             doc.open();
             try {
-                Betuk betuk = Betuk.betolt();
                 String cim = ajanlat == null || ajanlat.nev == null || ajanlat.nev.isBlank() ? "Árajánlat" : ajanlat.nev.trim();
                 doc.addTitle(cim);
                 doc.addSubject("Gipszkarton árajánlat");
-                vevoi(doc, betuk, ajanlat, adat);
-                belso(doc, writer, betuk, ajanlat, adat);
+                vevoi(doc, betuk, logo, ajanlat, adat);
+                doc.newPage();
+                belso(doc, betuk, logo, ajanlat, adat);
             } finally {
                 doc.close();
             }
         }
     }
 
-    private static void vevoi(Document doc, Betuk betuk, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
-        Paragraph cim = new Paragraph(betuk.t("Árajánlat"), betuk.cim);
-        cim.setAlignment(Element.ALIGN_CENTER);
-        doc.add(cim);
-        vonal(doc);
-
-        PdfPTable info = new PdfPTable(new float[]{2.3f, 6.2f});
-        info.setWidthPercentage(100);
-        info.setSpacingBefore(4f);
-        infoSor(info, betuk, "Ajánlat neve", ajanlat == null ? "" : ajanlat.nev);
-        infoSor(info, betuk, "Megrendelő", ajanlat == null ? "" : ajanlat.megrendelo);
-        infoSor(info, betuk, "Helyszín", ajanlat == null ? "" : ajanlat.helyszin);
-        infoSor(info, betuk, "Dátum", datumSzoveg(ajanlat == null ? null : ajanlat.datum));
+    private static void vevoi(Document doc, Betuk betuk, byte[] logo, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
+        String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
+        String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
         int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
-        infoSor(info, betuk, "Érvényesség", ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap));
-        doc.add(info);
-
-        PdfPTable tabla = new PdfPTable(new float[]{3.6f, 1.15f, 0.9f, 1.45f, 1.5f});
-        tabla.setWidthPercentage(100);
-        tabla.setSpacingBefore(12f);
-        tabla.setHeaderRows(1);
-        tabla.setSplitLate(false);
-        tabla.addCell(fejlecCella(betuk, "Megnevezés", Element.ALIGN_LEFT));
-        tabla.addCell(fejlecCella(betuk, "Mennyiség", Element.ALIGN_RIGHT));
-        tabla.addCell(fejlecCella(betuk, "Egység", Element.ALIGN_CENTER));
-        tabla.addCell(fejlecCella(betuk, "Egységár", Element.ALIGN_RIGHT));
-        tabla.addCell(fejlecCella(betuk, "Összesen", Element.ALIGN_RIGHT));
-
-        Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
-        for (Map.Entry<String, List<GipszSorEredmeny>> bejegyzes : csoportok.entrySet()) {
-            if (helyisegFejlecKell(csoportok, bejegyzes.getKey())) {
-                String felirat = bejegyzes.getKey().isEmpty() ? "—" : bejegyzes.getKey();
-                tabla.addCell(cella(betuk, felirat, betuk.helyiseg, Element.ALIGN_LEFT, HELYISEG_HATTER, 5));
-            }
-            for (GipszSorEredmeny sor : bejegyzes.getValue()) {
-                tabla.addCell(cella(betuk, sor.megnevezes, betuk.tabla, Element.ALIGN_LEFT, null, 1));
-                tabla.addCell(cella(betuk, menny(sor.mennyiseg), betuk.tablaJobb, Element.ALIGN_RIGHT, null, 1));
-                tabla.addCell(cella(betuk, sor.egyseg, betuk.tablaKozep, Element.ALIGN_CENTER, null, 1));
-                tabla.addCell(cella(betuk, ft(sor.egysegar), betuk.tablaJobb, Element.ALIGN_RIGHT, null, 1));
-                tabla.addCell(cella(betuk, ft(sor.osszesen), betuk.tablaVastagJobb, Element.ALIGN_RIGHT, null, 1));
-            }
-        }
-
-        tabla.addCell(cella(betuk, "Kiszállás", betuk.tablaVastag, Element.ALIGN_LEFT, KISZALLAS_HATTER, 1));
-        tabla.addCell(cella(betuk, adat.utazasKepletRovid, betuk.kis, Element.ALIGN_LEFT, KISZALLAS_HATTER, 3));
-        tabla.addCell(cella(betuk, ft(adat.utazasDij), betuk.tablaVastagJobb, Element.ALIGN_RIGHT, KISZALLAS_HATTER, 1));
-        doc.add(tabla);
-
-        PdfPTable osszeg = new PdfPTable(new float[]{2.5f, 1.7f});
-        osszeg.setWidthPercentage(48);
-        osszeg.setHorizontalAlignment(Element.ALIGN_RIGHT);
-        osszeg.setSpacingBefore(12f);
-        osszegSor(osszeg, betuk, "Anyag nettó", ft(adat.anyagNetto), false);
-        osszegSor(osszeg, betuk, "Munkadíj nettó", ft(adat.munkadijNetto), false);
-        osszegSor(osszeg, betuk, "Kiszállás", ft(adat.utazasDij), false);
-        osszegSor(osszeg, betuk, kedvezmenyCimke(ajanlat), ft(adat.kedvezmeny), false);
-        osszegSor(osszeg, betuk, "Nettó", ft(adat.netto), true);
-        osszegSor(osszeg, betuk, afaCimke(ajanlat), ft(adat.afa), true);
-        osszegSor(osszeg, betuk, "Bruttó", ft(adat.brutto), true, true);
-        doc.add(osszeg);
-
-        String megjegyzes = megjegyzes(ajanlat);
-        if (!megjegyzes.isBlank()) {
-            Paragraph fej = new Paragraph(betuk.t("Megjegyzés"), betuk.alcim);
-            fej.setSpacingBefore(14f);
-            doc.add(fej);
-            Paragraph szoveg = new Paragraph(betuk.t(megjegyzes), betuk.szoveg);
-            szoveg.setSpacingBefore(3f);
-            szoveg.setLeading(14f);
-            doc.add(szoveg);
-        }
+        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        fejlec(doc, betuk, logo, 28f, "Árajánlat", nev, datum, erv);
+        adatBlokk(doc, betuk,
+                ajanlat == null ? "" : ajanlat.megrendelo,
+                ajanlat == null ? "" : ajanlat.helyszin);
+        vevoiTabla(doc, betuk, adat);
+        kiszallasBlokk(doc, betuk, adat.utazasKepletRovid, adat.utazasDij);
+        osszesito(doc, betuk, ajanlat, adat);
+        megjegyzesBlokk(doc, betuk, megjegyzes(ajanlat));
     }
 
-    private static void belso(Document doc, PdfWriter writer, Betuk betuk, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
-        if (writer.getVerticalPosition(false) < doc.top() - 48f) {
-            doc.newPage();
-        }
-        Paragraph cim = new Paragraph(betuk.t("Belső kalkuláció"), betuk.cim);
-        cim.setAlignment(Element.ALIGN_CENTER);
-        doc.add(cim);
-        vonal(doc);
-        if (ajanlat != null && ajanlat.nev != null && !ajanlat.nev.isBlank()) {
-            Paragraph nev = new Paragraph(betuk.t(ajanlat.nev.trim()), betuk.alcim);
-            nev.setAlignment(Element.ALIGN_CENTER);
-            nev.setSpacingBefore(2f);
-            doc.add(nev);
-        }
+    private static void belso(Document doc, Betuk betuk, byte[] logo, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
+        String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
+        String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
+        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
+        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        fejlec(doc, betuk, logo, 18f, "Belső kalkuláció", nev, datum, erv);
 
         boolean voltTetel = false;
         for (GipszSorEredmeny sor : adat.sorok) {
@@ -167,38 +112,277 @@ public final class GipszPdf {
             tetel(doc, betuk, sor);
         }
         if (!voltTetel) {
-            Paragraph ures = new Paragraph(betuk.t("Nincs tétel."), betuk.szoveg);
-            ures.setSpacingBefore(10f);
+            Paragraph ures = new Paragraph(betuk.t("Nincs tétel."), betuk.kis);
+            ures.setSpacingBefore(12f);
             doc.add(ures);
         }
+        kiszallasBlokk(doc, betuk, adat.utazasKeplet, adat.utazasDij);
+    }
 
-        Paragraph kiszallas = new Paragraph(betuk.t("Kiszállás"), betuk.tetelCim);
-        kiszallas.setSpacingBefore(14f);
-        doc.add(kiszallas);
-        if (!adat.utazasKeplet.isBlank()) {
-            Paragraph keplet = new Paragraph(betuk.t(adat.utazasKeplet), betuk.keplet);
-            keplet.setSpacingBefore(2f);
-            keplet.setLeading(11f);
-            doc.add(keplet);
+    private static void fejlec(Document doc, Betuk betuk, byte[] logo, float logoMm,
+            String cim, String nev, String datum, String erv) throws DocumentException {
+        Image kep = logoKep(logo, logoMm);
+        float teljes = doc.getPageSize().getWidth() - doc.leftMargin() - doc.rightMargin();
+        float logoOszlop = kep == null ? 1f : logoMm * 72f / 25.4f + 10f;
+        float jobbOszlop = 188f;
+        float kozep = Math.max(80f, teljes - logoOszlop - jobbOszlop);
+        PdfPTable tabla = new PdfPTable(new float[]{logoOszlop, kozep, jobbOszlop});
+        tabla.setTotalWidth(teljes);
+        tabla.setLockedWidth(true);
+
+        PdfPCell bal;
+        if (kep == null) {
+            bal = new PdfPCell(new Phrase(""));
+        } else {
+            bal = new PdfPCell(kep, false);
         }
-        Paragraph dij = new Paragraph(betuk.t(ft(adat.utazasDij)), betuk.tetelAr);
-        dij.setSpacingBefore(2f);
-        doc.add(dij);
+        bal.setBorder(Rectangle.NO_BORDER);
+        bal.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        bal.setHorizontalAlignment(Element.ALIGN_LEFT);
+        bal.setPadding(0f);
+        bal.setPaddingRight(6f);
+        tabla.addCell(bal);
+
+        Paragraph cimBek = new Paragraph();
+        cimBek.setLeading(0f, 1.12f);
+        cimBek.setSpacingBefore(0f);
+        cimBek.setSpacingAfter(0f);
+        cimBek.add(new Chunk(betuk.t(cim), betuk.cim));
+        if (nev != null && !nev.isBlank()) {
+            cimBek.add(Chunk.NEWLINE);
+            cimBek.add(new Chunk(betuk.t(nev), betuk.nev));
+        }
+        PdfPCell kozepCella = new PdfPCell(cimBek);
+        kozepCella.setBorder(Rectangle.NO_BORDER);
+        kozepCella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        kozepCella.setPadding(0f);
+        kozepCella.setPaddingRight(8f);
+        kozepCella.setUseAscender(true);
+        kozepCella.setUseDescender(true);
+        tabla.addCell(kozepCella);
+
+        tabla.addCell(jobbFejlec(betuk, datum, erv));
+        doc.add(tabla);
+        vonal(doc);
+    }
+
+    private static PdfPCell jobbFejlec(Betuk betuk, String datum, String erv) {
+        PdfPTable belso = new PdfPTable(1);
+        belso.setWidthPercentage(100);
+        belso.addCell(jobbSor(betuk, "Dátum", betuk.metaCimke));
+        belso.addCell(jobbSor(betuk, uresVonal(datum), betuk.metaErtek));
+        belso.addCell(jobbSor(betuk, "Érvényesség", betuk.metaCimke));
+        belso.addCell(jobbSor(betuk, uresVonal(erv), betuk.metaErtek));
+        PdfPCell cella = new PdfPCell(belso);
+        cella.setBorder(Rectangle.NO_BORDER);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setPadding(0f);
+        return cella;
+    }
+
+    private static PdfPCell jobbSor(Betuk betuk, String szoveg, Font font) {
+        PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg), font));
+        cella.setBorder(Rectangle.NO_BORDER);
+        cella.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setPadding(0f);
+        cella.setPaddingTop(0.5f);
+        cella.setPaddingBottom(0.5f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        return cella;
+    }
+
+    private static void vonal(Document doc) throws DocumentException {
+        PdfPTable tabla = new PdfPTable(1);
+        tabla.setWidthPercentage(100);
+        tabla.setSpacingBefore(4f);
+        tabla.setSpacingAfter(2f);
+        PdfPCell cella = new PdfPCell(new Phrase(""));
+        cella.setBorder(Rectangle.BOTTOM);
+        cella.setBorderWidthBottom(1.4f);
+        cella.setBorderColor(NARANCS);
+        cella.setFixedHeight(3f);
+        cella.setPadding(0f);
+        tabla.addCell(cella);
+        doc.add(tabla);
+    }
+
+    private static void adatBlokk(Document doc, Betuk betuk, String megrendelo, String helyszin) throws DocumentException {
+        PdfPTable tabla = new PdfPTable(new float[]{1f, 1f});
+        tabla.setWidthPercentage(100);
+        tabla.setSpacingBefore(10f);
+        tabla.setSpacingAfter(2f);
+        tabla.addCell(adatCella(betuk, "Megrendelő", megrendelo));
+        tabla.addCell(adatCella(betuk, "Helyszín", helyszin));
+        doc.add(tabla);
+    }
+
+    private static PdfPCell adatCella(Betuk betuk, String cimke, String ertek) {
+        String ertekSzoveg = ertek == null ? "" : ertek.trim();
+        boolean ures = ertekSzoveg.isEmpty();
+        Paragraph bekezd = new Paragraph();
+        bekezd.setLeading(13f);
+        bekezd.setSpacingBefore(0f);
+        bekezd.setSpacingAfter(0f);
+        bekezd.add(new Chunk(betuk.t(cimke), betuk.cimke));
+        bekezd.add(Chunk.NEWLINE);
+        bekezd.add(new Chunk(betuk.t(ures ? "—" : ertekSzoveg), ures ? betuk.cimke : betuk.ertek));
+        PdfPCell cella = new PdfPCell(bekezd);
+        cella.setBorder(Rectangle.NO_BORDER);
+        cella.setPadding(0f);
+        cella.setPaddingTop(2f);
+        cella.setPaddingBottom(2f);
+        cella.setPaddingRight(18f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        cella.setMinimumHeight(30f);
+        return cella;
+    }
+
+    private static void vevoiTabla(Document doc, Betuk betuk, Adat adat) throws DocumentException {
+        PdfPTable tabla = new PdfPTable(OSZLOP);
+        tabla.setWidthPercentage(100);
+        tabla.setSpacingBefore(8f);
+        tabla.setHeaderRows(1);
+        tabla.setSplitLate(false);
+        tabla.getDefaultCell().setBorder(Rectangle.NO_BORDER);
+        tabla.addCell(fejlecCella(betuk, "Megnevezés", Element.ALIGN_LEFT));
+        tabla.addCell(fejlecCella(betuk, "Mennyiség", Element.ALIGN_RIGHT));
+        tabla.addCell(fejlecCella(betuk, "Egység", Element.ALIGN_CENTER));
+        tabla.addCell(fejlecCella(betuk, "Egységár", Element.ALIGN_RIGHT));
+        tabla.addCell(fejlecCella(betuk, "Összesen", Element.ALIGN_RIGHT));
+
+        Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
+        boolean feher = true;
+        boolean volt = false;
+        for (Map.Entry<String, List<GipszSorEredmeny>> bejegyzes : csoportok.entrySet()) {
+            if (helyisegFejlecKell(csoportok, bejegyzes.getKey())) {
+                String felirat = bejegyzes.getKey().isEmpty() ? "—" : bejegyzes.getKey();
+                tabla.addCell(helyisegCella(betuk, felirat));
+            }
+            for (GipszSorEredmeny sor : bejegyzes.getValue()) {
+                volt = true;
+                BaseColor hatter = feher ? BaseColor.WHITE : VILAGOS_SZURKE;
+                feher = !feher;
+                tabla.addCell(adatSor(betuk, sor.megnevezes, betuk.tabla, Element.ALIGN_LEFT, hatter));
+                tabla.addCell(adatSor(betuk, menny(sor.mennyiseg), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+                tabla.addCell(adatSor(betuk, sor.egyseg, betuk.tablaKozep, Element.ALIGN_CENTER, hatter));
+                tabla.addCell(adatSor(betuk, ft(sor.egysegar), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+                tabla.addCell(adatSor(betuk, ft(sor.osszesen), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+            }
+        }
+        if (!volt) {
+            tabla.addCell(adatSor(betuk, "Nincs tétel.", betuk.kis, Element.ALIGN_LEFT, BaseColor.WHITE, 5));
+        }
+        doc.add(tabla);
+    }
+
+    private static void kiszallasBlokk(Document doc, Betuk betuk, String keplet, double dij) throws DocumentException {
+        float osszesen = OSZLOP[0] + OSZLOP[1] + OSZLOP[2] + OSZLOP[3];
+        PdfPTable tabla = new PdfPTable(new float[]{osszesen, OSZLOP[4]});
+        tabla.setWidthPercentage(100);
+        tabla.setSpacingBefore(12f);
+        tabla.setKeepTogether(true);
+
+        PdfPCell cim = new PdfPCell(new Phrase(betuk.t("Kiszállás"), betuk.kiszCim));
+        cim.setBorder(Rectangle.NO_BORDER);
+        cim.setPadding(0f);
+        cim.setPaddingLeft(2f);
+        cim.setUseAscender(true);
+        cim.setUseDescender(true);
+        PdfPCell ar = new PdfPCell(new Phrase(betuk.t(ft(dij)), betuk.kiszAr));
+        ar.setBorder(Rectangle.NO_BORDER);
+        ar.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        ar.setPadding(0f);
+        ar.setPaddingRight(6f);
+        ar.setUseAscender(true);
+        ar.setUseDescender(true);
+        tabla.addCell(cim);
+        tabla.addCell(ar);
+
+        if (keplet != null && !keplet.isBlank()) {
+            PdfPCell sor = new PdfPCell(new Phrase(betuk.t(keplet), betuk.keplet));
+            sor.setColspan(2);
+            sor.setBorder(Rectangle.NO_BORDER);
+            sor.setPadding(0f);
+            sor.setPaddingTop(2f);
+            sor.setPaddingLeft(2f);
+            sor.setUseAscender(true);
+            sor.setUseDescender(true);
+            tabla.addCell(sor);
+        }
+        doc.add(tabla);
+    }
+
+    private static void osszesito(Document doc, Betuk betuk, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
+        PdfPTable belso = new PdfPTable(new float[]{1.45f, 1.05f});
+        belso.setWidthPercentage(100);
+        osszegSor(belso, betuk, "Anyag nettó", ft(adat.anyagNetto), false, false);
+        osszegSor(belso, betuk, "Munkadíj", ft(adat.munkadijNetto), false, false);
+        osszegSor(belso, betuk, "Kiszállás", ft(adat.utazasDij), false, false);
+        osszegSor(belso, betuk, kedvezmenyCimke(ajanlat), ft(adat.kedvezmeny), false, false);
+        osszegSor(belso, betuk, "Nettó", ft(adat.netto), true, false);
+        osszegSor(belso, betuk, afaCimke(ajanlat), ft(adat.afa), true, false);
+        osszegSor(belso, betuk, "Bruttó", ft(adat.brutto), true, true);
+
+        PdfPTable kulso = new PdfPTable(new float[]{1.25f, 1f});
+        kulso.setWidthPercentage(100);
+        kulso.setSpacingBefore(16f);
+        kulso.setKeepTogether(true);
+        PdfPCell ures = new PdfPCell(new Phrase(""));
+        ures.setBorder(Rectangle.NO_BORDER);
+        PdfPCell tartalom = new PdfPCell(belso);
+        tartalom.setBorder(Rectangle.NO_BORDER);
+        tartalom.setPadding(0f);
+        kulso.addCell(ures);
+        kulso.addCell(tartalom);
+        doc.add(kulso);
+    }
+
+    private static void megjegyzesBlokk(Document doc, Betuk betuk, String szoveg) throws DocumentException {
+        if (szoveg == null || szoveg.isBlank()) {
+            return;
+        }
+        Paragraph cim = new Paragraph(betuk.t("Megjegyzés"), betuk.cimke);
+        cim.setSpacingBefore(16f);
+        cim.setSpacingAfter(3f);
+        doc.add(cim);
+        Paragraph bekezd = new Paragraph(betuk.t(szoveg), betuk.szoveg);
+        bekezd.setLeading(14f);
+        bekezd.setSpacingBefore(0f);
+        doc.add(bekezd);
     }
 
     private static void tetel(Document doc, Betuk betuk, GipszSorEredmeny sor) throws DocumentException {
         String hely = sor.helyiseg == null ? "" : sor.helyiseg.trim();
         String nev = sor.megnevezes == null ? "" : sor.megnevezes;
         String cimSzoveg = hely.isEmpty() ? nev : hely + " – " + nev;
-        Paragraph cim = new Paragraph();
-        cim.setSpacingBefore(11f);
-        cim.add(new Chunk(betuk.t(cimSzoveg), betuk.tetelCim));
-        cim.add(new Chunk(betuk.t("    " + ft(sor.osszesen)), betuk.tetelAr));
-        doc.add(cim);
 
-        String egyseg = sor.egyseg == null ? "" : sor.egyseg;
+        PdfPTable fej = new PdfPTable(new float[]{4.4f, 1.6f});
+        fej.setWidthPercentage(100);
+        fej.setSpacingBefore(12f);
+        PdfPCell cim = new PdfPCell(new Phrase(betuk.t(cimSzoveg), betuk.tetelCim));
+        cim.setBorder(Rectangle.NO_BORDER);
+        cim.setPadding(0f);
+        cim.setPaddingBottom(1f);
+        cim.setUseAscender(true);
+        cim.setUseDescender(true);
+        PdfPCell ar = new PdfPCell(new Phrase(betuk.t(ft(sor.osszesen)), betuk.tetelAr));
+        ar.setBorder(Rectangle.NO_BORDER);
+        ar.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        ar.setVerticalAlignment(Element.ALIGN_TOP);
+        ar.setPadding(0f);
+        ar.setUseAscender(true);
+        ar.setUseDescender(true);
+        fej.addCell(cim);
+        fej.addCell(ar);
+        doc.add(fej);
+
+        String egyseg = sor.egyseg == null ? "" : sor.egyseg.trim();
         Paragraph mennyiseg = new Paragraph(betuk.t(menny(sor.mennyiseg) + (egyseg.isEmpty() ? "" : " " + egyseg)), betuk.kis);
         mennyiseg.setSpacingBefore(1f);
+        mennyiseg.setSpacingAfter(0f);
         doc.add(mennyiseg);
 
         if (sor.keplet != null && !sor.keplet.isBlank()) {
@@ -224,82 +408,78 @@ public final class GipszPdf {
         if (!van) {
             return;
         }
-        PdfPTable tabla = new PdfPTable(new float[]{3.4f, 1.15f, 0.9f, 1.4f, 1.5f});
+        PdfPTable tabla = new PdfPTable(new float[]{3.4f, 1.15f, 0.9f, 1.35f, 1.45f});
         tabla.setWidthPercentage(100);
         tabla.setSpacingBefore(4f);
-        tabla.addCell(fejlecCella(betuk, "Anyag", Element.ALIGN_LEFT));
-        tabla.addCell(fejlecCella(betuk, "Mennyiség", Element.ALIGN_RIGHT));
-        tabla.addCell(fejlecCella(betuk, "Egység", Element.ALIGN_CENTER));
-        tabla.addCell(fejlecCella(betuk, "Egységár", Element.ALIGN_RIGHT));
-        tabla.addCell(fejlecCella(betuk, "Összesen", Element.ALIGN_RIGHT));
+        tabla.getDefaultCell().setBorder(Rectangle.NO_BORDER);
+        tabla.addCell(csendesFej(betuk, "Anyag", Element.ALIGN_LEFT));
+        tabla.addCell(csendesFej(betuk, "Mennyiség", Element.ALIGN_RIGHT));
+        tabla.addCell(csendesFej(betuk, "Egység", Element.ALIGN_CENTER));
+        tabla.addCell(csendesFej(betuk, "Egységár", Element.ALIGN_RIGHT));
+        tabla.addCell(csendesFej(betuk, "Összesen", Element.ALIGN_RIGHT));
         for (GipszAnyagSor anyag : sor.anyagSorok) {
             if (anyag == null) {
                 continue;
             }
-            tabla.addCell(cella(betuk, anyag.nev, betuk.tabla, Element.ALIGN_LEFT, null, 1));
-            tabla.addCell(cella(betuk, menny(anyag.mennyiseg), betuk.tablaJobb, Element.ALIGN_RIGHT, null, 1));
-            tabla.addCell(cella(betuk, anyag.egyseg, betuk.tablaKozep, Element.ALIGN_CENTER, null, 1));
-            tabla.addCell(cella(betuk, ft(anyag.egysegar), betuk.tablaJobb, Element.ALIGN_RIGHT, null, 1));
-            tabla.addCell(cella(betuk, ft(anyag.osszesen), betuk.tablaJobb, Element.ALIGN_RIGHT, null, 1));
+            tabla.addCell(csendesSor(betuk, anyag.nev, Element.ALIGN_LEFT));
+            tabla.addCell(csendesSor(betuk, menny(anyag.mennyiseg), Element.ALIGN_RIGHT));
+            tabla.addCell(csendesSor(betuk, anyag.egyseg, Element.ALIGN_CENTER));
+            tabla.addCell(csendesSor(betuk, ft(anyag.egysegar), Element.ALIGN_RIGHT));
+            tabla.addCell(csendesSor(betuk, ft(anyag.osszesen), Element.ALIGN_RIGHT));
         }
         doc.add(tabla);
     }
 
-    private static void vonal(Document doc) throws DocumentException {
-        PdfPTable tabla = new PdfPTable(1);
-        tabla.setWidthPercentage(100);
-        tabla.setSpacingBefore(2f);
-        tabla.setSpacingAfter(2f);
-        PdfPCell cella = new PdfPCell(new Phrase(""));
-        cella.setBorder(Rectangle.BOTTOM);
-        cella.setBorderWidthBottom(1.25f);
-        cella.setBorderColor(CIM_SZIN);
-        cella.setFixedHeight(5f);
-        tabla.addCell(cella);
-        doc.add(tabla);
-    }
-
-    private static void infoSor(PdfPTable tabla, Betuk betuk, String cimke, String ertek) {
-        PdfPCell bal = cella(betuk, cimke, betuk.cimke, Element.ALIGN_LEFT, null, 1);
-        bal.setBorder(Rectangle.NO_BORDER);
-        bal.setPaddingTop(2f);
-        bal.setPaddingBottom(2f);
-        bal.setPaddingLeft(0f);
-        PdfPCell jobb = cella(betuk, ertek, betuk.szoveg, Element.ALIGN_LEFT, null, 1);
-        jobb.setBorder(Rectangle.NO_BORDER);
-        jobb.setPaddingTop(2f);
-        jobb.setPaddingBottom(2f);
-        tabla.addCell(bal);
-        tabla.addCell(jobb);
-    }
-
     private static PdfPCell fejlecCella(Betuk betuk, String szoveg, int align) {
-        return cella(betuk, szoveg, betuk.fejlec, align, FEJLEC_HATTER, 1);
+        PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg), betuk.fejlec));
+        cella.setHorizontalAlignment(align);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setBackgroundColor(NARANCS);
+        cella.setBorder(Rectangle.NO_BORDER);
+        cella.setPaddingTop(6f);
+        cella.setPaddingBottom(6f);
+        cella.setPaddingLeft(6f);
+        cella.setPaddingRight(6f);
+        cella.setMinimumHeight(20f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        return cella;
     }
 
-    private static void osszegSor(PdfPTable tabla, Betuk betuk, String cimke, String ertek, boolean vastag) {
-        osszegSor(tabla, betuk, cimke, ertek, vastag, false);
+    private static PdfPCell helyisegCella(Betuk betuk, String szoveg) {
+        PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg), betuk.helyiseg));
+        cella.setColspan(5);
+        cella.setHorizontalAlignment(Element.ALIGN_LEFT);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setBackgroundColor(VILAGOS_NARANCS);
+        cella.setBorder(Rectangle.NO_BORDER);
+        cella.setPaddingTop(6f);
+        cella.setPaddingBottom(6f);
+        cella.setPaddingLeft(6f);
+        cella.setPaddingRight(6f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        return cella;
     }
 
-    private static void osszegSor(PdfPTable tabla, Betuk betuk, String cimke, String ertek, boolean vastag, boolean brutto) {
-        Font cimkeFont = vastag ? betuk.osszegVastag : betuk.osszeg;
-        Font ertekFont = vastag ? betuk.osszegVastagJobb : betuk.osszegJobb;
-        BaseColor hatter = brutto ? BRUTTO_HATTER : null;
-        PdfPCell bal = cella(betuk, cimke, cimkeFont, Element.ALIGN_LEFT, hatter, 1);
-        PdfPCell jobb = cella(betuk, ertek, ertekFont, Element.ALIGN_RIGHT, hatter, 1);
-        tabla.addCell(bal);
-        tabla.addCell(jobb);
+    private static PdfPCell adatSor(Betuk betuk, String szoveg, Font font, int align, BaseColor hatter) {
+        return adatSor(betuk, szoveg, font, align, hatter, 1);
     }
 
-    private static PdfPCell cella(Betuk betuk, String szoveg, Font font, int align, BaseColor hatter, int colspan) {
+    private static PdfPCell adatSor(Betuk betuk, String szoveg, Font font, int align, BaseColor hatter, int colspan) {
         PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg == null ? "" : szoveg), font));
         cella.setHorizontalAlignment(align);
         cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        cella.setPadding(4f);
-        cella.setPaddingLeft(5f);
-        cella.setPaddingRight(5f);
-        cella.setBorderColor(VONAL);
-        cella.setMinimumHeight(16f);
+        cella.setBorder(Rectangle.BOTTOM);
+        cella.setBorderWidthBottom(0.6f);
+        cella.setBorderColor(HAJSZAL);
+        cella.setPaddingTop(5f);
+        cella.setPaddingBottom(5f);
+        cella.setPaddingLeft(6f);
+        cella.setPaddingRight(6f);
+        cella.setMinimumHeight(18f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
         if (hatter != null) {
             cella.setBackgroundColor(hatter);
         }
@@ -307,6 +487,85 @@ public final class GipszPdf {
             cella.setColspan(colspan);
         }
         return cella;
+    }
+
+    private static PdfPCell csendesFej(Betuk betuk, String szoveg, int align) {
+        PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg), betuk.anyagFej));
+        cella.setHorizontalAlignment(align);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setBorder(Rectangle.BOTTOM);
+        cella.setBorderWidthBottom(0.5f);
+        cella.setBorderColor(HAJSZAL);
+        cella.setPaddingTop(2f);
+        cella.setPaddingBottom(2f);
+        cella.setPaddingLeft(2f);
+        cella.setPaddingRight(4f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        return cella;
+    }
+
+    private static PdfPCell csendesSor(Betuk betuk, String szoveg, int align) {
+        PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg == null ? "" : szoveg), betuk.anyag));
+        cella.setHorizontalAlignment(align);
+        cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        cella.setBorder(Rectangle.BOTTOM);
+        cella.setBorderWidthBottom(0.4f);
+        cella.setBorderColor(HAJSZAL);
+        cella.setPaddingTop(2f);
+        cella.setPaddingBottom(2f);
+        cella.setPaddingLeft(2f);
+        cella.setPaddingRight(4f);
+        cella.setUseAscender(true);
+        cella.setUseDescender(true);
+        return cella;
+    }
+
+    private static void osszegSor(PdfPTable tabla, Betuk betuk, String cimke, String ertek, boolean vastag, boolean brutto) {
+        Font cimkeFont = brutto ? betuk.brutto : (vastag ? betuk.osszegVastag : betuk.osszeg);
+        Font ertekFont = brutto ? betuk.bruttoJobb : (vastag ? betuk.osszegVastagJobb : betuk.osszegJobb);
+        PdfPCell bal = new PdfPCell(new Phrase(betuk.t(cimke), cimkeFont));
+        PdfPCell jobb = new PdfPCell(new Phrase(betuk.t(ertek), ertekFont));
+        bal.setHorizontalAlignment(Element.ALIGN_LEFT);
+        jobb.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        bal.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        jobb.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        bal.setUseAscender(true);
+        jobb.setUseAscender(true);
+        bal.setUseDescender(true);
+        jobb.setUseDescender(true);
+        if (brutto) {
+            bal.setBackgroundColor(NARANCS);
+            jobb.setBackgroundColor(NARANCS);
+            bal.setBorder(Rectangle.NO_BORDER);
+            jobb.setBorder(Rectangle.NO_BORDER);
+            bal.setPaddingTop(7f);
+            bal.setPaddingBottom(7f);
+            jobb.setPaddingTop(7f);
+            jobb.setPaddingBottom(7f);
+        } else {
+            bal.setBorder(Rectangle.BOTTOM);
+            jobb.setBorder(Rectangle.BOTTOM);
+            bal.setBorderWidthBottom(0.6f);
+            jobb.setBorderWidthBottom(0.6f);
+            bal.setBorderColor(HAJSZAL);
+            jobb.setBorderColor(HAJSZAL);
+            bal.setPaddingTop(4f);
+            bal.setPaddingBottom(4f);
+            jobb.setPaddingTop(4f);
+            jobb.setPaddingBottom(4f);
+        }
+        bal.setPaddingLeft(8f);
+        jobb.setPaddingRight(8f);
+        tabla.addCell(bal);
+        tabla.addCell(jobb);
+    }
+
+    private static String uresVonal(String szoveg) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return "—";
+        }
+        return szoveg.trim();
     }
 
     private static Map<String, List<GipszSorEredmeny>> csoportosit(List<GipszSorEredmeny> sorok) {
@@ -463,6 +722,48 @@ public final class GipszPdf {
         return "Sebesség " + formazott(tiszta(beallitas.utazasKmPerOra), "#,##0.##") + " km/h";
     }
 
+    private static byte[] logoBajtok() {
+        try (InputStream in = GipszPdf.class.getResourceAsStream("/borota-logo.png")) {
+            if (in != null) {
+                return in.readAllBytes();
+            }
+        } catch (IOException ex) {
+            // A fájlútvonal a tartalék.
+        }
+        File fajl = new File(System.getProperty("user.dir", "."), "src/main/resources/borota-logo.png");
+        if (!fajl.isFile()) {
+            fajl = new File("src/main/resources/borota-logo.png");
+        }
+        if (!fajl.isFile()) {
+            return null;
+        }
+        try {
+            return Files.readAllBytes(fajl.toPath());
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    private static Image logoKep(byte[] bajtok, float mm) {
+        if (bajtok == null || bajtok.length == 0) {
+            return null;
+        }
+        try {
+            Image kep = Image.getInstance(bajtok);
+            if (kep.getWidth() <= 0f) {
+                return null;
+            }
+            float szeles = mm * 72f / 25.4f;
+            float magas = szeles * kep.getHeight() / kep.getWidth();
+            kep.scaleAbsolute(szeles, magas);
+            kep.setSpacingBefore(0f);
+            kep.setSpacingAfter(0f);
+            return kep;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     private static final class Adat {
         final List<GipszSorEredmeny> sorok;
         final double anyagNetto;
@@ -517,46 +818,64 @@ public final class GipszPdf {
     private static final class Betuk {
         final boolean unicode;
         final Font cim;
-        final Font alcim;
+        final Font nev;
         final Font cimke;
+        final Font ertek;
+        final Font metaCimke;
+        final Font metaErtek;
         final Font szoveg;
         final Font fejlec;
         final Font helyiseg;
         final Font tabla;
         final Font tablaJobb;
         final Font tablaKozep;
-        final Font tablaVastag;
-        final Font tablaVastagJobb;
         final Font kis;
         final Font keplet;
+        final Font kiszCim;
+        final Font kiszAr;
         final Font tetelCim;
         final Font tetelAr;
+        final Font anyagFej;
+        final Font anyag;
         final Font osszeg;
         final Font osszegJobb;
         final Font osszegVastag;
         final Font osszegVastagJobb;
+        final Font brutto;
+        final Font bruttoJobb;
+        final Font lablec;
+        final Font lablecOldal;
 
         private Betuk(BaseFont normal, BaseFont vastag, boolean unicode) {
             this.unicode = unicode;
-            this.cim = new Font(vastag, 18, Font.NORMAL, CIM_SZIN);
-            this.alcim = new Font(vastag, 12, Font.NORMAL, CIM_SZIN);
-            this.cimke = new Font(vastag, 10, Font.NORMAL, BaseColor.BLACK);
-            this.szoveg = new Font(normal, 10, Font.NORMAL, BaseColor.BLACK);
-            this.fejlec = new Font(vastag, 9, Font.NORMAL, BaseColor.BLACK);
-            this.helyiseg = new Font(vastag, 9, Font.NORMAL, CIM_SZIN);
-            this.tabla = new Font(normal, 9, Font.NORMAL, BaseColor.BLACK);
-            this.tablaJobb = new Font(normal, 9, Font.NORMAL, BaseColor.BLACK);
-            this.tablaKozep = new Font(normal, 9, Font.NORMAL, BaseColor.BLACK);
-            this.tablaVastag = new Font(vastag, 9, Font.NORMAL, BaseColor.BLACK);
-            this.tablaVastagJobb = new Font(vastag, 9, Font.NORMAL, BaseColor.BLACK);
-            this.kis = new Font(normal, 8, Font.NORMAL, new BaseColor(55, 55, 55));
-            this.keplet = new Font(normal, 8, Font.NORMAL, new BaseColor(45, 45, 45));
-            this.tetelCim = new Font(vastag, 11, Font.NORMAL, BaseColor.BLACK);
-            this.tetelAr = new Font(vastag, 11, Font.NORMAL, CIM_SZIN);
-            this.osszeg = new Font(normal, 10, Font.NORMAL, BaseColor.BLACK);
-            this.osszegJobb = new Font(normal, 10, Font.NORMAL, BaseColor.BLACK);
-            this.osszegVastag = new Font(vastag, 10, Font.NORMAL, BaseColor.BLACK);
-            this.osszegVastagJobb = new Font(vastag, 10, Font.NORMAL, BaseColor.BLACK);
+            this.cim = new Font(vastag, 20, Font.NORMAL, SOTET);
+            this.nev = new Font(vastag, 12, Font.NORMAL, NARANCS);
+            this.cimke = new Font(normal, 8, Font.NORMAL, KOZEP);
+            this.ertek = new Font(vastag, 11, Font.NORMAL, SOTET);
+            this.metaCimke = new Font(normal, 7.5f, Font.NORMAL, KOZEP);
+            this.metaErtek = new Font(normal, 8.5f, Font.NORMAL, KOZEP);
+            this.szoveg = new Font(normal, 9.5f, Font.NORMAL, SOTET);
+            this.fejlec = new Font(vastag, 9, Font.NORMAL, BaseColor.WHITE);
+            this.helyiseg = new Font(vastag, 9.5f, Font.NORMAL, SOTET);
+            this.tabla = new Font(normal, 9, Font.NORMAL, SOTET);
+            this.tablaJobb = new Font(normal, 9, Font.NORMAL, SOTET);
+            this.tablaKozep = new Font(normal, 9, Font.NORMAL, SOTET);
+            this.kis = new Font(normal, 8, Font.NORMAL, KOZEP);
+            this.keplet = new Font(normal, 8, Font.NORMAL, KOZEP);
+            this.kiszCim = new Font(vastag, 10, Font.NORMAL, SOTET);
+            this.kiszAr = new Font(vastag, 10, Font.NORMAL, SOTET);
+            this.tetelCim = new Font(vastag, 11, Font.NORMAL, SOTET);
+            this.tetelAr = new Font(vastag, 11, Font.NORMAL, NARANCS);
+            this.anyagFej = new Font(vastag, 7.5f, Font.NORMAL, KOZEP);
+            this.anyag = new Font(normal, 8, Font.NORMAL, KOZEP);
+            this.osszeg = new Font(normal, 9, Font.NORMAL, SOTET);
+            this.osszegJobb = new Font(normal, 9, Font.NORMAL, SOTET);
+            this.osszegVastag = new Font(vastag, 9.5f, Font.NORMAL, SOTET);
+            this.osszegVastagJobb = new Font(vastag, 9.5f, Font.NORMAL, SOTET);
+            this.brutto = new Font(vastag, 11, Font.NORMAL, BaseColor.WHITE);
+            this.bruttoJobb = new Font(vastag, 11, Font.NORMAL, BaseColor.WHITE);
+            this.lablec = new Font(vastag, 8, Font.NORMAL, SOTET);
+            this.lablecOldal = new Font(normal, 8, Font.NORMAL, KOZEP);
         }
 
         static Betuk betolt() throws Exception {
@@ -606,6 +925,33 @@ public final class GipszPdf {
                     .replace('–', '-')
                     .replace('—', '-')
                     .replace('\u00A0', ' ');
+        }
+    }
+
+    private static final class Lablec extends PdfPageEventHelper {
+        private final Betuk betuk;
+
+        Lablec(Betuk betuk) {
+            this.betuk = betuk;
+        }
+
+        @Override
+        public void onEndPage(PdfWriter writer, Document document) {
+            PdfContentByte cb = writer.getDirectContent();
+            float bal = document.left();
+            float jobb = document.right();
+            float y = 32f;
+            cb.saveState();
+            cb.setColorStroke(NARANCS);
+            cb.setLineWidth(1.05f);
+            cb.moveTo(bal, y);
+            cb.lineTo(jobb, y);
+            cb.stroke();
+            cb.restoreState();
+            ColumnText.showTextAligned(cb, Element.ALIGN_LEFT,
+                    new Phrase(betuk.t("BOROTA"), betuk.lablec), bal, 16f, 0);
+            ColumnText.showTextAligned(cb, Element.ALIGN_RIGHT,
+                    new Phrase(String.valueOf(writer.getPageNumber()), betuk.lablecOldal), jobb, 16f, 0);
         }
     }
 }

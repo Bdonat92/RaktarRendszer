@@ -74,16 +74,19 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private static final int COL_HOSSZ = 3;
     private static final int COL_MAG = 4;
     private static final int COL_NETTO = 5;
-    private static final int COL_MUNKA = 6;
-    private static final int COL_HORD = 7;
-    private static final int COL_ALAK = 8;
-    private static final int COL_ORA = 9;
-    private static final int COL_MUNKADIJ = 10;
-    private static final int COL_ANYAG = 11;
-    private static final int COL_OSSZ = 12;
+    private static final int COL_MUNKA_EGYS = 6;
+    private static final int COL_ANYAG_EGYS = 7;
+    private static final int COL_MUNKA = 8;
+    private static final int COL_HORD = 9;
+    private static final int COL_ALAK = 10;
+    private static final int COL_ORA = 11;
+    private static final int COL_MUNKADIJ = 12;
+    private static final int COL_ANYAG = 13;
+    private static final int COL_OSSZ = 14;
 
     private static final String[] OSZLOPOK = {
         "Megnevezés", "Rendszer", "Egység", "Méret 1 (m)", "Méret 2 (m)", "Nettó",
+        "Munkadíj Ft/egység", "Anyag Ft/egység",
         "Munkamagasság", "Hordás m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen"
     };
 
@@ -366,6 +369,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         gombok.add(gomb("Kapcsolódó tétel", this::kapcsolodoTetel));
         gombok.add(gomb("Minden tétel", this::katalogusMod));
         gombok.add(gomb("Egyedi tétel", this::egyediTetel));
+        gombok.add(gomb("Képlet szerint", this::kepletSzerint));
         gombok.add(gomb("Felület törlése", this::feluletTorol));
         gombok.add(gomb("Nyílás hozzáadása", this::nyilasHozzaad));
         gombok.add(gomb("Nyílás törlése", this::nyilasTorol));
@@ -382,13 +386,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
             kepletFrissit();
             nyilasCimkeFrissit();
         });
-        int[] szel = {150, 220, 56, 96, 100, 72, 110, 78, 56, 64, 96, 96, 100};
+        int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100};
         for (int i = 0; i < szel.length && i < feluletTabla.getColumnCount(); i++) {
             feluletTabla.getColumnModel().getColumn(i).setPreferredWidth(szel[i]);
         }
         DefaultTableCellRenderer jobb = new DefaultTableCellRenderer();
         jobb.setHorizontalAlignment(SwingConstants.RIGHT);
-        for (int col : new int[]{COL_HOSSZ, COL_MAG, COL_NETTO, COL_MUNKA, COL_HORD, COL_ALAK, COL_ORA, COL_MUNKADIJ, COL_ANYAG, COL_OSSZ}) {
+        for (int col : new int[]{COL_HOSSZ, COL_MAG, COL_NETTO, COL_MUNKA_EGYS, COL_ANYAG_EGYS, COL_MUNKA, COL_HORD, COL_ALAK, COL_ORA, COL_MUNKADIJ, COL_ANYAG, COL_OSSZ}) {
             feluletTabla.getColumnModel().getColumn(col).setCellRenderer(jobb);
         }
         feluletTabla.getColumnModel().getColumn(COL_RENDSZER).setCellRenderer(new DefaultTableCellRenderer() {
@@ -1092,22 +1096,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         mezoEgy(panel, 1, "Egység", egyseg);
         mezoEgy(panel, 2, "Óra/egység", ora);
         mezoEgy(panel, 3, "Hulladék", hull);
-        List<GipszNormaAnyag> anyagok = new ArrayList<>();
-        List<JTextField> arMezok = new ArrayList<>();
-        int y = 4;
-        if (n.anyagok != null) {
-            for (GipszNormaAnyag anyag : n.anyagok) {
-                if (anyag == null) {
-                    continue;
-                }
-                JTextField ar = new JTextField(szam(anyag.egysegar));
-                String cim = anyag.nev == null || anyag.nev.isBlank() ? "Anyag egységár" : anyag.nev.trim() + " egységár";
-                mezoEgy(panel, y, cim, ar);
-                y++;
-                anyagok.add(anyag);
-                arMezok.add(ar);
-            }
-        }
         int valasz = JOptionPane.showConfirmDialog(this, panel, "Tétel szerkesztése",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (valasz != JOptionPane.OK_OPTION) {
@@ -1124,22 +1112,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba("Az óra és a hulladék szám legyen.");
             return;
         }
-        double[] arak = new double[arMezok.size()];
-        for (int i = 0; i < arMezok.size(); i++) {
-            Double ar = olvas(arMezok.get(i).getText());
-            if (ar == null) {
-                hiba("Az anyag egységár szám legyen.");
-                return;
-            }
-            arak[i] = ar;
-        }
         n.nev = nevSz;
         n.egyseg = egysegSzoveg(egyseg);
         n.oraPerEgyseg = oraV;
         n.hulladek = hullV;
-        for (int i = 0; i < anyagok.size(); i++) {
-            anyagok.get(i).egysegar = arak[i];
-        }
         if (n.anyagok == null) {
             n.anyagok = new ArrayList<>();
         }
@@ -1294,6 +1270,18 @@ public class GipszArajanlatAblak extends JInternalFrame {
         return netto < 0 ? 0 : netto;
     }
 
+
+    private void kepletSzerint() {
+        szerkesztesLezar();
+        GipszFelulet f = kijeloltFelulet();
+        if (f == null) {
+            info("Válasszon felületet.");
+            return;
+        }
+        f.munkadijEgysegKezi = null;
+        f.anyagEgysegKezi = null;
+        szamolEsFrissit();
+    }
 
     private void feluletTorol() {
         szerkesztesLezar();
@@ -2489,6 +2477,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 return false;
             }
             if (columnIndex == COL_NEV || columnIndex == COL_HOSSZ
+                    || columnIndex == COL_MUNKA_EGYS || columnIndex == COL_ANYAG_EGYS
                     || columnIndex == COL_MUNKA || columnIndex == COL_HORD || columnIndex == COL_ALAK) {
                 return true;
             }
@@ -2522,6 +2511,22 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return m2(e) ? szam(f.magassagM) : "";
                 case COL_NETTO:
                     return sor == null ? "" : szam(sor.mennyiseg);
+                case COL_MUNKA_EGYS:
+                    if (f.munkadijEgysegKezi != null) {
+                        return szam(f.munkadijEgysegKezi);
+                    }
+                    if (sor == null || sor.mennyiseg == 0) {
+                        return szam(0);
+                    }
+                    return szam(sor.munkadij / sor.mennyiseg);
+                case COL_ANYAG_EGYS:
+                    if (f.anyagEgysegKezi != null) {
+                        return szam(f.anyagEgysegKezi);
+                    }
+                    if (sor == null || sor.mennyiseg == 0) {
+                        return szam(0);
+                    }
+                    return szam(sor.anyag / sor.mennyiseg);
                 case COL_MUNKA:
                     return f.munkamagassagM == null ? "" : szam(f.munkamagassagM);
                 case COL_HORD:
@@ -2610,6 +2615,18 @@ public class GipszArajanlatAblak extends JInternalFrame {
                         f.alakSzorzo = 0;
                     } else if (v != null) {
                         f.alakSzorzo = v;
+                    }
+                    break;
+                case COL_MUNKA_EGYS:
+                    f.munkadijEgysegKezi = szoveg.isEmpty() ? null : v;
+                    if (!szoveg.isEmpty() && v == null) {
+                        return;
+                    }
+                    break;
+                case COL_ANYAG_EGYS:
+                    f.anyagEgysegKezi = szoveg.isEmpty() ? null : v;
+                    if (!szoveg.isEmpty() && v == null) {
+                        return;
                     }
                     break;
                 default:

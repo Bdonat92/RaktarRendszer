@@ -22,6 +22,10 @@ public class GipszSorEredmeny {
     public double alakSzorzo = 1;
     public double ora;
     public double oradij;
+    /** A felület kézi munkadíj-egységára, ha a felhasználó felülírta. */
+    public Double munkadijEgysegKezi;
+    /** A felület kézi anyag-egységára, ha a felhasználó felülírta. */
+    public Double anyagEgysegKezi;
     public double munkadij;
     public double anyag;
     /** osszesen / mennyiseg, ha a mennyiség pozitív. */

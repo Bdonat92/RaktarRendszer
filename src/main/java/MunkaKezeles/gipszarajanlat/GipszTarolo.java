@@ -76,6 +76,7 @@ public class GipszTarolo {
                     hianyzoNormakBeszurasa(conn);
                 }
                 rendezKatalogus(conn);
+                GipszTermekParosito.parosit(conn);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -484,6 +485,9 @@ public class GipszTarolo {
             + "egysegar DOUBLE NOT NULL DEFAULT 0, "
             + "hulladek DOUBLE NOT NULL DEFAULT 0, "
             + "sorrend INT NOT NULL DEFAULT 0, "
+            + "szerep VARCHAR(32) NOT NULL DEFAULT '', "
+            + "termek_id INT NULL, "
+            + "beszallito_id INT NULL, "
             + "KEY ix_gipsz_norma_anyag_norma (norma_id, sorrend)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_arajanlat ("
@@ -528,6 +532,8 @@ public class GipszTarolo {
             + "egyedi_egyseg VARCHAR(16) NOT NULL DEFAULT '', "
             + "egyedi_ora DOUBLE NOT NULL DEFAULT 0, "
             + "egyedi_anyag_ar DOUBLE NOT NULL DEFAULT 0, "
+            + "munkadij_egyseg_kezi DOUBLE NULL, "
+            + "anyag_egyseg_kezi DOUBLE NULL, "
             + "KEY ix_gipsz_felulet_helyiseg (helyiseg_id, sorrend)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_nyilas ("
@@ -553,9 +559,14 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_egyseg", "VARCHAR(16) NOT NULL DEFAULT ''");
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_ora", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_anyag_ar", "DOUBLE NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "munkadij_egyseg_kezi", "DOUBLE NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "anyag_egyseg_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "letszam", "INT NOT NULL DEFAULT 2");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "napi_ora", "DOUBLE NOT NULL DEFAULT 8");
         oszlopHaHianyzik(conn, "gipsz_beallitas", "napi_ora", "DOUBLE NOT NULL DEFAULT 8");
+        oszlopHaHianyzik(conn, "gipsz_norma_anyag", "szerep", "VARCHAR(32) NOT NULL DEFAULT ''");
+        oszlopHaHianyzik(conn, "gipsz_norma_anyag", "termek_id", "INT NULL");
+        oszlopHaHianyzik(conn, "gipsz_norma_anyag", "beszallito_id", "INT NULL");
     }
 
     private static void oszlopHaHianyzik(Connection conn, String tabla, String oszlop, String definicio)
@@ -710,15 +721,26 @@ public class GipszTarolo {
 
     private void beszurAnyag(Connection conn, GipszNormaAnyag anyag, int sorrend) throws SQLException {
         String sql = "INSERT INTO gipsz_norma_anyag (norma_id, nev, egyseg, mennyiseg_per_egyseg, egysegar, "
-                + "hulladek, sorrend) VALUES (?,?,?,?,?,?,?)";
+                + "hulladek, sorrend, szerep, termek_id, beszallito_id) VALUES (?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, anyag.normaId);
-            ps.setString(2, ures(anyag.nev));
+            ps.setString(2, ures(anyag.termekNev == null || anyag.termekNev.isBlank() ? anyag.nev : anyag.termekNev));
             ps.setString(3, ures(anyag.egyseg));
             ps.setDouble(4, anyag.mennyisegPerEgyseg);
-            ps.setDouble(5, anyag.egysegar);
+            ps.setDouble(5, 0);
             ps.setDouble(6, anyag.hulladek);
             ps.setInt(7, sorrend);
+            ps.setString(8, ures(anyag.szerep));
+            if (anyag.termekId == null || anyag.termekId <= 0) {
+                ps.setNull(9, Types.INTEGER);
+            } else {
+                ps.setInt(9, anyag.termekId);
+            }
+            if (anyag.beszallitoId == null || anyag.beszallitoId <= 0) {
+                ps.setNull(10, Types.INTEGER);
+            } else {
+                ps.setInt(10, anyag.beszallitoId);
+            }
             ps.executeUpdate();
             anyag.id = ujId(ps);
         }
@@ -749,8 +771,8 @@ public class GipszTarolo {
         for (GipszNorma norma : lista) {
             szerintId.put(norma.id, norma);
         }
-        String anyagSql = "SELECT id, norma_id, nev, egyseg, mennyiseg_per_egyseg, egysegar, hulladek "
-                + "FROM gipsz_norma_anyag ORDER BY norma_id, sorrend, id";
+        String anyagSql = "SELECT id, norma_id, nev, egyseg, mennyiseg_per_egyseg, egysegar, hulladek, "
+                + "szerep, termek_id, beszallito_id FROM gipsz_norma_anyag ORDER BY norma_id, sorrend, id";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(anyagSql)) {
             while (rs.next()) {
                 GipszNormaAnyag anyag = olvasAnyag(rs);
@@ -760,7 +782,16 @@ public class GipszTarolo {
                 }
             }
         }
+        GipszTermekParosito.felold(conn, lista);
         return lista;
+    }
+
+    public List<GipszTermekParosito.Beszallito> beszallitok() {
+        try (Connection conn = mysql.getConnection()) {
+            return GipszTermekParosito.beszallitok(conn);
+        } catch (SQLException ex) {
+            return new ArrayList<>();
+        }
     }
 
     private static GipszNorma olvasNorma(ResultSet rs) throws SQLException {
@@ -789,8 +820,13 @@ public class GipszTarolo {
         anyag.nev = ures(rs.getString("nev"));
         anyag.egyseg = ures(rs.getString("egyseg"));
         anyag.mennyisegPerEgyseg = rs.getDouble("mennyiseg_per_egyseg");
-        anyag.egysegar = rs.getDouble("egysegar");
+        anyag.egysegar = 0;
         anyag.hulladek = rs.getDouble("hulladek");
+        anyag.szerep = ures(rs.getString("szerep")).trim().toUpperCase(Locale.ROOT);
+        int termek = rs.getInt("termek_id");
+        anyag.termekId = rs.wasNull() || termek <= 0 ? null : termek;
+        int beszallito = rs.getInt("beszallito_id");
+        anyag.beszallitoId = rs.wasNull() || beszallito <= 0 ? null : beszallito;
         return anyag;
     }
 
@@ -873,8 +909,8 @@ public class GipszTarolo {
                 + "VALUES (?,?,?,?,?)";
         String felSql = "INSERT INTO gipsz_felulet (helyiseg_id, norma_id, nev, hossz_m, magassag_m, "
                 + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
-                + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, munkadij_egyseg_kezi, anyag_egyseg_kezi) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         String nySql = "INSERT INTO gipsz_nyilas (felulet_id, nev, szelesseg_m, magassag_m, sorrend) "
                 + "VALUES (?,?,?,?,?)";
         for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -912,6 +948,8 @@ public class GipszTarolo {
                     ps.setString(12, ures(felulet.egyediEgyseg));
                     ps.setDouble(13, felulet.egyediOra);
                     ps.setDouble(14, felulet.egyediAnyagAr);
+                    setNullableDouble(ps, 15, felulet.munkadijEgysegKezi);
+                    setNullableDouble(ps, 16, felulet.anyagEgysegKezi);
                     ps.executeUpdate();
                     felulet.id = ujId(ps);
                 }
@@ -1007,7 +1045,8 @@ public class GipszTarolo {
             throws SQLException {
         String sql = "SELECT f.id, f.helyiseg_id, f.norma_id, f.nev, f.hossz_m, f.magassag_m, f.mennyiseg_kezi, "
                 + "f.munkamagassag_m, f.hordasi_tavolsag_m, f.alak_szorzo, f.sorrend, "
-                + "f.egyedi, f.egyedi_egyseg, f.egyedi_ora, f.egyedi_anyag_ar "
+                + "f.egyedi, f.egyedi_egyseg, f.egyedi_ora, f.egyedi_anyag_ar, "
+                + "f.munkadij_egyseg_kezi, f.anyag_egyseg_kezi "
                 + "FROM gipsz_felulet f INNER JOIN gipsz_helyiseg h ON h.id = f.helyiseg_id "
                 + "WHERE h.arajanlat_id=? ORDER BY f.helyiseg_id, f.sorrend, f.id";
         Map<Integer, GipszFelulet> feluletek = new HashMap<>();
@@ -1031,6 +1070,8 @@ public class GipszTarolo {
                     felulet.egyediEgyseg = ures(rs.getString("egyedi_egyseg"));
                     felulet.egyediOra = rs.getDouble("egyedi_ora");
                     felulet.egyediAnyagAr = rs.getDouble("egyedi_anyag_ar");
+                    felulet.munkadijEgysegKezi = nullableDouble(rs, "munkadij_egyseg_kezi");
+                    felulet.anyagEgysegKezi = nullableDouble(rs, "anyag_egyseg_kezi");
                     GipszHelyiseg helyiseg = helyisegek.get(helyisegId);
                     if (helyiseg != null) {
                         helyiseg.feluletek.add(felulet);
@@ -1304,7 +1345,7 @@ public class GipszTarolo {
 
     private static List<GipszNorma> alapNormak() {
         List<GipszNorma> lista = new ArrayList<>();
-        GipszNormaAnyag gyapot = anyag("Ásványgyapot", "m2", 1);
+        GipszNormaAnyag gyapot = anyag("GYAPOT", "m2", 1);
         hozzaad(lista, "50-es fal", "VF50-11", "CW 50 válaszfal, 1 réteg/oldal", "m2", 0.68, 0.08, 1, true, 2, 1, 0.60);
         hozzaad(lista, "50-es fal", "VF50-22", "CW 50 válaszfal, 2 réteg/oldal", "m2", 1.00, 0.08, 1, true, 2, 2, 0.60);
         hozzaad(lista, "75-ös fal", "VF75-11", "CW 75, 1 réteg/oldal", "m2", 0.70, 0.08, 1, true, 2, 1, 0.60);
@@ -1351,9 +1392,9 @@ public class GipszTarolo {
         hozzaad(lista, "Álmennyezet, dupla soros", "AM-D1", "Álmennyezet dupla soros, 1 réteg", "m2", 0.90, 0.08, 1, true, 1, 1, 0.40);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-TUZ", "Tűzgátló álmennyezet, 2 réteg", "m2", 1.20, 0.08, 1, true, 1, 2, 0.40);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-AK", "Perforált akusztikus álmennyezet, 1 réteg", "m2", 0.95, 0.08, 1, true, 1, 1, 0.40,
-                anyag("Akusztikus lap", "m2", 1));
+                anyag("AKUSZTIKUS", "m2", 1));
         hozzaad(lista, "Álmennyezet, egyéb", "AM-K", "Kazettás álmennyezet 60×60", "m2", 0.55, 0.08, 1, true, 0, 0, 0,
-                anyag("Kazetta", "m2", 1), anyag("Főtartó", "fm", 0.80), anyag("Kereszttartó", "fm", 1.60));
+                anyag("KAZETTA", "m2", 1), anyag("FOTARTO", "fm", 0.80), anyag("KERESZTTARTO", "fm", 1.60));
         hozzaad(lista, "Álmennyezet, egyéb", "AM-DOBOZ", "Mennyezeti doboz / sziget, 1 réteg", "m2", 1.10, 0.08, 1, true, 1, 1, 0.40);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-PARK", "Rejtett világítás párkány", "fm", 0.45, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-DIL", "Mennyezeti dilatáció", "fm", 0.18, 0, 1, false, 0, 0, 0);
@@ -1363,28 +1404,28 @@ public class GipszTarolo {
         hozzaad(lista, "Tetőtér", "TT-TERD", "Térdfal borítás, 1 réteg", "m2", 0.85, 0.08, 1.10, true, 1, 1, 0.60);
         hozzaad(lista, "Tetőtér", "TT-FOGO", "Fogópár borítás, 1 réteg", "m2", 1.00, 0.10, 1.25, true, 1, 1, 0.40);
         hozzaad(lista, "Tetőtér", "TT-PARA", "Párazáró fólia", "m2", 0.12, 0, 1, false, 0, 0, 0,
-                anyag("Párazáró", "m2", 1.05));
+                anyag("PARAZARO", "m2", 1.05));
 
         hozzaad(lista, "Szigetelés", "SZ-URSA-50", "URSA DF39 50 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("URSA DF39 50 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-URSA-75", "URSA DF39 75 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("URSA DF39 75 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-URSA-100", "URSA DF39 100 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("URSA DF39 100 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-URSA-120", "URSA DF39 120 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("URSA DF39 120 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-URSA-150", "URSA DF39 150 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("URSA DF39 150 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-RW-50", "Rockwool Multirock 50 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Rockwool Multirock 50 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-RW-75", "Rockwool Multirock 75 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Rockwool Multirock 75 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-RW-100", "Rockwool Multirock 100 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Rockwool Multirock 100 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-RW-120", "Rockwool Multirock 120 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Rockwool Multirock 120 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Szigetelés", "SZ-RW-150", "Rockwool Multirock 150 mm", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Rockwool Multirock 150 mm", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
 
         hozzaad(lista, "Akna", "AK-1", "Aknafal, 1 réteg", "m2", 0.80, 0.08, 1, true, 1, 1, 0.40);
         hozzaad(lista, "Akna", "AK-2", "Aknafal, 2 réteg", "m2", 1.15, 0.08, 1, true, 1, 2, 0.40);
@@ -1393,15 +1434,15 @@ public class GipszTarolo {
         hozzaad(lista, "Akna", "GER-TAK", "Gerenda takarás", "fm", 0.55, 0, 1, false, 0, 0, 0);
 
         hozzaad(lista, "Felületképzés", "Q1", "Hézagolás Q1", "m2", 0.12, 0, 1, false, 0, 0, 0,
-                anyag("Hézagoló", "kg", 0.3));
+                anyag("GLETT", "kg", 0.3));
         hozzaad(lista, "Felületképzés", "Q2", "Glettelés Q2", "m2", 0.18, 0, 1, false, 0, 0, 0,
-                anyag("Glett", "kg", 0.4));
+                anyag("GLETT", "kg", 0.4));
         hozzaad(lista, "Felületképzés", "Q3", "Q3 glett", "m2", 0.25, 0, 1, false, 0, 0, 0,
-                anyag("Glett", "kg", 0.8));
+                anyag("GLETT", "kg", 0.8));
         hozzaad(lista, "Felületképzés", "Q4", "Q4 glett", "m2", 0.45, 0, 1, false, 0, 0, 0,
-                anyag("Glett", "kg", 1.4));
+                anyag("GLETT", "kg", 1.4));
         hozzaad(lista, "Felületképzés", "TELJES", "Teljes felületi glett", "m2", 0.35, 0, 1, false, 0, 0, 0,
-                anyag("Glett", "kg", 1.0));
+                anyag("GLETT", "kg", 1.0));
         hozzaad(lista, "Felületképzés", "CSIZ", "Csiszolás", "m2", 0.10, 0, 1, false, 0, 0, 0);
 
         hozzaad(lista, "Nyílás és élképzés", "KAVA", "Káva képzés", "fm", 0.35, 0.08, 1, false, 0, 0, 0);
@@ -1410,7 +1451,7 @@ public class GipszTarolo {
         hozzaad(lista, "Nyílás és élképzés", "KAVA-AJ", "Ajtókáva", "fm", 0.40, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Nyílás és élképzés", "KAVA-AB", "Ablakkáva", "fm", 0.38, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Nyílás és élképzés", "ELV", "Élvédő", "fm", 0.12, 0, 1, false, 0, 0, 0,
-                anyag("Élvédő", "fm", 1));
+                anyag("ELVEDO", "fm", 1));
         hozzaad(lista, "Nyílás és élképzés", "ELV-IV", "Íves élvédő", "fm", 0.28, 0, 1.40, false, 0, 0, 0);
         hozzaad(lista, "Nyílás és élképzés", "ARNY", "Árnyékfuga", "fm", 0.16, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Nyílás és élképzés", "HOLK", "Holker / negatív él", "fm", 0.14, 0, 1, false, 0, 0, 0);
@@ -1438,7 +1479,7 @@ public class GipszTarolo {
 
         hozzaad(lista, "Egyéb", "LEP-AL", "Lépcső alatti borítás", "m2", 1.10, 0.10, 1.20, true, 1, 1, 0.40);
         hozzaad(lista, "Egyéb", "SZIG", "Szigetelés utólag", "m2", 0.20, 0.05, 1, false, 0, 0, 0,
-                anyag("Ásványgyapot", "m2", 1));
+                anyag("GYAPOT", "m2", 1));
         hozzaad(lista, "Egyéb", "BONT", "Gipszkarton bontás", "m2", 0.30, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Egyéb", "BONT-FAL", "Válaszfal bontás", "m2", 0.35, 0, 1, false, 0, 0, 0);
         hozzaad(lista, "Egyéb", "BONT-AM", "Álmennyezet bontás", "m2", 0.40, 0, 1, false, 0, 0, 0);
@@ -1481,17 +1522,20 @@ public class GipszTarolo {
 
     private static GipszNormaAnyag masolatAnyag(GipszNormaAnyag forras) {
         GipszNormaAnyag anyag = new GipszNormaAnyag();
+        anyag.szerep = forras.szerep;
         anyag.nev = forras.nev;
         anyag.egyseg = forras.egyseg;
         anyag.mennyisegPerEgyseg = forras.mennyisegPerEgyseg;
-        anyag.egysegar = forras.egysegar;
+        anyag.egysegar = 0;
         anyag.hulladek = forras.hulladek;
+        anyag.termekId = forras.termekId;
+        anyag.beszallitoId = forras.beszallitoId;
         return anyag;
     }
 
-    private static GipszNormaAnyag anyag(String nev, String egyseg, double mennyiseg) {
+    private static GipszNormaAnyag anyag(String szerep, String egyseg, double mennyiseg) {
         GipszNormaAnyag anyag = new GipszNormaAnyag();
-        anyag.nev = nev;
+        anyag.szerep = szerep;
         anyag.egyseg = egyseg;
         anyag.mennyisegPerEgyseg = mennyiseg;
         anyag.egysegar = 0;

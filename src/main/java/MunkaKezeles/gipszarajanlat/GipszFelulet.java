@@ -25,6 +25,10 @@ public class GipszFelulet {
     public Double hordasiTavolsagM;
     /** 0 = a norma alakszorzója, ha az is 0, akkor 1. */
     public double alakSzorzo;
+    /** null = a képlet munkadíja. Beírt szám: végleges Ft/egység, kiszállás nélkül. */
+    public Double munkadijEgysegKezi;
+    /** null = a termékárból számolt anyag. Beírt szám: végleges anyag Ft/egység. */
+    public Double anyagEgysegKezi;
     public int sorrend;
     public List<GipszNyilas> nyilasok = new ArrayList<>();
 }

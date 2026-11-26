@@ -1145,8 +1145,19 @@ public class GipszArajanlatAblak extends JInternalFrame {
             private void szur() {
                 String q = keres.getText() == null ? "" : keres.getText().trim().toLowerCase(HU);
                 ((DefaultTreeModel) fa.getModel()).setRoot(faGyoker(forras, q));
-                for (int i = 0; i < fa.getRowCount(); i++) {
-                    fa.expandRow(i);
+                if (q.isEmpty()) {
+                    return;
+                }
+                Object gyoker = fa.getModel().getRoot();
+                if (!(gyoker instanceof DefaultMutableTreeNode)) {
+                    return;
+                }
+                DefaultMutableTreeNode csomo = (DefaultMutableTreeNode) gyoker;
+                for (int i = 0; i < csomo.getChildCount(); i++) {
+                    DefaultMutableTreeNode ag = (DefaultMutableTreeNode) csomo.getChildAt(i);
+                    if (ag.getChildCount() > 0) {
+                        fa.expandPath(new TreePath(ag.getPath()));
+                    }
                 }
             }
 
@@ -1182,9 +1193,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         dialog.setContentPane(tartalom);
         dialog.setSize(560, 640);
         dialog.setLocationRelativeTo(SwingUtilities.getWindowAncestor(this));
-        for (int i = 0; i < fa.getRowCount(); i++) {
-            fa.expandRow(i);
-        }
         dialog.setVisible(true);
     }
 

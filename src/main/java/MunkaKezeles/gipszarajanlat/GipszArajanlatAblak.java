@@ -90,7 +90,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private static final String[] OSZLOPOK = {
         "Megnevezés", "Rendszer", "Egység", "Méret 1 (m)", "Méret 2 (m)", "Nettó",
         "Munkadíj Ft/egység", "Anyag Ft/egység",
-        "Munkamagasság", "Hordás m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %"
+        "Munkamagasság", "Vízszintes m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %"
     };
 
     private static final String[] KATEGORIA_SORREND = {
@@ -142,6 +142,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextField datumMezo = new JTextField(12);
     private final JTextField ervenyesMezo = new JTextField(6);
     private final JTextField utazasMezo = new JTextField(6);
+    private final JTextField vizszintesMezo = new JTextField(6);
+    private final JTextField emeletMezo = new JTextField(4);
     private final JTextField oradijMezo = new JTextField(8);
     private final JTextField kedvezmenyMezo = new JTextField(6);
     private final JTextField afaMezo = new JTextField(6);
@@ -339,6 +341,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         mezo(adatok, 2, y, "Haszonkulcs %", haszonMezo);
         haszonMezo.setToolTipText("Az anyagár százaléka. A hulladék a mennyiségben van, ide nem kerül még egyszer.");
         y++;
+        mezo(adatok, 0, y, "Vízszintes hordás (m)", vizszintesMezo);
+        vizszintesMezo.setToolTipText("Ugyanazon a szinten, a lerakóhelytől a felületig. A helyiség felülírhatja.");
+        mezo(adatok, 2, y, "Emelet", emeletMezo);
+        emeletMezo.setToolTipText("0 = földszint. Szintenként nő a norma ideje. Nem a munkamagasság.");
+        y++;
         GridBagConstraints hull = grid(0, y);
         hull.gridwidth = 4;
         hull.weightx = 1;
@@ -439,7 +446,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         mezoEgy(adat, 0, "Név", helyisegNev);
         mezoEgy(adat, 1, "Belmagasság", belmagassagMezo);
         belmagassagMezo.setToolTipText("Méret méterben");
-        mezoEgy(adat, 2, "Hordás m", hordasMezo);
+        mezoEgy(adat, 2, "Vízszintes hordás (m)", hordasMezo);
+        hordasMezo.setToolTipText("Üres vagy 0: az ajánlat vízszintes hordása. Méter, ugyanazon a szinten.");
 
         JPanel panel = kartyaKeret();
         JPanel eszkoz = new JPanel(new BorderLayout());
@@ -1659,6 +1667,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             letszamMezo.setText(Integer.toString(ajanlat.letszam < 1 ? 2 : ajanlat.letszam));
             napiOraMezo.setText(szam(ajanlat.napiOra > 0 ? ajanlat.napiOra : 8));
             haszonMezo.setText(szam(ajanlat.haszonSzazalek));
+            vizszintesMezo.setText(szam(ajanlat.vizszintesHordasM));
+            emeletMezo.setText(Integer.toString(Math.max(0, ajanlat.emelet)));
             hulladekKapcsolo.setSelected(ajanlat.hulladekElszallitas);
             megjegyzesMezo.setText(ures(ajanlat.megjegyzes));
             munkaCimkeFrissit();
@@ -1735,6 +1745,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamMezo(oradijMezo, ertek -> ajanlat.oradij = ertek);
         szamMezo(kedvezmenyMezo, ertek -> ajanlat.kedvezmenySzazalek = ertek);
         szamMezo(haszonMezo, ertek -> ajanlat.haszonSzazalek = ertek);
+        szamMezo(vizszintesMezo, ertek -> ajanlat.vizszintesHordasM = ertek < 0 ? 0 : ertek);
+        if (emeletMezo.getText().trim().isEmpty()) {
+            ajanlat.emelet = 0;
+        } else {
+            Integer emelet = egesz(emeletMezo.getText());
+            if (emelet != null) {
+                ajanlat.emelet = Math.max(0, emelet);
+            }
+        }
         ajanlat.hulladekElszallitas = hulladekKapcsolo.isSelected();
         szamMezo(afaMezo, ertek -> ajanlat.afaSzazalek = ertek);
         if (letszamMezo.getText().trim().isEmpty()) {
@@ -1815,6 +1834,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         afaErtek.setText(ft(eredmeny.afa));
         bruttoErtek.setText(ft(eredmeny.brutto));
         String belso = eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet;
+        String emeletSzoveg = eredmeny.emelet <= 0 ? "földszint" : eredmeny.emelet + ". emelet";
+        belso = belso + "  Emelet: " + emeletSzoveg + ", szorzó " + szam(eredmeny.emeletSzorzo) + ".";
         if (eredmeny.hulladekElszallitas) {
             belso = belso + "  Hulladék: " + m3(eredmeny.hulladekM3) + " m3 (bontásból "
                     + m3(eredmeny.bontasM3) + ", építésből " + m3(eredmeny.epitesM3) + "). Konténer "

@@ -20,6 +20,8 @@ public class GipszBeallitas {
     public double tavolsagPotlek = 0.05;
     /** E fölött a távolságszorzó nem nő tovább, a sor egyedi. */
     public double tavolsagPlafonM = 80;
+    /** Emeletenkénti időpótlék. 0,10 = szintenként +10% munkaóra. */
+    public double emeletPotlek = 0.10;
     public double utazasKmPerOra = 60;
     /** Napi munkaóra a munkanap és a kiszállások számához. */
     public double napiOra = 8;

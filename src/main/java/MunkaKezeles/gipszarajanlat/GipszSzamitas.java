@@ -49,6 +49,9 @@ public final class GipszSzamitas {
         GipszSzamitasEredmeny eredmeny = new GipszSzamitasEredmeny();
         double oradij = oradij(arajanlat, beallitas);
         eredmeny.oradij = oradij;
+        int emelet = arajanlat == null ? 0 : Math.max(0, arajanlat.emelet);
+        eredmeny.emelet = emelet;
+        eredmeny.emeletSzorzo = emeletSzorzo(emelet, beallitas);
 
         if (arajanlat != null && arajanlat.helyisegek != null) {
             for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -60,7 +63,7 @@ public final class GipszSzamitas {
                         continue;
                     }
                     GipszNorma norma = keresNorma(katalogus, felulet.normaId);
-                    GipszSorEredmeny sor = szamolSor(helyiseg, felulet, norma, beallitas, oradij);
+                    GipszSorEredmeny sor = szamolSor(arajanlat, helyiseg, felulet, norma, beallitas, oradij);
                     if (arajanlat.hulladekElszallitas) {
                         hulladekTerfogat(eredmeny, felulet, norma, sor);
                     }
@@ -85,8 +88,8 @@ public final class GipszSzamitas {
         return eredmeny;
     }
 
-    private static GipszSorEredmeny szamolSor(GipszHelyiseg helyiseg, GipszFelulet felulet, GipszNorma norma,
-            GipszBeallitas beallitas, double oradij) {
+    private static GipszSorEredmeny szamolSor(GipszArajanlat arajanlat, GipszHelyiseg helyiseg, GipszFelulet felulet,
+            GipszNorma norma, GipszBeallitas beallitas, double oradij) {
         boolean egyedi = egyediSor(felulet);
         GipszSorEredmeny sor = new GipszSorEredmeny();
         sor.helyiseg = helyiseg.nev == null ? "" : helyiseg.nev;
@@ -98,12 +101,12 @@ public final class GipszSzamitas {
         double munkamagassag = felulet.munkamagassagM != null
                 ? felulet.munkamagassagM
                 : helyiseg.belmagassagM;
-        double hordas = felulet.hordasiTavolsagM != null
-                ? felulet.hordasiTavolsagM
-                : helyiseg.hordasiTavolsagM;
+        double hordas = vizszintesHordas(arajanlat, helyiseg, felulet);
         Szorzo magassag = magassagSzorzo(munkamagassag, beallitas);
         Szorzo tavolsag = tavolsagSzorzo(hordas, beallitas);
         double alak = alakSzorzo(felulet, norma);
+        int emelet = arajanlat == null ? 0 : Math.max(0, arajanlat.emelet);
+        double emeletSzorzo = emeletSzorzo(emelet, beallitas);
 
         sor.magassagM = magassag.tenyleges;
         sor.magassagSzorzo = magassag.szorzo;
@@ -111,9 +114,11 @@ public final class GipszSzamitas {
         sor.tavolsagM = tavolsag.tenyleges;
         sor.tavolsagSzorzo = tavolsag.szorzo;
         sor.tavolsagEgyedi = tavolsag.egyedi;
+        sor.emelet = emelet;
+        sor.emeletSzorzo = emeletSzorzo;
         sor.alakSzorzo = alak;
         sor.oradij = oradij;
-        sor.ora = sor.mennyiseg * sor.oraPerEgyseg * magassag.szorzo * tavolsag.szorzo * alak;
+        sor.ora = sor.mennyiseg * sor.oraPerEgyseg * magassag.szorzo * tavolsag.szorzo * emeletSzorzo * alak;
         sor.munkadij = kerekFt(sor.ora * oradij);
         sor.munkadijEgysegKezi = felulet.munkadijEgysegKezi;
         sor.anyagEgysegKezi = felulet.anyagEgysegKezi;
@@ -239,6 +244,25 @@ public final class GipszSzamitas {
             szorzo = 1 + beallitas.tavolsagPotlek * ((szamitott - beallitas.tavolsagViszonyitasM) / 10.0);
         }
         return new Szorzo(tavolsag, szorzo, egyedi);
+    }
+
+    /** Felület, aztán a helyiség pozitív értéke, különben az ajánlat vízszintes hordása. */
+    private static double vizszintesHordas(GipszArajanlat arajanlat, GipszHelyiseg helyiseg, GipszFelulet felulet) {
+        if (felulet != null && felulet.hordasiTavolsagM != null) {
+            return felulet.hordasiTavolsagM;
+        }
+        if (helyiseg != null && helyiseg.hordasiTavolsagM > 0) {
+            return helyiseg.hordasiTavolsagM;
+        }
+        return arajanlat == null ? 0 : Math.max(0, arajanlat.vizszintesHordasM);
+    }
+
+    private static double emeletSzorzo(int emelet, GipszBeallitas beallitas) {
+        double potlek = beallitas == null ? 0.10d : beallitas.emeletPotlek;
+        if (potlek < 0) {
+            potlek = 0;
+        }
+        return 1d + Math.max(0, emelet) * potlek;
     }
 
     private static double alakSzorzo(GipszFelulet felulet, GipszNorma norma) {
@@ -488,6 +512,7 @@ public final class GipszSzamitas {
         szoveg.append(" × ").append(tizedes(sor.oraPerEgyseg, 2)).append(" óra/").append(egyseg);
         szoveg.append(" × ").append(szorzoSzoveg(sor.magassagSzorzo, sor.magassagM, "m", sor.magassagEgyedi));
         szoveg.append(" × ").append(szorzoSzoveg(sor.tavolsagSzorzo, sor.tavolsagM, "m", sor.tavolsagEgyedi));
+        szoveg.append(" × ").append(emeletSzoveg(sor.emeletSzorzo, sor.emelet));
         szoveg.append(" × ").append(tizedes(sor.alakSzorzo, 2));
         szoveg.append(" × ").append(ft(sor.oradij)).append(" Ft = ");
         szoveg.append(tizedes(sor.ora, 2)).append(" óra = ");
@@ -503,6 +528,13 @@ public final class GipszSzamitas {
         }
         szoveg.append(')');
         return szoveg.toString();
+    }
+
+    private static String emeletSzoveg(double szorzo, int emelet) {
+        if (emelet <= 0) {
+            return tizedes(szorzo, 2) + " (földszint)";
+        }
+        return tizedes(szorzo, 2) + " (" + emelet + ". emelet)";
     }
 
     private static void beepitKiszallas(GipszArajanlat arajanlat, GipszBeallitas beallitas,

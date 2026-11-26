@@ -49,7 +49,7 @@ public class GipszTarolo {
     private static final String FEJ_OSZLOPOK
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
-            + "haszon_szazalek, hulladek_elszallitas";
+            + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet";
 
     private static volatile boolean semaKesz;
 
@@ -136,11 +136,11 @@ public class GipszTarolo {
                 String sql = "UPDATE gipsz_beallitas SET oradij=?, magassag_viszonyitas_m=?, magassag_potlek=?, "
                         + "magassag_plafon_m=?, tavolsag_viszonyitas_m=?, tavolsag_potlek=?, tavolsag_plafon_m=?, "
                         + "utazas_km_per_ora=?, afa_szazalek=?, napi_ora=?, hulladek=?, kontener_m3=?, "
-                + "kontener_ft=?, pakolas_ora_per_m3=?, elszallitas_ft_per_m3=? WHERE id=?";
+                + "kontener_ft=?, pakolas_ora_per_m3=?, elszallitas_ft_per_m3=?, emelet_potlek=? WHERE id=?";
                 int frissult;
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     beallitasParameterek(ps, beallitas);
-                    ps.setInt(16, beallitas.id);
+                    ps.setInt(17, beallitas.id);
                     frissult = ps.executeUpdate();
                 }
                 if (frissult == 0) {
@@ -504,7 +504,8 @@ public class GipszTarolo {
             + "kontener_m3 DOUBLE NOT NULL DEFAULT 4, "
             + "kontener_ft DOUBLE NOT NULL DEFAULT 45000, "
             + "pakolas_ora_per_m3 DOUBLE NOT NULL DEFAULT 0.40, "
-            + "elszallitas_ft_per_m3 DOUBLE NOT NULL DEFAULT 8000"
+            + "elszallitas_ft_per_m3 DOUBLE NOT NULL DEFAULT 8000, "
+            + "emelet_potlek DOUBLE NOT NULL DEFAULT 0.10"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_norma ("
             + "id INT AUTO_INCREMENT PRIMARY KEY, "
@@ -555,6 +556,8 @@ public class GipszTarolo {
             + "napi_ora DOUBLE NOT NULL DEFAULT 8, "
             + "haszon_szazalek DOUBLE NOT NULL DEFAULT 0, "
             + "hulladek_elszallitas TINYINT(1) NOT NULL DEFAULT 0, "
+            + "vizszintes_hordas_m DOUBLE NOT NULL DEFAULT 0, "
+            + "emelet INT NOT NULL DEFAULT 0, "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -627,6 +630,9 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_beallitas", "kontener_ft", "DOUBLE NOT NULL DEFAULT 45000");
         oszlopHaHianyzik(conn, "gipsz_beallitas", "pakolas_ora_per_m3", "DOUBLE NOT NULL DEFAULT 0.40");
         oszlopHaHianyzik(conn, "gipsz_beallitas", "elszallitas_ft_per_m3", "DOUBLE NOT NULL DEFAULT 8000");
+        oszlopHaHianyzik(conn, "gipsz_beallitas", "emelet_potlek", "DOUBLE NOT NULL DEFAULT 0.10");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "vizszintes_hordas_m", "DOUBLE NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "emelet", "INT NOT NULL DEFAULT 0");
     }
 
     private static void oszlopHaHianyzik(Connection conn, String tabla, String oszlop, String definicio)
@@ -663,7 +669,8 @@ public class GipszTarolo {
     private GipszBeallitas olvasBeallitas(Connection conn) throws SQLException {
         String sql = "SELECT id, oradij, magassag_viszonyitas_m, magassag_potlek, magassag_plafon_m, "
                 + "tavolsag_viszonyitas_m, tavolsag_potlek, tavolsag_plafon_m, utazas_km_per_ora, afa_szazalek, "
-                + "napi_ora, hulladek, kontener_m3, kontener_ft, pakolas_ora_per_m3, elszallitas_ft_per_m3 "
+                + "napi_ora, hulladek, kontener_m3, kontener_ft, pakolas_ora_per_m3, elszallitas_ft_per_m3, "
+                + "emelet_potlek "
                 + "FROM gipsz_beallitas ORDER BY id LIMIT 1";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             if (!rs.next()) {
@@ -689,6 +696,7 @@ public class GipszTarolo {
             beallitas.kontenerFt = rs.getDouble("kontener_ft");
             beallitas.pakolasOraPerM3 = rs.getDouble("pakolas_ora_per_m3");
             beallitas.elszallitasFtPerM3 = rs.getDouble("elszallitas_ft_per_m3");
+            beallitas.emeletPotlek = rs.getDouble("emelet_potlek");
             return beallitas;
         }
     }
@@ -697,7 +705,7 @@ public class GipszTarolo {
         String sql = "INSERT INTO gipsz_beallitas (oradij, magassag_viszonyitas_m, magassag_potlek, "
                 + "magassag_plafon_m, tavolsag_viszonyitas_m, tavolsag_potlek, tavolsag_plafon_m, "
                 + "utazas_km_per_ora, afa_szazalek, napi_ora, hulladek, kontener_m3, kontener_ft, "
-                + "pakolas_ora_per_m3, elszallitas_ft_per_m3) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "pakolas_ora_per_m3, elszallitas_ft_per_m3, emelet_potlek) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             beallitasParameterek(ps, beallitas);
             ps.executeUpdate();
@@ -721,6 +729,7 @@ public class GipszTarolo {
         ps.setDouble(13, beallitas.kontenerFt);
         ps.setDouble(14, beallitas.pakolasOraPerM3);
         ps.setDouble(15, beallitas.elszallitasFtPerM3);
+        ps.setDouble(16, beallitas.emeletPotlek);
     }
 
     private void mentesNormaBelso(Connection conn, GipszNorma norma) throws SQLException {
@@ -912,10 +921,11 @@ public class GipszTarolo {
         if (arajanlat.id > 0) {
             String sql = "UPDATE gipsz_arajanlat SET munkaid=?, nev=?, megrendelo=?, helyszin=?, datum=?, "
                     + "ervenyes_nap=?, utazas_km=?, oradij=?, afa_szazalek=?, kedvezmeny_szazalek=?, megjegyzes=?, "
-                    + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=? WHERE id=?";
+                    + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
+                    + "vizszintes_hordas_m=?, emelet=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(16, arajanlat.id);
+                ps.setInt(18, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -923,8 +933,8 @@ public class GipszTarolo {
         }
         String sql = "INSERT INTO gipsz_arajanlat (munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, "
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
-                + "haszon_szazalek, hulladek_elszallitas) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -957,6 +967,8 @@ public class GipszTarolo {
         ps.setDouble(13, arajanlat.napiOra > 0 ? arajanlat.napiOra : 8);
         ps.setDouble(14, arajanlat.haszonSzazalek);
         ps.setBoolean(15, arajanlat.hulladekElszallitas);
+        ps.setDouble(16, Math.max(0, arajanlat.vizszintesHordasM));
+        ps.setInt(17, Math.max(0, arajanlat.emelet));
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1097,6 +1109,8 @@ public class GipszTarolo {
         }
         arajanlat.haszonSzazalek = rs.getDouble("haszon_szazalek");
         arajanlat.hulladekElszallitas = rs.getInt("hulladek_elszallitas") != 0;
+        arajanlat.vizszintesHordasM = rs.getDouble("vizszintes_hordas_m");
+        arajanlat.emelet = Math.max(0, rs.getInt("emelet"));
         return arajanlat;
     }
 

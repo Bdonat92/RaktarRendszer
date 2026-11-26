@@ -77,6 +77,7 @@ public class GipszNormaAblak extends JInternalFrame {
     private final JTextField tavViszonyMezo = new JTextField(8);
     private final JTextField tavPotlekMezo = new JTextField(8);
     private final JTextField tavPlafonMezo = new JTextField(8);
+    private final JTextField emeletPotlekMezo = new JTextField(8);
     private final JTextField sebessegMezo = new JTextField(8);
     private final JTextField napiOraMezo = new JTextField(8);
     private final JTextField hulladekMezo = new JTextField(8);
@@ -211,9 +212,10 @@ public class GipszNormaAblak extends JInternalFrame {
         y = sor(panel, y, "Munkamagasság viszonyítás (m)", magViszonyMezo);
         y = sor(panel, y, "Munkamagasság pótlék (% / m)", magPotlekMezo);
         y = sor(panel, y, "Munkamagasság plafon (m)", magPlafonMezo);
-        y = sor(panel, y, "Hordási távolság viszonyítás (m)", tavViszonyMezo);
-        y = sor(panel, y, "Hordási távolság pótlék (% / 10 m)", tavPotlekMezo);
-        y = sor(panel, y, "Hordási távolság plafon (m)", tavPlafonMezo);
+        y = sor(panel, y, "Vízszintes hordás viszonyítás (m)", tavViszonyMezo);
+        y = sor(panel, y, "Vízszintes hordás pótlék (% / 10 m)", tavPotlekMezo);
+        y = sor(panel, y, "Vízszintes hordás plafon (m)", tavPlafonMezo);
+        y = sor(panel, y, "Emeletenkénti időpótlék (%)", emeletPotlekMezo);
         y = sor(panel, y, "Utazási sebesség (km/h)", sebessegMezo);
         y = sor(panel, y, "Napi munkaóra", napiOraMezo);
         y = sor(panel, y, "Alap hulladék %", hulladekMezo);
@@ -320,6 +322,7 @@ public class GipszNormaAblak extends JInternalFrame {
         tavViszonyMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagViszonyitasM));
         tavPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagPotlek * 100d));
         tavPlafonMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagPlafonM));
+        emeletPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.emeletPotlek * 100d));
         sebessegMezo.setText(GipszArajanlatAblak.szam(beallitas.utazasKmPerOra));
         napiOraMezo.setText(GipszArajanlatAblak.szam(beallitas.napiOra > 0 ? beallitas.napiOra : 8));
         hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
@@ -448,9 +451,10 @@ public class GipszNormaAblak extends JInternalFrame {
         beallitas.magassagViszonyitasM = kotelezo(magViszonyMezo, "Munkamagasság viszonyítás");
         beallitas.magassagPotlek = kotelezo(magPotlekMezo, "Munkamagasság pótlék") / 100d;
         beallitas.magassagPlafonM = kotelezo(magPlafonMezo, "Munkamagasság plafon");
-        beallitas.tavolsagViszonyitasM = kotelezo(tavViszonyMezo, "Hordási távolság viszonyítás");
-        beallitas.tavolsagPotlek = kotelezo(tavPotlekMezo, "Hordási távolság pótlék") / 100d;
-        beallitas.tavolsagPlafonM = kotelezo(tavPlafonMezo, "Hordási távolság plafon");
+        beallitas.tavolsagViszonyitasM = kotelezo(tavViszonyMezo, "Vízszintes hordás viszonyítás");
+        beallitas.tavolsagPotlek = kotelezo(tavPotlekMezo, "Vízszintes hordás pótlék") / 100d;
+        beallitas.tavolsagPlafonM = kotelezo(tavPlafonMezo, "Vízszintes hordás plafon");
+        beallitas.emeletPotlek = kotelezo(emeletPotlekMezo, "Emeletenkénti időpótlék") / 100d;
         beallitas.utazasKmPerOra = kotelezo(sebessegMezo, "Utazási sebesség");
         beallitas.napiOra = kotelezo(napiOraMezo, "Napi munkaóra");
         beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;

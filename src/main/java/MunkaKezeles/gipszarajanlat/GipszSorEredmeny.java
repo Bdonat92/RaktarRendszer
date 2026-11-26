@@ -19,6 +19,9 @@ public class GipszSorEredmeny {
     public double tavolsagM;
     public double tavolsagSzorzo = 1;
     public boolean tavolsagEgyedi;
+    /** 0 = földszint. */
+    public int emelet;
+    public double emeletSzorzo = 1;
     public double alakSzorzo = 1;
     public double ora;
     public double oradij;

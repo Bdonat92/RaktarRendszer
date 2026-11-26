@@ -50,7 +50,7 @@ public final class GipszExcel {
     };
     private static final String[] BELSO_FEJLEC = {
         "Helyiség", "Megnevezés", "Mennyiség", "Egység", "Óra/egység",
-        "Magasság m", "Magasság szorzó", "Hordás m", "Távolság szorzó", "Alak szorzó",
+        "Magasság m", "Magasság szorzó", "Vízszintes m", "Vízszintes szorzó", "Emelet", "Emelet szorzó", "Alak szorzó",
         "Óra", "Óradíj", "Munkadíj", "Anyag", "Összesen", "Képlet"
     };
     private static final String[] ANYAG_FEJLEC = {
@@ -61,7 +61,7 @@ public final class GipszExcel {
     private static final int IGAZ_JOBB = 2;
     private static final int[] BELSO_IGAZ = {
         IGAZ_BAL, IGAZ_BAL, IGAZ_JOBB, IGAZ_KOZEP, IGAZ_JOBB,
-        IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB,
+        IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB,
         IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_JOBB, IGAZ_BAL
     };
     private static final int[] ANYAG_IGAZ = {
@@ -238,7 +238,7 @@ public final class GipszExcel {
         XSSFSheet sheet = wb.createSheet("Belső");
         fulSzin(sheet, SOTET);
         lap(sheet, true);
-        szelesseg(sheet, 18, 32, 12, 10, 13, 12, 14, 12, 14, 12, 10, 14, 14, 14, 14, 62);
+        szelesseg(sheet, 18, 32, 12, 10, 13, 12, 14, 12, 14, 10, 14, 12, 10, 14, 14, 14, 14, 62);
         int utolso = BELSO_FEJLEC.length - 1;
 
         int r = 0;
@@ -277,13 +277,15 @@ public final class GipszExcel {
             szamCella(row, 6, sor.magassagSzorzo, st.menny);
             szamCella(row, 7, sor.tavolsagM, st.menny);
             szamCella(row, 8, sor.tavolsagSzorzo, st.menny);
-            szamCella(row, 9, sor.alakSzorzo, st.menny);
-            szamCella(row, 10, sor.ora, st.menny);
-            szamCella(row, 11, sor.oradij, st.penz);
-            szamCella(row, 12, sor.munkadij, st.penz);
-            szamCella(row, 13, sor.anyag, st.penz);
-            szamCella(row, 14, sor.osszesen, st.penz);
-            szovegCella(row, 15, sor.keplet, st.keplet);
+            szamCella(row, 9, sor.emelet, st.menny);
+            szamCella(row, 10, sor.emeletSzorzo, st.menny);
+            szamCella(row, 11, sor.alakSzorzo, st.menny);
+            szamCella(row, 12, sor.ora, st.menny);
+            szamCella(row, 13, sor.oradij, st.penz);
+            szamCella(row, 14, sor.munkadij, st.penz);
+            szamCella(row, 15, sor.anyag, st.penz);
+            szamCella(row, 16, sor.osszesen, st.penz);
+            szovegCella(row, 17, sor.keplet, st.keplet);
             kepletMagassag(row, sor.keplet);
             r++;
         }

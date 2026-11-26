@@ -37,5 +37,7 @@ public class GipszSzamitasEredmeny {
     public double afa;
     public double brutto;
     public double oradij;
+    public int emelet;
+    public double emeletSzorzo = 1;
     public String utazasKeplet = "";
 }

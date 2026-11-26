@@ -16,6 +16,10 @@ public class GipszArajanlat {
     public int ervenyesNap;
     /** Egy irány, kilométer. A számítás oda-vissza számol. */
     public double utazasKm;
+    /** Vízszintes anyaghordás méterben, ugyanazon a szinten. A helyiség felülírhatja. */
+    public double vizszintesHordasM;
+    /** Hányadik emeletre kell felvinni az anyagot. 0 = földszint. */
+    public int emelet;
     /** 0 = a gipsz beállítás óradíja. */
     public double oradij;
     /** Hányan végzik a munkát. Alap 2, a számításban legalább 1. */

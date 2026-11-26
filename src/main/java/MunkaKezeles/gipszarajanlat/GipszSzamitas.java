@@ -64,9 +64,7 @@ public final class GipszSzamitas {
                     }
                     GipszNorma norma = keresNorma(katalogus, felulet.normaId);
                     GipszSorEredmeny sor = szamolSor(arajanlat, helyiseg, felulet, norma, beallitas, oradij);
-                    if (arajanlat.hulladekElszallitas) {
-                        hulladekTerfogat(eredmeny, felulet, norma, sor);
-                    }
+                    hulladekTerfogat(eredmeny, felulet, norma, sor);
                     eredmeny.sorok.add(sor);
                     eredmeny.anyagNetto += sor.anyag;
                     eredmeny.munkadijNetto += sor.munkadij;
@@ -76,11 +74,14 @@ public final class GipszSzamitas {
 
         beepitKiszallas(arajanlat, beallitas, eredmeny, oradij);
         hulladekDijak(arajanlat, beallitas, eredmeny, oradij);
+        if (eredmeny.hulladekElszallitas) {
+            eredmeny.anyagNetto += eredmeny.kontenerDij;
+            eredmeny.munkadijNetto += eredmeny.pakolasDij + eredmeny.elszallitasDij;
+        }
 
         double kedvezmenySzazalek = arajanlat == null ? 0 : arajanlat.kedvezmenySzazalek;
         double afaSzazalek = arajanlat == null ? 0 : arajanlat.afaSzazalek;
-        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto
-                + eredmeny.kontenerDij + eredmeny.pakolasDij + eredmeny.elszallitasDij;
+        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto;
         eredmeny.kedvezmeny = szazalekFt(alap, kedvezmenySzazalek);
         eredmeny.netto = alap - eredmeny.kedvezmeny;
         eredmeny.afa = szazalekFt(eredmeny.netto, afaSzazalek);
@@ -439,12 +440,12 @@ public final class GipszSzamitas {
 
     private static void hulladekDijak(GipszArajanlat arajanlat, GipszBeallitas beallitas,
             GipszSzamitasEredmeny eredmeny, double oradij) {
-        if (arajanlat == null || !arajanlat.hulladekElszallitas || beallitas == null) {
+        if (beallitas == null) {
             return;
         }
         double m3 = eredmeny.bontasM3 + eredmeny.epitesM3;
         eredmeny.hulladekM3 = m3;
-        eredmeny.hulladekElszallitas = true;
+        eredmeny.hulladekElszallitas = arajanlat != null && arajanlat.hulladekElszallitas;
         double meret = beallitas.kontenerM3 > 0 ? beallitas.kontenerM3 : 4d;
         eredmeny.kontenerDb = m3 <= 0 ? 0 : (int) Math.ceil(m3 / meret - 1e-12);
         eredmeny.kontenerDij = kerekFt(eredmeny.kontenerDb * beallitas.kontenerFt);

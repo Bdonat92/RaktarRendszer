@@ -285,6 +285,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Normák", this::normakMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
+        sav.add(gomb("Belső kalkuláció", this::belsoAblak));
         return sav;
     }
 
@@ -977,6 +978,76 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } catch (Exception ex) {
             hiba(ex);
         }
+    }
+
+    private void belsoAblak() {
+        if (ajanlat == null) {
+            info("Nincs megnyitott árajánlat.");
+            return;
+        }
+        szamolEsFrissit();
+        JTextArea szoveg = new JTextArea(belsoSzoveg());
+        szoveg.setEditable(false);
+        szoveg.setLineWrap(true);
+        szoveg.setWrapStyleWord(true);
+        szoveg.setFont(BETU);
+        szoveg.setCaretPosition(0);
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Belső kalkuláció",
+                Dialog.ModalityType.APPLICATION_MODAL);
+        JButton bezar = new JButton("Bezár");
+        bezar.addActionListener(e -> dialog.dispose());
+        JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        gombok.add(bezar);
+        JPanel tartalom = new JPanel(new BorderLayout(0, 6));
+        tartalom.setBorder(new EmptyBorder(8, 8, 8, 8));
+        tartalom.add(new JScrollPane(szoveg), BorderLayout.CENTER);
+        tartalom.add(gombok, BorderLayout.SOUTH);
+        dialog.setContentPane(tartalom);
+        dialog.setSize(760, 640);
+        dialog.setLocationRelativeTo(SwingUtilities.getWindowAncestor(this));
+        dialog.setVisible(true);
+    }
+
+    private String belsoSzoveg() {
+        if (eredmeny == null) {
+            return "Nincs számítás.";
+        }
+        StringBuilder szoveg = new StringBuilder();
+        String emelet = eredmeny.emelet <= 0 ? "földszint" : eredmeny.emelet + ". emelet";
+        szoveg.append("Létszám: ").append(eredmeny.letszam).append(" fő\n");
+        szoveg.append("Napi óra: ").append(szam(eredmeny.napiOra)).append("\n");
+        szoveg.append("Összes óra: ").append(szam(eredmeny.osszOra)).append("\n");
+        szoveg.append("Munkanap: ").append(eredmeny.munkanap).append("\n");
+        szoveg.append("Emelet: ").append(emelet).append(", szorzó ").append(szam(eredmeny.emeletSzorzo)).append("\n");
+        szoveg.append("Kiszállás: ").append(eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet).append("\n\n");
+        if (eredmeny.sorok != null) {
+            for (GipszSorEredmeny sor : eredmeny.sorok) {
+                if (sor == null) {
+                    continue;
+                }
+                String hely = sor.helyiseg == null ? "" : sor.helyiseg.trim();
+                szoveg.append(hely.isEmpty() ? "" : hely + " – ");
+                szoveg.append(sor.megnevezes == null ? "" : sor.megnevezes).append("\n");
+                szoveg.append("Mennyiség: ").append(szam(sor.mennyiseg)).append(' ')
+                        .append(sor.egyseg == null ? "" : sor.egyseg);
+                szoveg.append("    óra: ").append(szam(sor.ora));
+                szoveg.append("    magasság: ").append(szam(sor.magassagM)).append(" m × ").append(szam(sor.magassagSzorzo));
+                szoveg.append("    vízszintes hordás: ").append(szam(sor.tavolsagM)).append(" m × ").append(szam(sor.tavolsagSzorzo));
+                szoveg.append("    emelet: ").append(szam(sor.emeletSzorzo));
+                szoveg.append("    alak: ").append(szam(sor.alakSzorzo)).append("\n");
+                szoveg.append(sor.keplet == null ? "" : sor.keplet).append("\n\n");
+            }
+        }
+        szoveg.append("Hulladék: ").append(m3(eredmeny.hulladekM3)).append(" m3");
+        szoveg.append(" (bontásból ").append(m3(eredmeny.bontasM3));
+        szoveg.append(", építésből ").append(m3(eredmeny.epitesM3)).append(")\n");
+        szoveg.append("Konténer: ").append(eredmeny.kontenerDb).append(" db, ").append(ft(eredmeny.kontenerDij)).append("\n");
+        szoveg.append("Pakolás: ").append(ft(eredmeny.pakolasDij)).append("\n");
+        szoveg.append("Elszállítás: ").append(ft(eredmeny.elszallitasDij)).append("\n");
+        if (!eredmeny.hulladekElszallitas) {
+            szoveg.append("A kapcsoló ki van, a vevői ajánlaton nincs hulladéksor.\n");
+        }
+        return szoveg.toString();
     }
 
     private void pdf() {

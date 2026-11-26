@@ -47,7 +47,7 @@ public final class GipszPdf {
     private static final BaseColor HAJSZAL = new BaseColor(228, 228, 228);
     private static final BaseColor VILAGOS_SZURKE = new BaseColor(247, 247, 247);
 
-    private static final float[] OSZLOP = {3.8f, 1.15f, 0.9f, 1.35f, 1.5f};
+    private static final float[] OSZLOP = {3.1f, 0.85f, 0.7f, 1.15f, 1.25f, 1.15f};
 
     private GipszPdf() {
     }
@@ -73,8 +73,6 @@ public final class GipszPdf {
                 doc.addTitle(cim);
                 doc.addSubject("Gipszkarton árajánlat");
                 vevoi(doc, betuk, logo, ajanlat, adat);
-                doc.newPage();
-                belso(doc, betuk, logo, ajanlat, adat);
             } finally {
                 doc.close();
             }
@@ -267,6 +265,24 @@ public final class GipszPdf {
         return cella;
     }
 
+    private static void vevoiSor(PdfPTable tabla, Betuk betuk, String nev, double mennyiseg, String egyseg,
+            double anyagAr, double munkaAr, double osszesen, BaseColor hatter) {
+        tabla.addCell(adatSor(betuk, nev, betuk.tabla, Element.ALIGN_LEFT, hatter));
+        tabla.addCell(adatSor(betuk, menny(mennyiseg), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+        tabla.addCell(adatSor(betuk, egyseg == null ? "" : egyseg, betuk.tablaKozep, Element.ALIGN_CENTER, hatter));
+        tabla.addCell(adatSor(betuk, ft(anyagAr), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+        tabla.addCell(adatSor(betuk, ft(munkaAr), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+        tabla.addCell(adatSor(betuk, ft(osszesen), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+    }
+
+    private static double anyagEgyseg(GipszSorEredmeny sor) {
+        return sor == null || sor.mennyiseg == 0 ? 0 : sor.anyag / sor.mennyiseg;
+    }
+
+    private static double munkaEgyseg(GipszSorEredmeny sor) {
+        return sor == null || sor.mennyiseg == 0 ? 0 : sor.munkadij / sor.mennyiseg;
+    }
+
     private static void vevoiTabla(Document doc, Betuk betuk, Adat adat) throws DocumentException {
         PdfPTable tabla = new PdfPTable(OSZLOP);
         tabla.setWidthPercentage(100);
@@ -277,7 +293,8 @@ public final class GipszPdf {
         tabla.addCell(fejlecCella(betuk, "Megnevezés", Element.ALIGN_LEFT));
         tabla.addCell(fejlecCella(betuk, "Mennyiség", Element.ALIGN_RIGHT));
         tabla.addCell(fejlecCella(betuk, "Egység", Element.ALIGN_CENTER));
-        tabla.addCell(fejlecCella(betuk, "Egységár", Element.ALIGN_RIGHT));
+        tabla.addCell(fejlecCella(betuk, "Anyag egységár", Element.ALIGN_RIGHT));
+        tabla.addCell(fejlecCella(betuk, "Munkadíj egységár", Element.ALIGN_RIGHT));
         tabla.addCell(fejlecCella(betuk, "Összesen", Element.ALIGN_RIGHT));
 
         Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
@@ -292,15 +309,18 @@ public final class GipszPdf {
                 volt = true;
                 BaseColor hatter = feher ? BaseColor.WHITE : VILAGOS_SZURKE;
                 feher = !feher;
-                tabla.addCell(adatSor(betuk, sor.megnevezes, betuk.tabla, Element.ALIGN_LEFT, hatter));
-                tabla.addCell(adatSor(betuk, menny(sor.mennyiseg), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
-                tabla.addCell(adatSor(betuk, sor.egyseg, betuk.tablaKozep, Element.ALIGN_CENTER, hatter));
-                tabla.addCell(adatSor(betuk, ft(sor.egysegar), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
-                tabla.addCell(adatSor(betuk, ft(sor.osszesen), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
+                vevoiSor(tabla, betuk, sor.megnevezes, sor.mennyiseg, sor.egyseg,
+                        anyagEgyseg(sor), munkaEgyseg(sor), sor.osszesen, hatter);
             }
         }
+        if (adat.hulladekElszallitas) {
+            volt = true;
+            double munka = adat.pakolasDij + adat.elszallitasDij;
+            vevoiSor(tabla, betuk, "Keletkezett hulladék elszállítása", 1, "db",
+                    adat.kontenerDij, munka, adat.kontenerDij + munka, BaseColor.WHITE);
+        }
         if (!volt) {
-            tabla.addCell(adatSor(betuk, "Nincs tétel.", betuk.kis, Element.ALIGN_LEFT, BaseColor.WHITE, 5));
+            tabla.addCell(adatSor(betuk, "Nincs tétel.", betuk.kis, Element.ALIGN_LEFT, BaseColor.WHITE, 6));
         }
         doc.add(tabla);
     }
@@ -347,12 +367,6 @@ public final class GipszPdf {
         belso.setWidthPercentage(100);
         osszegSor(belso, betuk, "Anyag nettó", ft(adat.anyagNetto), false, false);
         osszegSor(belso, betuk, "Munkadíj", ft(adat.munkadijNetto), false, false);
-        if (adat.hulladekElszallitas) {
-            osszegSor(belso, betuk, "Keletkezett hulladék", GipszArajanlatAblak.m3(adat.hulladekM3) + " m3", false, false);
-            osszegSor(belso, betuk, "Konténer (" + adat.kontenerDb + " db)", ft(adat.kontenerDij), false, false);
-            osszegSor(belso, betuk, "Pakolás", ft(adat.pakolasDij), false, false);
-            osszegSor(belso, betuk, "Elszállítás", ft(adat.elszallitasDij), false, false);
-        }
         osszegSor(belso, betuk, kedvezmenyCimke(ajanlat), ft(adat.kedvezmeny), false, false);
         osszegSor(belso, betuk, "Nettó", ft(adat.netto), true, false);
         osszegSor(belso, betuk, afaCimke(ajanlat), ft(adat.afa), true, false);
@@ -480,7 +494,7 @@ public final class GipszPdf {
 
     private static PdfPCell helyisegCella(Betuk betuk, String szoveg) {
         PdfPCell cella = new PdfPCell(new Phrase(betuk.t(szoveg), betuk.helyiseg));
-        cella.setColspan(5);
+        cella.setColspan(6);
         cella.setHorizontalAlignment(Element.ALIGN_LEFT);
         cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
         cella.setBackgroundColor(VILAGOS_NARANCS);

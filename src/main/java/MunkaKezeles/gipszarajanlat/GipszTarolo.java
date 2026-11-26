@@ -234,19 +234,34 @@ public class GipszTarolo {
         }
     }
 
-    /** A munkak tábla sorai: id, munkanev, munkacime. */
+    /** A munkak tábla sorai: id, munkanev, munkacime, allapot. */
     public List<MunkaSor> listazMunkak() {
-        String sql = "SELECT id, munkanev, munkacime FROM munkak ORDER BY munkanev ASC, id ASC";
+        String sql = "SELECT id, munkanev, munkacime, allapot FROM munkak ORDER BY munkanev ASC, id ASC";
         try (Connection conn = mysql.getConnection();
                 Statement st = conn.createStatement();
                 ResultSet rs = st.executeQuery(sql)) {
             List<MunkaSor> lista = new ArrayList<>();
             while (rs.next()) {
-                lista.add(new MunkaSor(rs.getInt("id"), ures(rs.getString("munkanev")), ures(rs.getString("munkacime"))));
+                lista.add(new MunkaSor(
+                        rs.getInt("id"),
+                        ures(rs.getString("munkanev")),
+                        ures(rs.getString("munkacime")),
+                        allapotSzam(rs.getString("allapot"))));
             }
             return lista;
         } catch (SQLException ex) {
             throw new IllegalStateException("A munkák olvasása sikertelen: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static int allapotSzam(String nyers) {
+        if (nyers == null || nyers.isBlank()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(nyers.trim());
+        } catch (NumberFormatException ex) {
+            return -1;
         }
     }
 
@@ -1177,16 +1192,19 @@ public class GipszTarolo {
         }
     }
 
-    /** Egy sor a munkak táblából: id, munkanev, munkacime. */
+    /** Egy sor a munkak táblából: id, munkanev, munkacime, allapot. */
     public static final class MunkaSor {
         public final int id;
         public final String nev;
         public final String cim;
+        /** 0 ajánlatra vár, 1 elküldve, 2 folyamatban, 3 kifizetetlen, 4 kifizetett. */
+        public final int allapot;
 
-        public MunkaSor(int id, String nev, String cim) {
+        public MunkaSor(int id, String nev, String cim, int allapot) {
             this.id = id;
             this.nev = nev == null ? "" : nev;
             this.cim = cim == null ? "" : cim;
+            this.allapot = allapot;
         }
 
         public String felirat() {

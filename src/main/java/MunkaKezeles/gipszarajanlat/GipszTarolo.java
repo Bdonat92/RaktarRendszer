@@ -50,7 +50,11 @@ public class GipszTarolo {
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora";
 
+    private static volatile boolean semaKesz;
+
     private final Mysql mysql;
+    private boolean biztositva;
+    private List<GipszNorma> normakCache;
 
     public GipszTarolo(Mysql mysql) {
         if (mysql == null) {
@@ -60,8 +64,14 @@ public class GipszTarolo {
     }
 
     public void biztositTablakEsAlapadatok() {
+        if (biztositva) {
+            return;
+        }
         try (Connection conn = mysql.getConnection()) {
-            sema(conn);
+            if (!semaKesz) {
+                sema(conn);
+                semaKesz = true;
+            }
             boolean auto = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
@@ -84,10 +94,12 @@ public class GipszTarolo {
             } finally {
                 visszaAutoCommit(conn, auto);
             }
+            normakCache = lekerNormak(conn);
         } catch (SQLException ex) {
             throw new IllegalStateException("A gipsz táblák biztosítása sikertelen: " + ex.getMessage(), ex);
         }
-        GipszSzamitas.frissitNormak(lekerNormak());
+        GipszSzamitas.frissitNormak(normakCache);
+        biztositva = true;
     }
 
     public GipszBeallitas beallitas() {
@@ -151,9 +163,29 @@ public class GipszTarolo {
     /** Szerkesztőlista, az inaktív normák is benne vannak. */
     public List<GipszNorma> mindenNorma() {
         biztositTablakEsAlapadatok();
+        if (normakCache != null) {
+            return new ArrayList<>(normakCache);
+        }
         List<GipszNorma> lista = lekerNormak();
+        normakCache = lista;
         GipszSzamitas.frissitNormak(lista);
         return new ArrayList<>(lista);
+    }
+
+    /** Egy lekérdezés a termekek táblából, a normaablak anyagválasztójához. */
+    public List<TermekSor> termekSorok() {
+        String sql = "SELECT id, nev, egyseg FROM termekek WHERE nev IS NOT NULL AND nev<>'' ORDER BY nev";
+        try (Connection conn = mysql.getConnection();
+                Statement st = conn.createStatement();
+                ResultSet rs = st.executeQuery(sql)) {
+            List<TermekSor> lista = new ArrayList<>();
+            while (rs.next()) {
+                lista.add(new TermekSor(rs.getInt("id"), ures(rs.getString("nev")).trim(), ures(rs.getString("egyseg")).trim()));
+            }
+            return lista;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("A terméklista olvasása sikertelen: " + ex.getMessage(), ex);
+        }
     }
 
     /** Új norma, ha az id 0, különben frissítés. Az anyagokat cseréli. */
@@ -177,7 +209,8 @@ public class GipszTarolo {
         } catch (SQLException ex) {
             throw new IllegalStateException("A norma mentése sikertelen: " + ex.getMessage(), ex);
         }
-        GipszSzamitas.frissitNormak(lekerNormak());
+        normakCache = lekerNormak();
+        GipszSzamitas.frissitNormak(normakCache);
     }
 
     /** A teljes fát menti, és visszaadja az árajánlat id-ját. */
@@ -1623,6 +1656,24 @@ public class GipszTarolo {
         try {
             conn.setAutoCommit(auto);
         } catch (SQLException ignore) {
+        }
+    }
+
+    /** Egy sor a termekek táblából a norma anyagválasztójához. */
+    public static final class TermekSor {
+        public final int id;
+        public final String nev;
+        public final String egyseg;
+
+        public TermekSor(int id, String nev, String egyseg) {
+            this.id = id;
+            this.nev = nev == null ? "" : nev;
+            this.egyseg = egyseg == null ? "" : egyseg;
+        }
+
+        @Override
+        public String toString() {
+            return nev + (egyseg.isBlank() ? "" : "  (" + egyseg + ")");
         }
     }
 

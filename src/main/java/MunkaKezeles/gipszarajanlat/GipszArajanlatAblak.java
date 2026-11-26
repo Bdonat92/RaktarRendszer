@@ -190,10 +190,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
             setFrameIcon(new javax.swing.ImageIcon(ikon));
         }
         felepit();
-        indul();
         AppTheme.styleFrameTree(this);
         disz();
         beill();
+        hatterToltes();
     }
 
     private void felepit() {
@@ -649,23 +649,39 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
     }
 
-    private void indul() {
-        try {
-            tarolo = new GipszTarolo(foAblak.mysql);
-            tarolo.biztositTablakEsAlapadatok();
-            beallitas = tarolo.beallitas();
-            normakBetolt();
-        } catch (Exception ex) {
-            hiba(ex);
+    private void hatterToltes() {
+        setTitle("Gipszkarton árajánlat — betöltés");
+        if (fulCim != null) {
+            fulCim.setText(getTitle());
         }
-        if (beallitas == null) {
-            beallitas = new GipszBeallitas();
+        Thread szal = new Thread(() -> {
+            try {
+                GipszTarolo betoltott = new GipszTarolo(foAblak.mysql);
+                betoltott.biztositTablakEsAlapadatok();
+                GipszBeallitas beall = betoltott.beallitas();
+                List<GipszNorma> mind = betoltott.mindenNorma();
+                SwingUtilities.invokeLater(() -> toltesKesz(betoltott, beall, mind));
+            } catch (RuntimeException ex) {
+                SwingUtilities.invokeLater(() -> hiba(ex));
+            }
+        }, "gipsz-arajanlat-toltes");
+        szal.setDaemon(true);
+        szal.start();
+    }
+
+    private void toltesKesz(GipszTarolo betoltott, GipszBeallitas beall, List<GipszNorma> mind) {
+        tarolo = betoltott;
+        beallitas = beall == null ? new GipszBeallitas() : beall;
+        normakMind = mind == null ? new ArrayList<>() : mind;
+        normak = new ArrayList<>();
+        for (GipszNorma n : normakMind) {
+            if (n != null && n.aktiv) {
+                normak.add(n);
+            }
         }
-        if (normak == null) {
-            normak = new ArrayList<>();
-        }
-        if (normakMind == null) {
-            normakMind = new ArrayList<>(normak);
+        setTitle("Gipszkarton árajánlat");
+        if (fulCim != null) {
+            fulCim.setText(getTitle());
         }
         ujAjanlat();
     }

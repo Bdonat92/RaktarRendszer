@@ -42,26 +42,27 @@ final class GipszTermekParosito {
 
     static void parosit(Connection conn) {
         try {
-            oszlop(conn, "szerep", "VARCHAR(32) NOT NULL DEFAULT ''");
-            oszlop(conn, "termek_id", "INT NULL");
-            oszlop(conn, "beszallito_id", "INT NULL");
+            if (!kellParositani(conn)) {
+                return;
+            }
             List<Termek> termekek = termekek(conn);
             List<Norma> normak = normak(conn);
             Map<Integer, List<Anyag>> anyagok = anyagok(conn);
-            for (Norma norma : normak) {
-                List<Anyag> lista = anyagok.computeIfAbsent(norma.id, id -> new ArrayList<>());
-                szerepek(conn, norma, lista);
-                for (Anyag anyag : lista) {
-                    if (anyag.termekId != null) {
-                        continue;
-                    }
-                    Termek talalat = valaszt(termekek, norma, anyag.szerep);
-                    if (talalat == null) {
-                        continue;
-                    }
-                    anyag.termekId = talalat.id;
-                    try (PreparedStatement ps = conn.prepareStatement(
-                            "UPDATE gipsz_norma_anyag SET termek_id=? WHERE id=? AND termek_id IS NULL")) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE gipsz_norma_anyag SET termek_id=? WHERE id=?")) {
+                for (Norma norma : normak) {
+                    List<Anyag> lista = anyagok.computeIfAbsent(norma.id, id -> new ArrayList<>());
+                    szerepek(conn, norma, lista);
+                    for (Anyag anyag : lista) {
+                        boolean lapCsere = "LAP".equals(anyag.szerep) && normalLap(norma);
+                        if (anyag.termekId != null && !lapCsere) {
+                            continue;
+                        }
+                        Termek talalat = valaszt(termekek, norma, anyag.szerep);
+                        if (talalat == null || (anyag.termekId != null && anyag.termekId == talalat.id)) {
+                            continue;
+                        }
+                        anyag.termekId = talalat.id;
                         ps.setInt(1, talalat.id);
                         ps.setInt(2, anyag.id);
                         ps.executeUpdate();
@@ -73,13 +74,44 @@ final class GipszTermekParosito {
         }
     }
 
+    /** Egy lekérdezés: csak hiányzó szerep, üres termek_id vagy A10-es normál lap esetén megy tovább a törzs. */
+    private static boolean kellParositani(Connection conn) throws SQLException {
+        String sql = "SELECT "
+                + "(SELECT COUNT(*) FROM gipsz_norma_anyag WHERE termek_id IS NULL OR szerep IS NULL OR szerep='') "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_oldal>0 AND n.lap_reteg>=1 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR25')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_reteg>=2 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR35')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_reteg>=3 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR45')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='LEMEZCSAVAR')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='TIPLI')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_oldal>0 "
+                + "AND (n.kategoria LIKE '%lmennyezet%' OR n.kod LIKE 'AM%') "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='FUGESZTO')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.kategoria LIKE '%dupla%' "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CDKERESZT')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='fm' AND (n.kod LIKE '%UA%' OR n.nev LIKE '%UA borda%') "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='LEMEZCSAVAR')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma_anyag a JOIN gipsz_norma n ON n.id=a.norma_id "
+                + "JOIN termekek t ON t.id=a.termek_id WHERE a.szerep='LAP' "
+                + "AND n.kod NOT LIKE '%IMP%' AND n.kod NOT LIKE '%TUZ%' "
+                + "AND LOWER(n.nev) NOT LIKE '%impregn%' AND LOWER(n.nev) NOT LIKE '%tűz%' AND LOWER(n.nev) NOT LIKE '%tuz%' "
+                + "AND (LOWER(t.nev) LIKE '%a10%' OR LOWER(t.nev) NOT LIKE '%12,5%'))";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            return rs.next() && rs.getInt(1) > 0;
+        }
+    }
+
     static void felold(Connection conn, List<GipszNorma> normak) {
         if (normak == null || normak.isEmpty()) {
             return;
         }
         try {
             Map<Integer, Termek> termekek = new HashMap<>();
-            for (Termek termek : termekek(conn)) {
+            for (Termek termek : kapcsoltTermekek(conn)) {
                 termekek.put(termek.id, termek);
             }
             Map<String, String> beszallitoNev = beszallitoNevek(conn);
@@ -164,7 +196,38 @@ final class GipszTermekParosito {
         }
         if (uaNorma(norma.kod, norma.nev) && norma.kiosztas <= 0) {
             biztos(conn, norma, megvan, lista, "OSZLOP", "fm", 1);
+            if ("fm".equalsIgnoreCase(norma.egyseg)) {
+                biztos(conn, norma, megvan, lista, "LEMEZCSAVAR", "db", 2);
+            }
         }
+        boolean m2 = "m2".equalsIgnoreCase(norma.egyseg);
+        boolean mennyezet = cdVaz(norma);
+        boolean dupla = kulcs(norma.kategoria).contains("dupla");
+        if (m2 && norma.lapOldal > 0 && norma.lapReteg >= 1 && !uaNorma(norma.kod, norma.nev)) {
+            biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 14d * norma.lapOldal);
+            if (norma.lapReteg >= 2) {
+                biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 14d * norma.lapOldal);
+            }
+            if (norma.lapReteg >= 3) {
+                biztos(conn, norma, megvan, lista, "CSAVAR45", "db", 14d * norma.lapOldal);
+            }
+        }
+        if (m2 && norma.kiosztas > 0) {
+            biztos(conn, norma, megvan, lista, "LEMEZCSAVAR", "db", mennyezet && dupla ? 3d : 2d);
+            biztos(conn, norma, megvan, lista, "TIPLI", "db", 1.5d);
+        }
+        if (m2 && mennyezet && norma.lapOldal > 0) {
+            biztos(conn, norma, megvan, lista, "FUGESZTO", "db", 1.2d);
+        }
+        if (m2 && mennyezet && dupla) {
+            biztos(conn, norma, megvan, lista, "CDKERESZT", "fm", 1.6d);
+        }
+    }
+
+    private static boolean normalLap(Norma norma) {
+        String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
+        String nev = kulcs(norma.nev);
+        return !kod.contains("IMP") && !kod.contains("TUZ") && !nev.contains("impregn") && !nev.contains("tuz");
     }
 
     private static void biztos(Connection conn, Norma norma, Map<String, Anyag> megvan, List<Anyag> lista,
@@ -254,8 +317,21 @@ final class GipszTermekParosito {
             case "ELVEDO":
                 return nev.contains("elvedo") && !nev.contains("halos") && !nev.contains("hajlekony");
             case "CSAVAR":
-                return nev.contains("csavar") && (nev.contains("gipsz") || nev.contains("famenet"))
-                        && !nev.contains("molly") && !nev.contains("rigidur");
+            case "CSAVAR25":
+                return csavarMeret(nev, "25") && !nev.contains("rigidur") && !nev.contains("molly");
+            case "CSAVAR35":
+                return csavarMeret(nev, "35");
+            case "CSAVAR45":
+                return csavarMeret(nev, "45") || csavarMeret(nev, "55");
+            case "LEMEZCSAVAR":
+                return nev.contains("4,2 x 13") || nev.contains("4,2x13") || (nev.contains("opel") && nev.contains("13"));
+            case "TIPLI":
+                return nev.contains("beutoek") && !nev.contains("tolcser");
+            case "FUGESZTO":
+                return nev.contains("fuggeszto") && (nev.contains("direkt") || nev.contains("gyors"))
+                        && !nev.contains("borda") && !nev.contains("sinhez");
+            case "CDKERESZT":
+                return nev.startsWith("cd 60") && nev.contains(" x ") && !nev.contains("toldo");
             case "KAZETTA":
                 return nev.contains("kazetta") && !nev.contains("fotarto") && !nev.contains("kereszt");
             case "FOTARTO":
@@ -285,8 +361,19 @@ final class GipszTermekParosito {
             return (nev.contains("tuzgat") || nev.startsWith("rf ")) && !nev.contains("imp") && !nev.contains("15 mm")
                     && !nev.contains("15mm");
         }
-        return nev.contains("gipszkarton") && (nev.contains("normal") || nev.contains("a10"))
-                && !nev.contains("impregn") && !nev.contains("tuz");
+        // Normál lap: RB 12,5 vagy A13. Az A10 és a 9,5 / 15 mm-es lap nem ez.
+        return (nev.contains("rb") || nev.contains("a13"))
+                && (nev.contains("12,5") || nev.contains("12.5") || nev.contains("a13"))
+                && !nev.contains("9,5") && !nev.contains("15 mm") && !nev.contains("15mm")
+                && !nev.contains("a10") && !nev.contains("impregn") && !nev.contains("tuz");
+    }
+
+    /** 3,5×25 nem egyezik a 3,5×250-nel. A famenetes és a fémmenetes közül a rövidebb név marad. */
+    private static boolean csavarMeret(String nev, String mm) {
+        if (!nev.contains("csavar") || nev.contains("rigidur") || nev.contains("forgacs") || nev.contains("opel")) {
+            return false;
+        }
+        return nev.contains("3,5 x " + mm) || nev.contains("3,5x" + mm) || nev.contains("3.5 x " + mm);
     }
 
     /** URSA DF39 a névben és a vastagság. Rockwool Multirock: 50 mm = 5 cm, 100 = 10 cm, 150 = 15 cm. */
@@ -456,10 +543,20 @@ final class GipszTermekParosito {
         return ki.toString();
     }
 
+    private static List<Termek> kapcsoltTermekek(Connection conn) throws SQLException {
+        String sql = "SELECT DISTINCT t.id, t.nev, t.egyseg, t.alap_besz FROM termekek t "
+                + "INNER JOIN gipsz_norma_anyag a ON a.termek_id = t.id";
+        return termekLista(conn, sql);
+    }
+
     private static List<Termek> termekek(Connection conn) throws SQLException {
+        return termekLista(conn, "SELECT id, nev, egyseg, alap_besz FROM termekek");
+    }
+
+    private static List<Termek> termekLista(Connection conn, String sql) throws SQLException {
         List<Termek> lista = new ArrayList<>();
         try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery("SELECT id, nev, egyseg, alap_besz FROM termekek")) {
+                ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 Termek termek = new Termek();
                 termek.id = rs.getInt("id");
@@ -477,7 +574,7 @@ final class GipszTermekParosito {
 
     private static List<Norma> normak(Connection conn) throws SQLException {
         List<Norma> lista = new ArrayList<>();
-        String sql = "SELECT id, kod, nev, kategoria, lap_oldal, lap_reteg, oszlop_kiosztas_m FROM gipsz_norma";
+        String sql = "SELECT id, kod, nev, kategoria, egyseg, lap_oldal, lap_reteg, oszlop_kiosztas_m FROM gipsz_norma";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 Norma norma = new Norma();
@@ -485,6 +582,7 @@ final class GipszTermekParosito {
                 norma.kod = rs.getString("kod") == null ? "" : rs.getString("kod");
                 norma.nev = rs.getString("nev") == null ? "" : rs.getString("nev");
                 norma.kategoria = rs.getString("kategoria") == null ? "" : rs.getString("kategoria");
+                norma.egyseg = rs.getString("egyseg") == null ? "" : rs.getString("egyseg");
                 norma.lapOldal = rs.getInt("lap_oldal");
                 norma.lapReteg = rs.getInt("lap_reteg");
                 norma.kiosztas = rs.getDouble("oszlop_kiosztas_m");
@@ -568,6 +666,7 @@ final class GipszTermekParosito {
         String kod = "";
         String nev = "";
         String kategoria = "";
+        String egyseg = "";
         int lapOldal;
         int lapReteg;
         double kiosztas;

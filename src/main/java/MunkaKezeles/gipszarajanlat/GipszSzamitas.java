@@ -265,8 +265,12 @@ public final class GipszSzamitas {
             double vezeto = 2 * felulet.hosszM;
             sorok.add(termekSor(keresSzerep(norma, "OSZLOP"), "fm", oszlop));
             sorok.add(termekSor(keresSzerep(norma, "VEZETO"), "fm", vezeto));
+            GipszNormaAnyag tipli = keresSzerep(norma, "TIPLI");
+            double tipliEgyseg = tipli == null || tipli.mennyisegPerEgyseg <= 0 ? 1.5d : tipli.mennyisegPerEgyseg;
+            sorok.add(termekSor(tipli, "db", vezeto * tipliEgyseg));
             kiadott.add("OSZLOP");
             kiadott.add("VEZETO");
+            kiadott.add("TIPLI");
         }
 
         if (norma.anyagok != null) {
@@ -278,7 +282,7 @@ public final class GipszSzamitas {
                 if (kiadott.contains(szerep)) {
                     continue;
                 }
-                double hulladek = hulladek(norma, anyag);
+                double hulladek = koteselem(szerep) ? 0 : hulladek(norma, anyag);
                 double menny = mennyiseg * anyag.mennyisegPerEgyseg * (1 + hulladek);
                 String egyseg = anyag.egyseg == null || anyag.egyseg.isBlank() ? "db" : anyag.egyseg;
                 sorok.add(termekSor(anyag, egyseg, menny));
@@ -326,6 +330,11 @@ public final class GipszSzamitas {
         sor.egysegar = egysegar;
         sor.osszesen = kerekFt(mennyiseg * egysegar);
         return sor;
+    }
+
+    private static boolean koteselem(String szerep) {
+        return szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "TIPLI".equals(szerep)
+                || "FUGESZTO".equals(szerep);
     }
 
     private static double hulladek(GipszNorma norma, GipszNormaAnyag anyag) {

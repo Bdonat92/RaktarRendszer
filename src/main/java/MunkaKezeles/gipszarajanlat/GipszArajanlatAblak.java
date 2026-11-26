@@ -714,6 +714,32 @@ public class GipszArajanlatAblak extends JInternalFrame {
             foAblak.repaint();
         }
         setVisible(true);
+        programKinagyit();
+    }
+
+    /** A fő ablakot nagyítja ki. A startlap füle és a fejléc marad, a már maximális állapotot nem kapcsolja vissza. */
+    private void programKinagyit() {
+        if (foAblak == null) {
+            return;
+        }
+        int allapot = foAblak.getExtendedState();
+        if ((allapot & java.awt.Frame.MAXIMIZED_BOTH) != java.awt.Frame.MAXIMIZED_BOTH) {
+            foAblak.setExtendedState(allapot | java.awt.Frame.MAXIMIZED_BOTH);
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (getDesktopPane() != null && !isMaximum()) {
+                try {
+                    setMaximum(true);
+                } catch (java.beans.PropertyVetoException ex) {
+                    // A fül nézet a lap tartalmát tölti ki, a fülsort nem takarja.
+                }
+            }
+            Container szulo = getParent();
+            if (szulo != null) {
+                szulo.revalidate();
+            }
+            revalidate();
+        });
     }
 
     private void telepitBezaroFul(int idx) {

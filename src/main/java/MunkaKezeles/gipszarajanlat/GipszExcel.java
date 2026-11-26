@@ -138,7 +138,8 @@ public final class GipszExcel {
             logoBeszur(sheet, logo);
         }
 
-        int r = 4;
+        int r = cegSorok(sheet, 3, st);
+        r++;
         Row cimkek = sheet.createRow(r);
         cimkek.setHeightInPoints(15f);
         sav(cimkek, 0, 2, "Megrendelő", st.metaCimke);
@@ -241,6 +242,10 @@ public final class GipszExcel {
         int utolso = BELSO_FEJLEC.length - 1;
 
         int r = 0;
+        Row ceg = sheet.createRow(r);
+        ceg.setHeightInPoints(16f);
+        sav(ceg, 0, utolso, GipszCegAdat.ROVID, st.cegSor);
+        r++;
         Row cim = sheet.createRow(r);
         cim.setHeightInPoints(24f);
         sav(cim, 0, utolso, "BOROTA — belső kalkuláció", st.belsoCim);
@@ -313,6 +318,10 @@ public final class GipszExcel {
         int utolso = ANYAG_FEJLEC.length - 1;
 
         int r = 0;
+        Row ceg = sheet.createRow(r);
+        ceg.setHeightInPoints(16f);
+        sav(ceg, 0, utolso, GipszCegAdat.ROVID, st.cegSor);
+        r++;
         Row cim = sheet.createRow(r);
         cim.setHeightInPoints(24f);
         sav(cim, 0, utolso, "Anyagok", st.belsoCim);
@@ -362,6 +371,25 @@ public final class GipszExcel {
         sheet.createFreezePane(0, fejlecSor + 1);
         sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, utolso));
         nyomtatasiTerulet(sheet, r - 1);
+    }
+
+    private static int cegSorok(Sheet sheet, int rowIdx, Stilusok st) {
+        Row nev = sheet.createRow(rowIdx);
+        nev.setHeightInPoints(16f);
+        sav(nev, 0, V_UTOLSO, GipszCegAdat.NEV, st.cegNev);
+        rowIdx++;
+        Row cim = sheet.createRow(rowIdx);
+        cim.setHeightInPoints(15f);
+        sav(cim, 0, V_UTOLSO, GipszCegAdat.CIM, st.cegSor);
+        rowIdx++;
+        Row ado = sheet.createRow(rowIdx);
+        ado.setHeightInPoints(15f);
+        sav(ado, 0, V_UTOLSO, GipszCegAdat.ADOSZAM, st.cegSor);
+        rowIdx++;
+        Row eler = sheet.createRow(rowIdx);
+        eler.setHeightInPoints(15f);
+        sav(eler, 0, V_UTOLSO, GipszCegAdat.EMAIL + "    " + GipszCegAdat.MOBIL + "    " + GipszCegAdat.WEB, st.cegSor);
+        return rowIdx + 1;
     }
 
     private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st) {
@@ -851,6 +879,8 @@ public final class GipszExcel {
         final CellStyle bruttoCimke;
         final CellStyle bruttoPenz;
         final CellStyle megjegyzes;
+        final CellStyle cegNev;
+        final CellStyle cegSor;
 
         Stilusok(XSSFWorkbook wb) {
             DataFormat df = wb.createDataFormat();
@@ -877,6 +907,10 @@ public final class GipszExcel {
             vonalJobb = lapos(wb, szurke, HorizontalAlignment.RIGHT, null, (short) 0, false, true);
             metaCimke = lapos(wb, szurkeKis, HorizontalAlignment.LEFT, null, (short) 0, false, false);
             metaErtek = lapos(wb, vastagNagy, HorizontalAlignment.LEFT, null, (short) 0, true, false);
+            XSSFFont cegNevFont = betu(wb, true, (short) 12, SOTET);
+            XSSFFont cegSorFont = betu(wb, false, (short) 9, KOZEP);
+            cegNev = lapos(wb, cegNevFont, HorizontalAlignment.LEFT, null, (short) 0, false, false);
+            cegSor = lapos(wb, cegSorFont, HorizontalAlignment.LEFT, null, (short) 0, false, false);
             belsoCim = lapos(wb, belsoCimFont, HorizontalAlignment.LEFT, null, (short) 0, false, true);
             belsoNev = lapos(wb, belsoNevFont, HorizontalAlignment.LEFT, null, (short) 0, false, false);
 

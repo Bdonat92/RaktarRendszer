@@ -173,7 +173,24 @@ public final class GipszPdf {
 
         tabla.addCell(jobbFejlec(betuk, datum, erv));
         doc.add(tabla);
+        cegBlokk(doc, betuk);
         vonal(doc);
+    }
+
+    private static void cegBlokk(Document doc, Betuk betuk) throws DocumentException {
+        Paragraph nev = new Paragraph(betuk.t(GipszCegAdat.NEV), betuk.cegNev);
+        nev.setSpacingBefore(5f);
+        nev.setSpacingAfter(1f);
+        nev.setLeading(12f);
+        doc.add(nev);
+        Paragraph sorok = new Paragraph();
+        sorok.setLeading(11f);
+        sorok.setSpacingBefore(0f);
+        sorok.setSpacingAfter(0f);
+        sorok.add(new Chunk(betuk.t(GipszCegAdat.CIM + "    " + GipszCegAdat.ADOSZAM), betuk.cegSor));
+        sorok.add(Chunk.NEWLINE);
+        sorok.add(new Chunk(betuk.t(GipszCegAdat.EMAIL + "    " + GipszCegAdat.MOBIL + "    " + GipszCegAdat.WEB), betuk.cegSor));
+        doc.add(sorok);
     }
 
     private static PdfPCell jobbFejlec(Betuk betuk, String datum, String erv) {
@@ -884,6 +901,8 @@ public final class GipszPdf {
         final Font bruttoJobb;
         final Font lablec;
         final Font lablecOldal;
+        final Font cegNev;
+        final Font cegSor;
 
         private Betuk(BaseFont normal, BaseFont vastag, boolean unicode) {
             this.unicode = unicode;
@@ -915,6 +934,8 @@ public final class GipszPdf {
             this.bruttoJobb = new Font(vastag, 11, Font.NORMAL, BaseColor.WHITE);
             this.lablec = new Font(vastag, 8, Font.NORMAL, SOTET);
             this.lablecOldal = new Font(normal, 8, Font.NORMAL, KOZEP);
+            this.cegNev = new Font(vastag, 10, Font.NORMAL, SOTET);
+            this.cegSor = new Font(normal, 8, Font.NORMAL, KOZEP);
         }
 
         static Betuk betolt() throws Exception {

@@ -27,8 +27,10 @@ public class GipszFelulet {
     public double alakSzorzo;
     /** null = a képlet munkadíja. Beírt szám: végleges Ft/egység, kiszállás nélkül. */
     public Double munkadijEgysegKezi;
-    /** null = a termékárból számolt anyag. Beírt szám: végleges anyag Ft/egység. */
+    /** null = a termékárból számolt anyag. Beírt szám: haszonkulcs előtti anyag Ft/egység. */
     public Double anyagEgysegKezi;
+    /** A sor hulladéka. 0,05 = 5%. A mennyiségbe egyszer kerül be. */
+    public double hulladek = 0.05;
     public int sorrend;
     public List<GipszNyilas> nyilasok = new ArrayList<>();
 }

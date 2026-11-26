@@ -3151,8 +3151,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
     private void GipszArajanlatMenuActionPerformed(java.awt.event.ActionEvent evt) {
         try {
-            MunkaKezeles.gipszarajanlat.GipszArajanlatAblak ablak = new MunkaKezeles.gipszarajanlat.GipszArajanlatAblak(this);
-            ablak.show();
+            MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyit(this);
         } catch (Exception ex) {
             logger.log(Level.SEVERE, "Gipszkarton árajánlat megnyitása", ex);
             JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a gipszkarton árajánlatot: " + ex.getMessage(),

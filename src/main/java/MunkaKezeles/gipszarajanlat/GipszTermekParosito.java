@@ -33,6 +33,8 @@ final class GipszTermekParosito {
         int id;
         String nev = "";
         String egyseg = "";
+        String egyseg2 = "";
+        double atvalto;
         String alapBesz = "";
         String kulcs = "";
     }
@@ -115,8 +117,10 @@ final class GipszTermekParosito {
                 termekek.put(termek.id, termek);
             }
             Map<String, String> beszallitoNev = beszallitoNevek(conn);
-            Map<String, Double> arBeszallito = arakBeszallitora(conn);
-            Map<Integer, Double> arPozitiv = arakPozitiv(conn);
+            Map<String, Ar> arBeszallito = arakBeszallitora(conn);
+            Map<Integer, Ar> arPozitiv = arakPozitiv(conn);
+            try (PreparedStatement egysegPs = conn.prepareStatement(
+                    "UPDATE gipsz_norma_anyag SET ar_egyseg=? WHERE id=? AND (ar_egyseg IS NULL OR ar_egyseg='')")) {
             for (GipszNorma norma : normak) {
                 if (norma == null || norma.anyagok == null) {
                     continue;
@@ -137,15 +141,32 @@ final class GipszTermekParosito {
                         continue;
                     }
                     anyag.termekNev = termek.nev;
-                    if (termek.egyseg != null && !termek.egyseg.isBlank()) {
-                        anyag.egyseg = termek.egyseg;
+                    anyag.egysegFo = termek.egyseg == null ? "" : termek.egyseg;
+                    anyag.egysegMasodik = tisztitEgyseg(termek.egyseg2);
+                    anyag.atvalto = termek.atvalto;
+                    String kis = anyag.egysegMasodik.isBlank() ? tisztitEgyseg(termek.egyseg) : anyag.egysegMasodik;
+                    if (anyag.arEgyseg == null || anyag.arEgyseg.isBlank()) {
+                        anyag.arEgyseg = kis;
+                        if (anyag.id > 0 && kis != null && !kis.isBlank()) {
+                            egysegPs.setString(1, kis);
+                            egysegPs.setInt(2, anyag.id);
+                            egysegPs.addBatch();
+                        }
                     }
+                    anyag.egyseg = kis.isBlank() ? anyag.egyseg : kis;
                     String beszId = anyag.beszallitoId == null ? termek.alapBesz : Integer.toString(anyag.beszallitoId);
-                    Double ar = arBeszallito.get(anyag.termekId + "#" + beszId);
-                    if (ar == null || ar == 0d) {
+                    Ar ar = arBeszallito.get(anyag.termekId + "#" + beszId);
+                    if (ar == null || (ar.nagy == 0d && ar.kis == 0d)) {
                         ar = arPozitiv.get(anyag.termekId);
                     }
-                    anyag.egysegar = ar == null ? 0 : ar;
+                    double nagy = ar == null ? 0 : ar.nagy;
+                    double kicsi = ar == null ? 0 : ar.kis;
+                    if (kicsi == 0d && nagy != 0d && termek.atvalto > 0) {
+                        kicsi = nagy / termek.atvalto;
+                    }
+                    anyag.nettoAr = nagy;
+                    anyag.nettoAr2 = kicsi;
+                    anyag.egysegar = kicsi;
                     if (anyag.beszallitoId != null) {
                         anyag.beszallitoNev = beszallitoNev.getOrDefault(Integer.toString(anyag.beszallitoId), "");
                     } else if (termek.alapBesz != null && !termek.alapBesz.isBlank()) {
@@ -153,8 +174,31 @@ final class GipszTermekParosito {
                     }
                 }
             }
+            egysegPs.executeBatch();
+            }
         } catch (SQLException ex) {
             // Ár nélkül a sor 0 forinttal jelenik meg.
+        }
+    }
+
+    private static String tisztitEgyseg(String szoveg) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return "";
+        }
+        String csupasz = szoveg.replaceAll("(?i)<[^>]+>", "").replace("&nbsp;", " ").trim();
+        if (csupasz.equalsIgnoreCase("m2") || csupasz.equalsIgnoreCase("m²")) {
+            return "m²";
+        }
+        return csupasz;
+    }
+
+    private static final class Ar {
+        final double nagy;
+        final double kis;
+
+        Ar(double nagy, double kis) {
+            this.nagy = nagy;
+            this.kis = kis;
         }
     }
 
@@ -544,13 +588,13 @@ final class GipszTermekParosito {
     }
 
     private static List<Termek> kapcsoltTermekek(Connection conn) throws SQLException {
-        String sql = "SELECT DISTINCT t.id, t.nev, t.egyseg, t.alap_besz FROM termekek t "
+        String sql = "SELECT DISTINCT t.id, t.nev, t.egyseg, t.egyseg2, t.atvalto, t.alap_besz FROM termekek t "
                 + "INNER JOIN gipsz_norma_anyag a ON a.termek_id = t.id";
         return termekLista(conn, sql);
     }
 
     private static List<Termek> termekek(Connection conn) throws SQLException {
-        return termekLista(conn, "SELECT id, nev, egyseg, alap_besz FROM termekek");
+        return termekLista(conn, "SELECT id, nev, egyseg, egyseg2, atvalto, alap_besz FROM termekek");
     }
 
     private static List<Termek> termekLista(Connection conn, String sql) throws SQLException {
@@ -562,6 +606,8 @@ final class GipszTermekParosito {
                 termek.id = rs.getInt("id");
                 termek.nev = rs.getString("nev") == null ? "" : rs.getString("nev").trim();
                 termek.egyseg = rs.getString("egyseg") == null ? "" : rs.getString("egyseg").trim();
+                termek.egyseg2 = rs.getString("egyseg2") == null ? "" : rs.getString("egyseg2").trim();
+                termek.atvalto = rs.getDouble("atvalto");
                 termek.alapBesz = rs.getString("alap_besz") == null ? "" : rs.getString("alap_besz").trim();
                 termek.kulcs = kulcs(termek.nev);
                 if (!termek.nev.isEmpty()) {
@@ -622,28 +668,28 @@ final class GipszTermekParosito {
         return mapa;
     }
 
-    private static Map<String, Double> arakBeszallitora(Connection conn) throws SQLException {
-        Map<String, Double> mapa = new HashMap<>();
-        String sql = "SELECT a.termekid, a.besz_id, a.netto_ar FROM termek_arak a "
+    private static Map<String, Ar> arakBeszallitora(Connection conn) throws SQLException {
+        Map<String, Ar> mapa = new HashMap<>();
+        String sql = "SELECT a.termekid, a.besz_id, a.netto_ar, a.netto_ar2 FROM termek_arak a "
                 + "INNER JOIN (SELECT termekid, besz_id, MAX(id) mid FROM termek_arak GROUP BY termekid, besz_id) u "
                 + "ON a.id = u.mid";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 String besz = rs.getString("besz_id") == null ? "" : rs.getString("besz_id").trim();
-                mapa.put(rs.getInt("termekid") + "#" + besz, rs.getDouble("netto_ar"));
+                mapa.put(rs.getInt("termekid") + "#" + besz, new Ar(rs.getDouble("netto_ar"), rs.getDouble("netto_ar2")));
             }
         }
         return mapa;
     }
 
-    private static Map<Integer, Double> arakPozitiv(Connection conn) throws SQLException {
-        Map<Integer, Double> mapa = new HashMap<>();
-        String sql = "SELECT a.termekid, a.netto_ar FROM termek_arak a "
+    private static Map<Integer, Ar> arakPozitiv(Connection conn) throws SQLException {
+        Map<Integer, Ar> mapa = new HashMap<>();
+        String sql = "SELECT a.termekid, a.netto_ar, a.netto_ar2 FROM termek_arak a "
                 + "INNER JOIN (SELECT termekid, MAX(id) mid FROM termek_arak WHERE netto_ar > 0 GROUP BY termekid) u "
                 + "ON a.id = u.mid";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
-                mapa.put(rs.getInt("termekid"), rs.getDouble("netto_ar"));
+                mapa.put(rs.getInt("termekid"), new Ar(rs.getDouble("netto_ar"), rs.getDouble("netto_ar2")));
             }
         }
         return mapa;

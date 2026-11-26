@@ -7,7 +7,7 @@ package MunkaKezeles.gipszarajanlat;
 public class GipszBeallitas {
 
     public int id;
-    public double oradij = 7500;
+    public double oradij = 7000;
     /** E magasságig nincs pótlék. */
     public double magassagViszonyitasM = 3;
     /** Pótlék méterenként a viszonyítás felett (0,08 = 8%). */
@@ -25,4 +25,14 @@ public class GipszBeallitas {
     public double napiOra = 8;
     /** 27, ha a beallitasok tábla Afa kulcsa nem olvasható. */
     public double afaSzazalek = 27;
+    /** Új felület és a norma alap hulladéka. 0,05 = 5%. */
+    public double hulladek = 0.05;
+    /** Konténer térfogata m3. */
+    public double kontenerM3 = 4;
+    /** Egy konténer normaára, Ft/db. */
+    public double kontenerFt = 45000;
+    /** Pakolás óraigénye, óra/m3. */
+    public double pakolasOraPerM3 = 0.40;
+    /** Elszállítás normaára, Ft/m3. */
+    public double elszallitasFtPerM3 = 8000;
 }

@@ -330,6 +330,12 @@ public final class GipszPdf {
         belso.setWidthPercentage(100);
         osszegSor(belso, betuk, "Anyag nettó", ft(adat.anyagNetto), false, false);
         osszegSor(belso, betuk, "Munkadíj", ft(adat.munkadijNetto), false, false);
+        if (adat.hulladekElszallitas) {
+            osszegSor(belso, betuk, "Keletkezett hulladék", GipszArajanlatAblak.m3(adat.hulladekM3) + " m3", false, false);
+            osszegSor(belso, betuk, "Konténer (" + adat.kontenerDb + " db)", ft(adat.kontenerDij), false, false);
+            osszegSor(belso, betuk, "Pakolás", ft(adat.pakolasDij), false, false);
+            osszegSor(belso, betuk, "Elszállítás", ft(adat.elszallitasDij), false, false);
+        }
         osszegSor(belso, betuk, kedvezmenyCimke(ajanlat), ft(adat.kedvezmeny), false, false);
         osszegSor(belso, betuk, "Nettó", ft(adat.netto), true, false);
         osszegSor(belso, betuk, afaCimke(ajanlat), ft(adat.afa), true, false);
@@ -782,6 +788,12 @@ public final class GipszPdf {
         final double netto;
         final double afa;
         final double brutto;
+        final boolean hulladekElszallitas;
+        final double hulladekM3;
+        final int kontenerDb;
+        final double kontenerDij;
+        final double pakolasDij;
+        final double elszallitasDij;
         final String utazasKeplet;
         final String utazasKepletRovid;
 
@@ -793,6 +805,12 @@ public final class GipszPdf {
             double net = 0;
             double ado = 0;
             double bru = 0;
+            boolean hulladek = false;
+            double hulladekM3 = 0;
+            int kontenerDb = 0;
+            double kontenerDij = 0;
+            double pakolasDij = 0;
+            double elszallitasDij = 0;
             String keplet = "";
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
             if (eredmeny != null) {
@@ -806,6 +824,12 @@ public final class GipszPdf {
                 net = tiszta(eredmeny.netto);
                 ado = tiszta(eredmeny.afa);
                 bru = tiszta(eredmeny.brutto);
+                hulladek = eredmeny.hulladekElszallitas;
+                hulladekM3 = tiszta(eredmeny.hulladekM3);
+                kontenerDb = eredmeny.kontenerDb;
+                kontenerDij = tiszta(eredmeny.kontenerDij);
+                pakolasDij = tiszta(eredmeny.pakolasDij);
+                elszallitasDij = tiszta(eredmeny.elszallitasDij);
                 keplet = eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet.trim();
             }
             if (keplet.isEmpty()) {
@@ -819,6 +843,12 @@ public final class GipszPdf {
             this.netto = net;
             this.afa = ado;
             this.brutto = bru;
+            this.hulladekElszallitas = hulladek;
+            this.hulladekM3 = hulladekM3;
+            this.kontenerDb = kontenerDb;
+            this.kontenerDij = kontenerDij;
+            this.pakolasDij = pakolasDij;
+            this.elszallitasDij = elszallitasDij;
             this.utazasKeplet = keplet;
             this.utazasKepletRovid = rovid(keplet);
         }

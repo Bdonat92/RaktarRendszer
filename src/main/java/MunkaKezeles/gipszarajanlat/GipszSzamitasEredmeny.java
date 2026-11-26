@@ -24,6 +24,14 @@ public class GipszSzamitasEredmeny {
     public double utazasOra;
     /** A munkadíjba beépített kiszállási díj. A végösszeghez külön nem adódik. */
     public double utazasDij;
+    public double bontasM3;
+    public double epitesM3;
+    public double hulladekM3;
+    public boolean hulladekElszallitas;
+    public int kontenerDb;
+    public double kontenerDij;
+    public double pakolasDij;
+    public double elszallitasDij;
     public double kedvezmeny;
     public double netto;
     public double afa;

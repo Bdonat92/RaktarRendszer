@@ -25,6 +25,10 @@ public class GipszArajanlat {
     /** A számítás ezt használja, nem esik vissza a beállításra. */
     public double afaSzazalek;
     public double kedvezmenySzazalek;
+    /** Anyagár haszonkulcsa, százalék. A hulladékot nem szorozza még egyszer. */
+    public double haszonSzazalek;
+    /** Bekapcsolva a keletkezett hulladék elszállítása külön díj. */
+    public boolean hulladekElszallitas;
     public String megjegyzes = "";
     public List<GipszHelyiseg> helyisegek = new ArrayList<>();
 }

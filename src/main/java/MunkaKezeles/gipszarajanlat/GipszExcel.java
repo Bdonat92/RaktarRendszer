@@ -199,6 +199,16 @@ public final class GipszExcel {
         r++;
         r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false);
         r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false);
+        if (adat.hulladekElszallitas) {
+            Row hulladek = sheet.createRow(r);
+            hulladek.setHeightInPoints(18f);
+            szovegCella(hulladek, 4, "Keletkezett hulladék", st.osszegCimke);
+            szovegCella(hulladek, 5, GipszArajanlatAblak.m3(adat.hulladekM3) + " m3", st.osszegCimke);
+            r++;
+            r = osszegSor(sheet, r, "Konténer (" + adat.kontenerDb + " db)", adat.kontenerDij, st.osszegCimke, st.osszegPenz, false);
+            r = osszegSor(sheet, r, "Pakolás", adat.pakolasDij, st.osszegCimke, st.osszegPenz, false);
+            r = osszegSor(sheet, r, "Elszállítás", adat.elszallitasDij, st.osszegCimke, st.osszegPenz, false);
+        }
         r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false);
         r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false);
         r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false);
@@ -727,6 +737,12 @@ public final class GipszExcel {
         final double afa;
         final double brutto;
         final double oradij;
+        final boolean hulladekElszallitas;
+        final double hulladekM3;
+        final int kontenerDb;
+        final double kontenerDij;
+        final double pakolasDij;
+        final double elszallitasDij;
         final String utazasKeplet;
         final String utazasKepletRovid;
 
@@ -741,6 +757,12 @@ public final class GipszExcel {
             double ado = 0;
             double bru = 0;
             double dij = 0;
+            boolean hulladek = false;
+            double hulladekM3 = 0;
+            int kontenerDb = 0;
+            double kontenerDij = 0;
+            double pakolasDij = 0;
+            double elszallitasDij = 0;
             String keplet = "";
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
             if (eredmeny != null) {
@@ -757,6 +779,12 @@ public final class GipszExcel {
                 ado = tiszta(eredmeny.afa);
                 bru = tiszta(eredmeny.brutto);
                 dij = tiszta(eredmeny.oradij);
+                hulladek = eredmeny.hulladekElszallitas;
+                hulladekM3 = tiszta(eredmeny.hulladekM3);
+                kontenerDb = eredmeny.kontenerDb;
+                kontenerDij = tiszta(eredmeny.kontenerDij);
+                pakolasDij = tiszta(eredmeny.pakolasDij);
+                elszallitasDij = tiszta(eredmeny.elszallitasDij);
                 keplet = eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet.trim();
             }
             if (keplet.isEmpty()) {
@@ -773,6 +801,12 @@ public final class GipszExcel {
             this.afa = ado;
             this.brutto = bru;
             this.oradij = dij;
+            this.hulladekElszallitas = hulladek;
+            this.hulladekM3 = hulladekM3;
+            this.kontenerDb = kontenerDb;
+            this.kontenerDij = kontenerDij;
+            this.pakolasDij = pakolasDij;
+            this.elszallitasDij = elszallitasDij;
             this.utazasKeplet = keplet;
             this.utazasKepletRovid = rovid(keplet);
         }

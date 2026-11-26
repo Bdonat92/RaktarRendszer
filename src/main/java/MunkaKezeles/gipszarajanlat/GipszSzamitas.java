@@ -61,6 +61,9 @@ public final class GipszSzamitas {
                     }
                     GipszNorma norma = keresNorma(katalogus, felulet.normaId);
                     GipszSorEredmeny sor = szamolSor(helyiseg, felulet, norma, beallitas, oradij);
+                    if (arajanlat.hulladekElszallitas) {
+                        hulladekTerfogat(eredmeny, felulet, norma, sor);
+                    }
                     eredmeny.sorok.add(sor);
                     eredmeny.anyagNetto += sor.anyag;
                     eredmeny.munkadijNetto += sor.munkadij;
@@ -69,10 +72,12 @@ public final class GipszSzamitas {
         }
 
         beepitKiszallas(arajanlat, beallitas, eredmeny, oradij);
+        hulladekDijak(arajanlat, beallitas, eredmeny, oradij);
 
         double kedvezmenySzazalek = arajanlat == null ? 0 : arajanlat.kedvezmenySzazalek;
         double afaSzazalek = arajanlat == null ? 0 : arajanlat.afaSzazalek;
-        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto;
+        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto
+                + eredmeny.kontenerDij + eredmeny.pakolasDij + eredmeny.elszallitasDij;
         eredmeny.kedvezmeny = szazalekFt(alap, kedvezmenySzazalek);
         eredmeny.netto = alap - eredmeny.kedvezmeny;
         eredmeny.afa = szazalekFt(eredmeny.netto, afaSzazalek);
@@ -112,6 +117,8 @@ public final class GipszSzamitas {
         sor.munkadij = kerekFt(sor.ora * oradij);
         sor.munkadijEgysegKezi = felulet.munkadijEgysegKezi;
         sor.anyagEgysegKezi = felulet.anyagEgysegKezi;
+        sor.hulladekArany = felulet.hulladek < 0 ? 0 : felulet.hulladek;
+        sor.hulladekAMennyisegben = !egyedi;
         sor.anyagSorok = egyedi
                 ? egyediAnyag(felulet, sor.mennyiseg, sor.egyseg)
                 : anyagSorok(norma, felulet, sor.mennyiseg);
@@ -254,7 +261,7 @@ public final class GipszSzamitas {
 
         if (m2 && norma.lapOldal > 0 && norma.lapReteg > 0) {
             GipszNormaAnyag sajat = keresSzerep(norma, "LAP");
-            double hulladek = hulladek(norma, sajat);
+            double hulladek = feluletHulladek(felulet);
             double lap = mennyiseg * norma.lapOldal * norma.lapReteg * (1 + hulladek);
             sorok.add(termekSor(sajat, "m2", lap));
             kiadott.add("LAP");
@@ -282,7 +289,7 @@ public final class GipszSzamitas {
                 if (kiadott.contains(szerep)) {
                     continue;
                 }
-                double hulladek = koteselem(szerep) ? 0 : hulladek(norma, anyag);
+                double hulladek = koteselem(szerep) ? 0 : feluletHulladek(felulet);
                 double menny = mennyiseg * anyag.mennyisegPerEgyseg * (1 + hulladek);
                 String egyseg = anyag.egyseg == null || anyag.egyseg.isBlank() ? "db" : anyag.egyseg;
                 sorok.add(termekSor(anyag, egyseg, menny));
@@ -337,11 +344,87 @@ public final class GipszSzamitas {
                 || "FUGESZTO".equals(szerep);
     }
 
-    private static double hulladek(GipszNorma norma, GipszNormaAnyag anyag) {
-        if (anyag != null && anyag.hulladek != 0) {
-            return anyag.hulladek;
+    private static double feluletHulladek(GipszFelulet felulet) {
+        if (felulet == null || felulet.hulladek < 0) {
+            return 0;
         }
-        return norma.hulladek;
+        return felulet.hulladek;
+    }
+
+    private static void hulladekTerfogat(GipszSzamitasEredmeny eredmeny, GipszFelulet felulet, GipszNorma norma,
+            GipszSorEredmeny sor) {
+        if (sor == null) {
+            return;
+        }
+        if (bontasTetel(norma, sor) && "m2".equals(egysegKulcs(sor.egyseg))) {
+            double faktor = ketReteg(sor.megnevezes) ? 0.040d : 0.025d;
+            eredmeny.bontasM3 += sor.mennyiseg * faktor;
+            return;
+        }
+        double arany = feluletHulladek(felulet);
+        if (norma != null && "m2".equals(egysegKulcs(norma.egyseg)) && norma.lapOldal > 0 && norma.lapReteg > 0) {
+            double tiszta = sor.mennyiseg * norma.lapOldal * norma.lapReteg;
+            eredmeny.epitesM3 += tiszta * arany * 0.0125d;
+        }
+        if (norma == null || norma.anyagok == null) {
+            return;
+        }
+        for (GipszNormaAnyag anyag : norma.anyagok) {
+            if (anyag == null || anyag.szerep == null || !"GYAPOT".equalsIgnoreCase(anyag.szerep.trim())) {
+                continue;
+            }
+            String nev = anyag.termekNev == null || anyag.termekNev.isBlank() ? norma.nev : anyag.termekNev;
+            double tiszta = sor.mennyiseg * anyag.mennyisegPerEgyseg;
+            eredmeny.epitesM3 += tiszta * arany * gyapotVastagsag(nev);
+        }
+    }
+
+    private static boolean bontasTetel(GipszNorma norma, GipszSorEredmeny sor) {
+        String kod = norma == null || norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
+        String kat = norma == null || norma.kategoria == null ? "" : norma.kategoria.toLowerCase(Locale.ROOT);
+        String nev = sor.megnevezes == null ? "" : sor.megnevezes.toLowerCase(Locale.ROOT);
+        return kod.startsWith("BONT") || kat.contains("bont") || nev.contains("bont");
+    }
+
+    private static boolean ketReteg(String nev) {
+        String szoveg = nev == null ? "" : nev.toLowerCase(Locale.ROOT);
+        return szoveg.contains("2 réteg") || szoveg.contains("2 reteg")
+                || szoveg.contains("két réteg") || szoveg.contains("ket reteg");
+    }
+
+    private static double gyapotVastagsag(String nev) {
+        String szoveg = nev == null ? "" : nev.toLowerCase(Locale.ROOT);
+        int[] mm = {150, 120, 100, 75, 50};
+        for (int vastag : mm) {
+            if (szoveg.contains(vastag + " mm") || szoveg.contains(vastag + "mm")) {
+                return vastag / 1000d;
+            }
+        }
+        if (szoveg.contains("15 cm") || szoveg.contains("15cm")) {
+            return 0.15d;
+        }
+        if (szoveg.contains("10 cm") || szoveg.contains("10cm")) {
+            return 0.10d;
+        }
+        if (szoveg.contains("5 cm") || szoveg.contains("5cm")) {
+            return 0.05d;
+        }
+        return 0.05d;
+    }
+
+    private static void hulladekDijak(GipszArajanlat arajanlat, GipszBeallitas beallitas,
+            GipszSzamitasEredmeny eredmeny, double oradij) {
+        if (arajanlat == null || !arajanlat.hulladekElszallitas || beallitas == null) {
+            return;
+        }
+        double m3 = eredmeny.bontasM3 + eredmeny.epitesM3;
+        eredmeny.hulladekM3 = m3;
+        eredmeny.hulladekElszallitas = true;
+        double meret = beallitas.kontenerM3 > 0 ? beallitas.kontenerM3 : 4d;
+        eredmeny.kontenerDb = m3 <= 0 ? 0 : (int) Math.ceil(m3 / meret - 1e-12);
+        eredmeny.kontenerDij = kerekFt(eredmeny.kontenerDb * beallitas.kontenerFt);
+        eredmeny.pakolasDij = kerekFt(m3 * beallitas.pakolasOraPerM3 * oradij);
+        eredmeny.elszallitasDij = kerekFt(m3 * beallitas.elszallitasFtPerM3);
     }
 
     private static GipszNorma keresNorma(List<GipszNorma> normak, int id) {
@@ -442,16 +525,19 @@ public final class GipszSzamitas {
         double utazasOra = kiszallasok * egyFordulo * letszam;
         double utazasDij = osszOra > 0 ? kerekFt(utazasOra * oradij) : 0;
         boolean szetosztva = szetosztKiszallas(eredmeny, utazasDij);
-        alkalmazKeziArat(eredmeny);
+        alkalmazKeziArat(eredmeny, arajanlat);
 
         double munka = 0;
+        double anyag = 0;
         if (eredmeny.sorok != null) {
             for (GipszSorEredmeny sor : eredmeny.sorok) {
                 if (sor != null) {
                     munka += sor.munkadij;
+                    anyag += sor.anyag;
                 }
             }
         }
+        eredmeny.anyagNetto = anyag;
         if (!szetosztva && utazasDij != 0) {
             munka += utazasDij;
         }
@@ -553,10 +639,12 @@ public final class GipszSzamitas {
         return true;
     }
 
-    private static void alkalmazKeziArat(GipszSzamitasEredmeny eredmeny) {
+    private static void alkalmazKeziArat(GipszSzamitasEredmeny eredmeny, GipszArajanlat arajanlat) {
         if (eredmeny.sorok == null) {
             return;
         }
+        double haszon = arajanlat == null ? 0 : arajanlat.haszonSzazalek;
+        double szorzo = 1d + haszon / 100d;
         for (GipszSorEredmeny sor : eredmeny.sorok) {
             if (sor == null) {
                 continue;
@@ -565,15 +653,24 @@ public final class GipszSzamitas {
             if (sor.munkadijEgysegKezi != null) {
                 sor.munkadij = kerekFt(sor.mennyiseg * sor.munkadijEgysegKezi);
             }
+            double hulladek = Math.max(0, sor.hulladekArany);
             if (sor.anyagEgysegKezi != null) {
-                sor.anyag = kerekFt(sor.mennyiseg * sor.anyagEgysegKezi);
+                double ar = sor.anyagEgysegKezi * (1d + hulladek) * szorzo;
+                sor.anyag = kerekFt(sor.mennyiseg * ar);
                 sor.anyagSorok = new ArrayList<>();
-                sor.anyagSorok.add(anyagSor("Anyag", egyseg, sor.mennyiseg, sor.anyagEgysegKezi));
+                sor.anyagSorok.add(anyagSor("Anyag", egyseg, sor.mennyiseg, ar));
+            } else if (!sor.hulladekAMennyisegben) {
+                szorozAnyag(sor, (1d + hulladek) * szorzo);
+            } else if (szorzo != 1d) {
+                szorozAnyag(sor, szorzo);
             }
             frissitSorOsszeg(sor);
             StringBuilder keplet = new StringBuilder(sor.keplet == null ? "" : sor.keplet);
             if (sor.munkadijEgysegKezi != null) {
                 keplet.append(" munkadíj kézi: ").append(ft(sor.munkadijEgysegKezi)).append(" Ft/").append(egyseg);
+            }
+            if (haszon != 0) {
+                keplet.append(" haszonkulcs: ").append(tizedes(haszon, 2)).append('%');
             }
             if (sor.anyagEgysegKezi != null) {
                 keplet.append(" anyag kézi: ").append(ft(sor.anyagEgysegKezi)).append(" Ft/").append(egyseg);
@@ -589,6 +686,23 @@ public final class GipszSzamitas {
                 }
             }
             sor.keplet = keplet.toString();
+        }
+    }
+
+    private static void szorozAnyag(GipszSorEredmeny sor, double szorzo) {
+        if (szorzo == 1d) {
+            return;
+        }
+        sor.anyag = kerekFt(sor.anyag * szorzo);
+        if (sor.anyagSorok == null) {
+            return;
+        }
+        for (GipszAnyagSor anyag : sor.anyagSorok) {
+            if (anyag == null) {
+                continue;
+            }
+            anyag.egysegar *= szorzo;
+            anyag.osszesen = kerekFt(anyag.mennyiseg * anyag.egysegar);
         }
     }
 

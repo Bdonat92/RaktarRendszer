@@ -13,8 +13,8 @@ public class GipszNorma {
     /** m2, fm vagy db. */
     public String egyseg = "m2";
     public double oraPerEgyseg;
-    /** 0,08 = 8%. */
-    public double hulladek = 0.08;
+    /** 0,05 = 5%. */
+    public double hulladek = 0.05;
     public double alakSzorzo = 1;
     public boolean q2Benne;
     public int sorrend;

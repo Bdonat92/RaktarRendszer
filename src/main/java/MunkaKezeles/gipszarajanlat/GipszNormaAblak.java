@@ -26,6 +26,9 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JTree;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -76,6 +79,11 @@ public class GipszNormaAblak extends JInternalFrame {
     private final JTextField tavPlafonMezo = new JTextField(8);
     private final JTextField sebessegMezo = new JTextField(8);
     private final JTextField napiOraMezo = new JTextField(8);
+    private final JTextField hulladekMezo = new JTextField(8);
+    private final JTextField kontenerM3Mezo = new JTextField(8);
+    private final JTextField kontenerFtMezo = new JTextField(8);
+    private final JTextField pakolasMezo = new JTextField(8);
+    private final JTextField elszallitasMezo = new JTextField(8);
     private final JTextField afaMezo = new JTextField(8);
     private final List<GipszTermekParosito.Beszallito> beszallitok = new ArrayList<>();
     private final JComboBox<String> beszallitoCombo = new JComboBox<>();
@@ -142,6 +150,22 @@ public class GipszNormaAblak extends JInternalFrame {
         anyagTabla.getColumnModel().getColumn(5).setCellRenderer(anyagJobb);
         beszallitoCombo.addItem("Alapértelmezett");
         anyagTabla.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(beszallitoCombo));
+        JComboBox<String> anyagEgysegCombo = new JComboBox<>();
+        anyagTabla.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(anyagEgysegCombo) {
+            @Override
+            public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
+                anyagEgysegCombo.removeAllItems();
+                if (row >= 0 && row < anyagModell.anyagok().size()) {
+                    GipszNormaAnyag a = anyagModell.anyagok().get(row);
+                    hozzaEgyseg(anyagEgysegCombo, a.egysegMasodik);
+                    hozzaEgyseg(anyagEgysegCombo, a.egysegFo);
+                    if (anyagEgysegCombo.getItemCount() == 0) {
+                        hozzaEgyseg(anyagEgysegCombo, a.megjelenitoEgyseg());
+                    }
+                }
+                return super.getTableCellEditorComponent(table, value, isSelected, row, column);
+            }
+        });
 
         JScrollPane normaGorgeto = new JScrollPane(normaTabla);
         normaGorgeto.setBorder(BorderFactory.createTitledBorder("Normák"));
@@ -192,6 +216,11 @@ public class GipszNormaAblak extends JInternalFrame {
         y = sor(panel, y, "Hordási távolság plafon (m)", tavPlafonMezo);
         y = sor(panel, y, "Utazási sebesség (km/h)", sebessegMezo);
         y = sor(panel, y, "Napi munkaóra", napiOraMezo);
+        y = sor(panel, y, "Alap hulladék %", hulladekMezo);
+        y = sor(panel, y, "Konténer m3", kontenerM3Mezo);
+        y = sor(panel, y, "Konténer Ft/db", kontenerFtMezo);
+        y = sor(panel, y, "Pakolás óra/m3", pakolasMezo);
+        y = sor(panel, y, "Elszállítás Ft/m3", elszallitasMezo);
         sor(panel, y, "Alap ÁFA %", afaMezo);
         JPanel tart = new JPanel(new BorderLayout());
         tart.add(panel, BorderLayout.NORTH);
@@ -293,6 +322,11 @@ public class GipszNormaAblak extends JInternalFrame {
         tavPlafonMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagPlafonM));
         sebessegMezo.setText(GipszArajanlatAblak.szam(beallitas.utazasKmPerOra));
         napiOraMezo.setText(GipszArajanlatAblak.szam(beallitas.napiOra > 0 ? beallitas.napiOra : 8));
+        hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
+        kontenerM3Mezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerM3));
+        kontenerFtMezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerFt));
+        pakolasMezo.setText(GipszArajanlatAblak.szam(beallitas.pakolasOraPerM3));
+        elszallitasMezo.setText(GipszArajanlatAblak.szam(beallitas.elszallitasFtPerM3));
         afaMezo.setText(GipszArajanlatAblak.szam(beallitas.afaSzazalek));
     }
 
@@ -419,6 +453,11 @@ public class GipszNormaAblak extends JInternalFrame {
         beallitas.tavolsagPlafonM = kotelezo(tavPlafonMezo, "Hordási távolság plafon");
         beallitas.utazasKmPerOra = kotelezo(sebessegMezo, "Utazási sebesség");
         beallitas.napiOra = kotelezo(napiOraMezo, "Napi munkaóra");
+        beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;
+        beallitas.kontenerM3 = kotelezo(kontenerM3Mezo, "Konténer m3");
+        beallitas.kontenerFt = kotelezo(kontenerFtMezo, "Konténer Ft/db");
+        beallitas.pakolasOraPerM3 = kotelezo(pakolasMezo, "Pakolás óra/m3");
+        beallitas.elszallitasFtPerM3 = kotelezo(elszallitasMezo, "Elszállítás Ft/m3");
         beallitas.afaSzazalek = kotelezo(afaMezo, "Alap ÁFA");
     }
 
@@ -664,7 +703,7 @@ public class GipszNormaAblak extends JInternalFrame {
 
         @Override
         public boolean isCellEditable(int rowIndex, int columnIndex) {
-            return columnIndex == 3 && rowIndex >= 0 && rowIndex < anyagok().size();
+            return (columnIndex == 1 || columnIndex == 3) && rowIndex >= 0 && rowIndex < anyagok().size();
         }
 
         @Override
@@ -678,7 +717,7 @@ public class GipszNormaAblak extends JInternalFrame {
                     }
                     return "nincs párosított termék";
                 case 1:
-                    return a.egyseg == null ? "" : a.egyseg;
+                    return a.megjelenitoEgyseg();
                 case 2:
                     return mennyisegSzoveg(n, a);
                 case 3:
@@ -688,13 +727,13 @@ public class GipszNormaAblak extends JInternalFrame {
                     return a.beszallitoNev == null || a.beszallitoNev.isBlank()
                             ? "Alapértelmezett" : a.beszallitoNev;
                 case 4:
-                    return GipszArajanlatAblak.szam(a.egysegar);
+                    return GipszArajanlatAblak.szam(a.megjelenitoAr());
                 case 5:
                     Double menny = fixMennyiseg(n, a);
                     if (menny == null) {
                         return "mérettől függ";
                     }
-                    return GipszArajanlatAblak.ft(menny * a.egysegar);
+                    return GipszArajanlatAblak.ft(a.sorFt(menny));
                 default:
                     return "";
             }
@@ -702,15 +741,23 @@ public class GipszNormaAblak extends JInternalFrame {
 
         @Override
         public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
-            if (columnIndex != 3) {
-                return;
-            }
             List<GipszNormaAnyag> lista = anyagok();
             if (rowIndex < 0 || rowIndex >= lista.size()) {
                 return;
             }
             GipszNormaAnyag a = lista.get(rowIndex);
             String szoveg = aValue == null ? "" : String.valueOf(aValue).trim();
+            if (columnIndex == 1) {
+                if (!szoveg.isEmpty()) {
+                    a.arEgyseg = szoveg;
+                    jelol(kijeloltNorma());
+                    fireTableRowsUpdated(rowIndex, rowIndex);
+                }
+                return;
+            }
+            if (columnIndex != 3) {
+                return;
+            }
             if (szoveg.isEmpty() || "Alapértelmezett".equals(szoveg)) {
                 a.beszallitoId = null;
                 a.beszallitoNev = "";
@@ -738,10 +785,11 @@ public class GipszNormaAblak extends JInternalFrame {
         if (menny == null) {
             return "kiosztás szerint";
         }
-        if (n != null && "LAP".equals(szerep)) {
-            return GipszArajanlatAblak.szam(menny);
+        double megjelenitett = menny;
+        if (a.nagyEgyseg() && a.atvalto > 0) {
+            megjelenitett = menny / a.atvalto;
         }
-        return GipszArajanlatAblak.szam(menny);
+        return GipszArajanlatAblak.szam(megjelenitett);
     }
 
     private static Double fixMennyiseg(GipszNorma n, GipszNormaAnyag a) {
@@ -772,7 +820,7 @@ public class GipszNormaAblak extends JInternalFrame {
                 }
                 Double menny = fixMennyiseg(n, a);
                 if (menny != null) {
-                    osszeg += menny * a.egysegar;
+                    osszeg += a.sorFt(menny);
                 }
             }
         }
@@ -786,20 +834,27 @@ public class GipszNormaAblak extends JInternalFrame {
             return;
         }
         List<GipszTarolo.TermekSor> termekek;
+        List<GipszTarolo.KategoriaSor> kategoriak;
         try {
             termekek = tarolo.termekSorok();
+            kategoriak = tarolo.kategoriak();
         } catch (RuntimeException ex) {
             hiba(ex);
             return;
         }
-        DefaultListModel<GipszTarolo.TermekSor> model = new DefaultListModel<>();
-        for (GipszTarolo.TermekSor termek : termekek) {
-            model.addElement(termek);
-        }
-        JList<GipszTarolo.TermekSor> lista = new JList<>(model);
-        lista.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JTree fa = new JTree(new DefaultTreeModel(termekFa(kategoriak, termekek, "")));
+        fa.setRootVisible(false);
+        fa.setShowsRootHandles(true);
         JTextField keres = new JTextField();
         keres.getDocument().addDocumentListener(new DocumentListener() {
+            private void szur() {
+                String q = keres.getText() == null ? "" : keres.getText().trim().toLowerCase(java.util.Locale.ROOT);
+                ((DefaultTreeModel) fa.getModel()).setRoot(termekFa(kategoriak, termekek, q));
+                for (int i = 0; i < fa.getRowCount(); i++) {
+                    fa.expandRow(i);
+                }
+            }
+
             @Override
             public void insertUpdate(DocumentEvent e) {
                 szur();
@@ -814,18 +869,9 @@ public class GipszNormaAblak extends JInternalFrame {
             public void changedUpdate(DocumentEvent e) {
                 szur();
             }
-
-            private void szur() {
-                String q = keres.getText() == null ? "" : keres.getText().trim().toLowerCase(java.util.Locale.ROOT);
-                model.clear();
-                for (GipszTarolo.TermekSor termek : termekek) {
-                    if (q.isEmpty() || termek.nev.toLowerCase(java.util.Locale.ROOT).contains(q)) {
-                        model.addElement(termek);
-                    }
-                }
-            }
         });
         JTextField menny = new JTextField("1");
+        JComboBox<String> egysegValaszto = new JComboBox<>();
         JComboBox<String> besz = new JComboBox<>();
         besz.addItem("Alapértelmezett");
         for (GipszTermekParosito.Beszallito b : beszallitok) {
@@ -833,9 +879,22 @@ public class GipszNormaAblak extends JInternalFrame {
                 besz.addItem(b.nev);
             }
         }
+        fa.addTreeSelectionListener(e -> {
+            egysegValaszto.removeAllItems();
+            Object utolso = fa.getLastSelectedPathComponent();
+            if (!(utolso instanceof DefaultMutableTreeNode)) {
+                return;
+            }
+            Object adat = ((DefaultMutableTreeNode) utolso).getUserObject();
+            if (adat instanceof GipszTarolo.TermekSor) {
+                GipszTarolo.TermekSor termek = (GipszTarolo.TermekSor) adat;
+                hozzaEgyseg(egysegValaszto, termek.egyseg2);
+                hozzaEgyseg(egysegValaszto, termek.egyseg);
+            }
+        });
         JPanel panel = new JPanel(new BorderLayout(0, 6));
         panel.add(keres, BorderLayout.NORTH);
-        panel.add(new JScrollPane(lista), BorderLayout.CENTER);
+        panel.add(new JScrollPane(fa), BorderLayout.CENTER);
         JPanel also = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;
@@ -851,16 +910,31 @@ public class GipszNormaAblak extends JInternalFrame {
         c.gridy = 1;
         c.weightx = 0;
         c.fill = GridBagConstraints.NONE;
+        also.add(new JLabel("Egység"), c);
+        c.gridx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.weightx = 1;
+        also.add(egysegValaszto, c);
+        c.gridx = 0;
+        c.gridy = 2;
+        c.weightx = 0;
+        c.fill = GridBagConstraints.NONE;
         also.add(new JLabel("Beszállító"), c);
         c.gridx = 1;
         c.fill = GridBagConstraints.HORIZONTAL;
         c.weightx = 1;
         also.add(besz, c);
         panel.add(also, BorderLayout.SOUTH);
-        panel.setPreferredSize(new Dimension(520, 360));
+        panel.setPreferredSize(new Dimension(560, 460));
         int valasz = JOptionPane.showConfirmDialog(this, panel, "Anyag a listából",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (valasz != JOptionPane.OK_OPTION || lista.getSelectedValue() == null) {
+        Object kijelolt = fa.getLastSelectedPathComponent();
+        GipszTarolo.TermekSor termek = null;
+        if (kijelolt instanceof DefaultMutableTreeNode
+                && ((DefaultMutableTreeNode) kijelolt).getUserObject() instanceof GipszTarolo.TermekSor) {
+            termek = (GipszTarolo.TermekSor) ((DefaultMutableTreeNode) kijelolt).getUserObject();
+        }
+        if (valasz != JOptionPane.OK_OPTION || termek == null) {
             return;
         }
         Double mennyiseg = GipszArajanlatAblak.olvas(menny.getText());
@@ -868,12 +942,21 @@ public class GipszNormaAblak extends JInternalFrame {
             hiba("A mennyiség szám legyen.");
             return;
         }
-        GipszTarolo.TermekSor termek = lista.getSelectedValue();
         GipszNormaAnyag anyag = new GipszNormaAnyag();
         anyag.normaId = n.id;
         anyag.termekId = termek.id;
         anyag.termekNev = termek.nev;
-        anyag.egyseg = termek.egyseg;
+        String kis = tisztitEgyseg(termek.egyseg2);
+        if (kis.isBlank()) {
+            kis = tisztitEgyseg(termek.egyseg);
+        }
+        anyag.egyseg = kis;
+        anyag.egysegFo = tisztitEgyseg(termek.egyseg);
+        anyag.egysegMasodik = tisztitEgyseg(termek.egyseg2);
+        anyag.atvalto = termek.atvalto;
+        Object valasztottEgyseg = egysegValaszto.getSelectedItem();
+        anyag.arEgyseg = valasztottEgyseg == null || String.valueOf(valasztottEgyseg).isBlank()
+                ? kis : tisztitEgyseg(String.valueOf(valasztottEgyseg));
         anyag.mennyisegPerEgyseg = mennyiseg;
         anyag.szerep = szerepTermekbol(termek.nev);
         String beszNev = besz.getSelectedItem() == null ? "" : String.valueOf(besz.getSelectedItem());
@@ -901,6 +984,89 @@ public class GipszNormaAblak extends JInternalFrame {
             mentve.run();
         }
         frissNorma(n.id);
+    }
+
+    private static void hozzaEgyseg(JComboBox<String> combo, String egyseg) {
+        String tiszta = tisztitEgyseg(egyseg);
+        if (tiszta.isBlank()) {
+            return;
+        }
+        for (int i = 0; i < combo.getItemCount(); i++) {
+            if (tiszta.equalsIgnoreCase(combo.getItemAt(i))) {
+                return;
+            }
+        }
+        combo.addItem(tiszta);
+    }
+
+    private static String tisztitEgyseg(String szoveg) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return "";
+        }
+        String csupasz = szoveg.replaceAll("(?i)<[^>]+>", "").replace("&nbsp;", " ").trim();
+        if (csupasz.equalsIgnoreCase("m2") || csupasz.equalsIgnoreCase("m²")) {
+            return "m²";
+        }
+        return csupasz;
+    }
+
+    private DefaultMutableTreeNode termekFa(List<GipszTarolo.KategoriaSor> kategoriak,
+            List<GipszTarolo.TermekSor> termekek, String szuro) {
+        DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Termékek");
+        java.util.Map<Integer, DefaultMutableTreeNode> csomopok = new java.util.LinkedHashMap<>();
+        java.util.Map<Integer, GipszTarolo.KategoriaSor> szerintId = new java.util.HashMap<>();
+        if (kategoriak != null) {
+            for (GipszTarolo.KategoriaSor kat : kategoriak) {
+                if (kat == null) {
+                    continue;
+                }
+                szerintId.put(kat.id, kat);
+                csomopok.put(kat.id, new DefaultMutableTreeNode(kat));
+            }
+            for (GipszTarolo.KategoriaSor kat : kategoriak) {
+                if (kat == null) {
+                    continue;
+                }
+                DefaultMutableTreeNode csomop = csomopok.get(kat.id);
+                DefaultMutableTreeNode szulo = csomopok.get(kat.fomappa);
+                if (szulo == null || kat.fomappa == kat.id) {
+                    gyoker.add(csomop);
+                } else {
+                    szulo.add(csomop);
+                }
+            }
+        }
+        String q = szuro == null ? "" : szuro;
+        if (termekek != null) {
+            for (GipszTarolo.TermekSor termek : termekek) {
+                if (termek == null) {
+                    continue;
+                }
+                if (!q.isEmpty() && !termek.nev.toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                    continue;
+                }
+                DefaultMutableTreeNode szulo = csomopok.get(termek.kategoria);
+                if (szulo == null) {
+                    szulo = gyoker;
+                }
+                szulo.add(new DefaultMutableTreeNode(termek));
+            }
+        }
+        if (!q.isEmpty()) {
+            metsziUres(gyoker);
+        }
+        return gyoker;
+    }
+
+    private static void metsziUres(DefaultMutableTreeNode csomop) {
+        for (int i = csomop.getChildCount() - 1; i >= 0; i--) {
+            DefaultMutableTreeNode gyerek = (DefaultMutableTreeNode) csomop.getChildAt(i);
+            metsziUres(gyerek);
+            Object adat = gyerek.getUserObject();
+            if (!(adat instanceof GipszTarolo.TermekSor) && gyerek.getChildCount() == 0) {
+                csomop.remove(i);
+            }
+        }
     }
 
     private void kapcsolatTorol() {

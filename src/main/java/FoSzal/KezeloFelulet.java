@@ -3483,6 +3483,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                 try {
                 //if(System.getProperty("user.name").equals(RaktarGepNev)) {
                     KezeloFelulet Ablak1 = new KezeloFelulet();
+                    if ((Ablak1.getExtendedState() & javax.swing.JFrame.MAXIMIZED_BOTH) != javax.swing.JFrame.MAXIMIZED_BOTH) {
+                        Ablak1.setExtendedState(Ablak1.getExtendedState() | javax.swing.JFrame.MAXIMIZED_BOTH);
+                    }
                     if (TrustedDeviceService.isTrustedDevice(Ablak1)) {
                         String trustedUser = TrustedDeviceService.getTrustedUserName();
                         if (trustedUser != null && !trustedUser.isEmpty()) {

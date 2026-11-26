@@ -96,6 +96,7 @@ public final class GipszSzamitas {
         sor.megnevezes = megnevezes(felulet, norma, egyedi);
         sor.egyseg = egyedi ? egyediEgyseg(felulet) : (norma == null || norma.egyseg == null ? "" : norma.egyseg);
         sor.mennyiseg = egyedi ? egyediMennyiseg(felulet) : mennyiseg(felulet, norma);
+        sor.keziMennyiseg = felulet.mennyisegKezi != null;
         sor.oraPerEgyseg = egyedi ? felulet.egyediOra : (norma == null ? 0 : norma.oraPerEgyseg);
 
         double munkamagassag = felulet.munkamagassagM != null
@@ -509,6 +510,9 @@ public final class GipszSzamitas {
         String egyseg = sor.egyseg == null || sor.egyseg.isEmpty() ? "egység" : sor.egyseg;
         StringBuilder szoveg = new StringBuilder();
         szoveg.append(tizedes(sor.mennyiseg, 2)).append(' ').append(egyseg);
+        if (sor.keziMennyiseg) {
+            szoveg.append(" (nettó kézi: ").append(tizedes(sor.mennyiseg, 2)).append(' ').append(egyseg).append(')');
+        }
         szoveg.append(" × ").append(tizedes(sor.oraPerEgyseg, 2)).append(" óra/").append(egyseg);
         szoveg.append(" × ").append(szorzoSzoveg(sor.magassagSzorzo, sor.magassagM, "m", sor.magassagEgyedi));
         szoveg.append(" × ").append(szorzoSzoveg(sor.tavolsagSzorzo, sor.tavolsagM, "m", sor.tavolsagEgyedi));

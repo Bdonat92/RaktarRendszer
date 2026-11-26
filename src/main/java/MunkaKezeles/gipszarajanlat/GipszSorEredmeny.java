@@ -10,6 +10,8 @@ public class GipszSorEredmeny {
     public String megnevezes = "";
     public String egyseg = "";
     public double mennyiseg;
+    /** Igaz, ha a mennyiség nem a méretekből, hanem kézi nettóból jön. */
+    public boolean keziMennyiseg;
     public double oraPerEgyseg;
     /** A pótlékhoz használt munkamagasság, plafon fölött is a tényleges érték. */
     public double magassagM;

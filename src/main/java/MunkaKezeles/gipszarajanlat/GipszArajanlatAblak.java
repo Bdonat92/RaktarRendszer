@@ -476,7 +476,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         feluletTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         feluletTabla.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        feluletTabla.setToolTipText("m²: Méret 1 × Méret 2, mínusz a nyílások. fm: Méret 1 a folyóméter. db: Méret 1 a darabszám. Üres munkamagasság és hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója.");
+        feluletTabla.setToolTipText("A Nettó kézi mennyiség: m², fm vagy db, nyíláslevonás nélkül. Üres Nettó: m² Méret 1 × Méret 2 mínusz a nyílások, fm Méret 1, db 1. Üres munkamagasság és vízszintes hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója.");
         feluletTabla.getSelectionModel().addListSelectionListener(e -> {
             if (!hangos() || e.getValueIsAdjusting()) {
                 return;
@@ -688,7 +688,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         };
         for (JTextField mezo : new JTextField[]{
             nevMezo, megrendeloMezo, helyszinMezo, datumMezo, ervenyesMezo,
-            utazasMezo, oradijMezo, kedvezmenyMezo, afaMezo, letszamMezo, napiOraMezo, megjegyzesMezo
+            utazasMezo, oradijMezo, kedvezmenyMezo, afaMezo, letszamMezo, napiOraMezo,
+            haszonMezo, vizszintesMezo, emeletMezo, megjegyzesMezo
         }) {
             mezo.getDocument().addDocumentListener(figyelo);
         }
@@ -1802,7 +1803,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hibaEgyszer(ex);
             return;
         }
-        SwingUtilities.invokeLater(this::nezetFrissit);
+        if (feluletTabla.isEditing()) {
+            SwingUtilities.invokeLater(this::nezetFrissit);
+        } else {
+            nezetFrissit();
+        }
     }
 
     private void nezetFrissit() {
@@ -2797,7 +2802,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             if (felulet(rowIndex) == null) {
                 return false;
             }
-            if (columnIndex == COL_NEV || columnIndex == COL_HOSSZ
+            if (columnIndex == COL_NEV || columnIndex == COL_HOSSZ || columnIndex == COL_NETTO
                     || columnIndex == COL_MUNKA_EGYS || columnIndex == COL_ANYAG_EGYS
                     || columnIndex == COL_MUNKA || columnIndex == COL_HORD || columnIndex == COL_ALAK
                     || columnIndex == COL_HULL) {
@@ -2825,9 +2830,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_EGYSEG:
                     return e;
                 case COL_HOSSZ:
-                    if (db(e)) {
-                        return f.mennyisegKezi == null ? "" : szam(f.mennyisegKezi);
-                    }
                     return szam(f.hosszM);
                 case COL_MAG:
                     return m2(e) ? szam(f.magassagM) : "";
@@ -2907,18 +2909,19 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     }
                     break;
                 case COL_HOSSZ:
-                    if (db(egyseg(f))) {
-                        if (szoveg.isEmpty()) {
-                            f.mennyisegKezi = null;
-                        } else if (v != null) {
-                            f.mennyisegKezi = v;
-                        }
-                    } else if (v != null) {
+                    if (v != null) {
                         f.hosszM = v;
-                        f.mennyisegKezi = null;
                     } else if (szoveg.isEmpty()) {
                         f.hosszM = 0;
+                    }
+                    break;
+                case COL_NETTO:
+                    if (szoveg.isEmpty()) {
                         f.mennyisegKezi = null;
+                    } else if (v != null) {
+                        f.mennyisegKezi = v;
+                    } else {
+                        return;
                     }
                     break;
                 case COL_MAG:

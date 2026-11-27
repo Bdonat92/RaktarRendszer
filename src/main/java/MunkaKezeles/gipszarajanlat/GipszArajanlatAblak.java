@@ -2531,7 +2531,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         munkaFaTolt = true;
         try {
             munkaFa.setModel(new DefaultTreeModel(gyoker));
-            kibontMunkaFa(gyoker);
             if (id != null) {
                 kivalasztMunkat(gyoker, id);
             } else {
@@ -2605,16 +2604,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         String nev = sor.generalNev == null ? "" : sor.generalNev.trim();
         return "Generál kivitelezés".equalsIgnoreCase(nev);
-    }
-
-    private void kibontMunkaFa(DefaultMutableTreeNode node) {
-        if (node.getChildCount() == 0) {
-            return;
-        }
-        munkaFa.expandPath(new TreePath(node.getPath()));
-        for (int i = 0; i < node.getChildCount(); i++) {
-            kibontMunkaFa((DefaultMutableTreeNode) node.getChildAt(i));
-        }
     }
 
     private void kivalasztMunkat(DefaultMutableTreeNode gyoker, int id) {

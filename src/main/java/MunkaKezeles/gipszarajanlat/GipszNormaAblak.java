@@ -58,6 +58,10 @@ public class GipszNormaAblak extends JInternalFrame {
     };
 
     private boolean beallitasCsend;
+    private boolean beallitasNyitva = true;
+    private JSplitPane jobbOszlop;
+    private JComponent beallitasTartalom;
+    private final JButton beallitasGomb = new JButton("Beállítás elrejtése");
     private final KezeloFelulet foAblak;
     private final Runnable mentve;
 
@@ -188,7 +192,7 @@ public class GipszNormaAblak extends JInternalFrame {
         anyagPanel.add(new JScrollPane(anyagTabla), BorderLayout.CENTER);
         anyagPanel.add(anyagOsszeg, BorderLayout.SOUTH);
 
-        JSplitPane jobbOszlop = new JSplitPane(JSplitPane.VERTICAL_SPLIT, anyagPanel, beallitasPanel());
+        jobbOszlop = new JSplitPane(JSplitPane.VERTICAL_SPLIT, anyagPanel, beallitasPanel());
         jobbOszlop.setResizeWeight(0.45);
         JSplitPane fo = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, normaGorgeto, jobbOszlop);
         fo.setResizeWeight(0.58);
@@ -208,7 +212,6 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private JPanel beallitasPanel() {
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("Közös beállítás"));
         int y = 0;
         y = sor(panel, y, "Alap óradíj (Ft/óra)", oradijMezo);
         y = sor(panel, y, "Munkamagasság viszonyítás (m)", magViszonyMezo);
@@ -257,9 +260,37 @@ public class GipszNormaAblak extends JInternalFrame {
         y = sor(panel, y, "Pakolás óra/m3", pakolasMezo);
         y = sor(panel, y, "Elszállítás Ft/m3", elszallitasMezo);
         sor(panel, y, "Alap ÁFA %", afaMezo);
+        JPanel belso = new JPanel(new BorderLayout());
+        belso.add(panel, BorderLayout.NORTH);
+        JScrollPane gorgeto = new JScrollPane(belso);
+        gorgeto.setBorder(BorderFactory.createEmptyBorder());
+        gorgeto.getVerticalScrollBar().setUnitIncrement(16);
+        beallitasTartalom = gorgeto;
+        beallitasGomb.addActionListener(e -> beallitasValt());
         JPanel tart = new JPanel(new BorderLayout());
-        tart.add(panel, BorderLayout.NORTH);
+        tart.setBorder(BorderFactory.createTitledBorder("Közös beállítás"));
+        tart.add(beallitasGomb, BorderLayout.NORTH);
+        tart.add(gorgeto, BorderLayout.CENTER);
         return tart;
+    }
+
+    private void beallitasValt() {
+        beallitasNyitva = !beallitasNyitva;
+        if (beallitasTartalom != null) {
+            beallitasTartalom.setVisible(beallitasNyitva);
+        }
+        beallitasGomb.setText(beallitasNyitva ? "Beállítás elrejtése" : "Beállítás mutatása");
+        if (jobbOszlop == null) {
+            return;
+        }
+        if (beallitasNyitva) {
+            jobbOszlop.setDividerLocation(0.42);
+        } else {
+            int mag = jobbOszlop.getHeight();
+            int gomb = beallitasGomb.getPreferredSize().height + 28;
+            jobbOszlop.setDividerLocation(Math.max(80, mag - gomb));
+        }
+        jobbOszlop.revalidate();
     }
 
     private void beill() {

@@ -289,7 +289,7 @@ public final class GipszSzamitas {
         boolean m2 = "m2".equals(egysegKulcs(norma.egyseg));
         List<String> kiadott = new ArrayList<>();
 
-        if (m2 && norma.lapOldal > 0 && norma.lapReteg > 0) {
+        if (norma.lapOldal > 0 && norma.lapReteg > 0) {
             GipszNormaAnyag sajat = keresSzerep(norma, "LAP");
             double hulladek = feluletHulladek(felulet);
             double lap = mennyiseg * norma.lapOldal * norma.lapReteg * (1 + hulladek);
@@ -392,7 +392,7 @@ public final class GipszSzamitas {
             return;
         }
         double arany = feluletHulladek(felulet);
-        if (norma != null && "m2".equals(egysegKulcs(norma.egyseg)) && norma.lapOldal > 0 && norma.lapReteg > 0) {
+        if (norma != null && norma.lapOldal > 0 && norma.lapReteg > 0) {
             double tiszta = sor.mennyiseg * norma.lapOldal * norma.lapReteg;
             eredmeny.epitesM3 += tiszta * arany * 0.0125d;
         }

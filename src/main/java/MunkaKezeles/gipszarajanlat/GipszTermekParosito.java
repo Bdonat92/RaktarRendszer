@@ -290,6 +290,9 @@ final class GipszTermekParosito {
         if (n.contains("bont")) {
             return false;
         }
+        if (kat.contains("valaszfal")) {
+            return true;
+        }
         if (k.startsWith("VF")) {
             return true;
         }
@@ -297,6 +300,125 @@ final class GipszTermekParosito {
             return true;
         }
         return n.contains("valaszfal");
+    }
+
+    /**
+     * Egy normán egy gyapotsor marad. Válaszfalnál ez az URSA DF 39 a vastagság szerint,
+     * a meglévő beszállító-választással. Előtét, mennyezet és a külön szigetelés tétel
+     * csak akkor változik, ha ugyanazon a során tényleg két gyapot van.
+     */
+    static void szigetelesRendez(Connection conn) throws SQLException {
+        List<Termek> termekek = termekek(conn);
+        Map<Integer, Termek> szerint = new HashMap<>();
+        for (Termek termek : termekek) {
+            szerint.put(termek.id, termek);
+        }
+        String frissit = "UPDATE gipsz_norma_anyag SET termek_id=?, beszallito_id=?, szerep='GYAPOT', nev=? WHERE id=?";
+        String torol = "DELETE FROM gipsz_norma_anyag WHERE id=?";
+        Map<Integer, List<Anyag>> anyagMapa = anyagok(conn);
+        try (PreparedStatement ps = conn.prepareStatement(frissit);
+                PreparedStatement del = conn.prepareStatement(torol)) {
+            for (Norma norma : normak(conn)) {
+                List<Anyag> lista = anyagMapa.get(norma.id);
+                if (lista == null || lista.isEmpty()) {
+                    continue;
+                }
+                List<Anyag> gyapotok = new ArrayList<>();
+                for (Anyag anyag : lista) {
+                    if (gyapotSor(anyag, szerint)) {
+                        gyapotok.add(anyag);
+                    }
+                }
+                if (gyapotok.isEmpty()) {
+                    continue;
+                }
+                boolean fal = valaszfal(norma.kategoria, norma.kod, norma.nev);
+                if (!fal && gyapotok.size() < 2) {
+                    continue;
+                }
+                Termek cel = fal ? ursaDf39(termekek, norma) : null;
+                Anyag megmarad = valasztGyapot(gyapotok, cel);
+                Integer beszallito = megmarad.beszallitoId;
+                if (beszallito == null) {
+                    for (Anyag anyag : gyapotok) {
+                        if (anyag.beszallitoId != null) {
+                            beszallito = anyag.beszallitoId;
+                            break;
+                        }
+                    }
+                }
+                boolean termekCsere = fal && cel != null && (megmarad.termekId == null || megmarad.termekId != cel.id);
+                boolean beszCsere = beszallito != null
+                        && (megmarad.beszallitoId == null || !beszallito.equals(megmarad.beszallitoId));
+                boolean szerepCsere = !"GYAPOT".equals(megmarad.szerep);
+                if (termekCsere || beszCsere || szerepCsere) {
+                    if (termekCsere) {
+                        ps.setInt(1, cel.id);
+                        ps.setString(3, cel.nev);
+                    } else if (megmarad.termekId == null) {
+                        ps.setNull(1, Types.INTEGER);
+                        ps.setString(3, megmarad.nev == null ? "" : megmarad.nev);
+                    } else {
+                        ps.setInt(1, megmarad.termekId);
+                        Termek regi = szerint.get(megmarad.termekId);
+                        ps.setString(3, regi == null || regi.nev.isBlank() ? megmarad.nev : regi.nev);
+                    }
+                    if (beszallito == null) {
+                        ps.setNull(2, Types.INTEGER);
+                    } else {
+                        ps.setInt(2, beszallito);
+                    }
+                    ps.setInt(4, megmarad.id);
+                    ps.executeUpdate();
+                }
+                for (Anyag anyag : gyapotok) {
+                    if (anyag.id != megmarad.id) {
+                        del.setInt(1, anyag.id);
+                        del.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    private static Anyag valasztGyapot(List<Anyag> gyapotok, Termek cel) {
+        if (cel != null) {
+            for (Anyag anyag : gyapotok) {
+                if (anyag.termekId != null && anyag.termekId == cel.id) {
+                    return anyag;
+                }
+            }
+        }
+        Anyag talalat = gyapotok.get(0);
+        int pont = -1;
+        for (Anyag anyag : gyapotok) {
+            int jel = (anyag.termekId != null ? 2 : 0) + (anyag.beszallitoId != null ? 1 : 0);
+            if (jel > pont) {
+                talalat = anyag;
+                pont = jel;
+            }
+        }
+        return talalat;
+    }
+
+    private static boolean gyapotSor(Anyag anyag, Map<Integer, Termek> szerint) {
+        if (anyag == null) {
+            return false;
+        }
+        if ("GYAPOT".equals(anyag.szerep) || gyapotSzoveg(anyag.nev)) {
+            return true;
+        }
+        if (anyag.termekId == null) {
+            return false;
+        }
+        Termek termek = szerint.get(anyag.termekId);
+        return termek != null && gyapotSzoveg(termek.nev);
+    }
+
+    private static boolean gyapotSzoveg(String nev) {
+        String kulcs = kulcs(nev);
+        return kulcs.contains("gyapot") || kulcs.contains("ursa") || kulcs.contains("asvany")
+                || kulcs.contains("rockwool") || kulcs.contains("multirock");
     }
 
     private static Termek ursaDf39(List<Termek> termekek, Norma norma) {
@@ -720,7 +842,7 @@ final class GipszTermekParosito {
 
     private static Map<Integer, List<Anyag>> anyagok(Connection conn) throws SQLException {
         Map<Integer, List<Anyag>> mapa = new HashMap<>();
-        String sql = "SELECT id, norma_id, nev, szerep, termek_id, egyseg, mennyiseg_per_egyseg FROM gipsz_norma_anyag";
+        String sql = "SELECT id, norma_id, nev, szerep, termek_id, beszallito_id, egyseg, mennyiseg_per_egyseg FROM gipsz_norma_anyag";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 Anyag anyag = new Anyag();
@@ -729,6 +851,8 @@ final class GipszTermekParosito {
                 anyag.szerep = rs.getString("szerep") == null ? "" : rs.getString("szerep").trim().toUpperCase(Locale.ROOT);
                 int termek = rs.getInt("termek_id");
                 anyag.termekId = rs.wasNull() || termek <= 0 ? null : termek;
+                int beszallito = rs.getInt("beszallito_id");
+                anyag.beszallitoId = rs.wasNull() || beszallito <= 0 ? null : beszallito;
                 anyag.egyseg = rs.getString("egyseg") == null ? "" : rs.getString("egyseg");
                 anyag.mennyiseg = rs.getDouble("mennyiseg_per_egyseg");
                 mapa.computeIfAbsent(rs.getInt("norma_id"), id -> new ArrayList<>()).add(anyag);
@@ -803,6 +927,7 @@ final class GipszTermekParosito {
         String nev = "";
         String szerep = "";
         Integer termekId;
+        Integer beszallitoId;
         String egyseg = "";
         double mennyiseg;
     }

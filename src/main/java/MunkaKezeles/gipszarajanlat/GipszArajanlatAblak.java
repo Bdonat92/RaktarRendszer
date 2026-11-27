@@ -98,9 +98,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
     };
 
     private static final String[] KATEGORIA_SORREND = {
-        "50-es fal", "75-ös fal", "100-as fal", "125-ös fal", "150-es fal",
+        "50-es válaszfal", "75-ös válaszfal", "100-as válaszfal", "125-ös válaszfal", "150-es válaszfal",
         "Előtétfal", "Álmennyezet, szimpla soros", "Álmennyezet, dupla soros", "Álmennyezet, egyéb",
-        "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",
+        "Dobozolás", "Felár", "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",
         "Akna", "Íves", "Egyéb"
     };
 

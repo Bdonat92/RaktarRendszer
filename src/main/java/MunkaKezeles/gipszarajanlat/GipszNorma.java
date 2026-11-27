@@ -23,7 +23,7 @@ public class GipszNorma {
     public boolean aktiv = true;
     /** 0, ha nincs vázkiosztás. */
     public double oszlopKiosztasM;
-    /** 0, 1 vagy 2 oldal. */
+    /** Hány oldalra kerül lap. 0, ha nincs. A doboz 2, 3 vagy 4 is lehet. */
     public int lapOldal;
     /** Réteg oldalanként. */
     public int lapReteg;

@@ -25,17 +25,20 @@ import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.TreeSelectionEvent;
@@ -65,6 +68,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final JLabel osszegzes = new JLabel(" ");
     private final JLabel allapot = new JLabel(" ");
     private final JButton lekerGomb = new JButton("Árak lekérése");
+    private final JButton ellenorzesGomb = new JButton("Ellenőrzés");
+    private List<EllenorzesNaplo> utolsoEllenorzes = List.of();
+    private JDialog ellenorzo;
     private final DefaultTableModel arModel = new DefaultTableModel() {
         @Override
         public boolean isCellEditable(int row, int column) {
@@ -213,6 +219,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         gombok.add(csakOlcsobb);
         lekerGomb.addActionListener(e -> arakLekerese(kivalasztottVagyLathato()));
         gombok.add(lekerGomb);
+        ellenorzesGomb.addActionListener(e -> ellenorzesUjra());
+        gombok.add(ellenorzesGomb);
         JButton linkGomb = new JButton("Webshop linkek");
         linkGomb.addActionListener(e -> webshopLinkek());
         gombok.add(linkGomb);
@@ -887,6 +895,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private void lekeresIndit(List<Feladat> feladatok) {
         lekeresFut = true;
         lekerGomb.setEnabled(false);
+        List<EllenorzesNaplo> naplo = new ArrayList<>();
         new SwingWorker<Void, String>() {
             @Override
             protected Void doInBackground() {
@@ -902,6 +911,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
                     String cikkszam = feladat.meglevo == null ? null : feladat.meglevo.cikkszam;
                     ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, cikkszam);
+                    naplo.add(new EllenorzesNaplo(feladat.shop.nev, feladat.termek.nev, kereso, cikkszam, eredmeny));
                     ArSor mentendo = new ArSor();
                     mentendo.termekId = feladat.termek.id;
                     mentendo.webshopId = feladat.shop.id;
@@ -937,8 +947,154 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     allapot.setText("A lekérés megszakadt.");
                 }
                 betoltArak();
+                utolsoEllenorzes = naplo;
+                if (!naplo.isEmpty()) {
+                    ellenorzesMutat(naplo);
+                }
             }
         }.execute();
+    }
+
+    private void ellenorzesUjra() {
+        if (utolsoEllenorzes == null || utolsoEllenorzes.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                    "Még nincs lekérés. Az Árak lekérése után itt látod a letöltött oldalakat és tételeket.",
+                    "Lekérés ellenőrzése", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        ellenorzesMutat(utolsoEllenorzes);
+    }
+
+    private void ellenorzesMutat(List<EllenorzesNaplo> naplok) {
+        if (ellenorzo != null) {
+            ellenorzo.dispose();
+        }
+        DefaultTableModel lapModel = new DefaultTableModel(
+                new Object[]{"Bolt", "Saját termék", "Keresett név", "Cikkszám", "Oldal címe", "Webcím", "Karakter", "Tétel", "Megjegyzés"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        DefaultTableModel tetelModel = new DefaultTableModel(
+                new Object[]{"Bolt", "Saját termék", "Cikknév", "Bolt cikkszáma", "Ár", "Cikkszám illik", "Egyezés", "Kiválasztva", "Webcím"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        List<String> mintak = new ArrayList<>();
+        int oldalDb = 0;
+        int tetelDb = 0;
+        int illo = 0;
+        int kivalasztott = 0;
+        for (EllenorzesNaplo naplo : naplok) {
+            if (naplo.lapok.isEmpty()) {
+                lapModel.addRow(new Object[]{
+                    naplo.shop, naplo.sajat, naplo.kereso, szovegVagy(naplo.cikkszam, "—"),
+                    "—", "—", "—", 0, naplo.uzenet == null ? rovidAllapot(naplo.allapot) : naplo.uzenet
+                });
+                mintak.add("");
+            }
+            for (int i = 0; i < naplo.lapok.size(); i++) {
+                ArLekero.LapInfo lap = naplo.lapok.get(i);
+                oldalDb++;
+                String megjegyzes = lap.hiba != null ? lap.hiba : (i == 0 ? naplo.uzenet : null);
+                lapModel.addRow(new Object[]{
+                    naplo.shop, naplo.sajat, naplo.kereso, szovegVagy(naplo.cikkszam, "—"),
+                    szovegVagy(lap.cim, "—"), szovegVagy(lap.url, "—"), lap.meret, lap.tetel,
+                    szovegVagy(megjegyzes, rovidAllapot(naplo.allapot))
+                });
+                mintak.add(lap.minta == null ? "" : lap.minta);
+            }
+            boolean vanCikkszam = !ures(naplo.cikkszam);
+            for (ArLekero.TetelInfo tetel : naplo.tetelek) {
+                tetelDb++;
+                if (!vanCikkszam || tetel.cikkszamIllik) {
+                    illo++;
+                }
+                if (tetel.kivalasztva) {
+                    kivalasztott++;
+                }
+                tetelModel.addRow(new Object[]{
+                    naplo.shop,
+                    naplo.sajat,
+                    tetel.nev,
+                    szovegVagy(tetel.sku, "—"),
+                    penz(tetel.ar),
+                    vanCikkszam ? (tetel.cikkszamIllik ? "igen" : "nem") : "—",
+                    String.format(Locale.ROOT, "%.0f%%", tetel.egyezes * 100),
+                    tetel.kivalasztva ? "igen" : "",
+                    szovegVagy(tetel.url, "—")
+                });
+            }
+        }
+        JTable lapTabla = new JTable(lapModel);
+        JTable tetelTabla = new JTable(tetelModel);
+        lapTabla.setAutoCreateRowSorter(true);
+        tetelTabla.setAutoCreateRowSorter(true);
+        lapTabla.setRowHeight(24);
+        tetelTabla.setRowHeight(24);
+        tetelTabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus,
+                    int row, int column) {
+                Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                int modell = table.convertRowIndexToModel(row);
+                Object kiv = tetelModel.getValueAt(modell, 7);
+                if (!isSelected) {
+                    c.setBackground("igen".equals(kiv) ? new Color(214, 240, 220) : table.getBackground());
+                }
+                return c;
+            }
+        });
+        JTextArea minta = new JTextArea(5, 40);
+        minta.setLineWrap(true);
+        minta.setWrapStyleWord(true);
+        minta.setEditable(false);
+        minta.setText("Válassz egy sort a felső táblában: itt a letöltött oldal szövegének eleje látszik.");
+        lapTabla.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) {
+                return;
+            }
+            int nezet = lapTabla.getSelectedRow();
+            if (nezet < 0) {
+                return;
+            }
+            int modell = lapTabla.convertRowIndexToModel(nezet);
+            minta.setText(modell >= 0 && modell < mintak.size() ? mintak.get(modell) : "");
+            minta.setCaretPosition(0);
+        });
+        if (lapModel.getRowCount() > 0) {
+            lapTabla.setRowSelectionInterval(0, 0);
+        }
+        String osszeg = naplok.size() + " lekérés · " + oldalDb + " letöltött oldal · "
+                + tetelDb + " kiolvasott tétel · " + illo + " került az azonosításba · "
+                + kivalasztott + " kiválasztva.";
+        if (tetelDb == 0) {
+            osszeg += " A HTML-ből nem jött ki terméknév: a felső sorra kattintva alul az oldal szövege látszik.";
+        }
+        JLabel fejlec = new JLabel(osszeg);
+        fejlec.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JPanel also = new JPanel(new BorderLayout());
+        also.add(new JScrollPane(tetelTabla), BorderLayout.CENTER);
+        JScrollPane mintaGorgeto = new JScrollPane(minta);
+        mintaGorgeto.setPreferredSize(new Dimension(400, 110));
+        also.add(mintaGorgeto, BorderLayout.SOUTH);
+        JSplitPane osztas = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(lapTabla), also);
+        osztas.setResizeWeight(0.38);
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Lekérés ellenőrzése");
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.add(fejlec, BorderLayout.NORTH);
+        dialog.add(osztas, BorderLayout.CENTER);
+        dialog.setSize(1100, 680);
+        dialog.setLocationRelativeTo(SwingUtilities.getWindowAncestor(this));
+        ellenorzo = dialog;
+        dialog.setVisible(true);
+    }
+
+    private static String szovegVagy(String ertek, String uresHelyett) {
+        return ertek == null || ertek.isBlank() ? uresHelyett : ertek;
     }
 
     private void shopokBetolt() throws SQLException {
@@ -1100,6 +1256,28 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             this.termek = termek;
             this.shop = shop;
             this.meglevo = meglevo;
+        }
+    }
+
+    private static final class EllenorzesNaplo {
+        final String shop;
+        final String sajat;
+        final String kereso;
+        final String cikkszam;
+        final String allapot;
+        final String uzenet;
+        final List<ArLekero.LapInfo> lapok;
+        final List<ArLekero.TetelInfo> tetelek;
+
+        EllenorzesNaplo(String shop, String sajat, String kereso, String cikkszam, ArLekero.Eredmeny eredmeny) {
+            this.shop = shop;
+            this.sajat = sajat;
+            this.kereso = kereso;
+            this.cikkszam = cikkszam;
+            this.allapot = eredmeny.allapot;
+            this.uzenet = eredmeny.uzenet;
+            this.lapok = eredmeny.lapok;
+            this.tetelek = eredmeny.tetelek;
         }
     }
 

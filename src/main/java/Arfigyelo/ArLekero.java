@@ -53,13 +53,63 @@ public final class ArLekero {
         public final String url;
         public final String allapot;
         public final String uzenet;
+        public final List<LapInfo> lapok;
+        public final List<TetelInfo> tetelek;
 
         public Eredmeny(Double netto, String boltNev, String url, String allapot, String uzenet) {
+            this(netto, boltNev, url, allapot, uzenet, List.of(), List.of());
+        }
+
+        public Eredmeny(Double netto, String boltNev, String url, String allapot, String uzenet,
+                List<LapInfo> lapok, List<TetelInfo> tetelek) {
             this.netto = netto;
             this.boltNev = boltNev;
             this.url = url;
             this.allapot = allapot;
             this.uzenet = uzenet;
+            this.lapok = lapok == null ? List.of() : List.copyOf(lapok);
+            this.tetelek = tetelek == null ? List.of() : List.copyOf(tetelek);
+        }
+    }
+
+    /** Egy letöltött webshop-oldal, az ellenőrző ablakhoz. */
+    public static final class LapInfo {
+        public final String url;
+        public final String cim;
+        public final int meret;
+        public final int tetel;
+        public final String hiba;
+        public final String minta;
+
+        public LapInfo(String url, String cim, int meret, int tetel, String hiba, String minta) {
+            this.url = url;
+            this.cim = cim;
+            this.meret = meret;
+            this.tetel = tetel;
+            this.hiba = hiba;
+            this.minta = minta;
+        }
+    }
+
+    /** A listából kiolvasott egy tétel, az ellenőrző ablakhoz. */
+    public static final class TetelInfo {
+        public final String nev;
+        public final String sku;
+        public final String url;
+        public final Double ar;
+        public final boolean cikkszamIllik;
+        public final double egyezes;
+        public final boolean kivalasztva;
+
+        public TetelInfo(String nev, String sku, String url, Double ar, boolean cikkszamIllik, double egyezes,
+                boolean kivalasztva) {
+            this.nev = nev;
+            this.sku = sku;
+            this.url = url;
+            this.ar = ar;
+            this.cikkszamIllik = cikkszamIllik;
+            this.egyezes = egyezes;
+            this.kivalasztva = kivalasztva;
         }
     }
 
@@ -89,12 +139,19 @@ public final class ArLekero {
             if (!url.startsWith("http://") && !url.startsWith("https://")) {
                 return new Eredmeny(null, null, url, "HIBA", "A cím nem http vagy https.");
             }
+            List<LapInfo> lapok = new ArrayList<>();
+            List<ArKereso.Talalat> osszes = new ArrayList<>();
             try {
-                List<ArKereso.Talalat> osszes = new ArrayList<>();
                 Set<String> latott = new HashSet<>();
                 String lapUrl = url;
                 for (int oldal = 0; oldal < 8 && lapUrl != null && latott.add(lapUrl); oldal++) {
-                    String html = lap(lapUrl);
+                    String html;
+                    try {
+                        html = lap(lapUrl);
+                    } catch (Exception ex) {
+                        lapok.add(new LapInfo(lapUrl, null, 0, 0, rovidUzenet(ex), null));
+                        return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
+                    }
                     List<ArKereso.Talalat> oldalTermekek = ArKereso.termekLista(html, lapUrl);
                     if (oldalTermekek.isEmpty() && vanKiemeltAr(html)) {
                         String cim = cimKinyer(html);
@@ -102,6 +159,7 @@ public final class ArLekero {
                             oldalTermekek = List.of(new ArKereso.Talalat(cim, lapUrl, arKinyer(html), 0));
                         }
                     }
+                    lapok.add(new LapInfo(lapUrl, cimKinyer(html), html.length(), oldalTermekek.size(), null, lathatoMinta(html)));
                     osszes.addAll(oldalTermekek);
                     String kovetkezo = ArKereso.kovetkezoOldal(html, lapUrl);
                     if (kovetkezo == null || latott.contains(kovetkezo)) {
@@ -111,7 +169,8 @@ public final class ArLekero {
                 }
                 ArKereso.Valasztas valasztas = ArKereso.azonositas(osszes, keresett, cikkszam);
                 if (valasztas.talalat == null) {
-                    return new Eredmeny(null, null, url, "NINCS_TERMEK", nincsTalalat(cikkszam, valasztas));
+                    return ellenorzes(null, null, url, "NINCS_TERMEK", nincsTalalat(cikkszam, valasztas),
+                            lapok, osszes, keresett, cikkszam, null);
                 }
                 ArKereso.Talalat talalat = valasztas.talalat;
                 Double ar = talalat.ar;
@@ -119,13 +178,13 @@ public final class ArLekero {
                     ar = arKinyer(lap(talalat.url));
                 }
                 if (ar == null) {
-                    return new Eredmeny(null, talalat.nev, url, "NINCS_AR",
-                            "A találat oldaláról nem olvasható forintár: " + talalat.nev);
+                    return ellenorzes(null, talalat.nev, url, "NINCS_AR",
+                            "A találat oldaláról nem olvasható forintár: " + talalat.nev,
+                            lapok, osszes, keresett, cikkszam, talalat);
                 }
-                return new Eredmeny(ar, talalat.nev, url, "LEKERVE", null);
+                return ellenorzes(ar, talalat.nev, url, "LEKERVE", null, lapok, osszes, keresett, cikkszam, talalat);
             } catch (Exception ex) {
-                String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-                return new Eredmeny(null, null, url, "HIBA", uzenet);
+                return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
             }
         }
 
@@ -321,6 +380,62 @@ public final class ArLekero {
         } catch (Exception ex) {
             return StandardCharsets.UTF_8;
         }
+    }
+
+    private static Eredmeny ellenorzes(Double netto, String boltNev, String url, String allapot, String uzenet,
+            List<LapInfo> lapok, List<ArKereso.Talalat> osszes, String keresett, String cikkszam,
+            ArKereso.Talalat kivalasztott) {
+        return new Eredmeny(netto, boltNev, url, allapot, uzenet, lapok,
+                tetelInfok(osszes, keresett, cikkszam, kivalasztott));
+    }
+
+    static List<TetelInfo> tetelInfok(List<ArKereso.Talalat> osszes, String keresett, String cikkszam,
+            ArKereso.Talalat kivalasztott) {
+        List<TetelInfo> lista = new ArrayList<>();
+        if (osszes == null) {
+            return lista;
+        }
+        boolean szukites = !ures(cikkszam);
+        for (ArKereso.Talalat jelolt : osszes) {
+            if (jelolt == null || ures(jelolt.nev)) {
+                continue;
+            }
+            boolean illik = !szukites || ArKereso.cikkszammalKezdodik(jelolt.nev, jelolt.sku, cikkszam);
+            double pont = ArKereso.egyezes(keresett, jelolt.nev);
+            boolean kivalasztva = kivalasztott != null
+                    && ugyanaz(jelolt.nev, kivalasztott.nev)
+                    && ugyanaz(jelolt.url, kivalasztott.url);
+            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.url, jelolt.ar, illik, pont, kivalasztva));
+        }
+        return lista;
+    }
+
+    private static boolean ugyanaz(String a, String b) {
+        if (a == null || b == null) {
+            return a == null && b == null;
+        }
+        return a.equals(b);
+    }
+
+    private static String lathatoMinta(String html) {
+        if (html == null || html.isBlank()) {
+            return "";
+        }
+        String szoveg = html.replaceAll("(?is)<script\\b[^>]*>.*?</script>", " ")
+                .replaceAll("(?is)<style\\b[^>]*>.*?</style>", " ")
+                .replaceAll("(?is)<[^>]+>", " ")
+                .replace("&nbsp;", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (szoveg.length() > 500) {
+            return szoveg.substring(0, 500);
+        }
+        return szoveg;
+    }
+
+    private static String rovidUzenet(Exception ex) {
+        String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+        return uzenet;
     }
 
     private static String nincsTalalat(String cikkszam, ArKereso.Valasztas valasztas) {

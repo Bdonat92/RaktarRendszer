@@ -12,6 +12,8 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
@@ -25,7 +27,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.KeyStroke;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
@@ -487,6 +491,16 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
             kepletFrissit();
             nyilasCimkeFrissit();
+        });
+        feluletTabla.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "feluletSorTorol");
+        feluletTabla.getActionMap().put("feluletSorTorol", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (feluletTabla.isEditing() || feluletTabla.getSelectedRow() < 0) {
+                    return;
+                }
+                feluletTorol();
+            }
         });
         int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100, 80};
         for (int i = 0; i < szel.length && i < feluletTabla.getColumnCount(); i++) {

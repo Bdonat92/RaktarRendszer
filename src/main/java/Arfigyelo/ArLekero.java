@@ -12,12 +12,15 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Egy webshop termékoldaláról vagy keresőlapjáról kiolvassa az első hihető forintárat.
- * A belépés űrlapos (felhasználónév- és jelszómező), sütit a lekérés idejére megőriz.
+ * Háttérben belép a webshopba, a termék saját kategóriájában megkeresi a megfelelő tételt,
+ * és annak az árát olvassa ki.
  */
 public final class ArLekero {
 
@@ -60,38 +63,108 @@ public final class ArLekero {
     public static final class Munkamenet {
         private final Webshop shop;
         private final HttpClient client;
+        private final Map<String, String> kategoriaCimek = new HashMap<>();
+        private final Map<String, String> lapok = new HashMap<>();
         private String belepesUzenet;
+        private String fooldal;
 
         private Munkamenet(Webshop shop, HttpClient client) {
             this.shop = shop;
             this.client = client;
         }
 
-        public Eredmeny leker(String termekNev, String kereso, String termekUrl) {
-            String cel = celUrl(shop, elsoNemUres(kereso, termekNev), termekUrl);
-            if (cel == null) {
-                return new Eredmeny(null, null, null, "NINCS_CIM",
-                        "Nincs termékcím, és a boltnak nincs {kereso} keresősablonja.");
-            }
-            if (!cel.startsWith("http://") && !cel.startsWith("https://")) {
-                return new Eredmeny(null, null, cel, "HIBA", "A cím nem http vagy https.");
-            }
+        public Eredmeny leker(String termekNev, String kereso, String termekUrl, String kategoria) {
             if (belepesUzenet != null) {
-                return new Eredmeny(null, null, cel, "BELEPES_HIBA", belepesUzenet);
+                return new Eredmeny(null, null, null, "BELEPES_HIBA", belepesUzenet);
+            }
+            String keresett = elsoNemUres(kereso, termekNev);
+            if (!ures(termekUrl)) {
+                return termeklap(termekUrl.trim(), keresett);
             }
             try {
-                String html = letolt(client, cel);
+                String katUrl = kategoriaCim(kategoria);
+                if (katUrl != null) {
+                    ArKereso.Talalat talalat = ArKereso.legjobbTermek(lap(katUrl), katUrl, keresett);
+                    if (talalat != null) {
+                        return talalatbol(talalat, keresett);
+                    }
+                }
+                String keresoUrl = celUrl(shop, keresett, null, kategoria);
+                if (keresoUrl != null) {
+                    ArKereso.Talalat talalat = ArKereso.legjobbTermek(lap(keresoUrl), keresoUrl, keresett);
+                    if (talalat != null) {
+                        return talalatbol(talalat, keresett);
+                    }
+                }
+                if (katUrl == null && keresoUrl == null) {
+                    String nev = kategoria == null || kategoria.isBlank() ? "a termék" : kategoria.trim();
+                    return new Eredmeny(null, null, null, "NINCS_KATEGORIA",
+                            "A bolt nyitólapján nem találtam ehhez illő kategóriát: " + nev);
+                }
+                return new Eredmeny(null, null, katUrl != null ? katUrl : keresoUrl, "NINCS_TERMEK",
+                        "A kategóriában nem találtam egyező terméket.");
+            } catch (Exception ex) {
+                String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+                return new Eredmeny(null, null, null, "HIBA", uzenet);
+            }
+        }
+
+        private Eredmeny talalatbol(ArKereso.Talalat talalat, String keresett) throws IOException, InterruptedException {
+            if (talalat.url != null && (talalat.url.startsWith("http://") || talalat.url.startsWith("https://"))) {
+                Eredmeny lap = termeklap(talalat.url, keresett);
+                if (lap.netto != null) {
+                    String nev = lap.boltNev == null || lap.boltNev.isBlank() ? talalat.nev : lap.boltNev;
+                    return new Eredmeny(lap.netto, nev, talalat.url, "LEKERVE", null);
+                }
+            }
+            if (talalat.ar == null) {
+                return new Eredmeny(null, talalat.nev, talalat.url, "NINCS_AR",
+                        "A termék megvan, de az ára nem olvasható.");
+            }
+            return new Eredmeny(talalat.ar, talalat.nev, talalat.url, "LEKERVE", null);
+        }
+
+        private Eredmeny termeklap(String url, String keresett) {
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                return new Eredmeny(null, null, url, "HIBA", "A cím nem http vagy https.");
+            }
+            try {
+                String html = lap(url);
                 Double ar = arKinyer(html);
                 String cim = cimKinyer(html);
                 if (ar == null) {
-                    return new Eredmeny(null, cim, cel, "NINCS_AR",
-                            "A lap megjött, de forintár nem olvasható róla.");
+                    return new Eredmeny(null, cim, url, "NINCS_AR", "A termékoldalról nem olvasható forintár.");
                 }
-                return new Eredmeny(ar, cim, cel, "LEKERVE", null);
+                return new Eredmeny(ar, cim == null ? keresett : cim, url, "LEKERVE", null);
             } catch (Exception ex) {
                 String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-                return new Eredmeny(null, null, cel, "HIBA", uzenet);
+                return new Eredmeny(null, null, url, "HIBA", uzenet);
             }
+        }
+
+        private String kategoriaCim(String kategoria) throws IOException, InterruptedException {
+            if (ures(kategoria) || ures(shop.alapUrl)) {
+                return null;
+            }
+            String kulcs = kategoria.trim().toLowerCase(Locale.ROOT);
+            if (kategoriaCimek.containsKey(kulcs)) {
+                return kategoriaCimek.get(kulcs);
+            }
+            if (fooldal == null) {
+                fooldal = lap(shop.alapUrl.trim());
+            }
+            String cim = ArKereso.kategoriaLink(fooldal, shop.alapUrl.trim(), kategoria);
+            kategoriaCimek.put(kulcs, cim);
+            return cim;
+        }
+
+        private String lap(String url) throws IOException, InterruptedException {
+            if (lapok.containsKey(url)) {
+                return lapok.get(url);
+            }
+            String html = letolt(client, url);
+            lapok.put(url, html);
+            return html;
         }
     }
 
@@ -120,20 +193,24 @@ public final class ArLekero {
         if (ures(shop.felhasznalo) || ures(shop.jelszo)) {
             return "A bolt belépést kér, de a felhasználónév vagy a jelszó hiányzik.";
         }
-        String userMezo = ures(shop.userMezo) ? "email" : shop.userMezo.trim();
-        String jelszoMezo = ures(shop.jelszoMezo) ? "password" : shop.jelszoMezo.trim();
-        String form = url(userMezo) + "=" + url(shop.felhasznalo.trim())
-                + "&" + url(jelszoMezo) + "=" + url(shop.jelszo);
         try {
-            HttpRequest keres = HttpRequest.newBuilder(URI.create(login))
+            String loginHtml = letolt(client, login);
+            ArKereso.BelepesUrlap urlap = ArKereso.belepesUrlap(loginHtml, login, shop.userMezo, shop.jelszoMezo,
+                    shop.felhasznalo.trim(), shop.jelszo);
+            HttpRequest keres = HttpRequest.newBuilder(URI.create(urlap.action))
                     .timeout(Duration.ofSeconds(20))
                     .header("User-Agent", BONGESZO)
                     .header("Content-Type", "application/x-www-form-urlencoded")
-                    .POST(HttpRequest.BodyPublishers.ofString(form))
+                    .header("Referer", login)
+                    .POST(HttpRequest.BodyPublishers.ofString(urlap.torzs))
                     .build();
-            HttpResponse<Void> valasz = client.send(keres, HttpResponse.BodyHandlers.discarding());
+            HttpResponse<InputStream> valasz = client.send(keres, HttpResponse.BodyHandlers.ofInputStream());
+            String html = szovegge(valasz);
             if (valasz.statusCode() >= 400) {
                 return "A belépés HTTP " + valasz.statusCode() + " választ adott.";
+            }
+            if (!ArKereso.belepettOldal(html)) {
+                return "A bolt nem engedte be a fiókot. Ellenőrizd a belépési címet és a mezőneveket.";
             }
             return null;
         } catch (InterruptedException ex) {
@@ -145,16 +222,21 @@ public final class ArLekero {
         }
     }
 
-    static String celUrl(Webshop shop, String kereso, String termekUrl) {
+    static String celUrl(Webshop shop, String kereso, String termekUrl, String kategoria) {
         if (!ures(termekUrl)) {
             return termekUrl.trim();
         }
         String sablon = shop.keresoUrl == null ? "" : shop.keresoUrl.trim();
-        if (sablon.contains("{kereso}")) {
-            String szo = kereso == null ? "" : kereso.trim();
-            return sablon.replace("{kereso}", url(szo));
+        if (!sablon.contains("{kereso}") && !sablon.contains("{kategoria}")) {
+            return null;
         }
-        return null;
+        String szo = kereso == null ? "" : kereso.trim();
+        String kat = kategoria == null ? "" : kategoria.trim();
+        String cim = sablon.replace("{kereso}", url(szo)).replace("{kategoria}", url(kat));
+        if (!cim.startsWith("http://") && !cim.startsWith("https://")) {
+            return null;
+        }
+        return cim;
     }
 
     static Double arKinyer(String html) {
@@ -243,10 +325,14 @@ public final class ArLekero {
                 .GET()
                 .build();
         HttpResponse<InputStream> valasz = client.send(keres, HttpResponse.BodyHandlers.ofInputStream());
+        String html = szovegge(valasz);
         if (valasz.statusCode() >= 400) {
-            valasz.body().close();
             throw new IOException("HTTP " + valasz.statusCode());
         }
+        return html;
+    }
+
+    private static String szovegge(HttpResponse<InputStream> valasz) throws IOException {
         Charset kodolas = valasz.headers().firstValue("Content-Type")
                 .map(ArLekero::kodolas)
                 .orElse(StandardCharsets.UTF_8);

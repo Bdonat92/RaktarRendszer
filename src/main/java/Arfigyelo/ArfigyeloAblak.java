@@ -207,7 +207,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("Dupla kattintás egy boltoszlopon: termékcím vagy kézi ár.  "
+        JLabel szoveg = new JLabel("A lekérés belép a boltba, a saját kategóriában megkeresi a terméket, és annak az árát hozza.  "
                 + "Zöld = olcsóbb a saját nettó árnál, piros = drágább.  A * jelölésű bolt belépést kér.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
@@ -216,9 +216,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JPanel webshopok() {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
-        JLabel seged = new JLabel("<html>Itt dől el, melyik bolt nyilvános, és melyikhez kell felhasználónév meg jelszó. "
+        JLabel seged = new JLabel("<html>Ahol bejelentkezés kell, a program a háttérben belép, és a saját kategória megfelelőjében keresi a terméket. "
                 + "A jelszó a céges adatbázisban tárolódik, a listában nem látszik. "
-                + "A keresőcímben a <b>{kereso}</b> helyére a termék neve kerül.</html>");
+                + "A keresőcímbe a <b>{kereso}</b> a termék neve, a <b>{kategoria}</b> a saját kategória.</html>");
         seged.setBorder(new EmptyBorder(0, 0, 8, 0));
         oldal.add(seged, BorderLayout.NORTH);
 
@@ -507,6 +507,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return switch (allapot) {
             case "NINCS_CIM" -> "nincs cím";
             case "NINCS_AR" -> "nincs ár";
+            case "NINCS_TERMEK" -> "nincs találat";
+            case "NINCS_KATEGORIA" -> "nincs kategória";
             case "BELEPES_HIBA" -> "belépés";
             case "HIBA" -> "hiba";
             default -> "·";
@@ -621,15 +623,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             for (Webshop shop : aktiv) {
                 ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
                 boolean vanUrl = meglevo != null && meglevo.url != null && !meglevo.url.isBlank();
-                boolean vanSablon = shop.keresoUrl != null && shop.keresoUrl.contains("{kereso}");
-                if (vanUrl || vanSablon) {
+                boolean vanSablon = shop.keresoUrl != null
+                        && (shop.keresoUrl.contains("{kereso}") || shop.keresoUrl.contains("{kategoria}"));
+                boolean vanBolt = shop.alapUrl != null && shop.alapUrl.startsWith("http");
+                if (vanUrl || vanSablon || vanBolt) {
                     feladatok.add(new Feladat(termek, shop, meglevo));
                 }
             }
         }
         if (feladatok.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Nincs lekérhető cím. A boltnál adj meg {kereso} keresőcímet, vagy dupla kattintással egy termék webcímét.",
+                    "Nincs aktív bolt webcímmel. A Webshopok fülön add meg a bolt címét.",
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -670,7 +674,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     String kereso = feladat.meglevo != null && feladat.meglevo.kereso != null && !feladat.meglevo.kereso.isBlank()
                             ? feladat.meglevo.kereso : feladat.termek.nev;
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
-                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url);
+                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, feladat.termek.kategoria);
                     ArSor mentendo = new ArSor();
                     mentendo.termekId = feladat.termek.id;
                     mentendo.webshopId = feladat.shop.id;

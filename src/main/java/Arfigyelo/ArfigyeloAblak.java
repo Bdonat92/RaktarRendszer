@@ -1081,7 +1081,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
         };
         DefaultTableModel tetelModel = new DefaultTableModel(
-                new Object[]{"Bolt", "Saját termék", "Cikkszám", "Belső azonosító", "Megnevezés", "Átmérő", "Hossz", "Kiszerelés", "Nettó egységár", "Illik", "Egyezés", "Kiválasztva"}, 0) {
+                new Object[]{"Megnevezés", "Kiszerelés", "Nettó ár"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -1122,18 +1122,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     kivalasztott++;
                 }
                 tetelModel.addRow(new Object[]{
-                    naplo.shop,
-                    naplo.sajat,
-                    szovegVagy(tetel.sku, "—"),
-                    szovegVagy(tetel.belsoId, "—"),
                     szovegVagy(tetel.nev, "—"),
-                    szovegVagy(tetel.atmero, "—"),
-                    szovegVagy(tetel.hossz, "—"),
                     szovegVagy(tetel.kiszereles, "—"),
-                    penz(tetel.ar),
-                    vanCikkszam ? (tetel.cikkszamIllik ? "igen" : "nem") : "—",
-                    String.format(Locale.ROOT, "%.0f%%", tetel.egyezes * 100),
-                    tetel.kivalasztva ? "igen" : ""
+                    penz(tetel.ar)
                 });
                 celok.add(new JovahagyCel(naplo, tetel));
             }
@@ -1144,15 +1135,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         tetelTabla.setAutoCreateRowSorter(true);
         lapTabla.setRowHeight(24);
         tetelTabla.setRowHeight(24);
+        tetelTabla.getColumnModel().getColumn(0).setPreferredWidth(460);
+        tetelTabla.getColumnModel().getColumn(1).setPreferredWidth(140);
+        tetelTabla.getColumnModel().getColumn(2).setPreferredWidth(120);
         tetelTabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus,
                     int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 int modell = table.convertRowIndexToModel(row);
-                Object kiv = tetelModel.getValueAt(modell, tetelModel.getColumnCount() - 1);
+                boolean javasolt = modell >= 0 && modell < celok.size() && celok.get(modell).tetel.kivalasztva;
                 if (!isSelected) {
-                    c.setBackground("igen".equals(kiv) ? new Color(214, 240, 220) : table.getBackground());
+                    c.setBackground(javasolt ? new Color(214, 240, 220) : table.getBackground());
                 }
                 return c;
             }

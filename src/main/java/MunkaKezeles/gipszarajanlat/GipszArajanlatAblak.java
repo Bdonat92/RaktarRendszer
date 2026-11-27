@@ -3204,9 +3204,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_EGYSEG:
                     return e;
                 case COL_HOSSZ:
-                    return szam(f.hosszM);
+                    return f.hosszM == 0 ? "" : szam(f.hosszM);
                 case COL_MAG:
-                    return m2(e) ? szam(f.magassagM) : "";
+                    return m2(e) && f.magassagM != 0 ? szam(f.magassagM) : "";
                 case COL_NETTO:
                     return sor == null ? "" : szam(sor.mennyiseg);
                 case COL_MUNKA_EGYS:
@@ -3294,6 +3294,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
                         f.mennyisegKezi = null;
                     } else if (v != null) {
                         f.mennyisegKezi = v;
+                        f.hosszM = 0;
+                        f.magassagM = 0;
                     } else {
                         return;
                     }

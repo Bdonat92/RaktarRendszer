@@ -14,8 +14,8 @@ public class GipszBeallitas {
     public double magassagPotlek = 0.08;
     /** E fölött a szorzó nem nő tovább, a sor egyedi magasságú. */
     public double magassagPlafonM = 8;
-    /** E hordási távolságig nincs pótlék. */
-    public double tavolsagViszonyitasM = 15;
+    /** Ingyenes vízszintes hordás. E távolságig a szorzó 1, csak a felette lévő méter emel. */
+    public double tavolsagViszonyitasM = 30;
     /** Pótlék 10 méterenként a viszonyítás felett (0,05 = 5%). */
     public double tavolsagPotlek = 0.05;
     /** E fölött a távolságszorzó nem nő tovább, a sor egyedi. */
@@ -23,6 +23,8 @@ public class GipszBeallitas {
     /** Emeletenkénti időpótlék. 0,10 = szintenként +10% munkaóra. */
     public double emeletPotlek = 0.10;
     public double utazasKmPerOra = 60;
+    /** Ingyenes utazás egy irányban. Csak az e feletti kilométer kerül az órába. */
+    public double ingyenesUtazasKm = 30;
     /** Napi munkaóra a munkanap és a kiszállások számához. */
     public double napiOra = 8;
     /** 27, ha a beallitasok tábla Afa kulcsa nem olvasható. */

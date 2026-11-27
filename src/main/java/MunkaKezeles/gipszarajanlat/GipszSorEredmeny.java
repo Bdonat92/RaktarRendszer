@@ -21,6 +21,10 @@ public class GipszSorEredmeny {
     public double tavolsagM;
     public double tavolsagSzorzo = 1;
     public boolean tavolsagEgyedi;
+    /** Ingyenes vízszintes hordás, méter. */
+    public double tavolsagIngyenesM;
+    /** A szorzóba beszámított többlet méter az ingyenes szakasz felett. */
+    public double tavolsagTobbM;
     /** 0 = földszint. */
     public int emelet;
     public double emeletSzorzo = 1;

@@ -116,6 +116,8 @@ public final class GipszSzamitas {
         sor.tavolsagM = tavolsag.tenyleges;
         sor.tavolsagSzorzo = tavolsag.szorzo;
         sor.tavolsagEgyedi = tavolsag.egyedi;
+        sor.tavolsagIngyenesM = tavolsag.ingyenes;
+        sor.tavolsagTobbM = tavolsag.tobblet;
         sor.emelet = emelet;
         sor.emeletSzorzo = emeletSzorzo;
         sor.alakSzorzo = alak;
@@ -235,17 +237,19 @@ public final class GipszSzamitas {
         if (szamitott > beallitas.magassagViszonyitasM) {
             szorzo = 1 + beallitas.magassagPotlek * (szamitott - beallitas.magassagViszonyitasM);
         }
-        return new Szorzo(magassag, szorzo, egyedi);
+        return new Szorzo(magassag, szorzo, egyedi, 0, 0);
     }
 
     private static Szorzo tavolsagSzorzo(double tavolsag, GipszBeallitas beallitas) {
         boolean egyedi = tavolsag > beallitas.tavolsagPlafonM;
         double szamitott = egyedi ? beallitas.tavolsagPlafonM : tavolsag;
+        double ingyenes = beallitas.tavolsagViszonyitasM < 0 ? 0 : beallitas.tavolsagViszonyitasM;
+        double tobblet = Math.max(0, szamitott - ingyenes);
         double szorzo = 1;
-        if (szamitott > beallitas.tavolsagViszonyitasM) {
-            szorzo = 1 + beallitas.tavolsagPotlek * ((szamitott - beallitas.tavolsagViszonyitasM) / 10.0);
+        if (tobblet > 0) {
+            szorzo = 1 + beallitas.tavolsagPotlek * (tobblet / 10.0);
         }
-        return new Szorzo(tavolsag, szorzo, egyedi);
+        return new Szorzo(tavolsag, szorzo, egyedi, ingyenes, tobblet);
     }
 
     /** Felület, aztán a helyiség pozitív értéke, különben az ajánlat vízszintes hordása. */
@@ -516,7 +520,7 @@ public final class GipszSzamitas {
         }
         szoveg.append(" × ").append(tizedes(sor.oraPerEgyseg, 2)).append(" óra/").append(egyseg);
         szoveg.append(" × ").append(szorzoSzoveg(sor.magassagSzorzo, sor.magassagM, "m", sor.magassagEgyedi));
-        szoveg.append(" × ").append(szorzoSzoveg(sor.tavolsagSzorzo, sor.tavolsagM, "m", sor.tavolsagEgyedi));
+        szoveg.append(" × ").append(hordasSzoveg(sor));
         szoveg.append(" × ").append(emeletSzoveg(sor.emeletSzorzo, sor.emelet));
         szoveg.append(" × ").append(tizedes(sor.alakSzorzo, 2));
         szoveg.append(" × ").append(ft(sor.oradij)).append(" Ft = ");
@@ -529,6 +533,20 @@ public final class GipszSzamitas {
         StringBuilder szoveg = new StringBuilder();
         szoveg.append(tizedes(szorzo, 2)).append(" (").append(rugalmas(ertek)).append(' ').append(mertek);
         if (egyedi) {
+            szoveg.append(", plafon felett, egyedi");
+        }
+        szoveg.append(')');
+        return szoveg.toString();
+    }
+
+    private static String hordasSzoveg(GipszSorEredmeny sor) {
+        StringBuilder szoveg = new StringBuilder();
+        szoveg.append(tizedes(sor.tavolsagSzorzo, 2)).append(" (").append(rugalmas(sor.tavolsagM)).append(" m");
+        if (sor.tavolsagTobbM > 0) {
+            szoveg.append(", ").append(rugalmas(sor.tavolsagTobbM)).append(" m a ")
+                    .append(rugalmas(sor.tavolsagIngyenesM)).append(" m felett");
+        }
+        if (sor.tavolsagEgyedi) {
             szoveg.append(", plafon felett, egyedi");
         }
         szoveg.append(')');
@@ -556,9 +574,11 @@ public final class GipszSzamitas {
         double napi = napiOra(arajanlat, beallitas);
         int nap = munkanap(osszOra, letszam, napi);
         int kiszallasok = osszOra > 0 ? nap : 0;
-        double egyIrany = arajanlat == null ? 0 : arajanlat.utazasKm;
+        double egyIrany = arajanlat == null ? 0 : Math.max(0, arajanlat.utazasKm);
+        double ingyenesKm = beallitas.ingyenesUtazasKm < 0 ? 0 : beallitas.ingyenesUtazasKm;
+        double szamoltEgyIrany = Math.max(0, egyIrany - ingyenesKm);
         double sebesseg = beallitas.utazasKmPerOra;
-        double egyFordulo = sebesseg > 0 ? (egyIrany * 2.0) / sebesseg : 0;
+        double egyFordulo = sebesseg > 0 ? (szamoltEgyIrany * 2.0) / sebesseg : 0;
         double utazasOra = kiszallasok * egyFordulo * letszam;
         double utazasDij = osszOra > 0 ? kerekFt(utazasOra * oradij) : 0;
         boolean szetosztva = szetosztKiszallas(eredmeny, utazasDij);
@@ -588,8 +608,8 @@ public final class GipszSzamitas {
         eredmeny.utazasKm = egyIrany * 2.0;
         eredmeny.utazasOra = utazasOra;
         eredmeny.utazasDij = utazasDij;
-        String keplet = utazasKeplet(osszOra, letszam, napi, nap, kiszallasok, egyIrany, sebesseg,
-                egyFordulo, utazasOra, oradij, utazasDij);
+        String keplet = utazasKeplet(osszOra, letszam, napi, nap, kiszallasok, egyIrany, ingyenesKm,
+                szamoltEgyIrany, sebesseg, egyFordulo, utazasOra, oradij, utazasDij);
         if (!szetosztva && utazasDij != 0) {
             keplet = keplet + " A kézi munkadíj miatt nem oszlott szét, a munkadíj nettóhoz egyszer hozzáadva.";
         }
@@ -749,13 +769,15 @@ public final class GipszSzamitas {
     }
 
     private static String utazasKeplet(double osszOra, int letszam, double napiOra, int munkanap, int kiszallasok,
-            double egyIranyKm, double kmPerOra, double egyFordulo, double utazasOra, double oradij, double dij) {
+            double egyIranyKm, double ingyenesKm, double szamoltEgyIrany, double kmPerOra, double egyFordulo,
+            double utazasOra, double oradij, double dij) {
         return "Össz óra " + tizedes(osszOra, 2) + " / (" + letszam + " fő × " + rugalmas(napiOra)
                 + " óra/nap) = " + munkanap + " munkanap, " + kiszallasok + " kiszállás. Egy forduló: "
-                + rugalmas(egyIranyKm) + " km × 2 / " + rugalmas(kmPerOra) + " km/h = " + tizedes(egyFordulo, 2)
-                + " óra. Utazás: " + kiszallasok + " × " + tizedes(egyFordulo, 2) + " óra × " + letszam
-                + " fő × " + ft(oradij) + " Ft = " + tizedes(utazasOra, 2) + " óra = " + ft(dij)
-                + " Ft, beépítve a munkadíjba.";
+                + rugalmas(egyIranyKm) + " km, ebből " + rugalmas(szamoltEgyIrany) + " km a "
+                + rugalmas(ingyenesKm) + " km felett, × 2 / " + rugalmas(kmPerOra) + " km/h = "
+                + tizedes(egyFordulo, 2) + " óra. Utazás: " + kiszallasok + " × " + tizedes(egyFordulo, 2)
+                + " óra × " + letszam + " fő × " + ft(oradij) + " Ft = " + tizedes(utazasOra, 2)
+                + " óra = " + ft(dij) + " Ft, beépítve a munkadíjba.";
     }
 
     private static double kerekFt(double ertek) {
@@ -819,11 +841,15 @@ public final class GipszSzamitas {
         final double tenyleges;
         final double szorzo;
         final boolean egyedi;
+        final double ingyenes;
+        final double tobblet;
 
-        Szorzo(double tenyleges, double szorzo, boolean egyedi) {
+        Szorzo(double tenyleges, double szorzo, boolean egyedi, double ingyenes, double tobblet) {
             this.tenyleges = tenyleges;
             this.szorzo = szorzo;
             this.egyedi = egyedi;
+            this.ingyenes = ingyenes;
+            this.tobblet = tobblet;
         }
     }
 }

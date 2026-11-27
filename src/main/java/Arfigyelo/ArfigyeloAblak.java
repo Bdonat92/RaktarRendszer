@@ -1122,7 +1122,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
             for (ArLekero.TetelInfo tetel : naplo.tetelek) {
                 tetelDb++;
-                if (vanCikkszam && !ArKereso.cikkszamBenneVan(tetel.sku, naplo.cikkszam)) {
+                if (vanCikkszam && !ArKereso.cikkszamBenneVan(tetel.nev, tetel.sku, naplo.cikkszam)) {
                     continue;
                 }
                 megjelenitett++;

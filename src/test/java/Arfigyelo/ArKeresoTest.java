@@ -186,12 +186,17 @@ class ArKeresoTest {
 
     @Test
     void beirtCikkszamotABoltiCikkszamTartalmazza() {
-        assertTrue(ArKereso.cikkszamBenneVan("KO FT-3535 KOELNER", "KO FT"));
-        assertTrue(ArKereso.cikkszamBenneVan("KOFT-3525", "KO FT"));
-        assertFalse(ArKereso.cikkszamBenneVan("KO FS-3535", "KO FT"));
-        assertFalse(ArKereso.cikkszamBenneVan("KO FS-3535", "KO FS-3535 KOELNER"));
-        assertTrue(ArKereso.cikkszamBenneVan("KO FS-3535 KOELNER", "KO FS-3535 KOELNER"));
-        assertFalse(ArKereso.cikkszamBenneVan("", "KO FT"));
+        assertTrue(ArKereso.cikkszamBenneVan(
+                "KO FS-3525 ....Gipszkarton csavar (fémhez) 3,5x25 mm", "01821", "KO FS"));
+        assertTrue(ArKereso.cikkszamBenneVan(
+                "KO FS-3535 KOELNER ....Gipszkarton csavar", "01822", "KO FS"));
+        assertTrue(ArKereso.cikkszamBenneVan(
+                "KO FS-3535 KOELNER ....Gipszkarton csavar", "01822", "KO FS-3535"));
+        assertFalse(ArKereso.cikkszamBenneVan(
+                "KO FSC-3525 TÁR ....Gipszkarton csavar fémhez, tárazott", "01900", "KO FS"));
+        assertFalse(ArKereso.cikkszamBenneVan("Gipszkarton csavar", "01821", "KO FS"));
+        assertTrue(ArKereso.cikkszamBenneVan("Gipszkarton csavar", "KOFT-3525", "KO FT"));
+        assertFalse(ArKereso.cikkszamBenneVan("KO FS-3535", "01821", "KO FS-3535 KOELNER"));
     }
 
     @Test

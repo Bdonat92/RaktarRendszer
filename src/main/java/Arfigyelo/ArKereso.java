@@ -247,15 +247,44 @@ public final class ArKereso {
     }
 
     /**
-     * A bolti cikkszám tartalmazza a beírt kódot. A szóköz és az írásjel nem számít,
-     * a terméknév viszont nem helyettesíti a cikkszámot.
+     * A beírt kód a bolti cikkszámban vagy a megnevezés elején van.
+     * A Koelner a KO FS-3525 kódot a névbe írja, a cikkszám mezőbe pedig egy számot.
+     * A KO FS így megtalálja a KO FS-3525 és a KO FS-3525 KOELNER sort, a KO FSC-t nem.
      */
-    public static boolean cikkszamBenneVan(String sku, String keresett) {
-        String kulcs = elotag(keresett);
+    public static boolean cikkszamBenneVan(String nev, String sku, String keresett) {
+        String kulcs = elotag(keresett).replace(".", "");
         if (kulcs.length() < 2) {
             return false;
         }
-        return elotag(sku).contains(kulcs);
+        return kodElejen(nev, kulcs) || kodElejen(sku, kulcs);
+    }
+
+    private static boolean kodElejen(String szoveg, String kulcs) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return false;
+        }
+        String norm = Normalizer.normalize(szoveg, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT).replace('×', 'x').replace('–', '-').replace('—', '-').replace(',', '.');
+        StringBuilder kod = new StringBuilder();
+        boolean[] elvalasztva = new boolean[norm.length() + 1];
+        boolean voltElvalaszto = false;
+        for (int i = 0; i < norm.length(); i++) {
+            char c = norm.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                elvalasztva[kod.length()] = voltElvalaszto;
+                kod.append(c);
+                voltElvalaszto = false;
+            } else {
+                voltElvalaszto = true;
+            }
+        }
+        if (!kod.toString().startsWith(kulcs)) {
+            return false;
+        }
+        if (kod.length() == kulcs.length() || !Character.isLetter(kod.charAt(kulcs.length()))) {
+            return true;
+        }
+        return elvalasztva[kulcs.length()];
     }
 
     public static boolean cikkszammalKezdodik(String nev, String sku, String cikkszam) {

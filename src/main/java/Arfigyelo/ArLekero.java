@@ -95,16 +95,22 @@ public final class ArLekero {
     public static final class TetelInfo {
         public final String nev;
         public final String sku;
+        public final String atmero;
+        public final String hossz;
+        public final String kiszereles;
         public final String url;
         public final Double ar;
         public final boolean cikkszamIllik;
         public final double egyezes;
         public final boolean kivalasztva;
 
-        public TetelInfo(String nev, String sku, String url, Double ar, boolean cikkszamIllik, double egyezes,
-                boolean kivalasztva) {
+        public TetelInfo(String nev, String sku, String atmero, String hossz, String kiszereles, String url, Double ar,
+                boolean cikkszamIllik, double egyezes, boolean kivalasztva) {
             this.nev = nev;
             this.sku = sku;
+            this.atmero = atmero;
+            this.hossz = hossz;
+            this.kiszereles = kiszereles;
             this.url = url;
             this.ar = ar;
             this.cikkszamIllik = cikkszamIllik;
@@ -177,12 +183,13 @@ public final class ArLekero {
                 if (ar == null && !ures(talalat.url)) {
                     ar = arKinyer(lap(talalat.url));
                 }
+                String cimke = ArKereso.megjelenites(talalat);
                 if (ar == null) {
-                    return ellenorzes(null, talalat.nev, url, "NINCS_AR",
-                            "A találat oldaláról nem olvasható forintár: " + talalat.nev,
+                    return ellenorzes(null, cimke, url, "NINCS_AR",
+                            "A találat sorából nem olvasható nettó egységár: " + cimke,
                             lapok, osszes, keresett, cikkszam, talalat);
                 }
-                return ellenorzes(ar, talalat.nev, url, "LEKERVE", null, lapok, osszes, keresett, cikkszam, talalat);
+                return ellenorzes(ar, cimke, url, "LEKERVE", null, lapok, osszes, keresett, cikkszam, talalat);
             } catch (Exception ex) {
                 return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
             }
@@ -405,7 +412,8 @@ public final class ArLekero {
             boolean kivalasztva = kivalasztott != null
                     && ugyanaz(jelolt.nev, kivalasztott.nev)
                     && ugyanaz(jelolt.url, kivalasztott.url);
-            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.url, jelolt.ar, illik, pont, kivalasztva));
+            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.atmero, jelolt.hossz, jelolt.kiszereles,
+                    jelolt.url, jelolt.ar, illik, pont, kivalasztva));
         }
         return lista;
     }

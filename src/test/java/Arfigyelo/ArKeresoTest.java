@@ -86,6 +86,40 @@ class ArKeresoTest {
     }
 
     @Test
+    void tablazatOszlopokbolAMeretetEsANettoAratVeszi() {
+        String html = "<a href=\"/akcio\">Gipszkarton csavar 3,5x25</a> 1 Ft"
+                + "<table><tr>"
+                + "<th>Cikkszám</th><th>Megnevezés</th><th>Átmérő</th><th>Hossz</th>"
+                + "<th>Kiszerelés</th><th>Nettó egységár</th></tr>"
+                + "<tr><td>FN-25</td><td><a href=\"/p/25\">Gipszkarton csavar</a></td>"
+                + "<td>3,5</td><td>25</td><td>1000 db</td><td>8,90 Ft</td></tr>"
+                + "<tr><td>FN-35</td><td><a href=\"/p/35\">Gipszkarton csavar</a></td>"
+                + "<td>3,5</td><td>35</td><td>500 db</td><td>9,90 Ft</td></tr>"
+                + "</table>";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(html, "https://bolt.hu/"), "Gipszkarton csavar 3,5x25", "FN");
+        assertEquals("https://bolt.hu/p/25", valasztas.talalat.url);
+        assertEquals(8.90, valasztas.talalat.ar, 0.001);
+        assertEquals("3,5", valasztas.talalat.atmero);
+        assertEquals("25", valasztas.talalat.hossz);
+        assertEquals("1000 db", valasztas.talalat.kiszereles);
+        assertEquals(2, ArKereso.termekLista(html, "https://bolt.hu/").size());
+    }
+
+    @Test
+    void egymásAlattiMezokbolIsKiolvassaASort() {
+        String html = "<div>Cikkszám</div><div>Megnevezés</div><div>Átmérő</div><div>Hossz</div>"
+                + "<div>Kiszerelés</div><div>Nettó egységár</div>"
+                + "<div>WK-70</div><div>Önmetsző csavar</div><div>4,2</div><div>70</div>"
+                + "<div>200 db</div><div>15,50 Ft</div>";
+        ArKereso.Talalat talalat = ArKereso.legjobbTermek(html, "https://bolt.hu/", "Önmetsző csavar 4,2x70");
+        assertEquals(15.50, talalat.ar, 0.001);
+        assertEquals("WK-70", talalat.sku);
+        assertEquals("4,2", talalat.atmero);
+        assertEquals("70", talalat.hossz);
+    }
+
+    @Test
     void kovetkezoListaoldal() {
         String html = "<link rel=\"next\" href=\"/csavar?page=2\">";
         assertEquals("https://bolt.hu/csavar?page=2",

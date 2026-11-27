@@ -977,7 +977,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
         };
         DefaultTableModel tetelModel = new DefaultTableModel(
-                new Object[]{"Bolt", "Saját termék", "Cikknév", "Bolt cikkszáma", "Ár", "Cikkszám illik", "Egyezés", "Kiválasztva", "Webcím"}, 0) {
+                new Object[]{"Bolt", "Saját termék", "Cikkszám", "Megnevezés", "Átmérő", "Hossz", "Kiszerelés", "Nettó egységár", "Illik", "Egyezés", "Kiválasztva"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -1019,13 +1019,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 tetelModel.addRow(new Object[]{
                     naplo.shop,
                     naplo.sajat,
-                    tetel.nev,
                     szovegVagy(tetel.sku, "—"),
+                    szovegVagy(tetel.nev, "—"),
+                    szovegVagy(tetel.atmero, "—"),
+                    szovegVagy(tetel.hossz, "—"),
+                    szovegVagy(tetel.kiszereles, "—"),
                     penz(tetel.ar),
                     vanCikkszam ? (tetel.cikkszamIllik ? "igen" : "nem") : "—",
                     String.format(Locale.ROOT, "%.0f%%", tetel.egyezes * 100),
-                    tetel.kivalasztva ? "igen" : "",
-                    szovegVagy(tetel.url, "—")
+                    tetel.kivalasztva ? "igen" : ""
                 });
             }
         }
@@ -1041,7 +1043,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 int modell = table.convertRowIndexToModel(row);
-                Object kiv = tetelModel.getValueAt(modell, 7);
+                Object kiv = tetelModel.getValueAt(modell, 10);
                 if (!isSelected) {
                     c.setBackground("igen".equals(kiv) ? new Color(214, 240, 220) : table.getBackground());
                 }

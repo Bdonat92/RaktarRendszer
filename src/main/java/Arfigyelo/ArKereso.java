@@ -30,6 +30,10 @@ public final class ArKereso {
     private static final Pattern CIKKSZAM_CIMKE = Pattern.compile(
             "(?i)cikk(?:sz[aá]m|szam|k[oó]d)\\s*[:#]?\\s*([A-Za-z0-9][A-Za-z0-9./\\-]{1,40})");
     private static final Pattern KOVETKEZO_LINK = Pattern.compile("(?is)<link\\b([^>]*)>");
+    private static final Pattern SOR = Pattern.compile("(?is)<tr\\b[^>]*>(.*?)</tr>");
+    private static final Pattern CELLA = Pattern.compile("(?is)<t[dh]\\b[^>]*>(.*?)</t[dh]>");
+    private static final Pattern MERET_PAR = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*[x×*]\\s*(\\d+(?:[.,]\\d+)?)");
+    private static final Pattern ELSO_SZAM = Pattern.compile("\\d+(?:[.,]\\d+)?");
     private static final int LISTA_LIMIT = 400;
     private static final double TERMEK_KUSZOB = 0.62;
     private static final double KATEGORIA_KUSZOB = 0.6;
@@ -44,14 +48,25 @@ public final class ArKereso {
         public final Double ar;
         final double egyezes;
 
+        public final String atmero;
+        public final String hossz;
+        public final String kiszereles;
+
         Talalat(String nev, String url, Double ar, double egyezes) {
             this(nev, url, null, ar, egyezes);
         }
 
         Talalat(String nev, String url, String sku, Double ar, double egyezes) {
+            this(nev, url, sku, null, null, null, ar, egyezes);
+        }
+
+        Talalat(String nev, String url, String sku, String atmero, String hossz, String kiszereles, Double ar, double egyezes) {
             this.nev = nev;
             this.url = url;
             this.sku = sku;
+            this.atmero = atmero;
+            this.hossz = hossz;
+            this.kiszereles = kiszereles;
             this.ar = ar;
             this.egyezes = egyezes;
         }
@@ -150,41 +165,47 @@ public final class ArKereso {
     }
 
     /**
-     * A listaoldal termékei. A cikkszám, ha meg van adva, csak a vele kezdődő cikknévű
-     * tételeket hagyja meg; ezek közül a saját terméknév választ. Üres cikkszámnál a
-     * teljes lista a saját névvel azonosítódik. Egyetlen cikkszám-találatnál a név
-     * egyezése nem kell.
+     * A lista termékei. Cikkszám esetén csak a vele kezdődő cikkszámú vagy cikknévű sorok
+     * maradnak. Az átmérő és a hossz, ha a saját névben és a sorban is megvan, kötelezően
+     * egyezik. Üres cikkszámnál a megnevezés és a méret azonosít.
      */
     public static Valasztas azonositas(List<Talalat> jeloltek, String sajatNev, String cikkszam) {
         List<Talalat> forras = jeloltek == null ? List.of() : jeloltek;
         boolean szukites = !ures(cikkszam);
         List<Talalat> kor = new ArrayList<>();
+        int szurt = 0;
         for (Talalat jelolt : forras) {
-            if (jelolt == null || ures(jelolt.nev)) {
+            if (jelolt == null || (ures(jelolt.nev) && ures(jelolt.sku))) {
                 continue;
             }
             if (szukites && !cikkszammalKezdodik(jelolt.nev, jelolt.sku, cikkszam)) {
+                continue;
+            }
+            szurt++;
+            if (meretUtkozik(sajatNev, jelolt)) {
                 continue;
             }
             kor.add(jelolt);
         }
         Talalat legjobb = null;
         for (Talalat jelolt : kor) {
-            double pont = egyezes(sajatNev, jelolt.nev);
-            Talalat ertekelt = new Talalat(jelolt.nev, jelolt.url, jelolt.sku, jelolt.ar, pont);
+            double pont = egyezes(sajatNev, elsoNemUres(jelolt.nev, jelolt.sku));
+            if (meretEgyezik(sajatNev, jelolt)) {
+                pont = Math.max(pont, 0.9);
+            }
+            Talalat ertekelt = masolat(jelolt, pont);
             if (legjobb == null || ertekelt.egyezes > legjobb.egyezes
                     || (ertekelt.egyezes == legjobb.egyezes && jobbAr(ertekelt, legjobb))) {
                 legjobb = ertekelt;
             }
         }
         if (legjobb != null && legjobb.egyezes >= TERMEK_KUSZOB) {
-            return new Valasztas(legjobb, forras.size(), kor.size());
+            return new Valasztas(legjobb, forras.size(), szurt);
         }
         if (szukites && kor.size() == 1) {
-            Talalat egy = kor.get(0);
-            return new Valasztas(new Talalat(egy.nev, egy.url, egy.sku, egy.ar, 1), forras.size(), 1);
+            return new Valasztas(masolat(kor.get(0), 1), forras.size(), szurt);
         }
-        return new Valasztas(null, forras.size(), kor.size());
+        return new Valasztas(null, forras.size(), szurt);
     }
 
     public static boolean cikkszammalKezdodik(String nev, String sku, String cikkszam) {
@@ -195,7 +216,520 @@ public final class ArKereso {
         return elotag(nev).startsWith(kulcs) || elotag(sku).startsWith(kulcs);
     }
 
+    static String megjelenites(Talalat t) {
+        if (t == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        if (!ures(t.sku)) {
+            sb.append(t.sku);
+        }
+        if (!ures(t.nev) && (ures(t.sku) || !elotag(t.nev).startsWith(elotag(t.sku)))) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(t.nev);
+        }
+        if (!ures(t.atmero) || !ures(t.hossz)) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(ures(t.atmero) ? "" : t.atmero.trim());
+            sb.append('×');
+            sb.append(ures(t.hossz) ? "" : t.hossz.trim());
+        }
+        if (!ures(t.kiszereles)) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(t.kiszereles.trim());
+        }
+        String szoveg = sb.toString().replace("×", "×").trim();
+        return szoveg.isEmpty() ? t.nev : szoveg;
+    }
+
+    private static List<Talalat> tablaTermekek(String html, String alapUrl) {
+        List<Talalat> osszes = new ArrayList<>();
+        if (ures(html)) {
+            return osszes;
+        }
+        for (String tabla : levelTablak(html)) {
+            if (osszes.size() >= LISTA_LIMIT) {
+                break;
+            }
+            osszes.addAll(tablaSorok(tabla, alapUrl, LISTA_LIMIT - osszes.size()));
+        }
+        return osszes;
+    }
+
+    private static List<String> levelTablak(String html) {
+        List<int[]> levelek = new ArrayList<>();
+        gyujtLevelTablak(html.toLowerCase(Locale.ROOT), 0, html.length(), levelek);
+        List<String> tablak = new ArrayList<>();
+        for (int[] tartomany : levelek) {
+            tablak.add(html.substring(tartomany[0], tartomany[1]));
+        }
+        return tablak;
+    }
+
+    private static void gyujtLevelTablak(String lower, int tol, int ig, List<int[]> cel) {
+        int i = tol;
+        while (i < ig) {
+            int start = lower.indexOf("<table", i);
+            if (start < 0 || start >= ig) {
+                return;
+            }
+            int depth = 1;
+            int pos = start + 6;
+            int end = -1;
+            while (pos < lower.length() && depth > 0) {
+                int nyit = lower.indexOf("<table", pos);
+                int zar = lower.indexOf("</table", pos);
+                if (zar < 0) {
+                    return;
+                }
+                if (nyit >= 0 && nyit < zar) {
+                    depth++;
+                    pos = nyit + 6;
+                } else {
+                    depth--;
+                    pos = zar + 8;
+                    if (depth == 0) {
+                        end = pos;
+                    }
+                }
+            }
+            if (end > start) {
+                int elotte = cel.size();
+                gyujtLevelTablak(lower, start + 6, end - 8, cel);
+                if (cel.size() == elotte) {
+                    cel.add(new int[]{start, end});
+                }
+            }
+            i = end > start ? end : start + 6;
+        }
+    }
+
+    private static List<Talalat> tablaSorok(String tabla, String alapUrl, int limit) {
+        List<List<String>> sorok = new ArrayList<>();
+        Matcher sorKeres = SOR.matcher(tabla);
+        while (sorKeres.find()) {
+            List<String> cellak = new ArrayList<>();
+            Matcher cellaKeres = CELLA.matcher(sorKeres.group(1));
+            while (cellaKeres.find()) {
+                cellak.add(cellaKeres.group(1));
+            }
+            if (!cellak.isEmpty()) {
+                sorok.add(cellak);
+            }
+        }
+        int fejlec = -1;
+        Mezo[] terkep = null;
+        for (int i = 0; i < sorok.size() && i < 6; i++) {
+            Mezo[] jelolt = terkepHtmlbol(sorok.get(i));
+            if (hasznosFejlec(jelolt)) {
+                fejlec = i;
+                terkep = jelolt;
+                break;
+            }
+        }
+        if (fejlec < 0 || terkep == null) {
+            return List.of();
+        }
+        List<Talalat> lista = new ArrayList<>();
+        for (int i = fejlec + 1; i < sorok.size() && lista.size() < limit; i++) {
+            Talalat sor = sorbol(sorok.get(i), terkep, alapUrl);
+            if (sor != null) {
+                lista.add(sor);
+            }
+        }
+        return lista;
+    }
+
+    private static List<Talalat> racsTermekek(String html, String alapUrl) {
+        if (ures(html)) {
+            return List.of();
+        }
+        String szoveg = html.replaceAll("(?is)<script\\b[^>]*>.*?</script>", " ")
+                .replaceAll("(?is)<style\\b[^>]*>.*?</style>", " ")
+                .replaceAll("(?is)<br\\s*/?>", "\n")
+                .replaceAll("(?is)</t[dh]>", "\t")
+                .replaceAll("(?is)</tr>", "\n")
+                .replaceAll("(?is)</(?:div|li|p|h[1-6])>", "\n")
+                .replaceAll("(?is)<[^>]+>", " ");
+        szoveg = unescape(szoveg).replace('\u00a0', ' ');
+        List<String[]> sorok = new ArrayList<>();
+        for (String darab : szoveg.split("\\r?\\n")) {
+            String[] cellak = darab.trim().split("\\t+|\\s{2,}");
+            List<String> tiszta = new ArrayList<>();
+            for (String cella : cellak) {
+                String ertek = cella.trim();
+                if (!ertek.isEmpty()) {
+                    tiszta.add(ertek);
+                }
+            }
+            if (!tiszta.isEmpty()) {
+                sorok.add(tiszta.toArray(String[]::new));
+            }
+        }
+        for (int i = 0; i < sorok.size(); i++) {
+            if (sorok.get(i).length < 2) {
+                continue;
+            }
+            Mezo[] terkep = terkepSzovegbol(sorok.get(i));
+            if (erosFejlec(terkep)) {
+                return racsHaAr(racsSorok(sorok, i + 1, terkep));
+            }
+        }
+        for (int i = 0; i < sorok.size(); i++) {
+            if (sorok.get(i).length != 1 || mezoSzoveg(sorok.get(i)[0]) == null) {
+                continue;
+            }
+            List<String> fejek = new ArrayList<>();
+            int j = i;
+            while (j < sorok.size() && sorok.get(j).length == 1 && mezoSzoveg(sorok.get(j)[0]) != null) {
+                fejek.add(sorok.get(j)[0]);
+                j++;
+            }
+            Mezo[] terkep = terkepSzovegbol(fejek.toArray(String[]::new));
+            if (fejek.size() >= 3 && erosFejlec(terkep)) {
+                return racsHaAr(racsOszlopok(sorok, j, fejek.size(), terkep));
+            }
+            i = Math.max(i, j - 1);
+        }
+        return List.of();
+    }
+
+    private static List<Talalat> racsSorok(List<String[]> sorok, int tol, Mezo[] terkep) {
+        List<Talalat> lista = new ArrayList<>();
+        for (int i = tol; i < sorok.size() && lista.size() < LISTA_LIMIT; i++) {
+            if (hasznosFejlec(terkepSzovegbol(sorok.get(i)))) {
+                break;
+            }
+            List<String> cellak = new ArrayList<>();
+            for (String cella : sorok.get(i)) {
+                cellak.add(cella);
+            }
+            Talalat sor = sorbol(cellak, terkep, null);
+            if (sor != null) {
+                lista.add(sor);
+            }
+        }
+        return lista;
+    }
+
+    private static List<Talalat> racsOszlopok(List<String[]> sorok, int tol, int oszlop, Mezo[] terkep) {
+        List<Talalat> lista = new ArrayList<>();
+        int i = tol;
+        while (i + oszlop <= sorok.size() && lista.size() < LISTA_LIMIT) {
+            List<String> cellak = new ArrayList<>();
+            boolean egyseg = true;
+            for (int c = 0; c < oszlop; c++) {
+                if (sorok.get(i + c).length != 1) {
+                    egyseg = false;
+                    break;
+                }
+                cellak.add(sorok.get(i + c)[0]);
+            }
+            if (!egyseg) {
+                break;
+            }
+            if (hasznosFejlec(terkepSzovegbol(cellak.toArray(String[]::new)))) {
+                break;
+            }
+            Talalat sor = sorbol(cellak, terkep, null);
+            if (sor == null) {
+                break;
+            }
+            lista.add(sor);
+            i += oszlop;
+        }
+        return lista;
+    }
+
+    private static Talalat sorbol(List<String> cellak, Mezo[] terkep, String alapUrl) {
+        String cikk = mezoErtek(cellak, terkep, Mezo.CIKK);
+        String nev = mezoErtek(cellak, terkep, Mezo.NEV);
+        String atmero = mezoErtek(cellak, terkep, Mezo.ATMERO);
+        String hossz = mezoErtek(cellak, terkep, Mezo.HOSSZ);
+        String kiszereles = mezoErtek(cellak, terkep, Mezo.KISZER);
+        String arCella = mezoNyers(cellak, terkep, Mezo.AR);
+        if (ures(nev) && ures(cikk)) {
+            return null;
+        }
+        String url = elsoHref(mezoNyers(cellak, terkep, Mezo.NEV), alapUrl);
+        if (url == null) {
+            url = elsoHref(mezoNyers(cellak, terkep, Mezo.CIKK), alapUrl);
+        }
+        return new Talalat(ures(nev) ? cikk : lathatoSzoveg(nev), url, ures(cikk) ? null : lathatoSzoveg(cikk),
+                ures(atmero) ? null : lathatoSzoveg(atmero), ures(hossz) ? null : lathatoSzoveg(hossz),
+                ures(kiszereles) ? null : lathatoSzoveg(kiszereles), arCella(arCella), 0);
+    }
+
+    private static String mezoErtek(List<String> cellak, Mezo[] terkep, Mezo mezo) {
+        String nyers = mezoNyers(cellak, terkep, mezo);
+        return nyers == null ? null : lathatoSzoveg(nyers);
+    }
+
+    private static String mezoNyers(List<String> cellak, Mezo[] terkep, Mezo mezo) {
+        for (int i = 0; i < terkep.length && i < cellak.size(); i++) {
+            if (terkep[i] == mezo) {
+                return cellak.get(i);
+            }
+        }
+        return null;
+    }
+
+    private static Mezo[] terkepHtmlbol(List<String> cellak) {
+        return terkepSzovegbol(cellak.toArray(String[]::new));
+    }
+
+    private static Mezo[] terkepSzovegbol(String[] cellak) {
+        Mezo[] terkep = new Mezo[cellak.length];
+        int arIndex = -1;
+        int arPont = -1;
+        for (int i = 0; i < cellak.length; i++) {
+            Mezo mezo = mezoSzoveg(cellak[i]);
+            if (mezo == null) {
+                continue;
+            }
+            if (mezo == Mezo.AR) {
+                int pont = arPont(cellak[i]);
+                if (pont >= arPont) {
+                    if (arIndex >= 0) {
+                        terkep[arIndex] = null;
+                    }
+                    arIndex = i;
+                    arPont = pont;
+                    terkep[i] = Mezo.AR;
+                }
+                continue;
+            }
+            boolean foglalt = false;
+            for (Mezo meglevo : terkep) {
+                if (meglevo == mezo) {
+                    foglalt = true;
+                    break;
+                }
+            }
+            if (!foglalt) {
+                terkep[i] = mezo;
+            }
+        }
+        return terkep;
+    }
+
+    private static boolean hasznosFejlec(Mezo[] terkep) {
+        if (terkep == null) {
+            return false;
+        }
+        boolean nev = false;
+        boolean cikk = false;
+        boolean ar = false;
+        boolean meret = false;
+        int db = 0;
+        for (Mezo mezo : terkep) {
+            if (mezo == null) {
+                continue;
+            }
+            db++;
+            if (mezo == Mezo.NEV) {
+                nev = true;
+            } else if (mezo == Mezo.CIKK) {
+                cikk = true;
+            } else if (mezo == Mezo.AR) {
+                ar = true;
+            } else if (mezo == Mezo.ATMERO || mezo == Mezo.HOSSZ) {
+                meret = true;
+            }
+        }
+        return db >= 2 && (nev || cikk) && (ar || meret || cikk);
+    }
+
+    private static boolean erosFejlec(Mezo[] terkep) {
+        if (!hasznosFejlec(terkep)) {
+            return false;
+        }
+        int db = 0;
+        boolean ar = false;
+        boolean atmero = false;
+        boolean hossz = false;
+        for (Mezo mezo : terkep) {
+            if (mezo == null) {
+                continue;
+            }
+            db++;
+            if (mezo == Mezo.AR) {
+                ar = true;
+            } else if (mezo == Mezo.ATMERO) {
+                atmero = true;
+            } else if (mezo == Mezo.HOSSZ) {
+                hossz = true;
+            }
+        }
+        return db >= 3 && (ar || (atmero && hossz));
+    }
+
+    private static List<Talalat> racsHaAr(List<Talalat> lista) {
+        for (Talalat talalat : lista) {
+            if (talalat.ar != null) {
+                return lista;
+            }
+        }
+        return List.of();
+    }
+
+    private static Mezo mezoSzoveg(String szoveg) {
+        String k = fejlecKulcs(szoveg);
+        if (k.isEmpty() || (k.contains("brutto") && !k.contains("netto"))) {
+            return null;
+        }
+        if (k.contains("cikkszam") || k.equals("cikk") || k.equals("sku") || k.contains("cikksz")) {
+            return Mezo.CIKK;
+        }
+        if (k.contains("megnevez") || k.contains("termeknev") || k.equals("nev") || k.equals("termek")) {
+            return Mezo.NEV;
+        }
+        if (k.contains("atmero")) {
+            return Mezo.ATMERO;
+        }
+        if (k.contains("hossz")) {
+            return Mezo.HOSSZ;
+        }
+        if (k.contains("kiszer")) {
+            return Mezo.KISZER;
+        }
+        if (k.contains("egysegar") || k.contains("nettoar") || (k.contains("netto") && k.contains("ar")) || k.equals("ar")) {
+            return Mezo.AR;
+        }
+        return null;
+    }
+
+    private static int arPont(String szoveg) {
+        String k = fejlecKulcs(szoveg);
+        int pont = 0;
+        if (k.contains("egysegar")) {
+            pont += 4;
+        }
+        if (k.contains("netto")) {
+            pont += 3;
+        }
+        if (k.equals("ar")) {
+            pont += 2;
+        }
+        return pont;
+    }
+
+    private static String fejlecKulcs(String szoveg) {
+        return normal(lathatoSzoveg(szoveg)).replaceAll("[^a-z0-9]", "");
+    }
+
+    private static Double arCella(String cella) {
+        if (ures(cella)) {
+            return null;
+        }
+        String szoveg = lathatoSzoveg(cella);
+        Double ar = ArLekero.arKinyer(szoveg);
+        if (ar != null) {
+            return ar;
+        }
+        return ArLekero.szam(szoveg.replace("Ft", "").replace("HUF", "").trim());
+    }
+
+    private static String elsoHref(String cella, String alapUrl) {
+        if (ures(cella) || ures(alapUrl)) {
+            return null;
+        }
+        Matcher link = ANCHOR.matcher(cella);
+        if (!link.find()) {
+            return null;
+        }
+        String href = attr(link.group(1)).get("href");
+        if (ures(href) || href.startsWith("#") || href.toLowerCase(Locale.ROOT).startsWith("javascript")) {
+            return null;
+        }
+        return abszolut(alapUrl, href);
+    }
+
+    private static Talalat masolat(Talalat t, double pont) {
+        return new Talalat(t.nev, t.url, t.sku, t.atmero, t.hossz, t.kiszereles, t.ar, pont);
+    }
+
+    private static boolean meretUtkozik(String sajat, Talalat jelolt) {
+        Meret a = meretSzovegbol(sajat);
+        Meret b = sorMerete(jelolt);
+        return a != null && b != null && !a.egyezik(b);
+    }
+
+    private static boolean meretEgyezik(String sajat, Talalat jelolt) {
+        Meret a = meretSzovegbol(sajat);
+        Meret b = sorMerete(jelolt);
+        return a != null && b != null && a.egyezik(b);
+    }
+
+    private static Meret sorMerete(Talalat jelolt) {
+        Double atmero = elsoMeretSzam(jelolt.atmero);
+        Double hossz = elsoMeretSzam(jelolt.hossz);
+        if (atmero != null && hossz != null) {
+            return new Meret(atmero, hossz);
+        }
+        return meretSzovegbol(jelolt.nev);
+    }
+
+    private static Meret meretSzovegbol(String szoveg) {
+        if (ures(szoveg)) {
+            return null;
+        }
+        Matcher m = MERET_PAR.matcher(szoveg);
+        if (!m.find()) {
+            return null;
+        }
+        Double atmero = ArLekero.szam(m.group(1));
+        Double hossz = ArLekero.szam(m.group(2));
+        if (atmero == null || hossz == null) {
+            return null;
+        }
+        return new Meret(atmero, hossz);
+    }
+
+    private static Double elsoMeretSzam(String szoveg) {
+        if (ures(szoveg)) {
+            return null;
+        }
+        Matcher m = ELSO_SZAM.matcher(szoveg);
+        if (!m.find()) {
+            return null;
+        }
+        return ArLekero.szam(m.group());
+    }
+
+    private enum Mezo {
+        CIKK, NEV, ATMERO, HOSSZ, KISZER, AR
+    }
+
+    private static final class Meret {
+        final double atmero;
+        final double hossz;
+
+        Meret(double atmero, double hossz) {
+            this.atmero = atmero;
+            this.hossz = hossz;
+        }
+
+        boolean egyezik(Meret mas) {
+            return Math.abs(atmero - mas.atmero) < 0.051 && Math.abs(hossz - mas.hossz) < 0.051;
+        }
+    }
+
     public static List<Talalat> termekLista(String html, String alapUrl) {
+        List<Talalat> tabla = tablaTermekek(html, alapUrl);
+        if (!tabla.isEmpty()) {
+            return tabla;
+        }
+        List<Talalat> racs = racsTermekek(html, alapUrl);
+        if (!racs.isEmpty()) {
+            return racs;
+        }
         List<Talalat> nyers = new ArrayList<>();
         if (!ures(html)) {
             jsonTermekek(html, alapUrl, nyers);
@@ -215,6 +749,9 @@ public final class ArKereso {
                         elsoNemUres(regi.nev, jelolt.nev),
                         elsoNemUres(regi.url, jelolt.url),
                         elsoNemUres(regi.sku, jelolt.sku),
+                        elsoNemUres(regi.atmero, jelolt.atmero),
+                        elsoNemUres(regi.hossz, jelolt.hossz),
+                        elsoNemUres(regi.kiszereles, jelolt.kiszereles),
                         regi.ar != null ? regi.ar : jelolt.ar,
                         0));
             }

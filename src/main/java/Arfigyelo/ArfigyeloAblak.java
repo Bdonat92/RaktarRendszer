@@ -1,6 +1,7 @@
 package Arfigyelo;
 
 import Arfigyelo.ArfigyeloTarolo.ArSor;
+import Arfigyelo.ArfigyeloTarolo.Csoport;
 import Arfigyelo.ArfigyeloTarolo.TermekSor;
 import Arfigyelo.ArfigyeloTarolo.Webshop;
 import FoSzal.Funkciok;
@@ -41,11 +42,13 @@ import javax.swing.event.TreeSelectionEvent;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 import ui.theme.AppTheme;
 
 /**
- * Saját termékek és a beállított webshopok árainak összevetése.
- * A kategóriafa a termék törzs felosztását követi, így a szakmák külön nézhetők.
+ * Figyelt termékcsoportok árainak összevetése. A bal oldali fa csak a felvett csoportokat mutatja,
+ * a lekérés pedig a termékhez rögzített webshop-linket nyitja meg.
  */
 public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
@@ -91,6 +94,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final List<JTextField> belepesMezok = List.of(shopLogin, shopUserMezo, shopJelszoMezo, shopUser);
 
     private List<Webshop> shopok = List.of();
+    private List<Csoport> csoportok = List.of();
     private List<TermekSor> osszes = List.of();
     private List<TermekSor> lathato = List.of();
     private final Map<String, ArSor> arak = new HashMap<>();
@@ -139,6 +143,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         foAblak.repaint();
         try {
             tarolo.ensureSchema();
+            tarolo.ensureKezdoCsoport();
             shopokBetolt();
             kategoriaFaBetolt();
             termekekBetolt();
@@ -158,8 +163,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         kategoriaFa.addTreeSelectionListener(this::kategoriaValasztva);
         JScrollPane faGorgeto = new JScrollPane(kategoriaFa);
         faGorgeto.setPreferredSize(new Dimension(250, 400));
+        JButton hozzaadas = new JButton("Hozzáadás");
+        JButton elvetel = new JButton("Elvétel");
+        hozzaadas.addActionListener(e -> kategoriaHozzaadas());
+        elvetel.addActionListener(e -> kategoriaElvetel());
+        JPanel faGombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        faGombok.add(hozzaadas);
+        faGombok.add(elvetel);
+        JPanel faFej = new JPanel(new BorderLayout(0, 4));
+        faFej.add(new JLabel("Figyelt csoportok"), BorderLayout.NORTH);
+        faFej.add(faGombok, BorderLayout.SOUTH);
         JPanel faPanel = new JPanel(new BorderLayout(0, 6));
-        faPanel.add(new JLabel("Saját kategóriák"), BorderLayout.NORTH);
+        faPanel.add(faFej, BorderLayout.NORTH);
         faPanel.add(faGorgeto, BorderLayout.CENTER);
 
         arTabla.setRowHeight(26);
@@ -198,6 +213,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         gombok.add(csakOlcsobb);
         lekerGomb.addActionListener(e -> arakLekerese(kivalasztottVagyLathato()));
         gombok.add(lekerGomb);
+        JButton linkGomb = new JButton("Webshop linkek");
+        linkGomb.addActionListener(e -> webshopLinkek());
+        gombok.add(linkGomb);
         sav.add(gombok, BorderLayout.NORTH);
         JPanel sor = new JPanel(new BorderLayout());
         sor.add(osszegzes, BorderLayout.WEST);
@@ -207,8 +225,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("A lekérés belép a boltba, a saját kategóriában megkeresi a terméket, és annak az árát hozza.  "
-                + "Zöld = olcsóbb a saját nettó árnál, piros = drágább.  A * jelölésű bolt belépést kér.");
+        JLabel szoveg = new JLabel("A bal oldali fa csak a felvett csoportokat mutatja.  "
+                + "A Webshop linkek gombbal megadod, a csavar melyik bolt melyik oldalán van, és a lekérés csak azt az oldalt nyitja meg.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -216,9 +234,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JPanel webshopok() {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
-        JLabel seged = new JLabel("<html>Ahol bejelentkezés kell, a program a háttérben belép, és a saját kategória megfelelőjében keresi a terméket. "
-                + "A jelszó a céges adatbázisban tárolódik, a listában nem látszik. "
-                + "A keresőcímbe a <b>{kereso}</b> a termék neve, a <b>{kategoria}</b> a saját kategória.</html>");
+        JLabel seged = new JLabel("<html>Itt adod meg a boltokat és a belépést. A termékoldal linkjét nem itt, hanem a termék sorában, a Webshop linkek gombbal. "
+                + "A jelszó a céges adatbázisban tárolódik, a listában nem látszik.</html>");
         seged.setBorder(new EmptyBorder(0, 0, 8, 0));
         oldal.add(seged, BorderLayout.NORTH);
 
@@ -312,11 +329,55 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         shopJelszo.setEnabled(kell);
     }
 
-    private void kategoriaFaBetolt() {
+    private void kategoriaFaBetolt() throws SQLException {
         faFrissul = true;
-        Funkciok.TermekKategoriaListaLeker(foAblak, kategoriaFa, false);
+        csoportok = tarolo.csoportok();
+        DefaultMutableTreeNode root = new DefaultMutableTreeNode("Figyelt csoportok");
+        Map<Integer, DefaultMutableTreeNode> csomopontok = new HashMap<>();
+        for (Csoport csoport : csoportok) {
+            csomopontok.put(csoport.id, new DefaultMutableTreeNode(csoport));
+        }
+        for (Csoport csoport : csoportok) {
+            DefaultMutableTreeNode node = csomopontok.get(csoport.id);
+            if (csoport.szuloId == null || !csomopontok.containsKey(csoport.szuloId)) {
+                root.add(node);
+            } else {
+                csomopontok.get(csoport.szuloId).add(node);
+            }
+        }
+        kategoriaFa.setModel(new DefaultTreeModel(root));
         kategoriaFa.expandRow(0);
+        DefaultMutableTreeNode csavar = csavarCsomopont(root);
+        if (csavar != null) {
+            kategoriaFa.setSelectionPath(new TreePath(csavar.getPath()));
+            if (csavar.getParent() instanceof DefaultMutableTreeNode szulo) {
+                kategoriaFa.expandPath(new TreePath(szulo.getPath()));
+            }
+        }
         faFrissul = false;
+    }
+
+    private DefaultMutableTreeNode csavarCsomopont(DefaultMutableTreeNode node) {
+        DefaultMutableTreeNode csavar = csavarKeres(node);
+        if (csavar != null) {
+            return csavar;
+        }
+        return node.getChildCount() > 0 ? (DefaultMutableTreeNode) node.getChildAt(0) : node;
+    }
+
+    private DefaultMutableTreeNode csavarKeres(DefaultMutableTreeNode node) {
+        if (node.getUserObject() instanceof Csoport csoport
+                && csoport.nev != null
+                && csoport.nev.toLowerCase(Locale.ROOT).contains("csavar")) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat = csavarKeres((DefaultMutableTreeNode) node.getChildAt(i));
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
     }
 
     private void kategoriaValasztva(TreeSelectionEvent e) {
@@ -325,23 +386,99 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
     }
 
-    private int kategoriaId() {
-        if (kategoriaFa.getSelectionPath() == null) {
-            return 0;
+    private List<Integer> kategoriaIdk() {
+        List<Integer> ids = new ArrayList<>();
+        DefaultMutableTreeNode node = null;
+        if (kategoriaFa.getSelectionPath() != null
+                && kategoriaFa.getSelectionPath().getLastPathComponent() instanceof DefaultMutableTreeNode kijelolt) {
+            node = kijelolt;
+        } else if (kategoriaFa.getModel().getRoot() instanceof DefaultMutableTreeNode root) {
+            node = root;
         }
-        Object utolso = kategoriaFa.getSelectionPath().getLastPathComponent();
-        if (!(utolso instanceof DefaultMutableTreeNode node)) {
-            return 0;
+        if (node != null) {
+            gyujtKategoria(node, ids);
         }
-        if (node.getUserObject() instanceof Funkciok.Category kategoria) {
-            return kategoria.getId();
+        return ids;
+    }
+
+    private void gyujtKategoria(DefaultMutableTreeNode node, List<Integer> ids) {
+        if (node.getUserObject() instanceof Csoport csoport && csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+            ids.add(csoport.kategoriaId);
         }
-        return 0;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            gyujtKategoria((DefaultMutableTreeNode) node.getChildAt(i), ids);
+        }
+    }
+
+    private Csoport kijeloltCsoport() {
+        if (kategoriaFa.getSelectionPath() == null
+                || !(kategoriaFa.getSelectionPath().getLastPathComponent() instanceof DefaultMutableTreeNode node)) {
+            return null;
+        }
+        if (node.getUserObject() instanceof Csoport csoport) {
+            return csoport;
+        }
+        return null;
+    }
+
+    private void kategoriaHozzaadas() {
+        JTree valaszto = new JTree();
+        Funkciok.TermekKategoriaListaLeker(foAblak, valaszto, false);
+        valaszto.expandRow(0);
+        JScrollPane gorgeto = new JScrollPane(valaszto);
+        gorgeto.setPreferredSize(new Dimension(380, 440));
+        int valasz = JOptionPane.showConfirmDialog(this, gorgeto, "Figyelt kategória hozzáadása",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (valasz != JOptionPane.OK_OPTION || valaszto.getSelectionPath() == null) {
+            return;
+        }
+        Object utolso = valaszto.getSelectionPath().getLastPathComponent();
+        if (!(utolso instanceof DefaultMutableTreeNode node) || !(node.getUserObject() instanceof Funkciok.Category kategoria)
+                || kategoria.getId() <= 0) {
+            JOptionPane.showMessageDialog(this, "Válassz egy konkrét termék-kategóriát.", "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            if (tarolo.csoportLetezikKategoria(kategoria.getId())) {
+                JOptionPane.showMessageDialog(this, "Ez a kategória már rajta van a figyelőlistán.", "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            Csoport szulo = kijeloltCsoport();
+            Integer szuloId = null;
+            if (szulo != null) {
+                szuloId = szulo.kategoriaId == null ? szulo.id : szulo.szuloId;
+            }
+            tarolo.ujCsoport(kategoria.getNev(), szuloId, kategoria.getId());
+            kategoriaFaBetolt();
+            termekekBetolt();
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void kategoriaElvetel() {
+        Csoport csoport = kijeloltCsoport();
+        if (csoport == null) {
+            return;
+        }
+        int valasz = JOptionPane.showConfirmDialog(this,
+                "Leveszed a figyelőlistáról: " + csoport.nev + "?",
+                "Árfigyelő", JOptionPane.OK_CANCEL_OPTION);
+        if (valasz != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            tarolo.torolCsoport(csoport.id);
+            kategoriaFaBetolt();
+            termekekBetolt();
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void termekekBetolt() {
         try {
-            osszes = tarolo.termekek(kategoriaId(), kereses.getText());
+            osszes = tarolo.termekek(kategoriaIdk(), kereses.getText());
             List<Integer> ids = new ArrayList<>();
             for (TermekSor sor : osszes) {
                 ids.add(sor.id);
@@ -455,13 +592,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private static ArCella arCella(TermekSor termek, ArSor ar, Double legjobb) {
-        if (ar == null || (ar.netto == null && (ar.allapot == null || ar.allapot.isBlank()))) {
-            return new ArCella("·", "Még nincs lekérdezett ár. Dupla kattintás a címhez.", ArCella.Hang.SEMLEGES);
+        if (ar == null || ar.netto == null) {
+            if (ar != null && ar.url != null && !ar.url.isBlank()
+                    && (ar.allapot == null || ar.allapot.isBlank() || "LINK".equals(ar.allapot))) {
+                return new ArCella("link megvan", tipp(ar), ArCella.Hang.SEMLEGES);
+            }
+            if (ar != null && ar.allapot != null && !ar.allapot.isBlank() && !"LINK".equals(ar.allapot)) {
+                return new ArCella(rovidAllapot(ar.allapot), tipp(ar), ArCella.Hang.SEMLEGES);
+            }
+            return new ArCella("link kell", "Add meg ennek a terméknek a linkjét ebben a boltban.", ArCella.Hang.SEMLEGES);
         }
         String tipp = tipp(ar);
-        if (ar.netto == null) {
-            return new ArCella(rovidAllapot(ar.allapot), tipp, ArCella.Hang.SEMLEGES);
-        }
         ArCella.Hang hang = ArCella.Hang.SEMLEGES;
         if (termek.sajatNetto != null) {
             if (ar.netto < termek.sajatNetto - 0.009) {
@@ -509,6 +650,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             case "NINCS_AR" -> "nincs ár";
             case "NINCS_TERMEK" -> "nincs találat";
             case "NINCS_KATEGORIA" -> "nincs kategória";
+            case "NINCS_LINK" -> "nincs link";
+            case "LINK" -> "link megvan";
             case "BELEPES_HIBA" -> "belépés";
             case "HIBA" -> "hiba";
             default -> "·";
@@ -608,6 +751,68 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return aktiv;
     }
 
+    private void webshopLinkek() {
+        int[] sorok = arTabla.getSelectedRows();
+        if (sorok.length != 1) {
+            JOptionPane.showMessageDialog(this, "Jelölj ki egy terméket, és add meg a webshopos linkjeit.",
+                    "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int modell = arTabla.convertRowIndexToModel(sorok[0]);
+        if (modell < 0 || modell >= lathato.size()) {
+            return;
+        }
+        TermekSor termek = lathato.get(modell);
+        List<Webshop> aktiv = aktivShopok();
+        if (aktiv.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Előbb vegyél fel webshopot a Webshopok és belépés fülön.",
+                    "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        JPanel form = new JPanel(new GridBagLayout());
+        List<JTextField> mezok = new ArrayList<>();
+        int sor = 0;
+        for (Webshop shop : aktiv) {
+            ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
+            JTextField mezo = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
+            mezok.add(mezo);
+            sor = urlapSor(form, sor, shop.nev, mezo);
+        }
+        JScrollPane gorgeto = new JScrollPane(form);
+        gorgeto.setPreferredSize(new Dimension(640, Math.min(420, 80 + aktiv.size() * 40)));
+        int valasz = JOptionPane.showConfirmDialog(this, gorgeto, "Webshop linkek — " + termek.nev,
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (valasz != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            for (int i = 0; i < aktiv.size(); i++) {
+                Webshop shop = aktiv.get(i);
+                ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
+                ArSor mentendo = new ArSor();
+                mentendo.termekId = termek.id;
+                mentendo.webshopId = shop.id;
+                mentendo.url = mezok.get(i).getText().trim();
+                mentendo.kereso = meglevo == null ? termek.nev : meglevo.kereso;
+                mentendo.boltNev = meglevo == null ? null : meglevo.boltNev;
+                mentendo.netto = meglevo == null ? null : meglevo.netto;
+                mentendo.hiba = mentendo.url.isEmpty() ? null : (meglevo == null ? null : meglevo.hiba);
+                if (mentendo.url.isEmpty()) {
+                    mentendo.allapot = null;
+                } else if (mentendo.netto != null && meglevo != null) {
+                    mentendo.allapot = meglevo.allapot;
+                } else {
+                    mentendo.allapot = "LINK";
+                }
+                tarolo.mentAr(mentendo);
+            }
+            betoltArak();
+            allapot.setText("A linkek mentve: " + termek.nev);
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
     private void arakLekerese(List<TermekSor> termekek) {
         if (lekeresFut) {
             return;
@@ -623,17 +828,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             for (Webshop shop : aktiv) {
                 ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
                 boolean vanUrl = meglevo != null && meglevo.url != null && !meglevo.url.isBlank();
-                boolean vanSablon = shop.keresoUrl != null
-                        && (shop.keresoUrl.contains("{kereso}") || shop.keresoUrl.contains("{kategoria}"));
-                boolean vanBolt = shop.alapUrl != null && shop.alapUrl.startsWith("http");
-                if (vanUrl || vanSablon || vanBolt) {
+                if (vanUrl) {
                     feladatok.add(new Feladat(termek, shop, meglevo));
                 }
             }
         }
         if (feladatok.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Nincs aktív bolt webcímmel. A Webshopok fülön add meg a bolt címét.",
+                    "Ehhez a termékhez még nincs webshop-link. A Webshop linkek gombbal add meg, melyik bolt melyik oldalán található.",
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -674,7 +876,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     String kereso = feladat.meglevo != null && feladat.meglevo.kereso != null && !feladat.meglevo.kereso.isBlank()
                             ? feladat.meglevo.kereso : feladat.termek.nev;
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
-                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, feladat.termek.kategoria);
+                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url);
                     ArSor mentendo = new ArSor();
                     mentendo.termekId = feladat.termek.id;
                     mentendo.webshopId = feladat.shop.id;

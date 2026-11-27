@@ -55,9 +55,137 @@ public final class ArfigyeloTarolo {
                 + "UNIQUE KEY ux_arfigyelo_termek_shop (termek_id, webshop_id), "
                 + "KEY ix_arfigyelo_shop (webshop_id)"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String csoport = "CREATE TABLE IF NOT EXISTS arfigyelo_csoport ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "nev VARCHAR(160) NOT NULL, "
+                + "szulo_id INT DEFAULT NULL, "
+                + "kategoria_id INT DEFAULT NULL, "
+                + "sorrend INT NOT NULL DEFAULT 0"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
         try (Connection conn = mysql.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(webshop);
             stmt.execute(ar);
+            stmt.execute(csoport);
+        }
+    }
+
+    /**
+     * Üres figyelőlistán a gipszkarton anyagok alatti csavar-kategóriákkal indul.
+     * A többi szakmát a felületről lehet hozzátenni.
+     */
+    public void ensureKezdoCsoport() throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM arfigyelo_csoport")) {
+            if (rs.next() && rs.getInt(1) > 0) {
+                return;
+            }
+        }
+        List<Kat> kategoriak = kategoriak();
+        Map<Integer, Kat> byId = new HashMap<>();
+        Map<Integer, List<Kat>> gyerekek = new HashMap<>();
+        for (Kat kat : kategoriak) {
+            byId.put(kat.id, kat);
+            gyerekek.computeIfAbsent(kat.szulo, k -> new ArrayList<>()).add(kat);
+        }
+        List<Kat> csavarok = new ArrayList<>();
+        for (Kat kat : kategoriak) {
+            if (kat.nev != null && kat.nev.toLowerCase(java.util.Locale.ROOT).contains("csavar") && gipszAg(kat, byId)) {
+                csavarok.add(kat);
+            }
+        }
+        List<Kat> levelek = new ArrayList<>();
+        for (Kat kat : csavarok) {
+            if (!vanCsavarLeszarmazott(kat.id, gyerekek, csavarok)) {
+                levelek.add(kat);
+            }
+        }
+        int szulo = ujCsoport("Gipszkarton anyagok", null, null);
+        if (levelek.isEmpty()) {
+            ujCsoport("Csavarok", szulo, null);
+            return;
+        }
+        for (Kat kat : levelek) {
+            ujCsoport(kat.nev, szulo, kat.id);
+        }
+    }
+
+    public List<Csoport> csoportok() throws SQLException {
+        String sql = "SELECT id, nev, szulo_id, kategoria_id, sorrend FROM arfigyelo_csoport ORDER BY sorrend, nev";
+        List<Csoport> lista = new ArrayList<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                Csoport csoport = new Csoport();
+                csoport.id = rs.getInt("id");
+                csoport.nev = rs.getString("nev");
+                int szulo = rs.getInt("szulo_id");
+                csoport.szuloId = rs.wasNull() ? null : szulo;
+                int kat = rs.getInt("kategoria_id");
+                csoport.kategoriaId = rs.wasNull() ? null : kat;
+                csoport.sorrend = rs.getInt("sorrend");
+                lista.add(csoport);
+            }
+        }
+        return lista;
+    }
+
+    public int ujCsoport(String nev, Integer szuloId, Integer kategoriaId) throws SQLException {
+        int sorrend = 1;
+        try (Connection conn = mysql.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT IFNULL(MAX(sorrend), 0) + 1 FROM arfigyelo_csoport")) {
+            if (rs.next()) {
+                sorrend = rs.getInt(1);
+            }
+        }
+        String sql = "INSERT INTO arfigyelo_csoport (nev, szulo_id, kategoria_id, sorrend) VALUES (?,?,?,?)";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, nev);
+            if (szuloId == null) {
+                ps.setNull(2, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(2, szuloId);
+            }
+            if (kategoriaId == null) {
+                ps.setNull(3, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(3, kategoriaId);
+            }
+            ps.setInt(4, sorrend);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return keys.getInt(1);
+                }
+            }
+        }
+        return 0;
+    }
+
+    public void torolCsoport(int id) throws SQLException {
+        List<Csoport> mind = csoportok();
+        List<Integer> torlendo = new ArrayList<>();
+        gyujtCsoport(id, mind, torlendo);
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM arfigyelo_csoport WHERE id=?")) {
+            for (int i = torlendo.size() - 1; i >= 0; i--) {
+                ps.setInt(1, torlendo.get(i));
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    public boolean csoportLetezikKategoria(int kategoriaId) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM arfigyelo_csoport WHERE kategoria_id=?";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, kategoriaId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
         }
     }
 
@@ -124,30 +252,44 @@ public final class ArfigyeloTarolo {
         }
     }
 
-    public List<TermekSor> termekek(int kategoriaId, String kereso) throws SQLException {
-        boolean szuro = kategoriaId > 0;
+    public List<TermekSor> termekek(Collection<Integer> kategoriaIds, String kereso) throws SQLException {
+        List<Integer> ids = new ArrayList<>();
+        if (kategoriaIds != null) {
+            for (Integer id : kategoriaIds) {
+                if (id != null && id > 0) {
+                    ids.add(id);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return new ArrayList<>();
+        }
         boolean nevSzuro = kereso != null && !kereso.isBlank();
-        String sql = (szuro
-                ? "WITH RECURSIVE subcategories AS ( "
-                + "SELECT id FROM kategoriak WHERE id = ? "
+        StringBuilder jel = new StringBuilder();
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) {
+                jel.append(',');
+            }
+            jel.append('?');
+        }
+        String sql = "WITH RECURSIVE subcategories AS ( "
+                + "SELECT id FROM kategoriak WHERE id IN (" + jel + ") "
                 + "UNION ALL "
                 + "SELECT k.id FROM kategoriak k INNER JOIN subcategories s ON k.fomappa = s.id) "
-                : "")
                 + "SELECT t.id, t.nev, t.egyseg, IFNULL(k.nev, '') AS kategoria, "
                 + "(SELECT MIN(ta.netto_ar) FROM termek_arak ta "
                 + " WHERE ta.termekid = t.id AND ta.netto_ar > 0) AS sajat "
                 + "FROM termekek t "
                 + "LEFT JOIN kategoriak k ON k.id = t.kategoria "
-                + "WHERE 1=1 "
-                + (szuro ? "AND t.kategoria IN (SELECT id FROM subcategories) " : "")
+                + "WHERE t.kategoria IN (SELECT id FROM subcategories) "
                 + (nevSzuro ? "AND t.nev LIKE ? " : "")
                 + "ORDER BY kategoria, t.nev";
         List<TermekSor> lista = new ArrayList<>();
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = 1;
-            if (szuro) {
-                ps.setInt(i++, kategoriaId);
+            for (Integer id : ids) {
+                ps.setInt(i++, id);
             }
             if (nevSzuro) {
                 ps.setString(i, "%" + kereso.trim() + "%");
@@ -309,6 +451,80 @@ public final class ArfigyeloTarolo {
             return t;
         }
         return t.substring(0, max);
+    }
+
+    private List<Kat> kategoriak() throws SQLException {
+        List<Kat> lista = new ArrayList<>();
+        String sql = "SELECT id, nev, fomappa FROM kategoriak";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                Kat kat = new Kat();
+                kat.id = rs.getInt("id");
+                kat.nev = rs.getString("nev");
+                kat.szulo = rs.getInt("fomappa");
+                lista.add(kat);
+            }
+        }
+        return lista;
+    }
+
+    private static boolean gipszAg(Kat kat, Map<Integer, Kat> byId) {
+        int id = kat.id;
+        for (int guard = 0; id > 0 && guard < 30; guard++) {
+            Kat aktualis = byId.get(id);
+            if (aktualis == null) {
+                return false;
+            }
+            String nev = aktualis.nev == null ? "" : aktualis.nev.toLowerCase(java.util.Locale.ROOT);
+            if (nev.contains("gipsz")) {
+                return true;
+            }
+            id = aktualis.szulo;
+        }
+        return false;
+    }
+
+    private static boolean vanCsavarLeszarmazott(int id, Map<Integer, List<Kat>> gyerekek, List<Kat> csavarok) {
+        List<Kat> alatta = gyerekek.get(id);
+        if (alatta == null) {
+            return false;
+        }
+        for (Kat gyerek : alatta) {
+            if (csavarok.contains(gyerek) || vanCsavarLeszarmazott(gyerek.id, gyerekek, csavarok)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void gyujtCsoport(int id, List<Csoport> mind, List<Integer> cel) {
+        cel.add(id);
+        for (Csoport csoport : mind) {
+            if (csoport.szuloId != null && csoport.szuloId == id) {
+                gyujtCsoport(csoport.id, mind, cel);
+            }
+        }
+    }
+
+    private static final class Kat {
+        int id;
+        String nev;
+        int szulo;
+    }
+
+    public static final class Csoport {
+        public int id;
+        public String nev = "";
+        public Integer szuloId;
+        public Integer kategoriaId;
+        public int sorrend;
+
+        @Override
+        public String toString() {
+            return nev;
+        }
     }
 
     public static final class Webshop {

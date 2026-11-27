@@ -226,7 +226,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private JLabel magyarazat() {
         JLabel szoveg = new JLabel("A bal oldali fa csak a felvett csoportokat mutatja.  "
-                + "A Webshop linkek gombbal megadod, a csavar melyik bolt melyik oldalán van, és a lekérés csak azt az oldalt nyitja meg.");
+                + "A Webshop linkek a listaoldal címe. Cikkszámmal csak az azzal kezdődő cikknévű tételek számítanak, cikkszám nélkül a lista a saját névvel azonosítódik.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -234,7 +234,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JPanel webshopok() {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
-        JLabel seged = new JLabel("<html>Itt adod meg a boltokat és a belépést. A termékoldal linkjét nem itt, hanem a termék sorában, a Webshop linkek gombbal. "
+        JLabel seged = new JLabel("<html>Itt adod meg a boltokat és a belépést. A listaoldal linkjét és a cikkszámot a termék sorában, a Webshop linkek gombbal. "
                 + "A jelszó a céges adatbázisban tárolódik, a listában nem látszik.</html>");
         seged.setBorder(new EmptyBorder(0, 0, 8, 0));
         oldal.add(seged, BorderLayout.NORTH);
@@ -626,6 +626,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
             sb.append(ar.url);
         }
+        if (ar.cikkszam != null && !ar.cikkszam.isBlank()) {
+            if (sb.length() > 0) {
+                sb.append("\n");
+            }
+            sb.append("Cikkszám: ").append(ar.cikkszam);
+        }
         if (ar.lekerdezve != null) {
             if (sb.length() > 0) {
                 sb.append("\n");
@@ -703,11 +709,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JTextField keresoMezo = new JTextField(meglevo != null && meglevo.kereso != null && !meglevo.kereso.isBlank()
                 ? meglevo.kereso : termek.nev);
         JTextField urlMezo = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
+        JTextField cikkMezo = new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam);
         JTextField arMezo = new JTextField(meglevo == null || meglevo.netto == null ? "" : PENZ.format(meglevo.netto));
         JPanel panel = new JPanel(new GridBagLayout());
         int sor = 0;
-        sor = urlapSor(panel, sor, "Keresőkifejezés", keresoMezo);
-        sor = urlapSor(panel, sor, "Termék webcíme", urlMezo);
+        sor = urlapSor(panel, sor, "Saját név a listán", keresoMezo);
+        sor = urlapSor(panel, sor, "Lista webcíme", urlMezo);
+        sor = urlapSor(panel, sor, "Cikkszám", cikkMezo);
         urlapSor(panel, sor, "Kézi nettó ár", arMezo);
         Object[] valasztas = {"Mentés", "Lekérés", "Mégse"};
         int valasz = JOptionPane.showOptionDialog(this, panel, shop.nev + " — " + termek.nev,
@@ -718,6 +726,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mentendo.webshopId = shop.id;
             mentendo.kereso = keresoMezo.getText().trim();
             mentendo.url = urlMezo.getText().trim();
+            mentendo.cikkszam = cikkMezo.getText().trim();
             mentendo.boltNev = meglevo == null ? null : meglevo.boltNev;
             if (arMezo.getText().isBlank()) {
                 mentendo.netto = meglevo == null ? null : meglevo.netto;
@@ -734,7 +743,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 return;
             }
             if (valasz == 1) {
-                egyArLekerese(termek, shop, mentendo.kereso, mentendo.url);
+                egyArLekerese(termek, shop, mentendo);
             } else {
                 betoltArak();
             }
@@ -770,16 +779,33 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         JPanel form = new JPanel(new GridBagLayout());
-        List<JTextField> mezok = new ArrayList<>();
-        int sor = 0;
+        JLabel seged = new JLabel("<html>A link egy listaoldal is lehet, több termékkel. "
+                + "A cikkszámra csak az azzal kezdődő cikknévű tételek közül választ. "
+                + "Üres cikkszámnál a link összes termékét a saját névvel azonosítja.</html>");
+        GridBagConstraints segedC = jel(0);
+        segedC.gridwidth = 2;
+        segedC.fill = GridBagConstraints.HORIZONTAL;
+        form.add(seged, segedC);
+        List<JTextField> linkMezok = new ArrayList<>();
+        List<JTextField> cikkMezok = new ArrayList<>();
+        int sor = 1;
         for (Webshop shop : aktiv) {
             ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-            JTextField mezo = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
-            mezok.add(mezo);
-            sor = urlapSor(form, sor, shop.nev, mezo);
+            JLabel fejlec = new JLabel(shop.nev);
+            fejlec.setFont(fejlec.getFont().deriveFont(java.awt.Font.BOLD));
+            GridBagConstraints fejC = jel(sor);
+            fejC.gridwidth = 2;
+            form.add(fejlec, fejC);
+            sor++;
+            JTextField link = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
+            JTextField cikk = new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam);
+            linkMezok.add(link);
+            cikkMezok.add(cikk);
+            sor = urlapSor(form, sor, "Link", link);
+            sor = urlapSor(form, sor, "Cikkszám", cikk);
         }
         JScrollPane gorgeto = new JScrollPane(form);
-        gorgeto.setPreferredSize(new Dimension(640, Math.min(420, 80 + aktiv.size() * 40)));
+        gorgeto.setPreferredSize(new Dimension(680, Math.min(520, 110 + aktiv.size() * 96)));
         int valasz = JOptionPane.showConfirmDialog(this, gorgeto, "Webshop linkek — " + termek.nev,
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (valasz != JOptionPane.OK_OPTION) {
@@ -792,7 +818,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 ArSor mentendo = new ArSor();
                 mentendo.termekId = termek.id;
                 mentendo.webshopId = shop.id;
-                mentendo.url = mezok.get(i).getText().trim();
+                mentendo.url = linkMezok.get(i).getText().trim();
+                mentendo.cikkszam = cikkMezok.get(i).getText().trim();
                 mentendo.kereso = meglevo == null ? termek.nev : meglevo.kereso;
                 mentendo.boltNev = meglevo == null ? null : meglevo.boltNev;
                 mentendo.netto = meglevo == null ? null : meglevo.netto;
@@ -835,7 +862,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         if (feladatok.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Ehhez a termékhez még nincs webshop-link. A Webshop linkek gombbal add meg, melyik bolt melyik oldalán található.",
+                    "Ehhez a termékhez még nincs webshop-link. A Webshop linkek gombbal add meg a listaoldalt, és ha kell, a cikkszámot.",
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -850,14 +877,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         lekeresIndit(feladatok);
     }
 
-    private void egyArLekerese(TermekSor termek, Webshop shop, String kereso, String url) {
+    private void egyArLekerese(TermekSor termek, Webshop shop, ArSor meglevo) {
         if (lekeresFut) {
             return;
         }
-        ArSor ideiglenes = new ArSor();
-        ideiglenes.kereso = kereso;
-        ideiglenes.url = url;
-        lekeresIndit(List.of(new Feladat(termek, shop, ideiglenes)));
+        lekeresIndit(List.of(new Feladat(termek, shop, meglevo)));
     }
 
     private void lekeresIndit(List<Feladat> feladatok) {
@@ -876,12 +900,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     String kereso = feladat.meglevo != null && feladat.meglevo.kereso != null && !feladat.meglevo.kereso.isBlank()
                             ? feladat.meglevo.kereso : feladat.termek.nev;
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
-                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url);
+                    String cikkszam = feladat.meglevo == null ? null : feladat.meglevo.cikkszam;
+                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, cikkszam);
                     ArSor mentendo = new ArSor();
                     mentendo.termekId = feladat.termek.id;
                     mentendo.webshopId = feladat.shop.id;
                     mentendo.kereso = kereso;
-                    mentendo.url = eredmeny.url != null ? eredmeny.url : url;
+                    mentendo.url = url;
+                    mentendo.cikkszam = cikkszam;
                     mentendo.boltNev = eredmeny.boltNev;
                     mentendo.netto = eredmeny.netto;
                     mentendo.allapot = eredmeny.allapot;

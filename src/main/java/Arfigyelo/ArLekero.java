@@ -12,14 +12,18 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Háttérben belép a webshopba, a termék saját kategóriájában megkeresi a megfelelő tételt,
- * és annak az árát olvassa ki.
+ * Háttérben belép a webshopba, a megadott listaoldal termékei közül kiválasztja a saját tételt,
+ * és annak az árát olvassa ki. Cikkszám esetén csak a vele kezdődő cikknévű termékek számítanak.
  */
 public final class ArLekero {
 
@@ -70,7 +74,7 @@ public final class ArLekero {
             this.client = client;
         }
 
-        public Eredmeny leker(String termekNev, String kereso, String termekUrl) {
+        public Eredmeny leker(String termekNev, String kereso, String termekUrl, String cikkszam) {
             if (belepesUzenet != null) {
                 return new Eredmeny(null, null, null, "BELEPES_HIBA", belepesUzenet);
             }
@@ -78,21 +82,47 @@ public final class ArLekero {
                 return new Eredmeny(null, null, null, "NINCS_LINK",
                         "Ehhez a bolthoz még nincs rögzített terméklink.");
             }
-            return termeklap(termekUrl.trim(), elsoNemUres(kereso, termekNev));
+            return listabol(termekUrl.trim(), elsoNemUres(kereso, termekNev), cikkszam);
         }
 
-        private Eredmeny termeklap(String url, String keresett) {
+        private Eredmeny listabol(String url, String keresett, String cikkszam) {
             if (!url.startsWith("http://") && !url.startsWith("https://")) {
                 return new Eredmeny(null, null, url, "HIBA", "A cím nem http vagy https.");
             }
             try {
-                String html = lap(url);
-                Double ar = arKinyer(html);
-                String cim = cimKinyer(html);
-                if (ar == null) {
-                    return new Eredmeny(null, cim, url, "NINCS_AR", "A termékoldalról nem olvasható forintár.");
+                List<ArKereso.Talalat> osszes = new ArrayList<>();
+                Set<String> latott = new HashSet<>();
+                String lapUrl = url;
+                for (int oldal = 0; oldal < 8 && lapUrl != null && latott.add(lapUrl); oldal++) {
+                    String html = lap(lapUrl);
+                    List<ArKereso.Talalat> oldalTermekek = ArKereso.termekLista(html, lapUrl);
+                    if (oldalTermekek.isEmpty() && vanKiemeltAr(html)) {
+                        String cim = cimKinyer(html);
+                        if (!ures(cim)) {
+                            oldalTermekek = List.of(new ArKereso.Talalat(cim, lapUrl, arKinyer(html), 0));
+                        }
+                    }
+                    osszes.addAll(oldalTermekek);
+                    String kovetkezo = ArKereso.kovetkezoOldal(html, lapUrl);
+                    if (kovetkezo == null || latott.contains(kovetkezo)) {
+                        break;
+                    }
+                    lapUrl = kovetkezo;
                 }
-                return new Eredmeny(ar, cim == null ? keresett : cim, url, "LEKERVE", null);
+                ArKereso.Valasztas valasztas = ArKereso.azonositas(osszes, keresett, cikkszam);
+                if (valasztas.talalat == null) {
+                    return new Eredmeny(null, null, url, "NINCS_TERMEK", nincsTalalat(cikkszam, valasztas));
+                }
+                ArKereso.Talalat talalat = valasztas.talalat;
+                Double ar = talalat.ar;
+                if (ar == null && !ures(talalat.url)) {
+                    ar = arKinyer(lap(talalat.url));
+                }
+                if (ar == null) {
+                    return new Eredmeny(null, talalat.nev, url, "NINCS_AR",
+                            "A találat oldaláról nem olvasható forintár: " + talalat.nev);
+                }
+                return new Eredmeny(ar, talalat.nev, url, "LEKERVE", null);
             } catch (Exception ex) {
                 String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
                 return new Eredmeny(null, null, url, "HIBA", uzenet);
@@ -161,6 +191,15 @@ public final class ArLekero {
             String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
             return "A belépés nem sikerült: " + uzenet;
         }
+    }
+
+    static boolean vanKiemeltAr(String html) {
+        if (html == null || html.isBlank()) {
+            return false;
+        }
+        return elsoSzam(ITEMPROP_UTAN, html) != null
+                || elsoSzam(ITEMPROP_ELOTT, html) != null
+                || elsoSzam(JSON_AR, html) != null;
     }
 
     static Double arKinyer(String html) {
@@ -282,6 +321,16 @@ public final class ArLekero {
         } catch (Exception ex) {
             return StandardCharsets.UTF_8;
         }
+    }
+
+    private static String nincsTalalat(String cikkszam, ArKereso.Valasztas valasztas) {
+        if (!ures(cikkszam) && valasztas.szurt == 0) {
+            return "A linken nincs olyan termék, amelynek a neve a megadott cikkszámmal kezdődik.";
+        }
+        if (!ures(cikkszam)) {
+            return "A cikkszám " + valasztas.szurt + " termék nevére illik, a saját név egyikre sem egyezik.";
+        }
+        return "A linken " + valasztas.vizsgalt + " termék van, a saját név egyikre sem illik.";
     }
 
     private static String elsoNemUres(String a, String b) {

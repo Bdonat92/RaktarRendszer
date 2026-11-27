@@ -45,4 +45,50 @@ class ArKeresoTest {
         String html = "<a href=\"/p/15\">Gipszkarton lap 15 mm</a> 3 100 Ft";
         assertNull(ArKereso.legjobbTermek(html, "https://bolt.hu/", "Gipszkarton lap 12,5 mm"));
     }
+
+    @Test
+    void cikkszamCsakAVeleKezdodoCikknevetEngedi() {
+        String html = "<a href=\"/p/25\">FN 3,5x25 gipszkarton csavar</a> 890 Ft"
+                + "<a href=\"/p/35\">FN 3,5x35 gipszkarton csavar</a> 990 Ft"
+                + "<a href=\"/p/mas\">Facsavar 4x40</a> 120 Ft";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(html, "https://bolt.hu/"), "Gipszkarton csavar 3,5x25", "FN 3,5x25");
+        assertEquals("https://bolt.hu/p/25", valasztas.talalat.url);
+        assertEquals(890.0, valasztas.talalat.ar, 0.001);
+    }
+
+    @Test
+    void cikkszamNelkulASajatNevAzonosit() {
+        String html = "<a href=\"/p/25\">FN 3,5x25 gipszkarton csavar</a> 890 Ft"
+                + "<a href=\"/p/35\">FN 3,5x35 gipszkarton csavar</a> 990 Ft";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(html, "https://bolt.hu/"), "Gipszkarton csavar 3,5x25", "");
+        assertEquals("https://bolt.hu/p/25", valasztas.talalat.url);
+    }
+
+    @Test
+    void tobbAzonosElotagbolAMasikMeretetElveti() {
+        String html = "<a href=\"/p/35\">FN 3,5x35 gipszkarton csavar</a> 990 Ft"
+                + "<a href=\"/p/45\">FN 3,5x45 gipszkarton csavar</a> 1 100 Ft";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(html, "https://bolt.hu/"), "Gipszkarton csavar 3,5x25", "FN");
+        assertNull(valasztas.talalat);
+        assertEquals(2, valasztas.szurt);
+    }
+
+    @Test
+    void egyetlenCikkszamTalalatotElfogad() {
+        String html = "<a href=\"/p/egy\">WK-SD 4,2x70 önmetsző csavar</a> 15 Ft"
+                + "<a href=\"/p/mas\">Dübel 8x40</a> 20 Ft";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(html, "https://bolt.hu/"), "Raktári csavar", "WK-SD 4,2x70");
+        assertEquals("https://bolt.hu/p/egy", valasztas.talalat.url);
+    }
+
+    @Test
+    void kovetkezoListaoldal() {
+        String html = "<link rel=\"next\" href=\"/csavar?page=2\">";
+        assertEquals("https://bolt.hu/csavar?page=2",
+                ArKereso.kovetkezoOldal(html, "https://bolt.hu/csavar"));
+    }
 }

@@ -47,6 +47,7 @@ public final class ArfigyeloTarolo {
                 + "webshop_id INT NOT NULL, "
                 + "kereso VARCHAR(255) DEFAULT NULL, "
                 + "termek_url VARCHAR(800) DEFAULT NULL, "
+                + "cikkszam VARCHAR(80) DEFAULT NULL, "
                 + "bolt_termek_nev VARCHAR(255) DEFAULT NULL, "
                 + "netto_ar DECIMAL(12,2) DEFAULT NULL, "
                 + "lekerdezve DATETIME DEFAULT NULL, "
@@ -66,6 +67,10 @@ public final class ArfigyeloTarolo {
             stmt.execute(webshop);
             stmt.execute(ar);
             stmt.execute(csoport);
+            try {
+                stmt.execute("ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
+            } catch (SQLException marLetezik) {
+            }
         }
     }
 
@@ -331,7 +336,7 @@ public final class ArfigyeloTarolo {
                 }
                 jel.append('?');
             }
-            String sql = "SELECT termek_id, webshop_id, kereso, termek_url, bolt_termek_nev, netto_ar, "
+            String sql = "SELECT termek_id, webshop_id, kereso, termek_url, cikkszam, bolt_termek_nev, netto_ar, "
                     + "allapot, hiba, lekerdezve FROM arfigyelo_ar WHERE termek_id IN (" + jel + ")";
             try (Connection conn = mysql.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -346,6 +351,7 @@ public final class ArfigyeloTarolo {
                         sor.webshopId = rs.getInt("webshop_id");
                         sor.kereso = rs.getString("kereso");
                         sor.url = rs.getString("termek_url");
+                        sor.cikkszam = rs.getString("cikkszam");
                         sor.boltNev = rs.getString("bolt_termek_nev");
                         double ar = rs.getDouble("netto_ar");
                         sor.netto = rs.wasNull() ? null : ar;
@@ -363,25 +369,26 @@ public final class ArfigyeloTarolo {
 
     public void mentAr(ArSor sor) throws SQLException {
         String sql = "INSERT INTO arfigyelo_ar "
-                + "(termek_id, webshop_id, kereso, termek_url, bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
-                + "VALUES (?,?,?,?,?,?,NOW(),?,?) "
+                + "(termek_id, webshop_id, kereso, termek_url, cikkszam, bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
+                + "VALUES (?,?,?,?,?,?,?,NOW(),?,?) "
                 + "ON DUPLICATE KEY UPDATE kereso=VALUES(kereso), termek_url=VALUES(termek_url), "
-                + "bolt_termek_nev=VALUES(bolt_termek_nev), netto_ar=VALUES(netto_ar), lekerdezve=NOW(), "
-                + "allapot=VALUES(allapot), hiba=VALUES(hiba)";
+                + "cikkszam=VALUES(cikkszam), bolt_termek_nev=VALUES(bolt_termek_nev), netto_ar=VALUES(netto_ar), "
+                + "lekerdezve=NOW(), allapot=VALUES(allapot), hiba=VALUES(hiba)";
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, sor.termekId);
             ps.setInt(2, sor.webshopId);
             ps.setString(3, uresNull(sor.kereso));
             ps.setString(4, uresNull(sor.url));
-            ps.setString(5, uresNull(sor.boltNev));
+            ps.setString(5, uresNull(sor.cikkszam));
+            ps.setString(6, uresNull(sor.boltNev));
             if (sor.netto == null) {
-                ps.setNull(6, java.sql.Types.DECIMAL);
+                ps.setNull(7, java.sql.Types.DECIMAL);
             } else {
-                ps.setDouble(6, sor.netto);
+                ps.setDouble(7, sor.netto);
             }
-            ps.setString(7, uresNull(sor.allapot));
-            ps.setString(8, rovid(sor.hiba, 255));
+            ps.setString(8, uresNull(sor.allapot));
+            ps.setString(9, rovid(sor.hiba, 255));
             ps.executeUpdate();
         }
     }
@@ -560,6 +567,7 @@ public final class ArfigyeloTarolo {
         public int webshopId;
         public String kereso;
         public String url;
+        public String cikkszam;
         public String boltNev;
         public Double netto;
         public String allapot;

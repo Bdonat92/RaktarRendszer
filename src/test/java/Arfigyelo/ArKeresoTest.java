@@ -185,6 +185,16 @@ class ArKeresoTest {
     }
 
     @Test
+    void beirtCikkszamotABoltiCikkszamTartalmazza() {
+        assertTrue(ArKereso.cikkszamBenneVan("KO FT-3535 KOELNER", "KO FT"));
+        assertTrue(ArKereso.cikkszamBenneVan("KOFT-3525", "KO FT"));
+        assertFalse(ArKereso.cikkszamBenneVan("KO FS-3535", "KO FT"));
+        assertFalse(ArKereso.cikkszamBenneVan("KO FS-3535", "KO FS-3535 KOELNER"));
+        assertTrue(ArKereso.cikkszamBenneVan("KO FS-3535 KOELNER", "KO FS-3535 KOELNER"));
+        assertFalse(ArKereso.cikkszamBenneVan("", "KO FT"));
+    }
+
+    @Test
     void koelnerVegzodesKulonTermekEsABelsoAzonositoKoti() {
         ArKereso.Talalat rovid = new ArKereso.Talalat("Fémmenetes csavar 35 mm", "https://bolt.hu/a",
                 "KO FS-3535", null, "35", "100 db", "11", 8.0, 0);

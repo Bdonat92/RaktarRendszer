@@ -757,6 +757,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 ? meglevo.kereso : termek.nev);
         JTextField urlMezo = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
         JTextField cikkMezo = new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam);
+        cikkMezo.setToolTipText("Ha kitöltöd, a lekérés után csak azok a tételek látszanak, "
+                + "amelyek cikkszáma tartalmazza. Üresen minden tétel megjelenik.");
         JTextField arMezo = new JTextField(meglevo == null || meglevo.netto == null ? "" : PENZ.format(meglevo.netto));
         JPanel panel = new JPanel(new GridBagLayout());
         int sor = 0;
@@ -1091,6 +1093,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         List<JovahagyCel> celok = new ArrayList<>();
         int oldalDb = 0;
         int tetelDb = 0;
+        int megjelenitett = 0;
+        boolean cikkszamSzuro = false;
         int illo = 0;
         int kivalasztott = 0;
         for (EllenorzesNaplo naplo : naplok) {
@@ -1113,8 +1117,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 mintak.add(lap.minta == null ? "" : lap.minta);
             }
             boolean vanCikkszam = !ures(naplo.cikkszam);
+            if (vanCikkszam) {
+                cikkszamSzuro = true;
+            }
             for (ArLekero.TetelInfo tetel : naplo.tetelek) {
                 tetelDb++;
+                if (vanCikkszam && !ArKereso.cikkszamBenneVan(tetel.sku, naplo.cikkszam)) {
+                    continue;
+                }
+                megjelenitett++;
                 if (!vanCikkszam || tetel.cikkszamIllik) {
                     illo++;
                 }
@@ -1172,8 +1183,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             lapTabla.setRowSelectionInterval(0, 0);
         }
         String osszeg = naplok.size() + " lekérés · " + oldalDb + " letöltött oldal · "
-                + tetelDb + " kiolvasott tétel · " + illo + " került az azonosításba · "
-                + kivalasztott + " kiválasztva.";
+                + tetelDb + " kiolvasott tétel";
+        if (cikkszamSzuro) {
+            osszeg += ", ebből " + megjelenitett + " cikkszáma tartalmazza a beírt kódot";
+        }
+        osszeg += " · " + illo + " került az azonosításba · " + kivalasztott + " kiválasztva.";
         if (tetelDb == 0) {
             osszeg += " A HTML-ből nem jött ki terméknév: a felső sorra kattintva alul az oldal szövege látszik.";
         }

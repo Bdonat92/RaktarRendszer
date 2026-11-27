@@ -246,6 +246,18 @@ public final class ArKereso {
         return talalatok.size() == 1 ? talalatok.get(0) : null;
     }
 
+    /**
+     * A bolti cikkszám tartalmazza a beírt kódot. A szóköz és az írásjel nem számít,
+     * a terméknév viszont nem helyettesíti a cikkszámot.
+     */
+    public static boolean cikkszamBenneVan(String sku, String keresett) {
+        String kulcs = elotag(keresett);
+        if (kulcs.length() < 2) {
+            return false;
+        }
+        return elotag(sku).contains(kulcs);
+    }
+
     public static boolean cikkszammalKezdodik(String nev, String sku, String cikkszam) {
         String kulcs = elotag(cikkszam);
         if (kulcs.length() < 2) {

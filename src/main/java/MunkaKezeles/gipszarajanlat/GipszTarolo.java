@@ -34,18 +34,24 @@ public class GipszTarolo {
             + "WHEN '150-es válaszfal' THEN 5 "
             + "WHEN 'Előtétfal' THEN 6 "
             + "WHEN 'Álmennyezet, szimpla soros' THEN 7 "
-            + "WHEN 'Álmennyezet, dupla soros' THEN 8 "
-            + "WHEN 'Álmennyezet, egyéb' THEN 9 "
-            + "WHEN 'Tetőtér' THEN 10 "
-            + "WHEN 'Szigetelés' THEN 11 "
-            + "WHEN 'Nyílás és élképzés' THEN 12 "
-            + "WHEN 'Felületképzés' THEN 13 "
-            + "WHEN 'Szerelvény' THEN 14 "
-            + "WHEN 'Akna' THEN 15 "
-            + "WHEN 'Íves' THEN 16 "
-            + "WHEN 'Egyéb' THEN 17 "
-            + "WHEN 'Dobozolás' THEN 18 "
-            + "WHEN 'Felár' THEN 19 "
+            + "WHEN 'Álmennyezet, szimpla váz, fafödém' THEN 8 "
+            + "WHEN 'Álmennyezet, szimpla váz, stukatúr' THEN 9 "
+            + "WHEN 'Álmennyezet, szimpla váz, beton' THEN 10 "
+            + "WHEN 'Álmennyezet, dupla soros' THEN 11 "
+            + "WHEN 'Álmennyezet, dupla váz, fafödém' THEN 12 "
+            + "WHEN 'Álmennyezet, dupla váz, stukatúr' THEN 13 "
+            + "WHEN 'Álmennyezet, dupla váz, beton' THEN 14 "
+            + "WHEN 'Álmennyezet, egyéb' THEN 15 "
+            + "WHEN 'Tetőtér' THEN 16 "
+            + "WHEN 'Szigetelés' THEN 17 "
+            + "WHEN 'Nyílás és élképzés' THEN 18 "
+            + "WHEN 'Felületképzés' THEN 19 "
+            + "WHEN 'Szerelvény' THEN 20 "
+            + "WHEN 'Akna' THEN 21 "
+            + "WHEN 'Íves' THEN 22 "
+            + "WHEN 'Egyéb' THEN 23 "
+            + "WHEN 'Dobozolás' THEN 24 "
+            + "WHEN 'Felár' THEN 25 "
             + "ELSE 100 END";
 
     private static final String FEJ_OSZLOPOK
@@ -628,6 +634,7 @@ public class GipszTarolo {
             + "munkadij_egyseg_kezi DOUBLE NULL, "
             + "anyag_egyseg_kezi DOUBLE NULL, "
             + "hulladek DOUBLE NOT NULL DEFAULT 0.05, "
+            + "munkamagassag_kezi TINYINT(1) NOT NULL DEFAULT 0, "
             + "KEY ix_gipsz_felulet_helyiseg (helyiseg_id, sorrend)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_nyilas ("
@@ -676,6 +683,21 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "emelet", "INT NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "tipus", "VARCHAR(40) NOT NULL DEFAULT 'Árajánlat'");
         oszlopHaHianyzik(conn, "gipsz_norma", "hulladek_sajat", "TINYINT(1) NOT NULL DEFAULT 0");
+        munkamagassagKeziOszlop(conn);
+    }
+
+    /** A már beírt munkamagasság kézi marad, amikor az oszlop először megjelenik. */
+    private void munkamagassagKeziOszlop(Connection conn) throws SQLException {
+        String letezik = "SHOW COLUMNS FROM gipsz_felulet LIKE 'munkamagassag_kezi'";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(letezik)) {
+            if (rs.next()) {
+                return;
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE gipsz_felulet ADD COLUMN munkamagassag_kezi TINYINT(1) NOT NULL DEFAULT 0");
+            st.executeUpdate("UPDATE gipsz_felulet SET munkamagassag_kezi=1 WHERE munkamagassag_m IS NOT NULL");
+        }
     }
 
     private static void oszlopHaHianyzik(Connection conn, String tabla, String oszlop, String definicio)
@@ -1052,8 +1074,8 @@ public class GipszTarolo {
         String felSql = "INSERT INTO gipsz_felulet (helyiseg_id, norma_id, nev, hossz_m, magassag_m, "
                 + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
                 + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, munkadij_egyseg_kezi, anyag_egyseg_kezi, "
-                + "hulladek) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "hulladek, munkamagassag_kezi) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         String nySql = "INSERT INTO gipsz_nyilas (felulet_id, nev, szelesseg_m, magassag_m, sorrend) "
                 + "VALUES (?,?,?,?,?)";
         for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -1094,6 +1116,7 @@ public class GipszTarolo {
                     setNullableDouble(ps, 15, felulet.munkadijEgysegKezi);
                     setNullableDouble(ps, 16, felulet.anyagEgysegKezi);
                     ps.setDouble(17, felulet.hulladek < 0 ? 0 : felulet.hulladek);
+                    ps.setBoolean(18, felulet.munkamagassagKezi);
                     ps.executeUpdate();
                     felulet.id = ujId(ps);
                 }
@@ -1196,7 +1219,7 @@ public class GipszTarolo {
         String sql = "SELECT f.id, f.helyiseg_id, f.norma_id, f.nev, f.hossz_m, f.magassag_m, f.mennyiseg_kezi, "
                 + "f.munkamagassag_m, f.hordasi_tavolsag_m, f.alak_szorzo, f.sorrend, "
                 + "f.egyedi, f.egyedi_egyseg, f.egyedi_ora, f.egyedi_anyag_ar, "
-                + "f.munkadij_egyseg_kezi, f.anyag_egyseg_kezi, f.hulladek "
+                + "f.munkadij_egyseg_kezi, f.anyag_egyseg_kezi, f.hulladek, f.munkamagassag_kezi "
                 + "FROM gipsz_felulet f INNER JOIN gipsz_helyiseg h ON h.id = f.helyiseg_id "
                 + "WHERE h.arajanlat_id=? ORDER BY f.helyiseg_id, f.sorrend, f.id";
         Map<Integer, GipszFelulet> feluletek = new HashMap<>();
@@ -1223,6 +1246,7 @@ public class GipszTarolo {
                     felulet.munkadijEgysegKezi = nullableDouble(rs, "munkadij_egyseg_kezi");
                     felulet.anyagEgysegKezi = nullableDouble(rs, "anyag_egyseg_kezi");
                     felulet.hulladek = rs.getDouble("hulladek");
+                    felulet.munkamagassagKezi = rs.getInt("munkamagassag_kezi") != 0;
                     GipszHelyiseg helyiseg = helyisegek.get(helyisegId);
                     if (helyiseg != null) {
                         helyiseg.feluletek.add(felulet);
@@ -1600,6 +1624,35 @@ public class GipszTarolo {
         hozzaad(lista, "Álmennyezet, szimpla soros", "AM-S2", "Álmennyezet szimpla soros, 2 réteg", "m2", 0.95, 0.08, 1, true, 1, 2, 0.40);
         hozzaad(lista, "Álmennyezet, dupla soros", "AM-2", "Függesztett álmennyezet, 2 réteg", "m2", 1.05, 0.08, 1, true, 1, 2, 0.40);
         hozzaad(lista, "Álmennyezet, dupla soros", "AM-D1", "Álmennyezet dupla soros, 1 réteg", "m2", 0.90, 0.08, 1, true, 1, 1, 0.40);
+        GipszNormaAnyag gyors = anyag("GYORSFUGGESZTO", "db", 3);
+        GipszNormaAnyag direkt = anyag("DIREKTFUGGESZTO", "db", 3);
+        GipszNormaAnyag palca = anyag("PALCA", "db", 3);
+        GipszNormaAnyag facsavar = anyag("FACSAVAR", "db", 6);
+        GipszNormaAnyag acelek = anyag("ACELEK", "db", 3);
+        hozzaad(lista, "Álmennyezet, szimpla váz, fafödém", "AM-FA-S1",
+                "Új fafödém, gyorsfüggesztő, szimpla váz, 1 réteg", "m2", 0.65, 0.08, 1, true, 1, 1, 0.40, gyors, facsavar);
+        hozzaad(lista, "Álmennyezet, szimpla váz, stukatúr", "AM-ST-S1",
+                "Stukatúr födém, direktfüggesztő, facsavar, szimpla váz, 1 réteg", "m2", 0.85, 0.08, 1, true, 1, 1, 0.40, direkt, facsavar);
+        hozzaad(lista, "Álmennyezet, szimpla váz, beton", "AM-BE-S1",
+                "Betonfödém, acélék és direktfüggesztő, szimpla váz, 1 réteg", "m2", 0.95, 0.08, 1, true, 1, 1, 0.40, direkt, acelek);
+        hozzaad(lista, "Álmennyezet, szimpla váz, fafödém", "AM-FA-S2",
+                "Új fafödém, gyorsfüggesztő, szimpla váz, 2 réteg", "m2", 0.95, 0.08, 1, true, 1, 2, 0.40, gyors, facsavar);
+        hozzaad(lista, "Álmennyezet, szimpla váz, stukatúr", "AM-ST-S2",
+                "Stukatúr födém, direktfüggesztő, facsavar, szimpla váz, 2 réteg", "m2", 1.15, 0.08, 1, true, 1, 2, 0.40, direkt, facsavar);
+        hozzaad(lista, "Álmennyezet, szimpla váz, beton", "AM-BE-S2",
+                "Betonfödém, acélék és direktfüggesztő, szimpla váz, 2 réteg", "m2", 1.25, 0.08, 1, true, 1, 2, 0.40, direkt, acelek);
+        hozzaad(lista, "Álmennyezet, dupla váz, fafödém", "AM-FA-D1",
+                "Új fafödém, pálcás függesztő, dupla váz, 1 réteg", "m2", 0.90, 0.08, 1, true, 1, 1, 0.40, palca, facsavar);
+        hozzaad(lista, "Álmennyezet, dupla váz, stukatúr", "AM-ST-D1",
+                "Stukatúr födém, pálcás függesztő, facsavar, dupla váz, 1 réteg", "m2", 1.10, 0.08, 1, true, 1, 1, 0.40, palca, facsavar);
+        hozzaad(lista, "Álmennyezet, dupla váz, beton", "AM-BE-D1",
+                "Betonfödém, acélék és pálcás függesztő, dupla váz, 1 réteg", "m2", 1.25, 0.08, 1, true, 1, 1, 0.40, palca, acelek);
+        hozzaad(lista, "Álmennyezet, dupla váz, fafödém", "AM-FA-D2",
+                "Új fafödém, pálcás függesztő, dupla váz, 2 réteg", "m2", 1.20, 0.08, 1, true, 1, 2, 0.40, palca, facsavar);
+        hozzaad(lista, "Álmennyezet, dupla váz, stukatúr", "AM-ST-D2",
+                "Stukatúr födém, pálcás függesztő, facsavar, dupla váz, 2 réteg", "m2", 1.40, 0.08, 1, true, 1, 2, 0.40, palca, facsavar);
+        hozzaad(lista, "Álmennyezet, dupla váz, beton", "AM-BE-D2",
+                "Betonfödém, acélék és pálcás függesztő, dupla váz, 2 réteg", "m2", 1.55, 0.08, 1, true, 1, 2, 0.40, palca, acelek);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-TUZ", "Tűzgátló álmennyezet, 2 réteg", "m2", 1.20, 0.08, 1, true, 1, 2, 0.40);
         hozzaad(lista, "Álmennyezet, egyéb", "AM-AK", "Perforált akusztikus álmennyezet, 1 réteg", "m2", 0.95, 0.08, 1, true, 1, 1, 0.40,
                 anyag("AKUSZTIKUS", "m2", 1));

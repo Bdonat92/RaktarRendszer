@@ -91,10 +91,22 @@ final class GipszTermekParosito {
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='LEMEZCSAVAR')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
+                + "AND n.kod NOT LIKE 'AM-FA-%' AND n.kod NOT LIKE 'AM-ST-%' AND n.kod NOT LIKE 'AM-BE-%' "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='TIPLI')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_oldal>0 "
                 + "AND (n.kategoria LIKE '%lmennyezet%' OR n.kod LIKE 'AM%') "
+                + "AND n.kod NOT LIKE 'AM-FA-%' AND n.kod NOT LIKE 'AM-ST-%' AND n.kod NOT LIKE 'AM-BE-%' "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='FUGESZTO')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.kod LIKE 'AM-FA-S%' "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='GYORSFUGGESZTO')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE (n.kod LIKE 'AM-ST-S%' OR n.kod LIKE 'AM-BE-S%') "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='DIREKTFUGGESZTO')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE (n.kod LIKE 'AM-FA-D%' OR n.kod LIKE 'AM-ST-D%' OR n.kod LIKE 'AM-BE-D%') "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='PALCA')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE (n.kod LIKE 'AM-FA-%' OR n.kod LIKE 'AM-ST-%') "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='FACSAVAR')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.kod LIKE 'AM-BE-%' "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='ACELEK')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.kategoria LIKE '%dupla%' "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CDKERESZT')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='fm' AND (n.kod LIKE '%UA%' OR n.nev LIKE '%UA borda%') "
@@ -253,6 +265,7 @@ final class GipszTermekParosito {
         boolean m2 = "m2".equalsIgnoreCase(norma.egyseg);
         boolean mennyezet = cdVaz(norma);
         boolean dupla = kulcs(norma.kategoria).contains("dupla");
+        boolean fodem = fodemMennyezet(norma);
         if (m2 && norma.lapOldal > 0 && norma.lapReteg >= 1 && !uaNorma(norma.kod, norma.nev)) {
             biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 14d * norma.lapOldal);
             if (norma.lapReteg >= 2) {
@@ -264,10 +277,15 @@ final class GipszTermekParosito {
         }
         if (m2 && norma.kiosztas > 0) {
             biztos(conn, norma, megvan, lista, "LEMEZCSAVAR", "db", mennyezet && dupla ? 3d : 2d);
-            biztos(conn, norma, megvan, lista, "TIPLI", "db", 1.5d);
+            if (!fodem) {
+                biztos(conn, norma, megvan, lista, "TIPLI", "db", 1.5d);
+            }
         }
-        if (m2 && mennyezet && norma.lapOldal > 0) {
+        if (m2 && mennyezet && norma.lapOldal > 0 && !fodem) {
             biztos(conn, norma, megvan, lista, "FUGESZTO", "db", 1.2d);
+        }
+        if (fodem) {
+            fodemAnyag(conn, norma, megvan, lista);
         }
         if (m2 && mennyezet && dupla) {
             biztos(conn, norma, megvan, lista, "CDKERESZT", "fm", 1.6d);
@@ -300,6 +318,31 @@ final class GipszTermekParosito {
             return true;
         }
         return n.contains("valaszfal");
+    }
+
+    /** Fa, stukatúr vagy beton födémre bontott álmennyezet. A régi AM-1 és társai nem ezek. */
+    private static boolean fodemMennyezet(Norma norma) {
+        String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
+        return kod.startsWith("AM-FA-") || kod.startsWith("AM-ST-") || kod.startsWith("AM-BE-");
+    }
+
+    /** Szimpla váz: gyors- vagy direktfüggesztő. Dupla váz: pálca. Fa és stukatúr: facsavar, beton: acélék. */
+    private static void fodemAnyag(Connection conn, Norma norma, Map<String, Anyag> megvan, List<Anyag> lista)
+            throws SQLException {
+        String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
+        boolean duplaVaz = kod.contains("-D");
+        if (duplaVaz) {
+            biztos(conn, norma, megvan, lista, "PALCA", "db", 3d);
+        } else if (kod.startsWith("AM-FA-")) {
+            biztos(conn, norma, megvan, lista, "GYORSFUGGESZTO", "db", 3d);
+        } else {
+            biztos(conn, norma, megvan, lista, "DIREKTFUGGESZTO", "db", 3d);
+        }
+        if (kod.startsWith("AM-BE-")) {
+            biztos(conn, norma, megvan, lista, "ACELEK", "db", 3d);
+        } else {
+            biztos(conn, norma, megvan, lista, "FACSAVAR", "db", 6d);
+        }
     }
 
     /**
@@ -576,6 +619,23 @@ final class GipszTermekParosito {
             case "FUGESZTO":
                 return nev.contains("fuggeszto") && (nev.contains("direkt") || nev.contains("gyors"))
                         && !nev.contains("borda") && !nev.contains("sinhez");
+            case "GYORSFUGGESZTO":
+                return (nev.contains("gyorsfuggeszto") || (nev.contains("gyors") && nev.contains("fuggeszto")))
+                        && !nev.contains("borda") && !nev.contains("sinhez") && !nev.contains("palca");
+            case "DIREKTFUGGESZTO":
+                return (nev.contains("direktfuggeszto") || (nev.contains("direkt") && nev.contains("fuggeszto")))
+                        && !nev.contains("borda") && !nev.contains("sinhez") && !nev.contains("palca");
+            case "PALCA":
+                return (nev.contains("palcafuggeszto") || nev.contains("palcas fuggeszto")
+                        || (nev.contains("palca") && nev.contains("fuggeszto"))
+                        || nev.contains("menetes szar") || nev.contains("menetesszar"))
+                        && !nev.contains("direkt") && !nev.contains("gyors");
+            case "FACSAVAR":
+                return (nev.contains("facsavar") || nev.contains("fa csavar") || nev.contains("forgacscsavar"))
+                        && !nev.contains("opel") && !nev.contains("lemezcsavar");
+            case "ACELEK":
+                return (nev.contains("acelek") || (nev.contains("acel") && nev.contains("beuto")))
+                        && !nev.contains("tolcser") && !nev.contains("fuggeszto") && !nev.contains("elvedo");
             case "CDKERESZT":
                 return nev.startsWith("cd 60") && nev.contains(" x ") && !nev.contains("toldo");
             case "KAZETTA":

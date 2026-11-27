@@ -19,8 +19,13 @@ public class GipszFelulet {
     public double egyediAnyagAr;
     /** null = a norma egysége szerint számított mennyiség. */
     public Double mennyisegKezi;
-    /** null = a helyiség belmagassága. */
+    /**
+     * A táblában látható munkamagasság. Új tételen a helyiség belmagassága, ha az meg van adva.
+     * null csak helyiség nélkül, vagy ha a belmagasság üres és nem írták kézzel.
+     */
     public Double munkamagassagM;
+    /** Igaz, ha a munkamagasságot a felület táblájában írták át. A belmagasság változása ezt nem írja felül. */
+    public boolean munkamagassagKezi;
     /** null = a helyiség hordási távolsága. */
     public Double hordasiTavolsagM;
     /** 0 = a norma alakszorzója, ha az is 0, akkor 1. */

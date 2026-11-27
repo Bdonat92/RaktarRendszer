@@ -302,12 +302,15 @@ public final class GipszSzamitas {
             double vezeto = 2 * felulet.hosszM;
             sorok.add(termekSor(keresSzerep(norma, "OSZLOP"), "fm", oszlop));
             sorok.add(termekSor(keresSzerep(norma, "VEZETO"), "fm", vezeto));
-            GipszNormaAnyag tipli = keresSzerep(norma, "TIPLI");
-            double tipliEgyseg = tipli == null || tipli.mennyisegPerEgyseg <= 0 ? 1.5d : tipli.mennyisegPerEgyseg;
-            sorok.add(termekSor(tipli, "db", vezeto * tipliEgyseg));
+            boolean sajatRogzites = keresSzerep(norma, "ACELEK") != null || keresSzerep(norma, "FACSAVAR") != null;
+            if (!sajatRogzites) {
+                GipszNormaAnyag tipli = keresSzerep(norma, "TIPLI");
+                double tipliEgyseg = tipli == null || tipli.mennyisegPerEgyseg <= 0 ? 1.5d : tipli.mennyisegPerEgyseg;
+                sorok.add(termekSor(tipli, "db", vezeto * tipliEgyseg));
+                kiadott.add("TIPLI");
+            }
             kiadott.add("OSZLOP");
             kiadott.add("VEZETO");
-            kiadott.add("TIPLI");
         }
 
         if (norma.anyagok != null) {
@@ -371,7 +374,8 @@ public final class GipszSzamitas {
 
     private static boolean koteselem(String szerep) {
         return szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "TIPLI".equals(szerep)
-                || "FUGESZTO".equals(szerep);
+                || "FUGESZTO".equals(szerep) || "FACSAVAR".equals(szerep) || "ACELEK".equals(szerep)
+                || "GYORSFUGGESZTO".equals(szerep) || "DIREKTFUGGESZTO".equals(szerep) || "PALCA".equals(szerep);
     }
 
     private static double feluletHulladek(GipszFelulet felulet) {

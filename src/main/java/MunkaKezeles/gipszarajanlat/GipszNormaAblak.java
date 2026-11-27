@@ -59,7 +59,11 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private static final String[] KATEGORIAK = {
         "50-es válaszfal", "75-ös válaszfal", "100-as válaszfal", "125-ös válaszfal", "150-es válaszfal",
-        "Előtétfal", "Álmennyezet, szimpla soros", "Álmennyezet, dupla soros", "Álmennyezet, egyéb",
+        "Előtétfal", "Álmennyezet, szimpla soros",
+        "Álmennyezet, szimpla váz, fafödém", "Álmennyezet, szimpla váz, stukatúr", "Álmennyezet, szimpla váz, beton",
+        "Álmennyezet, dupla soros",
+        "Álmennyezet, dupla váz, fafödém", "Álmennyezet, dupla váz, stukatúr", "Álmennyezet, dupla váz, beton",
+        "Álmennyezet, egyéb",
         "Dobozolás", "Felár", "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",
         "Akna", "Íves", "Egyéb"
     };
@@ -1153,7 +1157,9 @@ public class GipszNormaAblak extends JInternalFrame {
         if ("TIPLI".equals(szerep)) {
             return null;
         }
-        boolean koteselem = szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "FUGESZTO".equals(szerep);
+        boolean koteselem = szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "FUGESZTO".equals(szerep)
+                || "FACSAVAR".equals(szerep) || "ACELEK".equals(szerep) || "GYORSFUGGESZTO".equals(szerep)
+                || "DIREKTFUGGESZTO".equals(szerep) || "PALCA".equals(szerep);
         double szorzo = koteselem ? 1d : 1d + effektivHulladek(n);
         if (n != null && "LAP".equals(szerep) && n.lapOldal > 0 && n.lapReteg > 0) {
             return n.lapOldal * (double) n.lapReteg * szorzo;

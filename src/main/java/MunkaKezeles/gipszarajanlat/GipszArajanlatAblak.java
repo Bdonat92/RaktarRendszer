@@ -99,7 +99,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private static final String[] KATEGORIA_SORREND = {
         "50-es válaszfal", "75-ös válaszfal", "100-as válaszfal", "125-ös válaszfal", "150-es válaszfal",
-        "Előtétfal", "Álmennyezet, szimpla soros", "Álmennyezet, dupla soros", "Álmennyezet, egyéb",
+        "Előtétfal", "Álmennyezet, szimpla soros",
+        "Álmennyezet, szimpla váz, fafödém", "Álmennyezet, szimpla váz, stukatúr", "Álmennyezet, szimpla váz, beton",
+        "Álmennyezet, dupla soros",
+        "Álmennyezet, dupla váz, fafödém", "Álmennyezet, dupla váz, stukatúr", "Álmennyezet, dupla váz, beton",
+        "Álmennyezet, egyéb",
         "Dobozolás", "Felár", "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",
         "Akna", "Íves", "Egyéb"
     };
@@ -1588,6 +1592,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         f.alakSzorzo = 0;
         f.hulladek = alapHulladek();
         f.nyilasok = new ArrayList<>();
+        munkamagassagAlap(h, f);
         if ("fm".equals(e)) {
             f.hosszM = mennyiseg == null ? 0 : mennyiseg;
             f.magassagM = 0;
@@ -1827,7 +1832,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             f.magassagM = m2(egyseg) ? h.belmagassagM : 0;
             f.mennyisegKezi = db(egyseg) ? Double.valueOf(1) : null;
         }
-        f.munkamagassagM = null;
+        munkamagassagAlap(h, f);
         f.hordasiTavolsagM = null;
         f.alakSzorzo = 0;
         f.hulladek = valasztott != null && valasztott.hulladekSajat
@@ -2037,6 +2042,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } else if (belmagassagMezo.getText().trim().isEmpty()) {
             h.belmagassagM = 0;
         }
+        belmagassagKovet(h);
         Double hor = olvas(hordasMezo.getText());
         if (hor != null) {
             h.hordasiTavolsagM = hor;
@@ -2045,6 +2051,37 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         helyisegLista.repaint();
         szamolEsFrissit();
+    }
+
+    /** Új tétel: a helyiség belmagassága, kézi jelölés nélkül. Általános tételen üres marad. */
+    private static void munkamagassagAlap(GipszHelyiseg h, GipszFelulet f) {
+        if (f == null) {
+            return;
+        }
+        f.munkamagassagKezi = false;
+        if (h != null && !altalanos(h) && h.belmagassagM > 0) {
+            f.munkamagassagM = h.belmagassagM;
+        } else {
+            f.munkamagassagM = null;
+        }
+    }
+
+    /** A nem kézi sorok követik a belmagasságot. A táblában átírt érték marad. */
+    private void belmagassagKovet(GipszHelyiseg h) {
+        if (h == null || h.feluletek == null) {
+            return;
+        }
+        for (GipszFelulet f : h.feluletek) {
+            if (f == null || f.munkamagassagKezi) {
+                continue;
+            }
+            if (!altalanos(h) && h.belmagassagM > 0) {
+                f.munkamagassagM = h.belmagassagM;
+            } else {
+                f.munkamagassagM = null;
+            }
+        }
+        feluletModell.fireTableDataChanged();
     }
 
     private void fejOlvas() {
@@ -3298,9 +3335,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     break;
                 case COL_MUNKA:
                     if (szoveg.isEmpty()) {
-                        f.munkamagassagM = null;
+                        f.munkamagassagKezi = false;
+                        munkamagassagAlap(szerkesztettHelyiseg(), f);
                     } else if (v != null) {
                         f.munkamagassagM = v;
+                        f.munkamagassagKezi = true;
                     }
                     break;
                 case COL_HORD:

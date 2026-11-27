@@ -1,6 +1,7 @@
 package FoSzal;
 
 import AlkalmazottKezeles.KifizetesBejegyzes;
+import Arfigyelo.ArfigyeloAblak;
 import Eszkozkezeles.SzerszamLista;
 import Eszkozkezeles.UjGepjarmu;
 import Eszkozkezeles.UjSzerszamKategoria;
@@ -334,6 +335,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         addAiBemondasMenu();
         addDokumentumAlairasMenu();
         addEmailKezeloMenu();
+        addArfigyeloMenu();
         initRajzNezetMenu();
         setupFileDropOnMainWindow();
         Image img = new ImageIcon(getClass().getResource("/Kepek/Database.png")).getImage();
@@ -438,6 +440,29 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         });
         jMenu4.addSeparator();
         jMenu4.add(alairItem);
+    }
+
+    private void addArfigyeloMenu() {
+        javax.swing.JMenuItem item = new javax.swing.JMenuItem("Árfigyelő");
+        item.setFont(jMenu4.getFont());
+        item.setForeground(jMenu4.getForeground());
+        java.net.URL ikon = getClass().getResource("/Kepek/Menu/zone_money.png");
+        if (ikon != null) {
+            item.setIcon(new javax.swing.ImageIcon(ikon));
+        }
+        item.addActionListener(evt -> ArfigyeloAblak.megnyit(this));
+        int idx = -1;
+        for (int i = 0; i < MenuSav.getComponentCount(); i++) {
+            if (MenuSav.getComponent(i) == jMenu4) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) {
+            MenuSav.add(item);
+        } else {
+            MenuSav.add(item, idx + 1);
+        }
     }
 
     private void addEmailKezeloMenu() {

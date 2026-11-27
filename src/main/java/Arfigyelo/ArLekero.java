@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -158,15 +159,27 @@ public final class ArLekero {
                         lapok.add(new LapInfo(lapUrl, null, 0, 0, rovidUzenet(ex), null));
                         return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
                     }
-                    List<ArKereso.Talalat> oldalTermekek = ArKereso.termekLista(html, lapUrl);
+                    List<ArKereso.Talalat> oldalTermekek = gyujtoTetelek(lapUrl, html);
+                    boolean gyujtoLap = oldalTermekek != null;
+                    String gyujtoHiba = null;
+                    if (oldalTermekek == null) {
+                        oldalTermekek = ArKereso.termekLista(html, lapUrl);
+                    } else if (oldalTermekek.isEmpty()) {
+                        gyujtoHiba = "A gyűjtőlista üresen jött vissza.";
+                    } else if (arNelkul(oldalTermekek)) {
+                        gyujtoHiba = "A gyűjtőlista megjött, de az ár rejtett maradt.";
+                    }
                     if (oldalTermekek.isEmpty() && vanKiemeltAr(html)) {
                         String cim = cimKinyer(html);
                         if (!ures(cim)) {
                             oldalTermekek = List.of(new ArKereso.Talalat(cim, lapUrl, arKinyer(html), 0));
                         }
                     }
-                    lapok.add(new LapInfo(lapUrl, cimKinyer(html), html.length(), oldalTermekek.size(), null, lathatoMinta(html)));
+                    lapok.add(new LapInfo(lapUrl, cimKinyer(html), html.length(), oldalTermekek.size(), gyujtoHiba, lathatoMinta(html)));
                     osszes.addAll(oldalTermekek);
+                    if (gyujtoLap) {
+                        break;
+                    }
                     String kovetkezo = ArKereso.kovetkezoOldal(html, lapUrl);
                     if (kovetkezo == null || latott.contains(kovetkezo)) {
                         break;
@@ -203,6 +216,23 @@ public final class ArLekero {
             lapok.put(url, html);
             return html;
         }
+
+        private List<ArKereso.Talalat> gyujtoTetelek(String lapUrl, String html) {
+            ArKereso.Gyujto modul = ArKereso.gyujtoModul(html);
+            if (modul == null) {
+                return null;
+            }
+            try {
+                String json = urlapKuldes(client, eredet(lapUrl) + "/ajax/GyujtoLista/ListTermekek/",
+                        ArKereso.gyujtoTorzs(modul), lapUrl);
+                return ArKereso.gyujtoTetelek(json, modul, lapUrl);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception ex) {
+                return null;
+            }
+        }
     }
 
     public static Munkamenet munkamenet(Webshop shop) {
@@ -232,6 +262,13 @@ public final class ArLekero {
         }
         try {
             String loginHtml = letolt(client, login);
+            String cim = ures(shop.alapUrl) ? login : shop.alapUrl.trim();
+            if (vectorBolt(cim, loginHtml, shop)) {
+                return vectorBelepes(client, shop, login);
+            }
+            if (visimpexBolt(cim, loginHtml)) {
+                return visimpexBelepes(client, shop, login);
+            }
             ArKereso.BelepesUrlap urlap = ArKereso.belepesUrlap(loginHtml, login, shop.userMezo, shop.jelszoMezo,
                     shop.felhasznalo.trim(), shop.jelszo);
             HttpRequest keres = HttpRequest.newBuilder(URI.create(urlap.action))
@@ -257,6 +294,112 @@ public final class ArLekero {
             String uzenet = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
             return "A belépés nem sikerült: " + uzenet;
         }
+    }
+
+    private static boolean vectorBolt(String cim, String html, Webshop shop) {
+        if (hostVege(cim, "koelner.hu") || hostVege(cim, "balobau.hu")) {
+            return true;
+        }
+        if (shop.userMezo != null && shop.userMezo.equalsIgnoreCase("login_username")) {
+            return true;
+        }
+        return html != null && html.contains("login_username");
+    }
+
+    private static boolean visimpexBolt(String cim, String html) {
+        return hostVege(cim, "visimpex.hu") || (html != null && html.contains("EDI_loginnev"));
+    }
+
+    private static String vectorBelepes(HttpClient client, Webshop shop, String login) {
+        try {
+            String cim = eredet(ures(shop.alapUrl) ? login : shop.alapUrl.trim()) + "/ajax/Belepes/Bejelentkezes";
+            String torzs = urlap("login_username", shop.felhasznalo.trim(), "login_password", shop.jelszo, "u", "/");
+            return ArKereso.vectorUzenet(urlapKuldes(client, cim, torzs, login));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return "A belépés megszakadt.";
+        } catch (Exception ex) {
+            return "A belépés nem sikerült: " + rovidUzenet(ex);
+        }
+    }
+
+    private static String visimpexBelepes(HttpClient client, Webshop shop, String login) {
+        try {
+            String origin = eredet(ures(shop.alapUrl) ? login : shop.alapUrl.trim());
+            String torzs = urlap("loginname", shop.felhasznalo.trim(), "password", shop.jelszo, "redirect", origin + "/");
+            String valasz = urlapKuldes(client, origin + "/user/Login/Login", torzs, login);
+            if (valasz.contains("Hibás e-mail cím vagy jelszó") || valasz.contains("Hibás felhasználónév vagy jelszó")) {
+                return "Hibás e-mail cím vagy jelszó.";
+            }
+            return null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return "A belépés megszakadt.";
+        } catch (Exception ex) {
+            return "A belépés nem sikerült: " + rovidUzenet(ex);
+        }
+    }
+
+    private static String urlapKuldes(HttpClient client, String cim, String torzs, String referer)
+            throws IOException, InterruptedException {
+        HttpRequest keres = HttpRequest.newBuilder(URI.create(cim))
+                .timeout(Duration.ofSeconds(30))
+                .header("User-Agent", BONGESZO)
+                .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", referer)
+                .POST(HttpRequest.BodyPublishers.ofString(torzs))
+                .build();
+        HttpResponse<InputStream> valasz = client.send(keres, HttpResponse.BodyHandlers.ofInputStream());
+        String szoveg = szovegge(valasz);
+        if (valasz.statusCode() >= 400) {
+            throw new IOException("HTTP " + valasz.statusCode());
+        }
+        return szoveg;
+    }
+
+    private static String urlap(String... mezok) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 1 < mezok.length; i += 2) {
+            if (sb.length() > 0) {
+                sb.append('&');
+            }
+            sb.append(URLEncoder.encode(mezok[i], StandardCharsets.UTF_8));
+            sb.append('=');
+            sb.append(URLEncoder.encode(mezok[i + 1] == null ? "" : mezok[i + 1], StandardCharsets.UTF_8));
+        }
+        return sb.toString();
+    }
+
+    private static String eredet(String url) {
+        URI cim = URI.create(url.trim());
+        if (cim.getScheme() == null || cim.getHost() == null) {
+            return url;
+        }
+        int port = cim.getPort();
+        if (port > 0 && port != 80 && port != 443) {
+            return cim.getScheme() + "://" + cim.getHost() + ":" + port;
+        }
+        return cim.getScheme() + "://" + cim.getHost();
+    }
+
+    private static boolean hostVege(String url, String vege) {
+        try {
+            String host = URI.create(url.trim()).getHost();
+            return host != null && host.toLowerCase(Locale.ROOT).endsWith(vege);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static boolean arNelkul(List<ArKereso.Talalat> tetelek) {
+        for (ArKereso.Talalat tetel : tetelek) {
+            if (tetel.ar != null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static boolean vanKiemeltAr(String html) {

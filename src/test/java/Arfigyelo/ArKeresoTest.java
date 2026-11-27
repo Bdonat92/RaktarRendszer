@@ -120,6 +120,71 @@ class ArKeresoTest {
     }
 
     @Test
+    void gyujtoListaACikkszamotEsANettoAratAdja() {
+        String html = "<div class=\"GyujtoListaData\" data-moduledata=\"{&quot;cid&quot;:&quot;12&quot;,"
+                + "&quot;afakulcs&quot;:1.27,&quot;columnList&quot;:&quot;[]&quot;,&quot;jellemzoIDs&quot;:&quot;[3]&quot;,"
+                + "&quot;columns&quot;:[{&quot;name&quot;:&quot;Átmérő&quot;,&quot;data&quot;:&quot;jellemzo.0&quot;},"
+                + "{&quot;name&quot;:&quot;Hossz&quot;,&quot;data&quot;:&quot;jellemzo.1&quot;}]}\"></div>";
+        ArKereso.Gyujto gyujto = ArKereso.gyujtoModul(html);
+        assertEquals("12", gyujto.cid);
+        assertEquals(Integer.valueOf(0), gyujto.atmeroIndex);
+        assertEquals(Integer.valueOf(1), gyujto.hosszIndex);
+        String json = "{\"Data\":{\"items\":["
+                + "{\"megnevezes\":\"Gipszkarton csavar\",\"cikkszam\":\"FN-25\",\"kiszereles\":\"1000 db\",\"netto\":8.9,\"jellemzo\":[\"3,5\",\"25\"]},"
+                + "{\"megnevezes\":\"Gipszkarton csavar\",\"cikkszam\":\"FN-35\",\"kiszereles\":\"500 db\",\"netto\":9.9,\"jellemzo\":[\"3,5\",\"35\"]}"
+                + "]}}";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.gyujtoTetelek(json, gyujto, "https://webshop.koelner.hu/csavar"),
+                "Gipszkarton csavar 3,5x25", "FN");
+        assertEquals("FN-25", valasztas.talalat.sku);
+        assertEquals(8.9, valasztas.talalat.ar, 0.001);
+        assertEquals("3,5", valasztas.talalat.atmero);
+        assertEquals("25", valasztas.talalat.hossz);
+        assertEquals("1000 db", valasztas.talalat.kiszereles);
+    }
+
+    @Test
+    void visimpexMerettablaEsEgyTermek() {
+        String tabla = "<div class=\"variant-item\" title=\"Gipszkarton csavar\">"
+                + "<span class=\"variant-no\">FN-25</span>"
+                + "<span class=\"variant-size\">3,5 x 25</span>"
+                + "<span class=\"variant-package\">1000 db</span>"
+                + "<span class=\"variant-price\">8,90 Ft</span></div>"
+                + "<div class=\"variant-item\" title=\"Gipszkarton csavar\">"
+                + "<span class=\"variant-no\">FN-35</span>"
+                + "<span class=\"variant-size\">3,5 x 35</span>"
+                + "<span class=\"variant-price\">9,90 Ft</span></div>";
+        ArKereso.Valasztas valasztas = ArKereso.azonositas(
+                ArKereso.termekLista(tabla, "https://visimpex.hu/csavar"), "Gipszkarton csavar 3,5x25", "FN");
+        assertEquals(8.90, valasztas.talalat.ar, 0.001);
+        assertEquals("FN-25", valasztas.talalat.sku);
+        assertEquals("1000 db", valasztas.talalat.kiszereles);
+
+        String egy = "<div class=\"p-item -details\"><h1>CD keresztösszekötő HOR K2x60mm</h1>"
+                + "<div>Cikkszám: <span></span></div>"
+                + "<div class=\"pd-package-data\">100 db/doboz</div>"
+                + "<div class=\"price -normal\">4 553,33 Ft</div>"
+                + "<div class=\"price -netto\">45,5333 Ft /db</div></div>"
+                + "<script type=\"application/ld+json\">{\"sku\":\"004-004-007-003\"}</script>";
+        ArKereso.Talalat talalat = ArKereso.legjobbTermek(egy, "https://visimpex.hu/termek", "CD keresztösszekötő");
+        assertEquals("004-004-007-003", talalat.sku);
+        assertEquals(45.5333, talalat.ar, 0.001);
+        assertEquals("100 db/doboz", talalat.kiszereles);
+    }
+
+    @Test
+    void unasKartyaACikkszamotEsAzAratAdja() {
+        String html = "<div class=\"product js-product\" data-sku=\"203030015\">"
+                + "<a class=\"product__name-link product_link_normal\" href=\"https://elektrikstore.hu/mbcu\">MBCU kábel</a>"
+                + "<span class=\"price-gross\">330</span>"
+                + "<span class=\"price-quantity-unit\">fm</span></div>";
+        ArKereso.Talalat talalat = ArKereso.legjobbTermek(html, "https://elektrikstore.hu/", "MBCU kábel");
+        assertEquals("203030015", talalat.sku);
+        assertEquals(330.0, talalat.ar, 0.001);
+        assertEquals("bruttó / fm", talalat.kiszereles);
+    }
+
+    @Test
     void kovetkezoListaoldal() {
         String html = "<link rel=\"next\" href=\"/csavar?page=2\">";
         assertEquals("https://bolt.hu/csavar?page=2",

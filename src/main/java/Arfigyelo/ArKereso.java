@@ -722,6 +722,10 @@ public final class ArKereso {
     }
 
     public static List<Talalat> termekLista(String html, String alapUrl) {
+        List<Talalat> ismert = ismertBolt(html, alapUrl);
+        if (!ismert.isEmpty()) {
+            return ismert;
+        }
         List<Talalat> tabla = tablaTermekek(html, alapUrl);
         if (!tabla.isEmpty()) {
             return tabla;
@@ -1132,5 +1136,476 @@ public final class ArKereso {
 
     private static boolean ures(String ertek) {
         return ertek == null || ertek.isBlank();
+    }
+
+    /**
+     * A Koelner és a BaloBau kategóriaoldalának gyűjtőlistája. A sorok nem a HTML-ben vannak,
+     * hanem a data-moduledata utáni ListTermekek válaszban.
+     */
+    public static final class Gyujto {
+        public final String cid;
+        public final String afakulcs;
+        public final String columnList;
+        public final String jellemzoIDs;
+        public final Integer atmeroIndex;
+        public final Integer hosszIndex;
+
+        Gyujto(String cid, String afakulcs, String columnList, String jellemzoIDs, Integer atmeroIndex, Integer hosszIndex) {
+            this.cid = cid;
+            this.afakulcs = afakulcs;
+            this.columnList = columnList;
+            this.jellemzoIDs = jellemzoIDs;
+            this.atmeroIndex = atmeroIndex;
+            this.hosszIndex = hosszIndex;
+        }
+    }
+
+    private static final Pattern GYUJTO = Pattern.compile(
+            "(?is)class=\"GyujtoListaData\"[^>]*data-moduledata=\"([^\"]+)\"");
+    private static final Pattern GYUJTO_FORDITVA = Pattern.compile(
+            "(?is)data-moduledata=\"([^\"]+)\"[^>]*class=\"GyujtoListaData\"");
+    private static final Pattern AR_TOKEN = Pattern.compile(
+            "-?\\d[\\d\\s\\u00a0.]*(?:,\\d+)?|-?\\d[\\d\\s\\u00a0,]*(?:\\.\\d+)?");
+    private static final Pattern VISIMPEX_CIKK = Pattern.compile("([0-9]{3}(?:-[0-9A-Za-z]+)+)");
+    private static final Pattern DOBOZ = Pattern.compile("(?i)(\\d+)\\s*db\\s*/\\s*doboz");
+
+    public static Gyujto gyujtoModul(String html) {
+        if (ures(html)) {
+            return null;
+        }
+        Matcher m = GYUJTO.matcher(html);
+        if (!m.find()) {
+            m = GYUJTO_FORDITVA.matcher(html);
+            if (!m.find()) {
+                return null;
+            }
+        }
+        try {
+            JsonNode node = JSON.readTree(unescape(m.group(1)));
+            String cid = jsonSzoveg(node.get("cid"));
+            if (ures(cid)) {
+                return null;
+            }
+            Integer atmero = null;
+            Integer hossz = null;
+            for (JsonNode oszlop : node.path("columns")) {
+                String data = oszlop.path("data").asText("");
+                if (!data.startsWith("jellemzo.")) {
+                    continue;
+                }
+                int index;
+                try {
+                    index = Integer.parseInt(data.substring("jellemzo.".length()));
+                } catch (NumberFormatException ex) {
+                    continue;
+                }
+                String nev = fejlecKulcs(oszlop.path("name").asText(""));
+                if (atmero == null && nev.contains("atmero")) {
+                    atmero = index;
+                } else if (hossz == null && nev.contains("hossz")) {
+                    hossz = index;
+                }
+            }
+            return new Gyujto(cid, jsonSzoveg(node.get("afakulcs")), jsonSzoveg(node.get("columnList")),
+                    jsonSzoveg(node.get("jellemzoIDs")), atmero, hossz);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    public static String gyujtoTorzs(Gyujto gyujto) {
+        String afa = ures(gyujto.afakulcs) ? "1.27" : gyujto.afakulcs;
+        String oszlopok = ures(gyujto.columnList) ? "[]" : gyujto.columnList;
+        String ids = ures(gyujto.jellemzoIDs) ? "[]" : gyujto.jellemzoIDs;
+        return "cid=" + URLEncoder.encode(gyujto.cid, StandardCharsets.UTF_8)
+                + "&afakulcs=" + URLEncoder.encode(afa, StandardCharsets.UTF_8)
+                + "&columnList=" + URLEncoder.encode(oszlopok, StandardCharsets.UTF_8)
+                + "&jellemzoIDs=" + URLEncoder.encode(ids, StandardCharsets.UTF_8);
+    }
+
+    public static List<Talalat> gyujtoTetelek(String json, Gyujto gyujto, String oldalUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        if (ures(json) || gyujto == null) {
+            return lista;
+        }
+        try {
+            JsonNode items = JSON.readTree(json).path("Data").path("items");
+            if (!items.isArray()) {
+                return lista;
+            }
+            for (JsonNode item : items) {
+                if (lista.size() >= LISTA_LIMIT) {
+                    break;
+                }
+                String nev = jsonSzoveg(item.get("megnevezes"));
+                if (ures(nev)) {
+                    nev = jsonSzoveg(item.get("TEXT"));
+                }
+                String sku = jsonSzoveg(item.get("cikkszam"));
+                if (ures(nev) && ures(sku)) {
+                    continue;
+                }
+                String atmero = jellemzo(item.get("jellemzo"), gyujto.atmeroIndex);
+                String hossz = jellemzo(item.get("jellemzo"), gyujto.hosszIndex);
+                Double ar = jsonArTobb(item, "netto", "ar-value", "ar");
+                lista.add(new Talalat(ures(nev) ? sku : nev, cikkszamUrl(oldalUrl, sku), ures(sku) ? null : sku,
+                        ures(atmero) ? null : atmero, ures(hossz) ? null : hossz,
+                        uresJson(item.get("kiszereles")), ar, 0));
+            }
+        } catch (Exception ex) {
+            return lista;
+        }
+        return lista;
+    }
+
+    public static String vectorUzenet(String json) {
+        try {
+            JsonNode node = JSON.readTree(json == null ? "" : json);
+            JsonNode success = node.get("Success");
+            boolean ok = false;
+            if (success != null && !success.isNull()) {
+                if (success.isBoolean()) {
+                    ok = success.booleanValue();
+                } else if (success.isNumber()) {
+                    ok = success.intValue() == 1;
+                } else {
+                    String szoveg = success.asText("");
+                    ok = "1".equals(szoveg) || "true".equalsIgnoreCase(szoveg);
+                }
+            }
+            if (!ok) {
+                String alert = node.path("Alert").asText("").trim();
+                return alert.isEmpty() ? "Sikertelen belépés." : alert;
+            }
+            if (node.path("Data").path("JELSZOTKELLVALTOZTATNI").asBoolean(false)) {
+                return "A shop jelszóváltoztatást kér. Lépj be egyszer böngészőben, utána itt újra próbálhatod.";
+            }
+            return null;
+        } catch (Exception ex) {
+            return "A belépés válasza nem JSON.";
+        }
+    }
+
+    private static List<Talalat> ismertBolt(String html, String alapUrl) {
+        if (ures(html)) {
+            return List.of();
+        }
+        if (html.contains("variant-item")) {
+            List<Talalat> valtozatok = visimpexValtozatok(html, alapUrl);
+            if (!valtozatok.isEmpty()) {
+                return valtozatok;
+            }
+        } else {
+            List<Talalat> egy = visimpexEgyTermek(html, alapUrl);
+            if (!egy.isEmpty()) {
+                return egy;
+            }
+        }
+        List<Talalat> balo = balobauKartyak(html, alapUrl);
+        if (!balo.isEmpty()) {
+            return balo;
+        }
+        List<Talalat> unas = unasKartyak(html, alapUrl);
+        if (!unas.isEmpty()) {
+            return unas;
+        }
+        return onlinevillKartyak(html, alapUrl);
+    }
+
+    private static List<Talalat> visimpexValtozatok(String html, String alapUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        for (String blokk : blokkok(html, "variant-item")) {
+            if (lista.size() >= LISTA_LIMIT) {
+                break;
+            }
+            String nev = attr(blokk.substring(0, Math.min(blokk.length(), 400))).get("title");
+            if (ures(nev)) {
+                nev = belsoSzoveg(blokk, "variant-name");
+            }
+            String sku = belsoSzoveg(blokk, "variant-no");
+            String meret = belsoSzoveg(blokk, "variant-size");
+            String kiszer = belsoSzoveg(blokk, "variant-package");
+            String arSzoveg = belsoSzoveg(blokk, "variant-price");
+            if (ures(arSzoveg)) {
+                arSzoveg = osztalySzoveg(blokk, "price", "-netto");
+            }
+            if (ures(nev) && ures(sku) && ures(meret)) {
+                continue;
+            }
+            String atmero = null;
+            String hossz = null;
+            Matcher par = MERET_PAR.matcher(meret == null ? "" : meret);
+            if (par.find()) {
+                atmero = par.group(1);
+                hossz = par.group(2);
+            } else if (!ures(meret)) {
+                hossz = meret;
+            }
+            String megjeleno = ures(nev) ? meret : nev;
+            lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
+                    ures(kiszer) ? null : kiszer, arSzovegbol(arSzoveg), 0));
+        }
+        return lista;
+    }
+
+    private static List<Talalat> visimpexEgyTermek(String html, String alapUrl) {
+        String blokk = elsoBlokk(html, "p-item", "-details");
+        if (ures(blokk)) {
+            return List.of();
+        }
+        Matcher cim = Pattern.compile("(?is)<h1\\b[^>]*>(.*?)</h1>").matcher(blokk);
+        String nev = cim.find() ? lathatoSzoveg(cim.group(1)) : "";
+        if (ures(nev)) {
+            return List.of();
+        }
+        String sku = "";
+        Matcher cimke = Pattern.compile("(?i)Cikksz(?:ám|&#225;m):").matcher(blokk);
+        if (cimke.find()) {
+            String utana = blokk.substring(cimke.end(), Math.min(blokk.length(), cimke.end() + 240));
+            Matcher kod = VISIMPEX_CIKK.matcher(utana);
+            if (kod.find()) {
+                sku = kod.group(1);
+            }
+        }
+        if (ures(sku)) {
+            Matcher rejtett = Pattern.compile("\"sku\"\\s*:\\s*\"([^\"]+)\"").matcher(html);
+            if (rejtett.find()) {
+                sku = rejtett.group(1);
+            }
+        }
+        String csomag = osztalySzoveg(blokk, "pd-package-data");
+        Matcher doboz = DOBOZ.matcher(ures(csomag) ? lathatoSzoveg(blokk) : csomag);
+        String kiszer = doboz.find() ? doboz.group(1) + " db/doboz" : null;
+        String arSzoveg = osztalySzoveg(blokk, "price", "-netto");
+        String atmero = null;
+        String hossz = null;
+        Matcher par = MERET_PAR.matcher(nev);
+        if (par.find()) {
+            atmero = par.group(1);
+            hossz = par.group(2);
+        } else {
+            Matcher mm = Pattern.compile("(?i)(\\d+(?:[.,]\\d+)?)\\s*mm").matcher(nev);
+            if (mm.find()) {
+                hossz = mm.group(1);
+            }
+        }
+        return List.of(new Talalat(nev, alapUrl, ures(sku) ? null : sku, atmero, hossz, kiszer, arSzovegbol(arSzoveg), 0));
+    }
+
+    private static List<Talalat> balobauKartyak(String html, String alapUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        Matcher link = Pattern.compile("(?is)<a\\b([^>]*\\bproducts__link\\b[^>]*)>(.*?)</a>").matcher(html);
+        while (link.find() && lista.size() < LISTA_LIMIT) {
+            String href = attr(link.group(1)).get("href");
+            String nev = lathatoSzoveg(link.group(2));
+            if (ures(nev)) {
+                continue;
+            }
+            int tol = Math.max(0, link.start() - 400);
+            int ig = Math.min(html.length(), link.end() + 1800);
+            String kornyek = html.substring(tol, ig);
+            String sku = osztalySzoveg(kornyek, "details-value");
+            String arSzoveg = osztalySzoveg(kornyek, "price-value", "netto");
+            if (ures(arSzoveg)) {
+                arSzoveg = osztalySzoveg(kornyek, "product-price");
+            }
+            lista.add(new Talalat(nev, abszolut(alapUrl, href), ures(sku) ? null : sku, null, null, null,
+                    arSzovegbol(arSzoveg), 0));
+        }
+        return lista;
+    }
+
+    private static List<Talalat> unasKartyak(String html, String alapUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        String[] darabok = html.split("(?=<(?:div|article)\\b[^>]*\\bjs-product(?:\\s|\"))");
+        for (String darab : darabok) {
+            if (lista.size() >= LISTA_LIMIT || !darab.contains("js-product")) {
+                continue;
+            }
+            Matcher sku = Pattern.compile("(?is)data-sku=\"([^\"]*)\"").matcher(darab);
+            Matcher nev = Pattern.compile("(?is)class=\"[^\"]*product__name-link[^\"]*\"[^>]*>(.*?)</a>").matcher(darab);
+            if (!nev.find()) {
+                nev = Pattern.compile("(?is)class=\"[^\"]*product_link_normal[^\"]*\"[^>]*title=\"([^\"]+)\"").matcher(darab);
+                if (!nev.find()) {
+                    continue;
+                }
+            }
+            Matcher href = Pattern.compile("(?is)class=\"[^\"]*product(?:__name-link|_link_normal)[^\"]*\"[^>]*href=\"([^\"]+)\"").matcher(darab);
+            Matcher ar = Pattern.compile("(?is)class=\"[^\"]*price-gross[^\"]*\"[^>]*>\\s*([0-9][0-9\\s]*)").matcher(darab);
+            Matcher egyseg = Pattern.compile("(?is)class=\"price-quantity-unit\"[^>]*>\\s*([^<]+)").matcher(darab);
+            String nevSzoveg = lathatoSzoveg(nev.group(1));
+            String skuSzoveg = sku.find() ? unescape(sku.group(1)).trim() : "";
+            if (ures(nevSzoveg) && ures(skuSzoveg)) {
+                continue;
+            }
+            String kiszer = egyseg.find() ? "bruttó / " + lathatoSzoveg(egyseg.group(1)) : null;
+            lista.add(new Talalat(nevSzoveg, abszolut(alapUrl, href.find() ? href.group(1) : null),
+                    ures(skuSzoveg) ? null : skuSzoveg, null, null, kiszer,
+                    ar.find() ? arSzovegbol(ar.group(1)) : null, 0));
+        }
+        return lista;
+    }
+
+    private static List<Talalat> onlinevillKartyak(String html, String alapUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        String[] darabok = html.split("(?=<div class=\"product-box\\b)");
+        for (String darab : darabok) {
+            if (lista.size() >= LISTA_LIMIT || !darab.startsWith("<div class=\"product-box")) {
+                continue;
+            }
+            Matcher nev = Pattern.compile("class=\"p-2 text-center flex-1\">([^<]+)").matcher(darab);
+            if (!nev.find()) {
+                continue;
+            }
+            Matcher href = Pattern.compile("<a href=\"([^\"]+)\"").matcher(darab);
+            Matcher sku = Pattern.compile("Cikkszám:\\s*([^<]+)").matcher(darab);
+            Matcher ar = Pattern.compile("class=\"[^\"]*text-cyan[^\"]*\">\\s*([^<]+)").matcher(darab);
+            String arSzoveg = ar.find() ? ar.group(1) : "";
+            Matcher egyseg = Pattern.compile("/\\s*([A-Za-z]+)").matcher(arSzoveg);
+            String kiszer = egyseg.find() ? "bruttó / " + egyseg.group(1).toLowerCase(Locale.ROOT) : null;
+            lista.add(new Talalat(unescape(nev.group(1)).trim(),
+                    abszolut(alapUrl, href.find() ? href.group(1) : null),
+                    sku.find() ? unescape(sku.group(1)).trim() : null,
+                    null, null, kiszer, arSzovegbol(arSzoveg), 0));
+        }
+        return lista;
+    }
+
+    private static String elsoBlokk(String html, String... kell) {
+        List<String> lista = blokkok(html, kell);
+        return lista.isEmpty() ? "" : lista.get(0);
+    }
+
+    private static List<String> blokkok(String html, String... kell) {
+        List<String> lista = new ArrayList<>();
+        Matcher m = Pattern.compile("(?is)<([a-z0-9]+)\\b([^>]*)>").matcher(html == null ? "" : html);
+        int hatar = 0;
+        while (m.find()) {
+            if (m.start() < hatar || !osztalyban(m.group(2), kell)) {
+                continue;
+            }
+            String blokk = kiegyensulyozott(html, m.group(1), m.start());
+            if (blokk.isEmpty()) {
+                continue;
+            }
+            lista.add(blokk);
+            hatar = m.start() + blokk.length();
+        }
+        return lista;
+    }
+
+    private static boolean osztalyban(String tagBelso, String... kell) {
+        String osztaly = attr(tagBelso).getOrDefault("class", "");
+        java.util.Set<String> tokenek = new java.util.HashSet<>();
+        for (String token : osztaly.split("\\s+")) {
+            if (!token.isBlank()) {
+                tokenek.add(token);
+            }
+        }
+        for (String kellToken : kell) {
+            if (!tokenek.contains(kellToken)) {
+                return false;
+            }
+        }
+        return kell.length > 0;
+    }
+
+    private static String kiegyensulyozott(String html, String tag, int start) {
+        int depth = 0;
+        Matcher m = Pattern.compile("(?i)</?" + Pattern.quote(tag) + "\\b").matcher(html);
+        m.region(start, html.length());
+        while (m.find()) {
+            if (m.group().startsWith("</")) {
+                depth--;
+                if (depth == 0) {
+                    int end = html.indexOf('>', m.end());
+                    return end < 0 ? "" : html.substring(start, end + 1);
+                }
+            } else {
+                depth++;
+            }
+        }
+        return "";
+    }
+
+    private static String belsoSzoveg(String blokk, String osztaly) {
+        return osztalySzoveg(blokk, osztaly);
+    }
+
+    private static String osztalySzoveg(String html, String... kell) {
+        String blokk = elsoBlokk(html, kell);
+        return ures(blokk) ? "" : lathatoSzoveg(blokk);
+    }
+
+    private static Double arSzovegbol(String szoveg) {
+        if (ures(szoveg)) {
+            return null;
+        }
+        String egyszeru = szoveg.toLowerCase(Locale.ROOT);
+        if (egyszeru.contains("egyedi ár") || egyszeru.contains("egyedi ar") || egyszeru.contains("hivjon")
+                || egyszeru.contains("híjon") || egyszeru.contains("jelentkezzen")) {
+            return null;
+        }
+        Matcher m = AR_TOKEN.matcher(szoveg);
+        if (!m.find()) {
+            return null;
+        }
+        return ArLekero.szam(m.group());
+    }
+
+    private static String jsonSzoveg(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return "";
+        }
+        if (node.isTextual()) {
+            return node.asText("").trim();
+        }
+        if (node.isNumber() || node.isBoolean()) {
+            return node.asText("").trim();
+        }
+        return node.toString();
+    }
+
+    private static String uresJson(JsonNode node) {
+        String szoveg = jsonSzoveg(node);
+        return szoveg.isBlank() ? null : szoveg;
+    }
+
+    private static String jellemzo(JsonNode node, Integer index) {
+        if (index == null || node == null || !node.isArray() || index < 0 || index >= node.size()) {
+            return "";
+        }
+        return jsonSzoveg(node.get(index));
+    }
+
+    private static Double jsonArTobb(JsonNode item, String... mezok) {
+        for (String mezo : mezok) {
+            JsonNode node = item.get(mezo);
+            if (node == null || node.isNull()) {
+                continue;
+            }
+            if (node.isNumber()) {
+                double ertek = node.asDouble();
+                if (ertek > 0 && ertek <= 50_000_000d) {
+                    return ertek;
+                }
+                continue;
+            }
+            Double ar = arSzovegbol(node.asText(""));
+            if (ar != null) {
+                return ar;
+            }
+        }
+        return null;
+    }
+
+    private static String cikkszamUrl(String oldal, String sku) {
+        if (ures(oldal)) {
+            return null;
+        }
+        if (ures(sku) || oldal.contains("cikkszam=")) {
+            return oldal;
+        }
+        return oldal + (oldal.contains("?") ? "&" : "?") + "cikkszam=" + URLEncoder.encode(sku, StandardCharsets.UTF_8);
     }
 }

@@ -48,6 +48,10 @@ public final class ArfigyeloTarolo {
                 + "kereso VARCHAR(255) DEFAULT NULL, "
                 + "termek_url VARCHAR(800) DEFAULT NULL, "
                 + "cikkszam VARCHAR(80) DEFAULT NULL, "
+                + "belso_id VARCHAR(64) DEFAULT NULL, "
+                + "bolt_cikkszam VARCHAR(190) DEFAULT NULL, "
+                + "kiszereles VARCHAR(120) DEFAULT NULL, "
+                + "jovahagyva TINYINT NOT NULL DEFAULT 0, "
                 + "bolt_termek_nev VARCHAR(255) DEFAULT NULL, "
                 + "netto_ar DECIMAL(12,2) DEFAULT NULL, "
                 + "lekerdezve DATETIME DEFAULT NULL, "
@@ -67,10 +71,11 @@ public final class ArfigyeloTarolo {
             stmt.execute(webshop);
             stmt.execute(ar);
             stmt.execute(csoport);
-            try {
-                stmt.execute("ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
-            } catch (SQLException marLetezik) {
-            }
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN belso_id VARCHAR(64) DEFAULT NULL");
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN bolt_cikkszam VARCHAR(190) DEFAULT NULL");
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN kiszereles VARCHAR(120) DEFAULT NULL");
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN jovahagyva TINYINT NOT NULL DEFAULT 0");
         }
     }
 
@@ -336,8 +341,9 @@ public final class ArfigyeloTarolo {
                 }
                 jel.append('?');
             }
-            String sql = "SELECT termek_id, webshop_id, kereso, termek_url, cikkszam, bolt_termek_nev, netto_ar, "
-                    + "allapot, hiba, lekerdezve FROM arfigyelo_ar WHERE termek_id IN (" + jel + ")";
+            String sql = "SELECT termek_id, webshop_id, kereso, termek_url, cikkszam, belso_id, bolt_cikkszam, "
+                    + "kiszereles, jovahagyva, bolt_termek_nev, netto_ar, allapot, hiba, lekerdezve "
+                    + "FROM arfigyelo_ar WHERE termek_id IN (" + jel + ")";
             try (Connection conn = mysql.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {
                 int p = 1;
@@ -352,6 +358,10 @@ public final class ArfigyeloTarolo {
                         sor.kereso = rs.getString("kereso");
                         sor.url = rs.getString("termek_url");
                         sor.cikkszam = rs.getString("cikkszam");
+                        sor.belsoId = rs.getString("belso_id");
+                        sor.boltCikkszam = rs.getString("bolt_cikkszam");
+                        sor.kiszereles = rs.getString("kiszereles");
+                        sor.jovahagyva = rs.getInt("jovahagyva") != 0;
                         sor.boltNev = rs.getString("bolt_termek_nev");
                         double ar = rs.getDouble("netto_ar");
                         sor.netto = rs.wasNull() ? null : ar;
@@ -369,11 +379,13 @@ public final class ArfigyeloTarolo {
 
     public void mentAr(ArSor sor) throws SQLException {
         String sql = "INSERT INTO arfigyelo_ar "
-                + "(termek_id, webshop_id, kereso, termek_url, cikkszam, bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
-                + "VALUES (?,?,?,?,?,?,?,NOW(),?,?) "
+                + "(termek_id, webshop_id, kereso, termek_url, cikkszam, belso_id, bolt_cikkszam, kiszereles, jovahagyva, "
+                + "bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?) "
                 + "ON DUPLICATE KEY UPDATE kereso=VALUES(kereso), termek_url=VALUES(termek_url), "
-                + "cikkszam=VALUES(cikkszam), bolt_termek_nev=VALUES(bolt_termek_nev), netto_ar=VALUES(netto_ar), "
-                + "lekerdezve=NOW(), allapot=VALUES(allapot), hiba=VALUES(hiba)";
+                + "cikkszam=VALUES(cikkszam), belso_id=VALUES(belso_id), bolt_cikkszam=VALUES(bolt_cikkszam), "
+                + "kiszereles=VALUES(kiszereles), jovahagyva=VALUES(jovahagyva), bolt_termek_nev=VALUES(bolt_termek_nev), "
+                + "netto_ar=VALUES(netto_ar), lekerdezve=NOW(), allapot=VALUES(allapot), hiba=VALUES(hiba)";
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, sor.termekId);
@@ -381,14 +393,18 @@ public final class ArfigyeloTarolo {
             ps.setString(3, uresNull(sor.kereso));
             ps.setString(4, uresNull(sor.url));
             ps.setString(5, uresNull(sor.cikkszam));
-            ps.setString(6, uresNull(sor.boltNev));
+            ps.setString(6, uresNull(sor.belsoId));
+            ps.setString(7, uresNull(sor.boltCikkszam));
+            ps.setString(8, uresNull(sor.kiszereles));
+            ps.setInt(9, sor.jovahagyva ? 1 : 0);
+            ps.setString(10, uresNull(sor.boltNev));
             if (sor.netto == null) {
-                ps.setNull(7, java.sql.Types.DECIMAL);
+                ps.setNull(11, java.sql.Types.DECIMAL);
             } else {
-                ps.setDouble(7, sor.netto);
+                ps.setDouble(11, sor.netto);
             }
-            ps.setString(8, uresNull(sor.allapot));
-            ps.setString(9, rovid(sor.hiba, 255));
+            ps.setString(12, uresNull(sor.allapot));
+            ps.setString(13, rovid(sor.hiba, 255));
             ps.executeUpdate();
         }
     }
@@ -442,6 +458,13 @@ public final class ArfigyeloTarolo {
             }
         }
         return 1;
+    }
+
+    private static void oszlop(Statement stmt, String sql) {
+        try {
+            stmt.execute(sql);
+        } catch (SQLException marLetezik) {
+        }
     }
 
     private static String uresNull(String ertek) {
@@ -568,6 +591,10 @@ public final class ArfigyeloTarolo {
         public String kereso;
         public String url;
         public String cikkszam;
+        public String belsoId;
+        public String boltCikkszam;
+        public String kiszereles;
+        public boolean jovahagyva;
         public String boltNev;
         public Double netto;
         public String allapot;

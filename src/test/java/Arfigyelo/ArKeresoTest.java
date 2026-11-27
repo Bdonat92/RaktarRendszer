@@ -1,8 +1,10 @@
 package Arfigyelo;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,12 +34,10 @@ class ArKeresoTest {
     }
 
     @Test
-    void aKategoriabanASajatTermeketValasztja() {
+    void ketKulonTermekNemEgyertelmu() {
         String html = "<div><a href=\"/p/csavar\">Facsavar 4x40</a> 890 Ft</div>"
                 + "<div><a href=\"/p/lap\">Gipszkarton lap 12,5 mm</a> 2 490 Ft</div>";
-        ArKereso.Talalat talalat = ArKereso.legjobbTermek(html, "https://bolt.hu/", "Gipszkarton lap 12,5 mm");
-        assertEquals("https://bolt.hu/p/lap", talalat.url);
-        assertEquals(2490.0, talalat.ar, 0.001);
+        assertNull(ArKereso.legjobbTermek(html, "https://bolt.hu/", "Gipszkarton lap 12,5 mm"));
     }
 
     @Test
@@ -182,6 +182,29 @@ class ArKeresoTest {
         assertEquals("203030015", talalat.sku);
         assertEquals(330.0, talalat.ar, 0.001);
         assertEquals("bruttó / fm", talalat.kiszereles);
+    }
+
+    @Test
+    void koelnerVegzodesKulonTermekEsABelsoAzonositoKoti() {
+        ArKereso.Talalat rovid = new ArKereso.Talalat("Fémmenetes csavar 35 mm", "https://bolt.hu/a",
+                "KO FS-3535", null, "35", "100 db", "11", 8.0, 0);
+        ArKereso.Talalat teljes = new ArKereso.Talalat("Fémmenetes csavar 35 mm", "https://bolt.hu/b",
+                "KO FS-3535 KOELNER", null, "35", "200 db", "99", 9.0, 0);
+        ArKereso.Valasztas bizonytalan = ArKereso.azonositas(
+                List.of(rovid, teljes), "35 mm-es fémmenetes csavar", "KO FS-3535");
+        assertNull(bizonytalan.talalat);
+        assertFalse(bizonytalan.egyertelmu);
+
+        ArKereso.Valasztas pontos = ArKereso.azonositas(
+                List.of(rovid, teljes), "35 mm-es fémmenetes csavar", "KO FS-3535 KOELNER");
+        assertEquals("KO FS-3535 KOELNER", pontos.talalat.sku);
+        assertEquals("200 db", pontos.talalat.kiszereles);
+
+        ArKereso.Talalat kotott = ArKereso.kotes(List.of(rovid, teljes), "99", null);
+        assertEquals("KO FS-3535 KOELNER", kotott.sku);
+        assertEquals("99", kotott.belsoId);
+        assertEquals("KO FS-3535", ArKereso.kotes(List.of(rovid, teljes), null, "KO FS-3535").sku);
+        assertNull(ArKereso.kotes(List.of(teljes), "11", null));
     }
 
     @Test

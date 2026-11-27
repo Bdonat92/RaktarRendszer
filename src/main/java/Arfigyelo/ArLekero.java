@@ -56,6 +56,16 @@ public final class ArLekero {
         public final String uzenet;
         public final List<LapInfo> lapok;
         public final List<TetelInfo> tetelek;
+        public final String belsoId;
+        /** A bolti rekord teljes cikkszáma, a végződés levágása nélkül. */
+        public final String boltCikkszam;
+        public final String kiszereles;
+        /** Igaz, ha a nettó ár ehhez a rekordhoz tartozik, és beírható. */
+        public final boolean arIrhato;
+        /** Igaz, ha a belső azonosítót, a teljes cikkszámot, a nevet és a kiszerelést menteni kell. */
+        public final boolean kapcsolatIrhato;
+        /** null: a korábbi jóváhagyás marad. */
+        public final Boolean jovahagyva;
 
         public Eredmeny(Double netto, String boltNev, String url, String allapot, String uzenet) {
             this(netto, boltNev, url, allapot, uzenet, List.of(), List.of());
@@ -63,6 +73,12 @@ public final class ArLekero {
 
         public Eredmeny(Double netto, String boltNev, String url, String allapot, String uzenet,
                 List<LapInfo> lapok, List<TetelInfo> tetelek) {
+            this(netto, boltNev, url, allapot, uzenet, lapok, tetelek, null, null, null, false, false, null);
+        }
+
+        public Eredmeny(Double netto, String boltNev, String url, String allapot, String uzenet,
+                List<LapInfo> lapok, List<TetelInfo> tetelek, String belsoId, String boltCikkszam, String kiszereles,
+                boolean arIrhato, boolean kapcsolatIrhato, Boolean jovahagyva) {
             this.netto = netto;
             this.boltNev = boltNev;
             this.url = url;
@@ -70,6 +86,12 @@ public final class ArLekero {
             this.uzenet = uzenet;
             this.lapok = lapok == null ? List.of() : List.copyOf(lapok);
             this.tetelek = tetelek == null ? List.of() : List.copyOf(tetelek);
+            this.belsoId = belsoId;
+            this.boltCikkszam = boltCikkszam;
+            this.kiszereles = kiszereles;
+            this.arIrhato = arIrhato;
+            this.kapcsolatIrhato = kapcsolatIrhato;
+            this.jovahagyva = jovahagyva;
         }
     }
 
@@ -96,6 +118,7 @@ public final class ArLekero {
     public static final class TetelInfo {
         public final String nev;
         public final String sku;
+        public final String belsoId;
         public final String atmero;
         public final String hossz;
         public final String kiszereles;
@@ -105,10 +128,11 @@ public final class ArLekero {
         public final double egyezes;
         public final boolean kivalasztva;
 
-        public TetelInfo(String nev, String sku, String atmero, String hossz, String kiszereles, String url, Double ar,
-                boolean cikkszamIllik, double egyezes, boolean kivalasztva) {
+        public TetelInfo(String nev, String sku, String belsoId, String atmero, String hossz, String kiszereles, String url,
+                Double ar, boolean cikkszamIllik, double egyezes, boolean kivalasztva) {
             this.nev = nev;
             this.sku = sku;
+            this.belsoId = belsoId;
             this.atmero = atmero;
             this.hossz = hossz;
             this.kiszereles = kiszereles;
@@ -132,6 +156,11 @@ public final class ArLekero {
         }
 
         public Eredmeny leker(String termekNev, String kereso, String termekUrl, String cikkszam) {
+            return leker(termekNev, kereso, termekUrl, cikkszam, null, null, false);
+        }
+
+        public Eredmeny leker(String termekNev, String kereso, String termekUrl, String cikkszam,
+                String mentettBelsoId, String mentettBoltCikkszam, boolean jovahagyva) {
             if (belepesUzenet != null) {
                 return new Eredmeny(null, null, null, "BELEPES_HIBA", belepesUzenet);
             }
@@ -139,10 +168,12 @@ public final class ArLekero {
                 return new Eredmeny(null, null, null, "NINCS_LINK",
                         "Ehhez a bolthoz még nincs rögzített terméklink.");
             }
-            return listabol(termekUrl.trim(), elsoNemUres(kereso, termekNev), cikkszam);
+            return listabol(termekUrl.trim(), elsoNemUres(kereso, termekNev), cikkszam,
+                    mentettBelsoId, mentettBoltCikkszam, jovahagyva);
         }
 
-        private Eredmeny listabol(String url, String keresett, String cikkszam) {
+        private Eredmeny listabol(String url, String keresett, String cikkszam,
+                String mentettBelsoId, String mentettBoltCikkszam, boolean jovahagyva) {
             if (!url.startsWith("http://") && !url.startsWith("https://")) {
                 return new Eredmeny(null, null, url, "HIBA", "A cím nem http vagy https.");
             }
@@ -157,7 +188,8 @@ public final class ArLekero {
                         html = lap(lapUrl);
                     } catch (Exception ex) {
                         lapok.add(new LapInfo(lapUrl, null, 0, 0, rovidUzenet(ex), null));
-                        return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
+                        return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam,
+                                null, false, false, null);
                     }
                     List<ArKereso.Talalat> oldalTermekek = gyujtoTetelek(lapUrl, html);
                     boolean gyujtoLap = oldalTermekek != null;
@@ -186,25 +218,49 @@ public final class ArLekero {
                     }
                     lapUrl = kovetkezo;
                 }
+                boolean mentett = jovahagyva && (!ures(mentettBelsoId) || !ures(mentettBoltCikkszam));
+                if (mentett) {
+                    ArKereso.Talalat kotott = ArKereso.kotes(osszes, mentettBelsoId, mentettBoltCikkszam);
+                    if (kotott == null) {
+                        return ellenorzes(null, null, url, "ELLENORZENDO",
+                                "A mentett bolti termék nincs a listán. Másik termék árát nem írtam be.",
+                                lapok, osszes, keresett, cikkszam, null, false, false, null);
+                    }
+                    Double ar = kotott.ar;
+                    if (ar == null && !ures(kotott.url) && !kotott.url.equals(url)) {
+                        ar = arKinyer(lap(kotott.url));
+                    }
+                    String cimke = ArKereso.megjelenites(kotott);
+                    if (ar == null) {
+                        return ellenorzes(null, cimke, url, "ELLENORZENDO",
+                                "A jóváhagyott termékhez most nincs nettó ár: " + cimke,
+                                lapok, osszes, keresett, cikkszam, kotott, false, true, Boolean.TRUE);
+                    }
+                    return ellenorzes(ar, cimke, url, "JOVAHAGYVA", null,
+                            lapok, osszes, keresett, cikkszam, kotott, true, true, Boolean.TRUE);
+                }
                 ArKereso.Valasztas valasztas = ArKereso.azonositas(osszes, keresett, cikkszam);
-                if (valasztas.talalat == null) {
-                    return ellenorzes(null, null, url, "NINCS_TERMEK", nincsTalalat(cikkszam, valasztas),
-                            lapok, osszes, keresett, cikkszam, null);
+                if (!valasztas.egyertelmu || valasztas.talalat == null) {
+                    String uzenet = valasztas.szurt == 0
+                            ? nincsTalalat(cikkszam, valasztas)
+                            : "Nincs egyértelmű találat. Az ellenőrző ablakban válaszd ki a bolti terméket. "
+                                    + "Másik termék árát nem írtam be.";
+                    return ellenorzes(null, null, url, "ELLENORZENDO", uzenet,
+                            lapok, osszes, keresett, cikkszam, null, false, false, Boolean.FALSE);
                 }
                 ArKereso.Talalat talalat = valasztas.talalat;
                 Double ar = talalat.ar;
-                if (ar == null && !ures(talalat.url)) {
+                if (ar == null && !ures(talalat.url) && !talalat.url.equals(url)) {
                     ar = arKinyer(lap(talalat.url));
                 }
                 String cimke = ArKereso.megjelenites(talalat);
-                if (ar == null) {
-                    return ellenorzes(null, cimke, url, "NINCS_AR",
-                            "A találat sorából nem olvasható nettó egységár: " + cimke,
-                            lapok, osszes, keresett, cikkszam, talalat);
-                }
-                return ellenorzes(ar, cimke, url, "LEKERVE", null, lapok, osszes, keresett, cikkszam, talalat);
+                String javaslat = "Egyértelmű javaslat: " + cimke
+                        + ". Jóváhagyásig ez nem a mentett bolti ár.";
+                return ellenorzes(ar, cimke, url, "ELLENORZENDO", javaslat,
+                        lapok, osszes, keresett, cikkszam, talalat, ar != null, true, Boolean.FALSE);
             } catch (Exception ex) {
-                return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam, null);
+                return ellenorzes(null, null, url, "HIBA", rovidUzenet(ex), lapok, osszes, keresett, cikkszam,
+                        null, false, false, null);
             }
         }
 
@@ -534,9 +590,13 @@ public final class ArLekero {
 
     private static Eredmeny ellenorzes(Double netto, String boltNev, String url, String allapot, String uzenet,
             List<LapInfo> lapok, List<ArKereso.Talalat> osszes, String keresett, String cikkszam,
-            ArKereso.Talalat kivalasztott) {
+            ArKereso.Talalat kivalasztott, boolean arIrhato, boolean kapcsolatIrhato, Boolean jovahagyva) {
         return new Eredmeny(netto, boltNev, url, allapot, uzenet, lapok,
-                tetelInfok(osszes, keresett, cikkszam, kivalasztott));
+                tetelInfok(osszes, keresett, cikkszam, kivalasztott),
+                kivalasztott == null ? null : kivalasztott.belsoId,
+                kivalasztott == null ? null : kivalasztott.sku,
+                kivalasztott == null ? null : kivalasztott.kiszereles,
+                arIrhato, kapcsolatIrhato, jovahagyva);
     }
 
     static List<TetelInfo> tetelInfok(List<ArKereso.Talalat> osszes, String keresett, String cikkszam,
@@ -555,8 +615,8 @@ public final class ArLekero {
             boolean kivalasztva = kivalasztott != null
                     && ugyanaz(jelolt.nev, kivalasztott.nev)
                     && ugyanaz(jelolt.url, kivalasztott.url);
-            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.atmero, jelolt.hossz, jelolt.kiszereles,
-                    jelolt.url, jelolt.ar, illik, pont, kivalasztva));
+            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.belsoId, jelolt.atmero, jelolt.hossz,
+                    jelolt.kiszereles, jelolt.url, jelolt.ar, illik, pont, kivalasztva));
         }
         return lista;
     }

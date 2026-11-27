@@ -51,6 +51,8 @@ public final class ArKereso {
         public final String atmero;
         public final String hossz;
         public final String kiszereles;
+        /** A webshop saját, stabil termékazonosítója, ha a lista tartalmaz ilyet. */
+        public final String belsoId;
 
         Talalat(String nev, String url, Double ar, double egyezes) {
             this(nev, url, null, ar, egyezes);
@@ -61,12 +63,18 @@ public final class ArKereso {
         }
 
         Talalat(String nev, String url, String sku, String atmero, String hossz, String kiszereles, Double ar, double egyezes) {
+            this(nev, url, sku, atmero, hossz, kiszereles, null, ar, egyezes);
+        }
+
+        Talalat(String nev, String url, String sku, String atmero, String hossz, String kiszereles, String belsoId,
+                Double ar, double egyezes) {
             this.nev = nev;
             this.url = url;
             this.sku = sku;
             this.atmero = atmero;
             this.hossz = hossz;
             this.kiszereles = kiszereles;
+            this.belsoId = ures(belsoId) ? null : belsoId.trim();
             this.ar = ar;
             this.egyezes = egyezes;
         }
@@ -76,11 +84,14 @@ public final class ArKereso {
         public final Talalat talalat;
         public final int vizsgalt;
         public final int szurt;
+        /** Csak akkor igaz, ha egyetlen konkrét bolti rekord maradt, hosszabb cikkszámú testvér nélkül. */
+        public final boolean egyertelmu;
 
         Valasztas(Talalat talalat, int vizsgalt, int szurt) {
             this.talalat = talalat;
             this.vizsgalt = vizsgalt;
             this.szurt = szurt;
+            this.egyertelmu = talalat != null;
         }
     }
 
@@ -165,9 +176,10 @@ public final class ArKereso {
     }
 
     /**
-     * A lista termékei. Cikkszám esetén csak a vele kezdődő cikkszámú vagy cikknévű sorok
-     * maradnak. Az átmérő és a hossz, ha a saját névben és a sorban is megvan, kötelezően
-     * egyezik. Üres cikkszámnál a megnevezés és a méret azonosít.
+     * A lista termékei. Cikkszám esetén a vele kezdődő sorok maradnak, de a cikkszám végére
+     * írt márka (például KOELNER) nem esik le: az rövidebb kód nem azonos a hosszabbal.
+     * Ár csak akkor választható automatikusan, ha pontosan egy rekord marad, és nincs
+     * nála hosszabb cikkszámú testvére. Több találatnál a hívó ellenőrizendőnek jelöli.
      */
     public static Valasztas azonositas(List<Talalat> jeloltek, String sajatNev, String cikkszam) {
         List<Talalat> forras = jeloltek == null ? List.of() : jeloltek;
@@ -187,25 +199,51 @@ public final class ArKereso {
             }
             kor.add(jelolt);
         }
-        Talalat legjobb = null;
-        for (Talalat jelolt : kor) {
-            double pont = egyezes(sajatNev, elsoNemUres(jelolt.nev, jelolt.sku));
-            if (meretEgyezik(sajatNev, jelolt)) {
-                pont = Math.max(pont, 0.9);
-            }
-            Talalat ertekelt = masolat(jelolt, pont);
-            if (legjobb == null || ertekelt.egyezes > legjobb.egyezes
-                    || (ertekelt.egyezes == legjobb.egyezes && jobbAr(ertekelt, legjobb))) {
-                legjobb = ertekelt;
-            }
+        if (kor.size() != 1) {
+            return new Valasztas(null, forras.size(), szurt);
         }
-        if (legjobb != null && legjobb.egyezes >= TERMEK_KUSZOB) {
-            return new Valasztas(legjobb, forras.size(), szurt);
+        Talalat egy = kor.get(0);
+        if (betuvelHosszabbTestver(egy, forras) || betuvelHosszabbAKeresettnel(egy.sku, cikkszam)) {
+            return new Valasztas(null, forras.size(), szurt);
         }
-        if (szukites && kor.size() == 1) {
-            return new Valasztas(masolat(kor.get(0), 1), forras.size(), szurt);
+        double pont = egyezes(sajatNev, elsoNemUres(egy.nev, egy.sku));
+        if (meretEgyezik(sajatNev, egy)) {
+            pont = Math.max(pont, 0.9);
+        }
+        if (pont >= TERMEK_KUSZOB || szukites) {
+            return new Valasztas(masolat(egy, szukites ? Math.max(pont, 1) : pont), forras.size(), szurt);
         }
         return new Valasztas(null, forras.size(), szurt);
+    }
+
+    /**
+     * A már jóváhagyott kapcsolat. Először a belső azonosító, különben a teljes cikkszám
+     * pontos egyezése. A rövidebb kód nem helyettesíti a KOELNER-rel végződőt, és ha a
+     * mentett rekord nincs a listán, másik termék nem jön vissza.
+     */
+    public static Talalat kotes(List<Talalat> jeloltek, String belsoId, String teljesCikkszam) {
+        List<Talalat> forras = jeloltek == null ? List.of() : jeloltek;
+        if (!ures(belsoId)) {
+            List<Talalat> talalatok = new ArrayList<>();
+            String keresett = belsoId.trim();
+            for (Talalat jelolt : forras) {
+                if (jelolt != null && keresett.equals(jelolt.belsoId)) {
+                    talalatok.add(jelolt);
+                }
+            }
+            return talalatok.size() == 1 ? talalatok.get(0) : null;
+        }
+        String kulcs = elotag(teljesCikkszam);
+        if (kulcs.length() < 2) {
+            return null;
+        }
+        List<Talalat> talalatok = new ArrayList<>();
+        for (Talalat jelolt : forras) {
+            if (jelolt != null && kulcs.equals(elotag(jelolt.sku))) {
+                talalatok.add(jelolt);
+            }
+        }
+        return talalatok.size() == 1 ? talalatok.get(0) : null;
     }
 
     public static boolean cikkszammalKezdodik(String nev, String sku, String cikkszam) {
@@ -213,7 +251,44 @@ public final class ArKereso {
         if (kulcs.length() < 2) {
             return false;
         }
-        return elotag(nev).startsWith(kulcs) || elotag(sku).startsWith(kulcs);
+        return elotag(nev).startsWith(kulcs) || skuKoveti(elotag(sku), kulcs);
+    }
+
+    /** A cikkszám folytatódhat számmal, betűs végződéssel (KOELNER) nem. */
+    private static boolean skuKoveti(String kod, String kulcs) {
+        if (kod.isEmpty() || !kod.startsWith(kulcs)) {
+            return false;
+        }
+        if (kod.length() == kulcs.length()) {
+            return true;
+        }
+        return !Character.isLetter(kod.charAt(kulcs.length()));
+    }
+
+    private static boolean betuvelHosszabbAKeresettnel(String sku, String cikkszam) {
+        String kulcs = elotag(cikkszam);
+        String kod = elotag(sku);
+        if (kulcs.length() < 2 || kod.length() <= kulcs.length() || !kod.startsWith(kulcs)) {
+            return false;
+        }
+        return Character.isLetter(kod.charAt(kulcs.length()));
+    }
+
+    private static boolean betuvelHosszabbTestver(Talalat jelolt, List<Talalat> forras) {
+        String kod = elotag(jelolt == null ? null : jelolt.sku);
+        if (kod.length() < 2) {
+            return false;
+        }
+        for (Talalat mas : forras) {
+            if (mas == null || mas == jelolt) {
+                continue;
+            }
+            String masik = elotag(mas.sku);
+            if (masik.length() > kod.length() && masik.startsWith(kod) && Character.isLetter(masik.charAt(kod.length()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static String megjelenites(Talalat t) {
@@ -652,7 +727,7 @@ public final class ArKereso {
     }
 
     private static Talalat masolat(Talalat t, double pont) {
-        return new Talalat(t.nev, t.url, t.sku, t.atmero, t.hossz, t.kiszereles, t.ar, pont);
+        return new Talalat(t.nev, t.url, t.sku, t.atmero, t.hossz, t.kiszereles, t.belsoId, t.ar, pont);
     }
 
     private static boolean meretUtkozik(String sajat, Talalat jelolt) {
@@ -1250,7 +1325,7 @@ public final class ArKereso {
                 Double ar = jsonArTobb(item, "netto", "ar-value", "ar");
                 lista.add(new Talalat(ures(nev) ? sku : nev, cikkszamUrl(oldalUrl, sku), ures(sku) ? null : sku,
                         ures(atmero) ? null : atmero, ures(hossz) ? null : hossz,
-                        uresJson(item.get("kiszereles")), ar, 0));
+                        uresJson(item.get("kiszereles")), jsonBelsoId(item), ar, 0));
             }
         } catch (Exception ex) {
             return lista;
@@ -1343,7 +1418,7 @@ public final class ArKereso {
             }
             String megjeleno = ures(nev) ? meret : nev;
             lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
-                    ures(kiszer) ? null : kiszer, arSzovegbol(arSzoveg), 0));
+                    ures(kiszer) ? null : kiszer, htmlBelsoId(blokk), arSzovegbol(arSzoveg), 0));
         }
         return lista;
     }
@@ -1410,7 +1485,7 @@ public final class ArKereso {
                 arSzoveg = osztalySzoveg(kornyek, "product-price");
             }
             lista.add(new Talalat(nev, abszolut(alapUrl, href), ures(sku) ? null : sku, null, null, null,
-                    arSzovegbol(arSzoveg), 0));
+                    htmlBelsoId(kornyek), arSzovegbol(arSzoveg), 0));
         }
         return lista;
     }
@@ -1551,6 +1626,51 @@ public final class ArKereso {
             return null;
         }
         return ArLekero.szam(m.group());
+    }
+
+    private static final Pattern BELSO_ID = Pattern.compile(
+            "(?i)\\bdata-(?:cikkid|product-id|termek-id|termekid)\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"]");
+
+    static String htmlBelsoId(String htmlDarab) {
+        if (ures(htmlDarab)) {
+            return null;
+        }
+        Matcher talalat = BELSO_ID.matcher(htmlDarab.length() > 1200 ? htmlDarab.substring(0, 1200) : htmlDarab);
+        if (!talalat.find()) {
+            return null;
+        }
+        String ertek = talalat.group(1).trim();
+        return ertek.isEmpty() ? null : ertek;
+    }
+
+    private static String jsonBelsoId(JsonNode item) {
+        if (item == null || !item.isObject()) {
+            return null;
+        }
+        String[] elony = {"cikkid", "cikkId", "CIKKID", "CikkID", "termekid", "termekId", "productId", "product_id", "cikk_id"};
+        for (String mezo : elony) {
+            String ertek = jsonSzoveg(item.get(mezo));
+            if (hasznosAzonosito(ertek)) {
+                return ertek;
+            }
+        }
+        var nevek = item.fieldNames();
+        while (nevek.hasNext()) {
+            String nev = nevek.next();
+            String normal = nev.toLowerCase(Locale.ROOT);
+            boolean cikkAzonosito = normal.contains("cikk") || normal.contains("termek") || normal.contains("product");
+            if (cikkAzonosito && normal.endsWith("id")) {
+                String ertek = jsonSzoveg(item.get(nev));
+                if (hasznosAzonosito(ertek)) {
+                    return ertek;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasznosAzonosito(String ertek) {
+        return !ures(ertek) && !"0".equals(ertek);
     }
 
     private static String jsonSzoveg(JsonNode node) {

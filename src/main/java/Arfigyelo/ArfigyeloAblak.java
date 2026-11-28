@@ -81,6 +81,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private static final Color OLCSÓBB = new Color(214, 240, 220);
     private static final Color DRÁGÁBB = new Color(252, 226, 226);
     private static final Color LEGJOBB = new Color(186, 224, 196);
+    /** Rendelésen lévő tétel Kosár / Kosárban jelölése. */
+    private static final Color KOSARBAN_SZOVEG = new Color(0, 105, 70);
+    private static final Color KOSARBAN_GOMB_HATTER = new Color(190, 235, 210);
     private static final DecimalFormat PENZ = penzFormatum();
 
     private final KezeloFelulet foAblak;
@@ -158,6 +161,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
             }
             return super.editCellAt(row, column, e);
+        }
+
+        /** Csak a terméknév-cella kapjon kijelölés-háttért, ne az egész sor. */
+        @Override
+        public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+            Object value = getValueAt(row, column);
+            boolean isSelected = false;
+            boolean hasFocus = false;
+            if (!isPaintingForPrint()) {
+                boolean cellSelected = isCellSelected(row, column);
+                boolean nevOszlop = convertColumnIndexToModel(column) == 0;
+                isSelected = cellSelected && nevOszlop;
+                boolean rowIsLead = getSelectionModel().getLeadSelectionIndex() == row;
+                boolean colIsLead = getColumnModel().getSelectionModel().getLeadSelectionIndex() == column;
+                hasFocus = nevOszlop && rowIsLead && colIsLead && isFocusOwner();
+            }
+            return renderer.getTableCellRendererComponent(this, value, isSelected, hasFocus, row, column);
         }
     };
     private final DefaultTableModel rendelesModel = new DefaultTableModel(
@@ -3414,8 +3434,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
     }
 
-    private JPanel boltArPanelKeszit(BoltArCella ertek, boolean szerkeszto, boolean kivalasztva,
-            Color kivalasztottHatter) {
+    private JPanel boltArPanelKeszit(BoltArCella ertek, boolean szerkeszto) {
         // Kategória / üres cella: sem mennyiség, sem kosár gomb (ne lebegjen a fejléc alatt sem).
         if (ertek == null || ertek.cella == null || ertek.termek == null) {
             JPanel ures = new JPanel(new BorderLayout());
@@ -3438,6 +3457,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
         double q = ertek.shop == null ? 1 : mentettMennyiseg(ertek.termek.id, ertek.shop.id);
         boolean balo = VectorKosarKliens.tamogatott(ertek.shop);
+        boolean rendelesen = ertek.shop != null && rendelesTetel(ertek.termek.id, ertek.shop.id) != null;
+        String kosarFelirat = rendelesen ? "Kosárban" : "Kosár";
 
         if (szerkeszto) {
             JTextField mennyisegMezo = new JTextField(formatMennyiseg(q));
@@ -3446,14 +3467,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegMezo.setColumns(3);
             mennyisegMezo.setPreferredSize(new Dimension(44, 24));
 
-            JButton kosarGomb = new JButton("Kosár");
+            JButton kosarGomb = new JButton(kosarFelirat);
             kosarGomb.setName("kosar");
             kosarGomb.setMargin(new Insets(1, 6, 1, 6));
-            kosarGomb.setPreferredSize(new Dimension(64, 24));
+            kosarGomb.setPreferredSize(new Dimension(rendelesen ? 78 : 64, 24));
             kosarGomb.setEnabled(balo);
-            kosarGomb.setToolTipText(balo
+            if (rendelesen) {
+                kosarGomb.setBackground(KOSARBAN_GOMB_HATTER);
+                kosarGomb.setForeground(KOSARBAN_SZOVEG);
+                kosarGomb.setOpaque(true);
+                kosarGomb.setBorderPainted(true);
+            }
+            kosarGomb.setToolTipText(rendelesen
+                    ? "Már a rendelésen van — új mennyiséggel frissíthető"
+                    : (balo
                     ? "Rendeléshez (Doboz esetén a mennyiség darabra váltva megy a shopnak)"
-                    : "Egyelőre csak BaloBau");
+                    : "Egyelőre csak BaloBau"));
 
             JPanel also = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
             also.setName("also");
@@ -3463,11 +3492,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             panel.add(also, BorderLayout.SOUTH);
         } else {
             // Renderer: NINCS JTextField (annak a kerete az alacsony sorban az árba csúszott).
-            JLabel also = new JLabel(formatMennyiseg(q) + "  ·  Kosár", JLabel.CENTER);
+            JLabel also = new JLabel(formatMennyiseg(q) + "  ·  " + kosarFelirat, JLabel.CENTER);
             also.setName("alsoCimke");
             also.setOpaque(false);
-            also.setForeground(balo ? new Color(40, 40, 40) : new Color(140, 140, 140));
-            also.setFont(also.getFont().deriveFont(11f));
+            if (rendelesen) {
+                also.setForeground(KOSARBAN_SZOVEG);
+                also.setFont(also.getFont().deriveFont(Font.BOLD, 11f));
+            } else {
+                also.setForeground(balo ? new Color(40, 40, 40) : new Color(140, 140, 140));
+                also.setFont(also.getFont().deriveFont(11f));
+            }
             panel.add(also, BorderLayout.SOUTH);
         }
 
@@ -3480,7 +3514,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             case DRAGABB -> DRÁGÁBB;
             case SEMLEGES -> Color.WHITE;
         };
-        panel.setBackground(kivalasztva ? kivalasztottHatter : hatter);
+        // Ár hangszín mindig maradjon — a sor kijelölés ne takarja (csak a név-cella kék).
+        panel.setBackground(hatter);
         return panel;
     }
 
@@ -3494,8 +3529,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             if (!kat && table.getRowHeight(row) < TERMEK_SOR_MAGASSAG - 2) {
                 SwingUtilities.invokeLater(() -> termekSorMagassagBeallit());
             }
-            return boltArPanelKeszit(value instanceof BoltArCella c ? c : null, false, isSelected,
-                    table.getSelectionBackground());
+            return boltArPanelKeszit(value instanceof BoltArCella c ? c : null, false);
         }
     }
 
@@ -3527,7 +3561,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             if (table.getRowHeight(row) < TERMEK_SOR_MAGASSAG - 2) {
                 table.setRowHeight(row, TERMEK_SOR_MAGASSAG);
             }
-            JPanel panel = boltArPanelKeszit(aktualis, true, false, table.getSelectionBackground());
+            JPanel panel = boltArPanelKeszit(aktualis, true);
             mennyisegMezo = (JTextField) keresKomponens(panel, "mennyiseg");
             JButton kosarGomb = (JButton) keresKomponens(panel, "kosar");
             JLabel arCimke = (JLabel) keresKomponens(panel, "arCimke");

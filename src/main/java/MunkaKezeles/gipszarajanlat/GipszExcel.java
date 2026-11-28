@@ -169,7 +169,7 @@ public final class GipszExcel {
                 sav(hely, 0, V_UTOLSO, felirat, st.helyiseg);
                 r++;
             }
-            for (GipszSorEredmeny sor : bejegyzes.getValue()) {
+            for (GipszSorEredmeny sor : GipszVevoiOsszevon.osszevonHelyisegenBelul(bejegyzes.getValue())) {
                 volt = true;
                 boolean savos = !feher;
                 feher = !feher;
@@ -179,9 +179,10 @@ public final class GipszExcel {
                 CellStyle kozep = savos ? st.kozepSav : st.kozep;
                 CellStyle menny = savos ? st.mennySav : st.menny;
                 CellStyle penz = savos ? st.penzSav : st.penz;
-                String vevoiNev = vevoiNev(sor);
+                String vevoiNev = GipszVevoiOsszevon.vevoiNev(sor);
                 vevoiSor(sheet, r, vevoiNev, sor.mennyiseg, sor.egyseg,
-                        anyagEgyseg(sor), munkaEgyseg(sor), sor.osszesen, szoveg, kozep, menny, penz);
+                        GipszVevoiOsszevon.anyagEgyseg(sor), GipszVevoiOsszevon.munkaEgyseg(sor),
+                        sor.osszesen, szoveg, kozep, menny, penz);
                 magassag(row, vevoiNev, 46);
                 r++;
             }
@@ -401,25 +402,6 @@ public final class GipszExcel {
         szamCella(row, 4, anyagAr, penz);
         szamCella(row, 5, munkaAr, penz);
         szamCella(row, 6, osszesen, penz);
-    }
-
-    private static double anyagEgyseg(GipszSorEredmeny sor) {
-        return sor == null || sor.mennyiseg == 0 ? 0 : sor.anyag / sor.mennyiseg;
-    }
-
-    private static double munkaEgyseg(GipszSorEredmeny sor) {
-        return sor == null || sor.mennyiseg == 0 ? 0 : sor.munkadij / sor.mennyiseg;
-    }
-
-    /** Vevői lap: marketing név, ha van. */
-    private static String vevoiNev(GipszSorEredmeny sor) {
-        if (sor == null) {
-            return "";
-        }
-        if (sor.vevoiMegnevezes != null && !sor.vevoiMegnevezes.isBlank()) {
-            return sor.vevoiMegnevezes.trim();
-        }
-        return sor.megnevezes == null ? "" : sor.megnevezes;
     }
 
     private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st) {

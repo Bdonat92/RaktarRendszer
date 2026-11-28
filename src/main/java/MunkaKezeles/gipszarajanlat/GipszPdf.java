@@ -329,25 +329,6 @@ public final class GipszPdf {
         tabla.addCell(adatSor(betuk, ft(osszesen), betuk.tablaJobb, Element.ALIGN_RIGHT, hatter));
     }
 
-    private static double anyagEgyseg(GipszSorEredmeny sor) {
-        return sor == null || sor.mennyiseg == 0 ? 0 : sor.anyag / sor.mennyiseg;
-    }
-
-    private static double munkaEgyseg(GipszSorEredmeny sor) {
-        return sor == null || sor.mennyiseg == 0 ? 0 : sor.munkadij / sor.mennyiseg;
-    }
-
-    /** Vevői tábla: marketing név, ha van. */
-    private static String vevoiNev(GipszSorEredmeny sor) {
-        if (sor == null) {
-            return "";
-        }
-        if (sor.vevoiMegnevezes != null && !sor.vevoiMegnevezes.isBlank()) {
-            return sor.vevoiMegnevezes.trim();
-        }
-        return sor.megnevezes == null ? "" : sor.megnevezes;
-    }
-
     private static void vevoiTabla(Document doc, Betuk betuk, Adat adat) throws DocumentException {
         PdfPTable tabla = new PdfPTable(OSZLOP);
         tabla.setWidthPercentage(100);
@@ -370,12 +351,13 @@ public final class GipszPdf {
                 String felirat = bejegyzes.getKey().isEmpty() ? "—" : bejegyzes.getKey();
                 tabla.addCell(helyisegCella(betuk, felirat));
             }
-            for (GipszSorEredmeny sor : bejegyzes.getValue()) {
+            for (GipszSorEredmeny sor : GipszVevoiOsszevon.osszevonHelyisegenBelul(bejegyzes.getValue())) {
                 volt = true;
                 BaseColor hatter = feher ? BaseColor.WHITE : VILAGOS_SZURKE;
                 feher = !feher;
-                vevoiSor(tabla, betuk, vevoiNev(sor), sor.mennyiseg, sor.egyseg,
-                        anyagEgyseg(sor), munkaEgyseg(sor), sor.osszesen, hatter);
+                vevoiSor(tabla, betuk, GipszVevoiOsszevon.vevoiNev(sor), sor.mennyiseg, sor.egyseg,
+                        GipszVevoiOsszevon.anyagEgyseg(sor), GipszVevoiOsszevon.munkaEgyseg(sor),
+                        sor.osszesen, hatter);
             }
         }
         if (adat.hulladekElszallitas) {

@@ -5,9 +5,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -114,6 +116,7 @@ final class GipszEszkozKapocs {
         if (normak == null || normak.isEmpty()) {
             return;
         }
+        biztosEszkozTermekEgyseg(conn);
         Map<Integer, String[]> eszkoz = new HashMap<>();
         try (Statement st = conn.createStatement();
                 ResultSet rs = st.executeQuery(
@@ -126,10 +129,10 @@ final class GipszEszkozKapocs {
                 });
             }
         }
-        Map<Integer, List<double[]>> menny = new HashMap<>();
+        Map<Integer, LinkedHashMap<Integer, EszkozAnyagSor>> menny = new HashMap<>();
         try (Statement st = conn.createStatement();
                 ResultSet rs = st.executeQuery(
-                        "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg FROM eszkoz_termekek t "
+                        "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg, t.egyseg FROM eszkoz_termekek t "
                                 + "INNER JOIN gipsz_norma n ON n.eszkoz_id=t.eszkoz_id")) {
             while (rs.next()) {
                 int eszkozId = rs.getInt("eszkoz_id");
@@ -137,8 +140,12 @@ final class GipszEszkozKapocs {
                 if (termekId <= 0) {
                     continue;
                 }
-                double db = szam(rs.getString("mennyiseg"));
-                menny.computeIfAbsent(eszkozId, id -> new ArrayList<>()).add(new double[]{termekId, db});
+                LinkedHashMap<Integer, EszkozAnyagSor> sorok = menny.computeIfAbsent(eszkozId, id -> new LinkedHashMap<>());
+                if (sorok.containsKey(termekId)) {
+                    continue;
+                }
+                String egyseg = rs.getString("egyseg");
+                sorok.put(termekId, new EszkozAnyagSor(termekId, szam(rs.getString("mennyiseg")), egyseg));
             }
         }
         for (GipszNorma norma : normak) {
@@ -153,39 +160,193 @@ final class GipszEszkozKapocs {
                 norma.nev = adat[0];
             }
             norma.eszkozKategoria = adat[1];
-            List<double[]> sorok = menny.get(norma.eszkozId);
-            if (sorok == null) {
+            LinkedHashMap<Integer, EszkozAnyagSor> sorok = menny.computeIfAbsent(norma.eszkozId, id -> new LinkedHashMap<>());
+            egyeztetAnyagok(conn, norma, sorok);
+        }
+    }
+
+    /**
+     * A kötött eszköz listája a mérvadó. Ugyanaz a termék egyszer marad, az eszköz mennyisége nyer.
+     * A csak a normán lévő termék átkerül az eszközre, a tükör pedig cserélődik, nem fűződik hozzá.
+     */
+    private static void egyeztetAnyagok(Connection conn, GipszNorma norma,
+            LinkedHashMap<Integer, EszkozAnyagSor> eszkozSorok) throws SQLException {
+        List<GipszNormaAnyag> regi = norma.anyagok == null ? new ArrayList<>() : norma.anyagok;
+        Map<Integer, GipszNormaAnyag> normaSzerint = new LinkedHashMap<>();
+        List<GipszNormaAnyag> termekNelkul = new ArrayList<>();
+        for (GipszNormaAnyag anyag : regi) {
+            if (anyag == null) {
                 continue;
             }
-            if (norma.anyagok == null) {
-                norma.anyagok = new ArrayList<>();
+            if (anyag.termekId == null || anyag.termekId <= 0) {
+                termekNelkul.add(anyag);
+                continue;
             }
-            Set<Integer> megvan = new HashSet<>();
-            for (GipszNormaAnyag anyag : norma.anyagok) {
-                if (anyag == null || anyag.termekId == null || anyag.termekId <= 0) {
-                    continue;
-                }
-                for (double[] sor : sorok) {
-                    if ((int) sor[0] == anyag.termekId) {
-                        anyag.mennyisegPerEgyseg = sor[1];
-                        megvan.add(anyag.termekId);
-                        break;
-                    }
-                }
+            GipszNormaAnyag meglevo = normaSzerint.get(anyag.termekId);
+            if (meglevo == null || (uresSzerep(meglevo) && !uresSzerep(anyag))) {
+                normaSzerint.put(anyag.termekId, anyag);
             }
-            for (double[] sor : sorok) {
-                int termekId = (int) sor[0];
-                if (megvan.contains(termekId)) {
-                    continue;
-                }
-                GipszNormaAnyag anyag = new GipszNormaAnyag();
+        }
+        List<GipszNormaAnyag> uj = new ArrayList<>();
+        Set<String> szerepek = new HashSet<>();
+        if (eszkozSorok.isEmpty()) {
+            for (GipszNormaAnyag anyag : normaSzerint.values()) {
                 anyag.normaId = norma.id;
-                anyag.termekId = termekId;
-                anyag.egyseg = "db";
-                anyag.mennyisegPerEgyseg = sor[1];
-                norma.anyagok.add(anyag);
-                megvan.add(termekId);
+                uj.add(anyag);
+                if (!uresSzerep(anyag)) {
+                    szerepek.add(anyag.szerep.trim().toUpperCase(Locale.ROOT));
+                }
+                eszkozreMasol(conn, norma.eszkozId, anyag);
             }
+        } else {
+            for (EszkozAnyagSor sor : eszkozSorok.values()) {
+                GipszNormaAnyag ki = normaSzerint.get(sor.termekId);
+                if (ki == null) {
+                    ki = new GipszNormaAnyag();
+                    ki.egyseg = "db";
+                }
+                ki.normaId = norma.id;
+                ki.termekId = sor.termekId;
+                ki.mennyisegPerEgyseg = sor.mennyiseg;
+                if (sor.egyseg != null && !sor.egyseg.isBlank()) {
+                    ki.arEgyseg = sor.egyseg.trim();
+                }
+                uj.add(ki);
+                if (!uresSzerep(ki)) {
+                    szerepek.add(ki.szerep.trim().toUpperCase(Locale.ROOT));
+                }
+            }
+            for (GipszNormaAnyag anyag : normaSzerint.values()) {
+                if (eszkozSorok.containsKey(anyag.termekId)) {
+                    continue;
+                }
+                anyag.normaId = norma.id;
+                uj.add(anyag);
+                if (!uresSzerep(anyag)) {
+                    szerepek.add(anyag.szerep.trim().toUpperCase(Locale.ROOT));
+                }
+                eszkozreMasol(conn, norma.eszkozId, anyag);
+                eszkozSorok.put(anyag.termekId, new EszkozAnyagSor(
+                        anyag.termekId, anyag.mennyisegPerEgyseg, anyag.arEgyseg));
+            }
+        }
+        for (GipszNormaAnyag anyag : termekNelkul) {
+            String szerep = anyag.szerep == null ? "" : anyag.szerep.trim().toUpperCase(Locale.ROOT);
+            if (!szerep.isEmpty() && szerepek.contains(szerep)) {
+                continue;
+            }
+            anyag.normaId = norma.id;
+            uj.add(anyag);
+            if (!szerep.isEmpty()) {
+                szerepek.add(szerep);
+            }
+        }
+        norma.anyagok = uj;
+        if (!lenyomat(regi).equals(lenyomat(uj))) {
+            tukorCsere(conn, norma.id, uj);
+        }
+    }
+
+    private static boolean uresSzerep(GipszNormaAnyag anyag) {
+        return anyag.szerep == null || anyag.szerep.isBlank();
+    }
+
+    private static String lenyomat(List<GipszNormaAnyag> lista) {
+        StringBuilder sb = new StringBuilder();
+        for (GipszNormaAnyag anyag : lista) {
+            if (anyag == null) {
+                continue;
+            }
+            int termek = anyag.termekId == null ? 0 : anyag.termekId;
+            String szerep = anyag.szerep == null ? "" : anyag.szerep.trim().toUpperCase(Locale.ROOT);
+            String egyseg = anyag.arEgyseg == null ? "" : anyag.arEgyseg.trim();
+            sb.append(termek).append('|').append(szerep).append('|')
+                    .append(anyag.mennyisegPerEgyseg).append('|').append(egyseg).append(';');
+        }
+        return sb.toString();
+    }
+
+    private static void eszkozreMasol(Connection conn, int eszkozId, GipszNormaAnyag anyag) throws SQLException {
+        if (eszkozId <= 0 || anyag == null || anyag.termekId == null || anyag.termekId <= 0) {
+            return;
+        }
+        String sql = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg, egyseg) "
+                + "SELECT ?, ?, ?, ? FROM DUAL WHERE NOT EXISTS ("
+                + "SELECT 1 FROM eszkoz_termekek WHERE eszkoz_id=? AND termek_id=?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, eszkozId);
+            ps.setInt(2, anyag.termekId);
+            ps.setString(3, dupla(anyag.mennyisegPerEgyseg));
+            if (anyag.arEgyseg == null || anyag.arEgyseg.isBlank()) {
+                ps.setNull(4, Types.VARCHAR);
+            } else {
+                ps.setString(4, anyag.arEgyseg.trim());
+            }
+            ps.setInt(5, eszkozId);
+            ps.setInt(6, anyag.termekId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void tukorCsere(Connection conn, int normaId, List<GipszNormaAnyag> anyagok) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM gipsz_norma_anyag WHERE norma_id=?")) {
+            ps.setInt(1, normaId);
+            ps.executeUpdate();
+        }
+        String sql = "INSERT INTO gipsz_norma_anyag (norma_id, nev, egyseg, mennyiseg_per_egyseg, egysegar, "
+                + "hulladek, sorrend, szerep, termek_id, beszallito_id, ar_egyseg) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int sorrend = 0;
+            for (GipszNormaAnyag anyag : anyagok) {
+                if (anyag == null) {
+                    continue;
+                }
+                ps.setInt(1, normaId);
+                String nev = anyag.termekNev != null && !anyag.termekNev.isBlank() ? anyag.termekNev : anyag.nev;
+                ps.setString(2, nev == null ? "" : nev);
+                ps.setString(3, anyag.egyseg == null ? "" : anyag.egyseg);
+                ps.setDouble(4, anyag.mennyisegPerEgyseg);
+                ps.setDouble(5, 0);
+                ps.setDouble(6, anyag.hulladek);
+                ps.setInt(7, sorrend++);
+                ps.setString(8, anyag.szerep == null ? "" : anyag.szerep);
+                if (anyag.termekId == null || anyag.termekId <= 0) {
+                    ps.setNull(9, Types.INTEGER);
+                } else {
+                    ps.setInt(9, anyag.termekId);
+                }
+                if (anyag.beszallitoId == null || anyag.beszallitoId <= 0) {
+                    ps.setNull(10, Types.INTEGER);
+                } else {
+                    ps.setInt(10, anyag.beszallitoId);
+                }
+                if (anyag.arEgyseg == null || anyag.arEgyseg.isBlank()) {
+                    ps.setNull(11, Types.VARCHAR);
+                } else {
+                    ps.setString(11, anyag.arEgyseg.trim());
+                }
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private static void biztosEszkozTermekEgyseg(Connection conn) {
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE eszkoz_termekek ADD COLUMN egyseg VARCHAR(64) NULL");
+        } catch (SQLException ignore) {
+        }
+    }
+
+    private static final class EszkozAnyagSor {
+        final int termekId;
+        final double mennyiseg;
+        final String egyseg;
+
+        EszkozAnyagSor(int termekId, double mennyiseg, String egyseg) {
+            this.termekId = termekId;
+            this.mennyiseg = mennyiseg;
+            this.egyseg = egyseg == null || egyseg.isBlank() || "null".equalsIgnoreCase(egyseg) ? null : egyseg.trim();
         }
     }
 

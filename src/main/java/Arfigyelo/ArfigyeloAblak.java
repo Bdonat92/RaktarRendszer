@@ -14,12 +14,15 @@ import FoSzal.KezeloFelulet;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.sql.SQLException;
@@ -253,7 +256,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         oldal.add(eszkozsav(), BorderLayout.NORTH);
 
-        arTabla.setRowHeight(56);
+        arTabla.setRowHeight(68);
         arTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         arTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         arTabla.setAutoCreateRowSorter(false);
@@ -1303,7 +1306,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         BoltArRajzolo boltRajzolo = new BoltArRajzolo();
         ArCellaRajzolo megtakaritasRajzolo = new ArCellaRajzolo();
         for (int i = 0; i < oszlopok.size(); i++) {
-            arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setPreferredWidth(150);
+            arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setPreferredWidth(160);
             arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setCellRenderer(boltRajzolo);
             arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setCellEditor(new BoltArSzerkeszto());
         }
@@ -2982,26 +2985,49 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private JPanel boltArPanelKeszit(BoltArCella ertek, boolean szerkeszto, boolean kivalasztva,
             Color kivalasztottHatter) {
-        JPanel panel = new JPanel(new BorderLayout(0, 2));
-        panel.setBorder(new EmptyBorder(2, 4, 2, 4));
-        JLabel arCimke = new JLabel(" ");
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(new EmptyBorder(3, 4, 3, 4));
+        panel.setOpaque(true);
+
+        JLabel arCimke = new JLabel("—");
+        arCimke.setName("arCimke");
+        arCimke.setAlignmentX(Component.CENTER_ALIGNMENT);
         arCimke.setHorizontalAlignment(JLabel.CENTER);
+        arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 12f));
+        arCimke.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+        arCimke.setPreferredSize(new Dimension(120, 20));
+
         JTextField mennyisegMezo = new JTextField("1", 3);
+        mennyisegMezo.setName("mennyiseg");
         mennyisegMezo.setHorizontalAlignment(JTextField.CENTER);
+        mennyisegMezo.setMaximumSize(new Dimension(48, 24));
+        mennyisegMezo.setPreferredSize(new Dimension(40, 22));
+
         JButton kosarGomb = new JButton("Kosár");
-        kosarGomb.setMargin(new Insets(1, 4, 1, 4));
+        kosarGomb.setName("kosar");
+        kosarGomb.setMargin(new Insets(1, 6, 1, 6));
+        kosarGomb.setMaximumSize(new Dimension(72, 24));
+
         JPanel also = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
+        also.setName("also");
         also.setOpaque(false);
+        also.setAlignmentX(Component.CENTER_ALIGNMENT);
+        also.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
         also.add(mennyisegMezo);
         also.add(kosarGomb);
-        panel.add(arCimke, BorderLayout.CENTER);
-        panel.add(also, BorderLayout.SOUTH);
+
+        panel.add(arCimke);
+        panel.add(Box.createVerticalStrut(2));
+        panel.add(also);
+
         if (ertek == null || ertek.cella == null) {
             panel.setBackground(Color.WHITE);
             kosarGomb.setEnabled(false);
             return panel;
         }
-        arCimke.setText(ertek.cella.szoveg);
+        String arSzoveg = ertek.cella.szoveg == null || ertek.cella.szoveg.isBlank() ? "—" : ertek.cella.szoveg;
+        arCimke.setText(arSzoveg);
         arCimke.setToolTipText(ertek.cella.tipp);
         Color hatter = switch (ertek.cella.hang) {
             case OLCSOBB -> OLCSÓBB;
@@ -3031,7 +3057,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private final class BoltArSzerkeszto extends AbstractCellEditor implements TableCellEditor {
-        private JPanel panel;
         private JTextField mennyisegMezo;
         private BoltArCella aktualis;
 
@@ -3044,32 +3069,32 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected,
                 int row, int column) {
             aktualis = value instanceof BoltArCella c ? c : null;
-            panel = boltArPanelKeszit(aktualis, true, false, table.getSelectionBackground());
-            // A mennyiség mező és a gomb a panel gyerekeiben van.
-            JPanel also = (JPanel) panel.getComponent(1);
-            mennyisegMezo = (JTextField) also.getComponent(0);
-            JButton kosarGomb = (JButton) also.getComponent(1);
-            for (var l : kosarGomb.getActionListeners()) {
-                kosarGomb.removeActionListener(l);
+            JPanel panel = boltArPanelKeszit(aktualis, true, false, table.getSelectionBackground());
+            mennyisegMezo = (JTextField) keresKomponens(panel, "mennyiseg");
+            JButton kosarGomb = (JButton) keresKomponens(panel, "kosar");
+            if (kosarGomb != null) {
+                for (var l : kosarGomb.getActionListeners()) {
+                    kosarGomb.removeActionListener(l);
+                }
+                kosarGomb.addActionListener(e -> {
+                    if (aktualis == null || aktualis.termek == null || aktualis.shop == null) {
+                        fireEditingCanceled();
+                        return;
+                    }
+                    double q = 1;
+                    try {
+                        q = Double.parseDouble(mennyisegMezo.getText().trim().replace(',', '.'));
+                    } catch (Exception ignored) {
+                        q = 1;
+                    }
+                    if (q <= 0) {
+                        q = 1;
+                    }
+                    rendelesMennyiseg.put(mennyisegKulcs(aktualis.termek.id, aktualis.shop.id), q);
+                    fireEditingStopped();
+                    rendeleshezAd(aktualis.termek, aktualis.shop, q);
+                });
             }
-            kosarGomb.addActionListener(e -> {
-                if (aktualis == null || aktualis.termek == null || aktualis.shop == null) {
-                    fireEditingCanceled();
-                    return;
-                }
-                double q = 1;
-                try {
-                    q = Double.parseDouble(mennyisegMezo.getText().trim().replace(',', '.'));
-                } catch (Exception ignored) {
-                    q = 1;
-                }
-                if (q <= 0) {
-                    q = 1;
-                }
-                rendelesMennyiseg.put(mennyisegKulcs(aktualis.termek.id, aktualis.shop.id), q);
-                fireEditingStopped();
-                rendeleshezAd(aktualis.termek, aktualis.shop, q);
-            });
             return panel;
         }
 
@@ -3086,5 +3111,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
             return aktualis;
         }
+    }
+
+    private static Component keresKomponens(Container gyoker, String nev) {
+        if (nev.equals(gyoker.getName())) {
+            return gyoker;
+        }
+        for (Component c : gyoker.getComponents()) {
+            if (c instanceof Container child) {
+                Component talalat = keresKomponens(child, nev);
+                if (talalat != null) {
+                    return talalat;
+                }
+            } else if (nev.equals(c.getName())) {
+                return c;
+            }
+        }
+        return null;
     }
 }

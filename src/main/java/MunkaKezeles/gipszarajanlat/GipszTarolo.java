@@ -1460,11 +1460,14 @@ public class GipszTarolo {
 
     private static String mennyezetKategoria(String kod, String nev) {
         String szoveg = (kod + " " + (nev == null ? "" : nev)).toLowerCase(Locale.ROOT);
-        if ("am-1".equals(kod) || "am-40".equals(kod) || "am-s2".equals(kod) || szoveg.contains("szimpla")) {
-            return "Álmennyezet, szimpla soros";
+        if (szoveg.contains("fafödém") || szoveg.contains("fafodem")) {
+            return szoveg.contains("dupla") ? "Álmennyezet, dupla váz, fafödém" : "Álmennyezet, szimpla váz, fafödém";
         }
-        if ("am-2".equals(kod) || "am-d1".equals(kod) || szoveg.contains("dupla")) {
-            return "Álmennyezet, dupla soros";
+        if (szoveg.contains("stukatúr") || szoveg.contains("stukatur")) {
+            return szoveg.contains("dupla") ? "Álmennyezet, dupla váz, stukatúr" : "Álmennyezet, szimpla váz, stukatúr";
+        }
+        if (szoveg.contains("beton")) {
+            return szoveg.contains("dupla") ? "Álmennyezet, dupla váz, beton" : "Álmennyezet, szimpla váz, beton";
         }
         return "Álmennyezet, egyéb";
     }
@@ -1699,11 +1702,6 @@ public class GipszTarolo {
         hozzaad(lista, "Előtétfal", "EF-11", "Előtétfal, vázas, 1 réteg", "m2", 0.55, 0.08, 1, true, 1, 1, 0.60);
         hozzaad(lista, "Előtétfal", "EF-22", "Előtétfal, vázas, 2 réteg", "m2", 0.85, 0.08, 1, true, 1, 2, 0.60);
 
-        hozzaad(lista, "Álmennyezet, szimpla soros", "AM-1", "Függesztett álmennyezet, 1 réteg", "m2", 0.75, 0.08, 1, true, 1, 1, 0.40);
-        hozzaad(lista, "Álmennyezet, szimpla soros", "AM-40", "Függesztett álmennyezet, 40 cm kiosztás, 1 réteg", "m2", 0.80, 0.08, 1, true, 1, 1, 0.40);
-        hozzaad(lista, "Álmennyezet, szimpla soros", "AM-S2", "Álmennyezet szimpla soros, 2 réteg", "m2", 0.95, 0.08, 1, true, 1, 2, 0.40);
-        hozzaad(lista, "Álmennyezet, dupla soros", "AM-2", "Függesztett álmennyezet, 2 réteg", "m2", 1.05, 0.08, 1, true, 1, 2, 0.40);
-        hozzaad(lista, "Álmennyezet, dupla soros", "AM-D1", "Álmennyezet dupla soros, 1 réteg", "m2", 0.90, 0.08, 1, true, 1, 1, 0.40);
         GipszNormaAnyag gyors = anyag("GYORSFUGGESZTO", "db", 3);
         GipszNormaAnyag direkt = anyag("DIREKTFUGGESZTO", "db", 3);
         GipszNormaAnyag palca = anyag("PALCA", "db", 3);

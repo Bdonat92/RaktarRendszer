@@ -199,7 +199,7 @@ public final class HelyisegAramkorService {
         List<String> ki = new ArrayList<>();
         List<Map<String, Object>> sorok = mysql.lekerAdatok("eszkozok",
                 java.util.Arrays.asList("nev"),
-                "WHERE kategoria='Elosztószekrény' AND LOWER(nev) LIKE '%kismeg%' ORDER BY nev");
+                "WHERE kategoria='Villanyszerelés / Elosztószekrény' AND LOWER(nev) LIKE '%kismeg%' ORDER BY nev");
         for (Map<String, Object> r : sorok) {
             String n = r.get("nev") == null ? "" : String.valueOf(r.get("nev"));
             if (!n.isBlank()) {

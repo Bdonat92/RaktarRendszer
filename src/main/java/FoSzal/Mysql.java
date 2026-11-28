@@ -416,15 +416,19 @@ public class Mysql {
         if (SZERELVENY_KERET_SEED_DONE.get()) {
             return;
         }
-        final String katNev = "Szerelvénykeretek";
+        final String katNev = "Villanyszerelés / Szerelvénykeretek";
         final String escKatNev = katNev.replace("'", "''");
         if (LekerSzam("eszkozkategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
             UjEszkozKategoria(katNev, "1");
         }
-        if (LekerSzam("kategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
-            UjKategoria(katNev, "1", "0");
+        if (LekerSzam("kategoriak", "WHERE nev='Szerelvénykeretek'") == 0
+                && LekerSzam("kategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
+            UjKategoria("Szerelvénykeretek", "1", "0");
         }
-        String termekKatId = Leker("kategoriak", "id", "WHERE nev='" + escKatNev + "'");
+        String termekKatId = Leker("kategoriak", "id", "WHERE nev='Szerelvénykeretek'");
+        if (termekKatId == null || termekKatId.isBlank()) {
+            termekKatId = Leker("kategoriak", "id", "WHERE nev='" + escKatNev + "'");
+        }
         if (termekKatId == null || termekKatId.isBlank()) {
             termekKatId = "0";
         }
@@ -613,15 +617,19 @@ public class Mysql {
             return;
         }
         ensureEszkozModulSzelesseg();
-        final String katNev = "Elosztószekrény";
+        final String katNev = "Villanyszerelés / Elosztószekrény";
         final String escKatNev = katNev.replace("'", "''");
         if (LekerSzam("eszkozkategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
             UjEszkozKategoria(katNev, "1");
         }
-        if (LekerSzam("kategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
-            UjKategoria(katNev, "1", "0");
+        if (LekerSzam("kategoriak", "WHERE nev='Elosztószekrény'") == 0
+                && LekerSzam("kategoriak", "WHERE nev='" + escKatNev + "'") == 0) {
+            UjKategoria("Elosztószekrény", "1", "0");
         }
-        String termekKatId = Leker("kategoriak", "id", "WHERE nev='" + escKatNev + "'");
+        String termekKatId = Leker("kategoriak", "id", "WHERE nev='Elosztószekrény'");
+        if (termekKatId == null || termekKatId.isBlank()) {
+            termekKatId = Leker("kategoriak", "id", "WHERE nev='" + escKatNev + "'");
+        }
         if (termekKatId == null || termekKatId.isBlank()) {
             termekKatId = "0";
         }

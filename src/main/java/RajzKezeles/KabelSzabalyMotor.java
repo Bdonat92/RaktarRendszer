@@ -15,7 +15,7 @@ public final class KabelSzabalyMotor {
     public static final double VEZETESI_MAGASSAG_CM = 230.0;
     public static final double MAX_EL_HOSSZ_CM = 2500.0;
     /** Eszköztár mappa: csak ebből a kategóriából választható kábel. */
-    public static final String KABEL_KATEGORIA = "Villanyszerelés - kábelek";
+    public static final String KABEL_KATEGORIA = "Villanyszerelés / Kábelek";
 
     private KabelSzabalyMotor() {
     }

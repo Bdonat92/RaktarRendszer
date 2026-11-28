@@ -74,7 +74,7 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
     private String eredetiEszkozNev = null;
     private final Map<String, String> termekIdByNev = new HashMap<>();
     private final Map<String, String[]> egysegByTermekId = new HashMap<>();
-    private static final String SZK_KATEGORIA = "Elosztószekrény";
+    private static final String SZK_KATEGORIA = "Villanyszerelés / Elosztószekrény";
     private static final String TIPUS_SZEKRENY = "Szekrény";
     private javax.swing.JLabel modulSzelessegLabel;
     private javax.swing.JSpinner modulSzelessegMezo;

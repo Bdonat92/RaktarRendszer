@@ -61,9 +61,8 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private static final String[] KATEGORIAK = {
         "50-es válaszfal", "75-ös válaszfal", "100-as válaszfal", "125-ös válaszfal", "150-es válaszfal",
-        "Előtétfal", "Álmennyezet, szimpla soros",
+        "Előtétfal",
         "Álmennyezet, szimpla váz, fafödém", "Álmennyezet, szimpla váz, stukatúr", "Álmennyezet, szimpla váz, beton",
-        "Álmennyezet, dupla soros",
         "Álmennyezet, dupla váz, fafödém", "Álmennyezet, dupla váz, stukatúr", "Álmennyezet, dupla váz, beton",
         "Álmennyezet, egyéb",
         "Dobozolás", "Felár", "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",

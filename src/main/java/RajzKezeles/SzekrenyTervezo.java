@@ -311,7 +311,7 @@ public class SzekrenyTervezo extends javax.swing.JInternalFrame {
         }
         List<Map<String, Object>> sorok = FoAblak.mysql.lekerAdatok("eszkozok",
                 java.util.Arrays.asList("id", "nev", "modul_szelesseg", "ikon"),
-                "WHERE kategoria='Elosztószekrény' ORDER BY modul_szelesseg DESC, nev");
+                "WHERE kategoria='Villanyszerelés / Elosztószekrény' ORDER BY modul_szelesseg DESC, nev");
         for (Map<String, Object> r : sorok) {
             int id = Funkciok.SzovegSzamma(String.valueOf(r.get("id")));
             String nev = r.get("nev") == null ? "" : String.valueOf(r.get("nev"));

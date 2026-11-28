@@ -711,7 +711,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             allapot.setText("Rendelés lista nem olvasható: " + ex.getMessage());
             return;
         }
+        // A rendelésből kikerült tételek mennyisége az összehasonlító mezőből is törlődjön.
+        java.util.Set<String> regiKulcsok = new java.util.HashSet<>();
+        for (RendelesTetel t : rendelesSorok) {
+            regiKulcsok.add(mennyisegKulcs(t.termekId, t.webshopId));
+        }
         rendelesSorok = new ArrayList<>(tetelek);
+        java.util.Set<String> ujKulcsok = new java.util.HashSet<>();
         rendelesTablaNema = true;
         try {
             rendelesModel.setRowCount(0);
@@ -720,6 +726,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 EgysegMegjelenites mod = rendelesSorEgyseg(t);
                 double megjelenitett = megjelenitettMennyiseg(termek, t.mennyiseg, mod);
                 String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
+                ujKulcsok.add(kulcs);
                 rendelesEgyseg.put(kulcs, mod);
                 rendelesMennyiseg.put(kulcs, megjelenitett);
                 rendelesModel.addRow(new Object[]{
@@ -733,10 +740,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     t.hiba == null ? "" : t.hiba
                 });
             }
+            for (String kulcs : regiKulcsok) {
+                if (!ujKulcsok.contains(kulcs)) {
+                    rendelesMennyiseg.remove(kulcs);
+                    rendelesEgyseg.remove(kulcs);
+                }
+            }
             rendelesOszlopSzelesseg();
         } finally {
             rendelesTablaNema = false;
         }
+        arTabla.repaint();
     }
 
     /** A tárolt bolti ár darabár; Doboz egységnél × átváltó. */
@@ -1167,20 +1181,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             rendelesTablaBetolt();
             rendelesKosarFrissit(false);
         } else if (foFul.getSelectedIndex() == 0) {
-            // Vissza az összehasonlításra: a mennyiségmezők a rendelésből frissüljenek.
-            try {
-                List<RendelesTetel> tetelek = tarolo.rendelesTetelek();
-                rendelesSorok = new ArrayList<>(tetelek);
-                for (RendelesTetel t : rendelesSorok) {
-                    TermekSor termek = termekById(t.termekId);
-                    EgysegMegjelenites mod = rendelesSorEgyseg(t);
-                    String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
-                    rendelesEgyseg.put(kulcs, mod);
-                    rendelesMennyiseg.put(kulcs, megjelenitettMennyiseg(termek, t.mennyiseg, mod));
-                }
-            } catch (SQLException ignored) {
-            }
-            arTabla.repaint();
+            // Vissza az összehasonlításra: törölt tételek mennyisége is 1-re álljon.
+            rendelesTablaBetolt();
         }
     }
 

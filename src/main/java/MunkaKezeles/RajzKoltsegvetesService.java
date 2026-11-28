@@ -25,22 +25,79 @@ public final class RajzKoltsegvetesService {
     public static final class TermekInfo {
         public final String nev;
         public final String egyseg;
+        public final String egyseg2;
+        public final double atvalto;
         public final double nettoAr;
+        public final double nettoAr2;
 
         TermekInfo(String nev, String egyseg, double nettoAr) {
+            this(nev, egyseg, "", 0, nettoAr, 0);
+        }
+
+        TermekInfo(String nev, String egyseg, String egyseg2, double atvalto, double nettoAr, double nettoAr2) {
             this.nev = nev == null ? "" : nev;
-            this.egyseg = egyseg == null ? "db" : egyseg;
+            String alap = tisztitEgyseg(egyseg);
+            this.egyseg = alap.isBlank() ? "db" : alap;
+            this.egyseg2 = tisztitEgyseg(egyseg2);
+            this.atvalto = atvalto;
             this.nettoAr = nettoAr;
+            this.nettoAr2 = nettoAr2;
+        }
+
+        /** Üres vagy alap egység: a nagy egység ára. Második egység: a kis ár, vagy a nagy ár / átváltó. */
+        public double arValasztottEgysegben(String valasztott) {
+            if (masodikEgyseg(valasztott)) {
+                if (nettoAr2 > 0) {
+                    return nettoAr2;
+                }
+                if (atvalto > 0 && nettoAr > 0) {
+                    return nettoAr / atvalto;
+                }
+            }
+            return nettoAr;
+        }
+
+        public String megjelenitoEgyseg(String valasztott) {
+            String tiszta = tisztitEgyseg(valasztott);
+            if (!tiszta.isBlank()) {
+                return tiszta;
+            }
+            return egyseg;
+        }
+
+        private boolean masodikEgyseg(String valasztott) {
+            String valasztottTiszta = tisztitEgyseg(valasztott);
+            if (valasztottTiszta.isBlank() || egyseg2.isBlank()) {
+                return false;
+            }
+            if (egyseg2.equalsIgnoreCase(egyseg)) {
+                return false;
+            }
+            return egyseg2.equalsIgnoreCase(valasztottTiszta);
+        }
+
+        private static String tisztitEgyseg(String szoveg) {
+            if (szoveg == null || szoveg.isBlank() || "null".equalsIgnoreCase(szoveg)) {
+                return "";
+            }
+            return szoveg.replaceAll("(?i)<[^>]+>", "").replace("&nbsp;", " ").trim();
         }
     }
 
     public static final class EszkozTermekSor {
         public final String termekId;
         public final double mennyiseg;
+        /** Null: a termék alap egysége. */
+        public final String egyseg;
 
         EszkozTermekSor(String termekId, double mennyiseg) {
+            this(termekId, mennyiseg, null);
+        }
+
+        EszkozTermekSor(String termekId, double mennyiseg, String egyseg) {
             this.termekId = termekId;
             this.mennyiseg = mennyiseg;
+            this.egyseg = egyseg == null || egyseg.isBlank() || "null".equalsIgnoreCase(egyseg) ? null : egyseg;
         }
     }
 
@@ -427,6 +484,7 @@ public final class RajzKoltsegvetesService {
     }
 
     private static AnyagCache betoltAnyagCacheNyers(Mysql mysql) {
+        mysql.ensureEszkozTermekEgyseg();
         AnyagCache cache = new AnyagCache();
         List<Map<String, Object>> eszkozok = mysql.lekerAdatok("eszkozok", List.of("id", "nev", "ikon"), "");
         for (Map<String, Object> row : eszkozok) {
@@ -438,23 +496,28 @@ public final class RajzKoltsegvetesService {
                 }
             }
         }
-        List<Map<String, Object>> termekek = mysql.lekerAdatok("termekek", List.of("id", "nev", "egyseg"), "");
+        List<Map<String, Object>> termekek = mysql.lekerAdatok(
+                "termekek", List.of("id", "nev", "egyseg", "egyseg2", "atvalto"), "");
         for (Map<String, Object> row : termekek) {
             String id = String.valueOf(row.get("id"));
             cache.termekById.put(id, new TermekInfo(
                     String.valueOf(row.get("nev")),
                     String.valueOf(row.get("egyseg")),
+                    row.get("egyseg2") == null ? "" : String.valueOf(row.get("egyseg2")),
+                    Funkciok.SzovegDoublera(String.valueOf(row.get("atvalto"))),
+                    0.0,
                     0.0));
         }
         List<Map<String, Object>> kapcsolatok = mysql.lekerAdatok(
-                "eszkoz_termekek", List.of("eszkoz_id", "termek_id", "mennyiseg"), "");
+                "eszkoz_termekek", List.of("eszkoz_id", "termek_id", "mennyiseg", "egyseg"), "");
         for (Map<String, Object> row : kapcsolatok) {
             String eszkozId = String.valueOf(row.get("eszkoz_id"));
             String termekId = String.valueOf(row.get("termek_id"));
             double menny = Funkciok.SzovegDoublera(String.valueOf(row.get("mennyiseg")));
+            String egyseg = row.get("egyseg") == null ? null : String.valueOf(row.get("egyseg"));
             cache.eszkozIdToTermekek
                     .computeIfAbsent(eszkozId, k -> new ArrayList<>())
-                    .add(new EszkozTermekSor(termekId, menny));
+                    .add(new EszkozTermekSor(termekId, menny, egyseg));
             TermekInfo termek = cache.termekById.get(termekId);
             if (termek != null) {
                 Integer keretMeret = keretMeretTermekNevbol(termek.nev);
@@ -464,7 +527,7 @@ public final class RajzKoltsegvetesService {
             }
         }
         List<Map<String, Object>> arak = mysql.lekerAdatok(
-                "termek_arak", List.of("termekid", "netto_ar"), "WHERE netto_ar > '0'");
+                "termek_arak", List.of("termekid", "netto_ar", "netto_ar2"), "WHERE netto_ar > '0'");
         for (Map<String, Object> row : arak) {
             String termekId = String.valueOf(row.get("termekid"));
             TermekInfo info = cache.termekById.get(termekId);
@@ -472,8 +535,10 @@ public final class RajzKoltsegvetesService {
                 continue;
             }
             double ar = Funkciok.SzovegDoublera(String.valueOf(row.get("netto_ar")));
+            double ar2 = Funkciok.SzovegDoublera(String.valueOf(row.get("netto_ar2")));
             if (ar > info.nettoAr) {
-                cache.termekById.put(termekId, new TermekInfo(info.nev, info.egyseg, ar));
+                cache.termekById.put(termekId, new TermekInfo(
+                        info.nev, info.egyseg, info.egyseg2, info.atvalto, ar, ar2));
             }
         }
         return cache;

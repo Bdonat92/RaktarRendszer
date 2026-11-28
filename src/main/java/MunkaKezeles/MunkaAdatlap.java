@@ -906,7 +906,9 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 continue;
             }
             double tmennyiseg = termekRec.mennyiseg;
-            double osszesen = tmennyiseg * termek.nettoAr * elemMennyiseg;
+            double ar = termek.arValasztottEgysegben(termekRec.egyseg);
+            String egyseg = termek.megjelenitoEgyseg(termekRec.egyseg);
+            double osszesen = tmennyiseg * ar * elemMennyiseg;
 
             boolean found = false;
             for (Enumeration<TreeNode> children = tetel.children(); children.hasMoreElements();) {
@@ -923,9 +925,9 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
             }
             if (!found) {
                 tetel.add(new DefaultMutableTreeNode(new Sor(
-                        termek.nev, termek.egyseg,
+                        termek.nev, egyseg,
                         String.valueOf(tmennyiseg * elemMennyiseg),
-                        termek.nettoAr + " Ft", osszesen + " Ft")));
+                        ar + " Ft", osszesen + " Ft")));
             }
         }
     }
@@ -942,11 +944,12 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 continue;
             }
             double tmennyiseg = termekRec.mennyiseg;
-            double osszesen = tmennyiseg * termek.nettoAr * elemMennyiseg;
+            double ar = termek.arValasztottEgysegben(termekRec.egyseg);
+            double osszesen = tmennyiseg * ar * elemMennyiseg;
             tetel.add(new DefaultMutableTreeNode(new Sor(
-                    termek.nev, termek.egyseg,
+                    termek.nev, termek.megjelenitoEgyseg(termekRec.egyseg),
                     String.valueOf(tmennyiseg * elemMennyiseg),
-                    termek.nettoAr + " Ft", osszesen + " Ft")));
+                    ar + " Ft", osszesen + " Ft")));
         }
     }
 
@@ -966,11 +969,12 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 continue;
             }
             double menny = termekRec.mennyiseg * darab;
-            double osszesen = menny * termek.nettoAr;
+            double ar = termek.arValasztottEgysegben(termekRec.egyseg);
+            double osszesen = menny * ar;
             tetel.add(new DefaultMutableTreeNode(new Sor(
-                    termek.nev, termek.egyseg,
+                    termek.nev, termek.megjelenitoEgyseg(termekRec.egyseg),
                     String.valueOf(menny),
-                    termek.nettoAr + " Ft", osszesen + " Ft")));
+                    ar + " Ft", osszesen + " Ft")));
         }
     }
     

@@ -1,6 +1,7 @@
 package RajzKezeles;
 
 import FoSzal.Funkciok;
+import MunkaKezeles.RajzKoltsegvetesService;
 import FoSzal.KezeloFelulet;
 import FoSzal.MobileIconSync;
 import java.util.logging.Logger;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
 import javax.swing.JTable;
 import javax.swing.UIManager;
@@ -71,6 +73,7 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
     private String szerkesztettEszkozId = null;
     private String eredetiEszkozNev = null;
     private final Map<String, String> termekIdByNev = new HashMap<>();
+    private final Map<String, String[]> egysegByTermekId = new HashMap<>();
     private static final String SZK_KATEGORIA = "Elosztószekrény";
     private static final String TIPUS_SZEKRENY = "Szekrény";
     private javax.swing.JLabel modulSzelessegLabel;
@@ -166,7 +169,7 @@ IkonPanel.add(ikonFeltoltesBtn);
                             DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
                             ImageIcon icon = new javax.swing.ImageIcon(getClass().getResource("/Kepek/torol.png"));
                             termekIdByNev.put(termekNev, elem.id);
-                            model.addRow(new Object[]{termekNev, FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='"+elem.id+"'"), "0", icon});
+                            model.addRow(new Object[]{termekNev, alapEgyseg(elem.id), "0", icon});
                         }
                     }
                 }
@@ -231,24 +234,79 @@ IkonPanel.add(ikonFeltoltesBtn);
         } catch (Exception ignore) {
         }
         frissitRajzEszkozPanel();
+        FoAblak.mysql.ensureEszkozTermekEgyseg();
 
         DefaultTableModel model = (DefaultTableModel) KellTermekek.getModel();
         model.setRowCount(0);
         termekIdByNev.clear();
         List<Map<String, Object>> anyagok = FoAblak.mysql.lekerAdatok(
                 "eszkoz_termekek",
-                Arrays.asList("termek_id", "mennyiseg"),
+                Arrays.asList("termek_id", "mennyiseg", "egyseg"),
                 "WHERE eszkoz_id='" + szerkesztettEszkozId + "'"
         );
         ImageIcon torlesIkon = new javax.swing.ImageIcon(getClass().getResource("/Kepek/torol.png"));
         for (Map<String, Object> anyag : anyagok) {
             String termekId = ertek(anyag, "termek_id");
             String termekNev = FoAblak.mysql.Leker("termekek", "nev", "WHERE id='" + termekId + "'");
-            String egyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termekId + "'");
+            String mentett = ertek(anyag, "egyseg").trim();
+            String egyseg = mentett.isEmpty() || "null".equalsIgnoreCase(mentett) ? alapEgyseg(termekId) : mentett;
             String mennyiseg = ertek(anyag, "mennyiseg");
             termekIdByNev.put(termekNev, termekId);
             model.addRow(new Object[]{termekNev, egyseg, mennyiseg, torlesIkon});
         }
+    }
+
+    private String termekIdASorbol(int row) {
+        if (row < 0 || row >= KellTermekek.getRowCount()) {
+            return "";
+        }
+        Object nev = KellTermekek.getValueAt(row, 0);
+        if (nev == null) {
+            return "";
+        }
+        String id = termekIdByNev.get(nev.toString());
+        return id == null ? "" : id;
+    }
+
+    /** [0] alap egység, [1] második egység, ha van. */
+    private String[] termekEgysegek(String termekId) {
+        if (termekId == null || termekId.isBlank()) {
+            return new String[]{"", ""};
+        }
+        String[] meglevo = egysegByTermekId.get(termekId);
+        if (meglevo != null) {
+            return meglevo;
+        }
+        String feltetel = "WHERE id='" + sqlEscape(termekId) + "'";
+        String alap = tisztitEgyseg(FoAblak.mysql.Leker("termekek", "egyseg", feltetel));
+        String masodik = tisztitEgyseg(FoAblak.mysql.Leker("termekek", "egyseg2", feltetel));
+        String[] par = new String[]{alap, masodik};
+        egysegByTermekId.put(termekId, par);
+        return par;
+    }
+
+    private String alapEgyseg(String termekId) {
+        java.util.List<String> lista = valaszthatoEgysegek(termekId);
+        return lista.isEmpty() ? "" : lista.get(0);
+    }
+
+    private java.util.List<String> valaszthatoEgysegek(String termekId) {
+        String[] par = termekEgysegek(termekId);
+        java.util.List<String> lista = new ArrayList<>();
+        if (!par[0].isBlank()) {
+            lista.add(par[0]);
+        }
+        if (!par[1].isBlank() && !par[1].equalsIgnoreCase(par[0])) {
+            lista.add(par[1]);
+        }
+        return lista;
+    }
+
+    private static String tisztitEgyseg(String szoveg) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return "";
+        }
+        return szoveg.replaceAll("(?i)<[^>]+>", "").replace("&nbsp;", " ").trim();
     }
 
     private String ertek(Map<String, Object> row, String kulcs) {
@@ -588,7 +646,7 @@ IkonPanel.add(ikonFeltoltesBtn);
                 java.lang.Object.class, java.lang.Object.class, java.lang.Object.class, Icon.class
             };
             boolean[] canEdit = new boolean [] {
-                false, false, true, false
+                false, true, true, false
             };
 
             public Class getColumnClass(int columnIndex) {
@@ -596,7 +654,24 @@ IkonPanel.add(ikonFeltoltesBtn);
             }
 
             public boolean isCellEditable(int rowIndex, int columnIndex) {
+                if (columnIndex == 1) {
+                    return valaszthatoEgysegek(termekIdASorbol(rowIndex)).size() > 1;
+                }
                 return canEdit [columnIndex];
+            }
+        });
+        JComboBox<String> egysegValaszto = new JComboBox<>();
+        KellTermekek.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(egysegValaszto) {
+            @Override
+            public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
+                egysegValaszto.removeAllItems();
+                for (String egyseg : valaszthatoEgysegek(termekIdASorbol(row))) {
+                    egysegValaszto.addItem(egyseg);
+                }
+                if (value != null) {
+                    egysegValaszto.setSelectedItem(String.valueOf(value));
+                }
+                return egysegValaszto;
             }
         });
         KellTermekek.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -881,6 +956,7 @@ IkonPanel.add(ikonFeltoltesBtn);
             FoAblak.InfoPanel("Sikertelen - Az eszköz módosítása nem sikerült!");
             return;
         }
+        RajzKoltsegvetesService.invalidateAnyagCache();
         eredetiEszkozNev = eszkozNev;
         nev.setText(eszkozNev);
         setTitle("Eszköz szerkesztése - " + eszkozNev);
@@ -890,15 +966,20 @@ IkonPanel.add(ikonFeltoltesBtn);
 
     private void eszkozAnyagokMentese(String eszkozId) {
         for (String[] anyag : eszkozAnyagokAdatok()) {
-            FoAblak.mysql.UjEszkozTermek(eszkozId, anyag[0], anyag[1]);
+            FoAblak.mysql.UjEszkozTermek(eszkozId, anyag[0], anyag[1], anyag.length > 2 ? anyag[2] : null);
         }
+        RajzKoltsegvetesService.invalidateAnyagCache();
     }
 
     private List<String[]> eszkozAnyagokAdatok() {
+        if (KellTermekek.isEditing()) {
+            KellTermekek.getCellEditor().stopCellEditing();
+        }
         List<String[]> anyagok = new ArrayList<>();
         for(int a = 0; a < KellTermekek.getRowCount(); a++) {
             Object termekNev = KellTermekek.getValueAt(a, 0);
             Object mennyiseg = KellTermekek.getValueAt(a, 2);
+            Object egyseg = KellTermekek.getValueAt(a, 1);
             if (termekNev == null || mennyiseg == null) {
                 continue;
             }
@@ -907,7 +988,8 @@ IkonPanel.add(ikonFeltoltesBtn);
                 termekId = FoAblak.mysql.Leker("termekek", "id", "WHERE nev='"+sqlEscape(termekNev.toString())+"'");
             }
             if (!termekId.isEmpty()) {
-                anyagok.add(new String[]{termekId, mennyiseg.toString()});
+                String mentettEgyseg = egyseg == null ? "" : egyseg.toString().trim();
+                anyagok.add(new String[]{termekId, mennyiseg.toString(), mentettEgyseg});
             }
         }
         return anyagok;

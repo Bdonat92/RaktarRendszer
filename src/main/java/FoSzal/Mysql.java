@@ -582,6 +582,22 @@ public class Mysql {
         return generatedId;
     }
 
+    private static final java.util.concurrent.atomic.AtomicBoolean ESZKOZ_TERMEK_EGYSEG =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** A szükséges anyag választott mértékegysége. Üres: a termék alap egysége. */
+    public void ensureEszkozTermekEgyseg() {
+        if (ESZKOZ_TERMEK_EGYSEG.get()) {
+            return;
+        }
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE eszkoz_termekek ADD COLUMN egyseg VARCHAR(64) NULL");
+            ESZKOZ_TERMEK_EGYSEG.set(true);
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "ensureEszkozTermekEgyseg", ex);
+        }
+    }
+
     /** Idempotens {@code eszkozok.modul_szelesseg} oszlop (TE / modulszám szekrény-eszközöknél). */
     public void ensureEszkozModulSzelesseg() {
         try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
@@ -919,9 +935,23 @@ public class Mysql {
     }
 
     public void UjEszkozTermek(String eszkoz_id, String termek_id, String mennyiseg) {
-        String sql = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg) VALUES(?, ?, ?)";
-        try {
-            executeUpdate(sql, eszkoz_id, termek_id, mennyiseg);
+        UjEszkozTermek(eszkoz_id, termek_id, mennyiseg, null);
+    }
+
+    public void UjEszkozTermek(String eszkoz_id, String termek_id, String mennyiseg, String egyseg) {
+        ensureEszkozTermekEgyseg();
+        String sql = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg, egyseg) VALUES(?, ?, ?, ?)";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, eszkoz_id);
+            ps.setString(2, termek_id);
+            ps.setString(3, mennyiseg);
+            if (egyseg == null || egyseg.isBlank()) {
+                ps.setNull(4, java.sql.Types.VARCHAR);
+            } else {
+                ps.setString(4, egyseg);
+            }
+            ps.executeUpdate();
         } catch (SQLException ex) {
             logger.log(Level.SEVERE, "UjEszkozTermek hiba", ex);
         }
@@ -929,9 +959,10 @@ public class Mysql {
 
     public boolean EszkozModosit(String eszkozId, String nev, String kategoria, String tipus, String ikon,
             List<String[]> anyagok, String regiNev) {
+        ensureEszkozTermekEgyseg();
         String updateEszkoz = "UPDATE eszkozok SET nev=?, kategoria=?, tipus=?, ikon=? WHERE id=?";
         String deleteAnyagok = "DELETE FROM eszkoz_termekek WHERE eszkoz_id=?";
-        String insertAnyag = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg) VALUES(?, ?, ?)";
+        String insertAnyag = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg, egyseg) VALUES(?, ?, ?, ?)";
         String updateRajzElemNev = "UPDATE rajzelem SET nev=? WHERE nev=?";
         String updateRajzElemErtek = "UPDATE rajzelem SET ertek=? WHERE ertek=?";
 
@@ -971,6 +1002,12 @@ public class Mysql {
                         ps.setString(1, eszkozId);
                         ps.setString(2, anyag[0]);
                         ps.setString(3, anyag[1]);
+                        String egyseg = anyag.length > 2 ? anyag[2] : null;
+                        if (egyseg == null || egyseg.isBlank()) {
+                            ps.setNull(4, java.sql.Types.VARCHAR);
+                        } else {
+                            ps.setString(4, egyseg);
+                        }
                         ps.addBatch();
                     }
                     ps.executeBatch();

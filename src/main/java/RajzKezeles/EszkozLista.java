@@ -611,7 +611,8 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                 tipus.setText(FoAblak.mysql.Leker("eszkozok", "tipus", "WHERE id='"+elem.id+"'"));
                 String eszkoz_id = elem.id;
                 ikon.setText(FoAblak.mysql.Leker("eszkozok", "ikon", "WHERE id='"+elem.id+"'"));
-                List<String> oszlopok = Arrays.asList("termek_id", "mennyiseg");
+                FoAblak.mysql.ensureEszkozTermekEgyseg();
+                List<String> oszlopok = Arrays.asList("termek_id", "mennyiseg", "egyseg");
                 String feltetel = "WHERE eszkoz_id='" + eszkoz_id + "'";
                 List<Map<String, Object>> eszkozTermekekData = FoAblak.mysql.lekerAdatok("eszkoz_termekek", oszlopok, feltetel);
 
@@ -621,7 +622,14 @@ public class EszkozLista extends javax.swing.JInternalFrame {
 
                     // Lekérjük a termék nevét és egységét a termekek táblából
                     String termekNev = FoAblak.mysql.Leker("termekek", "nev", "WHERE id='" + termek_id + "'");
-                    String egyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termek_id + "'");
+                    Object mentettEgyseg = row.get("egyseg");
+                    String egyseg = mentettEgyseg == null ? "" : String.valueOf(mentettEgyseg).trim();
+                    if ("null".equals(egyseg)) {
+                        egyseg = "";
+                    }
+                    if (egyseg.isEmpty()) {
+                        egyseg = FoAblak.mysql.Leker("termekek", "egyseg", "WHERE id='" + termek_id + "'");
+                    }
 
                     model.addRow(new Object[]{termekNev, egyseg, mennyiseg});
                 }

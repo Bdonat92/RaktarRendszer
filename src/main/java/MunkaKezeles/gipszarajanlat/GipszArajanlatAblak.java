@@ -333,7 +333,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         SwingUtilities.invokeLater(() -> {
             kozep.setDividerLocation(220);
             int mag = fuggoleges.getHeight();
-            fuggoleges.setDividerLocation(Math.max(240, mag - 150));
+            int alsoMag = fuggoleges.getBottomComponent().getPreferredSize().height;
+            fuggoleges.setDividerLocation(Math.max(240, mag - alsoMag - fuggoleges.getDividerSize()));
         });
 
         getContentPane().add(gyoker);

@@ -160,6 +160,20 @@ class ArKeresoTest {
         assertEquals("FN-25", valasztas.talalat.sku);
         assertEquals("1000 db", valasztas.talalat.kiszereles);
 
+        // Belépett Visimpex: a -netto mező kötőjel, a dobozár a plain variant-price-ban van.
+        String belepett = "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25 (EU)\" id=\"4645\">"
+                + "<span class=\"variant-no\">001-003-001-024</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz</div>"
+                + "<div class=\"variant-price -netto\">-</div>"
+                + "<div class=\"variant-price\">1&nbsp;971,79&nbsp;Ft</div></tr>";
+        ArKereso.Talalat sor = ArKereso.termekLista(belepett, "https://visimpex.hu/csavar").get(0);
+        assertEquals("001-003-001-024", sor.sku);
+        assertEquals("4645", sor.belsoId);
+        assertEquals(1.9718, sor.ar, 0.0001);
+        assertEquals("1 971,79 Ft", ArKereso.visimpexVariantArSzoveg(belepett).replace('\u00a0', ' '));
+        assertEquals(1.9718, ArKereso.visimpexEgysegar("1 971,79 Ft", "1000 db/doboz"), 0.0001);
+
         String egy = "<div class=\"p-item -details\"><h1>CD keresztösszekötő HOR K2x60mm</h1>"
                 + "<div>Cikkszám: <span></span></div>"
                 + "<div class=\"pd-package-data\">100 db/doboz</div>"

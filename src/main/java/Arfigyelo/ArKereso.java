@@ -1565,13 +1565,9 @@ public final class ArKereso {
             String sku = belsoSzoveg(blokk, "variant-no");
             String meret = belsoSzoveg(blokk, "variant-size");
             String kiszer = belsoSzoveg(blokk, "variant-package");
-            String arSzoveg = belsoSzoveg(blokk, "variant-price");
-            if (ures(arSzoveg)) {
-                arSzoveg = osztalySzoveg(blokk, "price", "-netto");
-            }
-            if (ures(arSzoveg)) {
-                arSzoveg = osztalySzoveg(blokk, "price", "-normal");
-            }
+            // A belépett oldalon a variant-price -netto gyakran csak "-", a tényleges ár
+            // a plain variant-price mezőben van (dobozár); ezt db-re osztjuk.
+            String arSzoveg = visimpexVariantArSzoveg(blokk);
             if (ures(nev) && ures(sku) && ures(meret)) {
                 continue;
             }
@@ -1585,10 +1581,95 @@ public final class ArKereso {
                 hossz = meret;
             }
             String megjeleno = ures(nev) ? meret : nev;
+            String belso = htmlBelsoId(blokk);
+            if (ures(belso)) {
+                belso = attr(blokk.substring(0, Math.min(blokk.length(), 400))).get("id");
+            }
             lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
-                    ures(kiszer) ? null : kiszer, htmlBelsoId(blokk), arSzovegbol(arSzoveg), 0));
+                    ures(kiszer) ? null : kiszer, ures(belso) ? null : belso,
+                    visimpexEgysegar(arSzoveg, kiszer), 0));
         }
         return lista;
+    }
+
+    /**
+     * A Visimpex mérettábla ára. A variant-price -netto kötőjelet kihagyjuk; a dobozárat
+     * a plain variant-price mezőből olvassuk.
+     */
+    static String visimpexVariantArSzoveg(String blokk) {
+        String netto = osztalySzovegPontosan(blokk, "variant-price", "-netto");
+        if (hasznosArSzoveg(netto)) {
+            return netto;
+        }
+        String sima = osztalySzovegPontosan(blokk, "variant-price");
+        if (hasznosArSzoveg(sima)) {
+            return sima;
+        }
+        String normal = osztalySzoveg(blokk, "price", "-normal");
+        return hasznosArSzoveg(normal) ? normal : null;
+    }
+
+    /** A Visimpex gyakran a teljes doboz árát írja ki; a nettó egységárhoz db-re osztunk. */
+    static Double visimpexEgysegar(String arSzoveg, String kiszereles) {
+        Double osszeg = arSzovegbol(arSzoveg);
+        if (osszeg == null) {
+            return null;
+        }
+        Integer doboz = dobozDb(kiszereles);
+        if (doboz != null && osszeg > doboz) {
+            return Math.round(osszeg / doboz * 10000d) / 10000d;
+        }
+        if (doboz == null && osszeg > 100) {
+            return Math.round(osszeg / 100d * 10000d) / 10000d;
+        }
+        return osszeg;
+    }
+
+    private static Integer dobozDb(String kiszereles) {
+        if (ures(kiszereles)) {
+            return null;
+        }
+        Matcher m = DOBOZ.matcher(kiszereles);
+        if (!m.find()) {
+            Matcher alt = Pattern.compile("(?i)(\\d+)\\s*db").matcher(kiszereles);
+            if (!alt.find()) {
+                return null;
+            }
+            int db = Integer.parseInt(alt.group(1));
+            return db > 1 ? db : null;
+        }
+        int db = Integer.parseInt(m.group(1));
+        return db > 1 ? db : null;
+    }
+
+    private static boolean hasznosArSzoveg(String szoveg) {
+        if (ures(szoveg)) {
+            return false;
+        }
+        String t = szoveg.replace('\u00a0', ' ').trim();
+        return !t.equals("-") && !t.equals("–") && !t.equals("—") && AR_TOKEN.matcher(t).find();
+    }
+
+    /** Olyan blokk, amelynek class listája pontosan ezeket a tokeneket tartalmazza, nem több kötelezőt. */
+    private static String osztalySzovegPontosan(String html, String... kell) {
+        Matcher m = Pattern.compile("(?is)<([a-z0-9]+)\\b([^>]*)>").matcher(html == null ? "" : html);
+        while (m.find()) {
+            if (!osztalyban(m.group(2), kell)) {
+                continue;
+            }
+            // variant-price keresésénél a -netto változatot ne fogjuk el, ha csak variant-price kell
+            if (kell.length == 1 && "variant-price".equals(kell[0])) {
+                String osztaly = attr(m.group(2)).getOrDefault("class", "");
+                if (osztaly.contains("-netto") || osztaly.contains("-normal")) {
+                    continue;
+                }
+            }
+            String blokk = kiegyensulyozott(html, m.group(1), m.start());
+            if (!blokk.isEmpty()) {
+                return lathatoSzoveg(blokk);
+            }
+        }
+        return "";
     }
 
     private static List<Talalat> visimpexEgyTermek(String html, String alapUrl) {

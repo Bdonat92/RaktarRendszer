@@ -350,6 +350,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Mentés", () -> mentes()));
         sav.add(gomb("Mentés másként", this::mentesMaskent));
         sav.add(gomb("Normák", this::normakMegnyit));
+        sav.add(gomb("Beállítások", this::beallitasokMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
@@ -1573,6 +1574,26 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szerkesztesLezar();
         GipszNormaAblak ablak = new GipszNormaAblak(foAblak, this::normakUjratolt);
         ablak.setVisible(true);
+    }
+
+    private void beallitasokMegnyit() {
+        szerkesztesLezar();
+        GipszBeallitasAblak.megnyit(this, foAblak, this::beallitasUjratolt);
+    }
+
+    private void beallitasUjratolt() {
+        if (tarolo == null) {
+            return;
+        }
+        try {
+            beallitas = tarolo.beallitas();
+            if (beallitas == null) {
+                beallitas = new GipszBeallitas();
+            }
+            szamolEsFrissit();
+        } catch (Exception ex) {
+            hiba(ex);
+        }
     }
 
     private void normakUjratolt() {

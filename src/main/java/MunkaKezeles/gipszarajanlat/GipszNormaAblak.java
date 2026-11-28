@@ -48,8 +48,10 @@ import javax.swing.table.DefaultTableCellRenderer;
 import ui.theme.AppTheme;
 
 /**
- * Gipszkarton normák, anyagárak és a közös óradíj-beállítás.
+ * Gipszkarton normák és anyagárak.
  * A mentés a {@link GipszTarolo} metódusain megy.
+ * A közös óradíj / pótlék / hulladékelszállítás beállítások az árajánlat
+ * {@link GipszBeallitasAblak} dialógusában vannak.
  */
 public class GipszNormaAblak extends JInternalFrame {
 
@@ -71,11 +73,6 @@ public class GipszNormaAblak extends JInternalFrame {
         "Termék", "Egység", "Mennyiség", "Beszállító", "Egységár", "Összesen"
     };
 
-    private boolean beallitasCsend;
-    private boolean beallitasNyitva = true;
-    private JSplitPane jobbOszlop;
-    private JComponent beallitasTartalom;
-    private final JButton beallitasGomb = new JButton("Beállítás elrejtése");
     private final KezeloFelulet foAblak;
     private final Runnable mentve;
 
@@ -103,29 +100,12 @@ public class GipszNormaAblak extends JInternalFrame {
     private final JTextField tetelLapReteg = new JTextField();
     private final JCheckBox tetelAktiv = new JCheckBox("Aktív");
 
-    private final JTextField oradijMezo = new JTextField(10);
-    private final JTextField magViszonyMezo = new JTextField(8);
-    private final JTextField magPotlekMezo = new JTextField(8);
-    private final JTextField magPlafonMezo = new JTextField(8);
-    private final JTextField tavViszonyMezo = new JTextField(8);
-    private final JTextField tavPotlekMezo = new JTextField(8);
-    private final JTextField tavPlafonMezo = new JTextField(8);
-    private final JTextField emeletPotlekMezo = new JTextField(8);
-    private final JTextField sebessegMezo = new JTextField(8);
-    private final JTextField ingyenesUtazasMezo = new JTextField(8);
-    private final JTextField napiOraMezo = new JTextField(8);
-    private final JTextField hulladekMezo = new JTextField(8);
-    private final JTextField kontenerM3Mezo = new JTextField(8);
-    private final JTextField kontenerFtMezo = new JTextField(8);
-    private final JTextField pakolasMezo = new JTextField(8);
-    private final JTextField elszallitasMezo = new JTextField(8);
-    private final JTextField afaMezo = new JTextField(8);
     private final List<GipszTermekParosito.Beszallito> beszallitok = new ArrayList<>();
     private final JComboBox<String> beszallitoCombo = new JComboBox<>();
     private final JLabel anyagOsszeg = new JLabel("Anyagár összesen: 0 Ft / egység");
 
     public GipszNormaAblak(KezeloFelulet foAblak, Runnable mentve) {
-        super("Gipszkarton normák és óradíj", true, true, true, true);
+        super("Gipszkarton normák", true, true, true, true);
         this.foAblak = foAblak;
         this.mentve = mentve;
         setName("GipszNormaAblak");
@@ -246,10 +226,8 @@ public class GipszNormaAblak extends JInternalFrame {
         anyagPanel.add(new JScrollPane(anyagTabla), BorderLayout.CENTER);
         anyagPanel.add(anyagOsszeg, BorderLayout.SOUTH);
 
-        jobbOszlop = new JSplitPane(JSplitPane.VERTICAL_SPLIT, anyagPanel, beallitasPanel());
-        jobbOszlop.setResizeWeight(0.45);
-        JSplitPane fo = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, faPanel, jobbOszlop);
-        fo.setResizeWeight(0.58);
+        JSplitPane fo = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, faPanel, anyagPanel);
+        fo.setResizeWeight(0.42);
         gyoker.add(fo, BorderLayout.CENTER);
 
         JPanel also = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -259,99 +237,7 @@ public class GipszNormaAblak extends JInternalFrame {
         gyoker.add(also, BorderLayout.SOUTH);
 
         getContentPane().add(gyoker);
-        SwingUtilities.invokeLater(() -> {
-            fo.setDividerLocation(0.58);
-            jobbOszlop.setDividerLocation(0.42);
-        });
-    }
-
-    private JPanel beallitasPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        int y = 0;
-        y = sor(panel, y, "Alap óradíj (Ft/óra)", oradijMezo);
-        y = sor(panel, y, "Munkamagasság viszonyítás (m)", magViszonyMezo);
-        y = sor(panel, y, "Munkamagasság pótlék (% / m)", magPotlekMezo);
-        y = sor(panel, y, "Munkamagasság plafon (m)", magPlafonMezo);
-        y = sor(panel, y, "Ingyenes vízszintes hordás (m)", tavViszonyMezo);
-        y = sor(panel, y, "Vízszintes hordás pótlék (% / 10 m)", tavPotlekMezo);
-        y = sor(panel, y, "Vízszintes hordás plafon (m)", tavPlafonMezo);
-        y = sor(panel, y, "Emeletenkénti időpótlék (%)", emeletPotlekMezo);
-        y = sor(panel, y, "Ingyenes utazás (km)", ingyenesUtazasMezo);
-        y = sor(panel, y, "Utazási sebesség (km/h)", sebessegMezo);
-        y = sor(panel, y, "Napi munkaóra", napiOraMezo);
-        y = sor(panel, y, "Alap hulladék %", hulladekMezo);
-        hulladekMezo.getDocument().addDocumentListener(new DocumentListener() {
-            private void friss() {
-                if (beallitasCsend) {
-                    return;
-                }
-                Double szazalek = GipszArajanlatAblak.olvas(hulladekMezo.getText());
-                if (szazalek != null && beallitas != null) {
-                    beallitas.hulladek = Math.max(0, szazalek / 100d);
-                }
-                if (kijelolt != null && !kijelolt.hulladekSajat) {
-                    tetelCsend = true;
-                    try {
-                        tetelHull.setText(GipszArajanlatAblak.szam(alapHulladekMost() * 100d));
-                    } finally {
-                        tetelCsend = false;
-                    }
-                }
-                normaFa.repaint();
-                anyagFrissit();
-            }
-
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                friss();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                friss();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                friss();
-            }
-        });
-        y = sor(panel, y, "Konténer m3", kontenerM3Mezo);
-        y = sor(panel, y, "Konténer Ft/db", kontenerFtMezo);
-        y = sor(panel, y, "Pakolás óra/m3", pakolasMezo);
-        y = sor(panel, y, "Elszállítás Ft/m3", elszallitasMezo);
-        sor(panel, y, "Alap ÁFA %", afaMezo);
-        JPanel belso = new JPanel(new BorderLayout());
-        belso.add(panel, BorderLayout.NORTH);
-        JScrollPane gorgeto = new JScrollPane(belso);
-        gorgeto.setBorder(BorderFactory.createEmptyBorder());
-        gorgeto.getVerticalScrollBar().setUnitIncrement(16);
-        beallitasTartalom = gorgeto;
-        beallitasGomb.addActionListener(e -> beallitasValt());
-        JPanel tart = new JPanel(new BorderLayout());
-        tart.setBorder(BorderFactory.createTitledBorder("Közös beállítás"));
-        tart.add(beallitasGomb, BorderLayout.NORTH);
-        tart.add(gorgeto, BorderLayout.CENTER);
-        return tart;
-    }
-
-    private void beallitasValt() {
-        beallitasNyitva = !beallitasNyitva;
-        if (beallitasTartalom != null) {
-            beallitasTartalom.setVisible(beallitasNyitva);
-        }
-        beallitasGomb.setText(beallitasNyitva ? "Beállítás elrejtése" : "Beállítás mutatása");
-        if (jobbOszlop == null) {
-            return;
-        }
-        if (beallitasNyitva) {
-            jobbOszlop.setDividerLocation(0.42);
-        } else {
-            int mag = jobbOszlop.getHeight();
-            int gomb = beallitasGomb.getPreferredSize().height + 28;
-            jobbOszlop.setDividerLocation(Math.max(80, mag - gomb));
-        }
-        jobbOszlop.revalidate();
+        SwingUtilities.invokeLater(() -> fo.setDividerLocation(0.42));
     }
 
     private void beill() {
@@ -422,40 +308,10 @@ public class GipszNormaAblak extends JInternalFrame {
         if (beallitas == null) {
             beallitas = new GipszBeallitas();
         }
-        beallitasMezo();
         kijelolt = null;
         faFrissit();
         tetelMezoToltes();
         anyagFrissit();
-    }
-
-    private void beallitasMezo() {
-        beallitasCsend = true;
-        try {
-            beallitasMezoKitolt();
-        } finally {
-            beallitasCsend = false;
-        }
-    }
-
-    private void beallitasMezoKitolt() {
-        oradijMezo.setText(GipszArajanlatAblak.szam(beallitas.oradij));
-        magViszonyMezo.setText(GipszArajanlatAblak.szam(beallitas.magassagViszonyitasM));
-        magPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.magassagPotlek * 100d));
-        magPlafonMezo.setText(GipszArajanlatAblak.szam(beallitas.magassagPlafonM));
-        tavViszonyMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagViszonyitasM));
-        tavPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagPotlek * 100d));
-        tavPlafonMezo.setText(GipszArajanlatAblak.szam(beallitas.tavolsagPlafonM));
-        emeletPotlekMezo.setText(GipszArajanlatAblak.szam(beallitas.emeletPotlek * 100d));
-        sebessegMezo.setText(GipszArajanlatAblak.szam(beallitas.utazasKmPerOra));
-        ingyenesUtazasMezo.setText(GipszArajanlatAblak.szam(beallitas.ingyenesUtazasKm));
-        napiOraMezo.setText(GipszArajanlatAblak.szam(beallitas.napiOra > 0 ? beallitas.napiOra : 8));
-        hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
-        kontenerM3Mezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerM3));
-        kontenerFtMezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerFt));
-        pakolasMezo.setText(GipszArajanlatAblak.szam(beallitas.pakolasOraPerM3));
-        elszallitasMezo.setText(GipszArajanlatAblak.szam(beallitas.elszallitasFtPerM3));
-        afaMezo.setText(GipszArajanlatAblak.szam(beallitas.afaSzazalek));
     }
 
     private void ujNorma() {
@@ -556,8 +412,6 @@ public class GipszNormaAblak extends JInternalFrame {
         }
         szerkesztesLezar();
         try {
-            beallitasOlvas();
-            tarolo.mentesBeallitas(beallitas);
             List<GipszNorma> masolat = new ArrayList<>(modositott);
             for (GipszNorma n : masolat) {
                 if (n.anyagok == null) {
@@ -601,41 +455,13 @@ public class GipszNormaAblak extends JInternalFrame {
             faFrissit();
             tetelMezoToltes();
             anyagFrissit();
-            info("Beállítások és a módosított normák mentve.");
+            info("A módosított normák mentve.");
             if (mentve != null) {
                 mentve.run();
             }
         } catch (Exception ex) {
             hiba(ex);
         }
-    }
-
-    private void beallitasOlvas() {
-        beallitas.oradij = kotelezo(oradijMezo, "Alap óradíj");
-        beallitas.magassagViszonyitasM = kotelezo(magViszonyMezo, "Munkamagasság viszonyítás");
-        beallitas.magassagPotlek = kotelezo(magPotlekMezo, "Munkamagasság pótlék") / 100d;
-        beallitas.magassagPlafonM = kotelezo(magPlafonMezo, "Munkamagasság plafon");
-        beallitas.tavolsagViszonyitasM = kotelezo(tavViszonyMezo, "Ingyenes vízszintes hordás");
-        beallitas.tavolsagPotlek = kotelezo(tavPotlekMezo, "Vízszintes hordás pótlék") / 100d;
-        beallitas.tavolsagPlafonM = kotelezo(tavPlafonMezo, "Vízszintes hordás plafon");
-        beallitas.emeletPotlek = kotelezo(emeletPotlekMezo, "Emeletenkénti időpótlék") / 100d;
-        beallitas.ingyenesUtazasKm = kotelezo(ingyenesUtazasMezo, "Ingyenes utazás");
-        beallitas.utazasKmPerOra = kotelezo(sebessegMezo, "Utazási sebesség");
-        beallitas.napiOra = kotelezo(napiOraMezo, "Napi munkaóra");
-        beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;
-        beallitas.kontenerM3 = kotelezo(kontenerM3Mezo, "Konténer m3");
-        beallitas.kontenerFt = kotelezo(kontenerFtMezo, "Konténer Ft/db");
-        beallitas.pakolasOraPerM3 = kotelezo(pakolasMezo, "Pakolás óra/m3");
-        beallitas.elszallitasFtPerM3 = kotelezo(elszallitasMezo, "Elszállítás Ft/m3");
-        beallitas.afaSzazalek = kotelezo(afaMezo, "Alap ÁFA");
-    }
-
-    private double kotelezo(JTextField mezo, String cim) {
-        Double v = GipszArajanlatAblak.olvas(mezo.getText());
-        if (v == null) {
-            throw new IllegalArgumentException("Hiányzó vagy hibás szám: " + cim);
-        }
-        return v;
     }
 
     private void anyagFrissit() {
@@ -1062,11 +888,7 @@ public class GipszNormaAblak extends JInternalFrame {
     }
 
     private double alapHulladekMost() {
-        Double szazalek = GipszArajanlatAblak.olvas(hulladekMezo.getText());
-        if (szazalek == null) {
-            return beallitas == null || beallitas.hulladek < 0 ? 0.05 : beallitas.hulladek;
-        }
-        return Math.max(0, szazalek / 100d);
+        return beallitas == null || beallitas.hulladek < 0 ? 0.05 : beallitas.hulladek;
     }
 
     private final class AnyagModell extends AbstractTableModel {

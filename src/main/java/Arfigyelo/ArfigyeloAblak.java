@@ -3451,7 +3451,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
         JLabel arCimke = new JLabel("—", JLabel.CENTER);
         arCimke.setName("arCimke");
-        arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 13f));
+        // Bolti árak nagyobb betűvel; a Saját nettó oszlop változatlan (alap táblabetű).
+        arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 16f));
         arCimke.setOpaque(false);
         panel.add(arCimke, BorderLayout.NORTH);
 

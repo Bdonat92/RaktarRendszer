@@ -61,6 +61,22 @@ public final class VectorKosarKliens {
         return parseKosarHtml(html);
     }
 
+    /**
+     * Élő kosár mennyiség beállítása: törlés + újra hozzáadás (a Vector API-nak nincs SetQty).
+     */
+    public MuveletEredmeny mennyisegBeallit(String belsoId, String cikkszam, String megnevezes,
+            Double netto, double ujMennyiseg) throws IOException, InterruptedException {
+        if (ujMennyiseg <= 0) {
+            return MuveletEredmeny.hiba("A mennyiség legyen nagyobb nullánál.");
+        }
+        torolMegbizhatoan(belsoId, cikkszam, null, netto, ujMennyiseg);
+        MuveletEredmeny add = hozzaad(belsoId, cikkszam, megnevezes, ujMennyiseg);
+        if (add.ok) {
+            return MuveletEredmeny.ok("A kosár mennyisége frissült.");
+        }
+        return add;
+    }
+
     public MuveletEredmeny hozzaad(String belsoId, String cikkszam, String megnevezes, double mennyiseg)
             throws IOException, InterruptedException {
         biztosKapcsolat();

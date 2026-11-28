@@ -128,18 +128,26 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     };
     private final JTable arTabla = new JTable(arModel);
     private final DefaultTableModel rendelesModel = new DefaultTableModel(
-            new Object[]{"Termék", "Bolt", "Cikkszám", "Nettó", "Mennyiség", "Állapot", "Megjegyzés"}, 0) {
+            new Object[]{"Termék", "Bolt", "Cikkszám", "Nettó", "Egység", "Mennyiség", "Állapot", "Megjegyzés"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
-            return column == 4;
+            return column == 4 || column == 5;
         }
 
         @Override
         public Class<?> getColumnClass(int columnIndex) {
-            return columnIndex == 4 ? Double.class : Object.class;
+            if (columnIndex == 5) {
+                return Double.class;
+            }
+            if (columnIndex == 4) {
+                return EgysegMegjelenites.class;
+            }
+            return Object.class;
         }
     };
     private final JTable rendelesTabla = new JTable(rendelesModel);
+    private static final int RENDELES_EGYSEG_OSZLOP = 4;
+    private static final int RENDELES_MENNYISEG_OSZLOP = 5;
     private JTabbedPane foFul;
     private Timer kosarPollOra;
     private boolean kosarMuvelesFut;
@@ -175,6 +183,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final Map<Integer, List<TermekSor>> termekekKatSzerint = new HashMap<>();
     private final Map<Integer, EgysegMegjelenites> termekEgyseg = new HashMap<>();
     private final Map<String, Double> rendelesMennyiseg = new HashMap<>();
+    /** Rendelés sor egysége (Darab/Doboz), kulcs: termekId:webshopId. */
+    private final Map<String, EgysegMegjelenites> rendelesEgyseg = new HashMap<>();
+    private boolean rendelesTablaNema;
     private final java.util.Set<String> kinyitottCsoportok = new java.util.HashSet<>();
     private DefaultMutableTreeNode figyeltGyoker = new DefaultMutableTreeNode("Figyelt csoportok");
     private Webshop szerkesztett;
@@ -294,8 +305,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JPanel rendeles() {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
-        JLabel leiras = new JLabel("<html>Dupla kattintás a BaloBau árcellán → ide kerül a tétel. "
-                + "Állítsd a mennyiséget, majd <b>Kosárba</b>. A törlés mindkét irányban szinkronizálódik.</html>");
+        JLabel leiras = new JLabel("<html>A Kosár gomb az összehasonlításban ide teszi a tételt (nem vált fület). "
+                + "Egység: <b>Darab</b> vagy <b>Doboz</b>. Mennyiség módosítás a shop kosarat is frissíti, ha már kosárban van. "
+                + "<b>Kosárba</b> küldi a kijelölteket a BaloBau-ra.</html>");
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton kosarba = new JButton("Kosárba");
         JButton torles = new JButton("Törlés");
@@ -311,8 +323,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         fej.add(gombok, BorderLayout.SOUTH);
         rendelesTabla.setRowHeight(26);
         rendelesTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        JComboBox<EgysegMegjelenites> egysegSzerkeszto = new JComboBox<>(new EgysegMegjelenites[]{
+            EgysegMegjelenites.DARAB, EgysegMegjelenites.DOBOZ
+        });
+        rendelesTabla.setDefaultEditor(EgysegMegjelenites.class, new DefaultCellEditor(egysegSzerkeszto));
         rendelesTabla.getModel().addTableModelListener(e -> {
-            if (e.getType() == javax.swing.event.TableModelEvent.UPDATE && e.getColumn() == 4) {
+            if (rendelesTablaNema || e.getType() != javax.swing.event.TableModelEvent.UPDATE) {
+                return;
+            }
+            if (e.getColumn() == RENDELES_EGYSEG_OSZLOP) {
+                rendelesEgysegMent(e.getFirstRow());
+            } else if (e.getColumn() == RENDELES_MENNYISEG_OSZLOP) {
                 rendelesMennyisegMent(e.getFirstRow());
             }
         });
@@ -399,10 +420,39 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         double megjelenitett = mennyiseg > 0 ? mennyiseg : 1;
+        EgysegMegjelenites mod = rendelesModTermekhez(termek, shop.id);
         // A webshop darabra vár: Doboz esetén × átváltó (pl. 1000 doboz → 1000×db/doboz).
-        double boltDarab = boltMennyisegDarabban(termek, megjelenitett);
-        EgysegMegjelenites mod = sorEgyseg(termek);
+        double boltDarab = boltMennyisegDarabban(termek, megjelenitett, mod);
+        String kulcs = mennyisegKulcs(termek.id, shop.id);
         try {
+            RendelesTetel meglevo = rendelesTetel(termek.id, shop.id);
+            if (meglevo == null) {
+                // Lehet, hogy a lista még nem friss; DB-ből is nézzük.
+                rendelesTablaBetolt();
+                meglevo = rendelesTetel(termek.id, shop.id);
+            }
+            if (meglevo != null) {
+                tarolo.frissitRendelesMennyiseg(termek.id, shop.id, boltDarab);
+                meglevo.mennyiseg = boltDarab;
+                meglevo.belsoId = belso.isBlank() ? meglevo.belsoId : belso;
+                meglevo.boltCikkszam = cikk.isBlank() ? meglevo.boltCikkszam : cikk;
+                meglevo.netto = ar.netto;
+                rendelesMennyiseg.put(kulcs, megjelenitett);
+                rendelesEgyseg.put(kulcs, mod == EgysegMegjelenites.DOBOZ
+                        ? EgysegMegjelenites.DOBOZ : EgysegMegjelenites.DARAB);
+                rendelesTablaBetolt();
+                String uzenet = "Rendelés frissítve: " + termek.nev + " × " + formatMennyiseg(megjelenitett)
+                        + " " + egysegFelirat(mod);
+                if (Math.abs(boltDarab - megjelenitett) > 0.0001) {
+                    uzenet += " (= " + formatMennyiseg(boltDarab) + " db)";
+                }
+                allapot.setText(uzenet);
+                if ("KOSARBAN".equals(meglevo.allapot)) {
+                    kosarMennyisegSzinkron(meglevo, boltDarab);
+                }
+                return;
+            }
+
             RendelesTetel tetel = new RendelesTetel();
             tetel.termekId = termek.id;
             tetel.webshopId = shop.id;
@@ -415,14 +465,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             tetel.allapot = "DRAFT";
             tetel.hiba = null;
             tarolo.mentRendelesTetel(tetel);
-            rendelesMennyiseg.put(mennyisegKulcs(termek.id, shop.id), megjelenitett);
+            rendelesMennyiseg.put(kulcs, megjelenitett);
+            rendelesEgyseg.put(kulcs, mod == EgysegMegjelenites.DOBOZ
+                    ? EgysegMegjelenites.DOBOZ : EgysegMegjelenites.DARAB);
             rendelesTablaBetolt();
-            if (foFul != null) {
-                foFul.setSelectedIndex(1);
-            }
-            kijelolRendeles(termek.id, shop.id);
-            String uzenet = "Rendeléshez adva: " + termek.nev + " × " + formatMennyiseg(megjelenitett)
-                    + " " + (mod == EgysegMegjelenites.DOBOZ ? "doboz" : "egység");
+            String uzenet = "Bekerült a rendelésbe: " + termek.nev + " × " + formatMennyiseg(megjelenitett)
+                    + " " + egysegFelirat(mod);
             if (Math.abs(boltDarab - megjelenitett) > 0.0001) {
                 uzenet += " (= " + formatMennyiseg(boltDarab) + " db a shopnak)";
             }
@@ -434,11 +482,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     /** A mezőben megadott mennyiség bolt (darab) mennyiségre váltva. */
     private double boltMennyisegDarabban(TermekSor termek, double megadott) {
+        return boltMennyisegDarabban(termek, megadott, termek == null ? EgysegMegjelenites.DARAB : sorEgyseg(termek));
+    }
+
+    private double boltMennyisegDarabban(TermekSor termek, double megadott, EgysegMegjelenites mod) {
         double q = megadott > 0 ? megadott : 1;
         if (termek == null) {
             return q;
         }
-        EgysegMegjelenites mod = sorEgyseg(termek);
         Double faktor = atvaltoFaktor(termek, aktivShopok());
         if (faktor == null || faktor <= 0) {
             return q;
@@ -450,6 +501,161 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return q * faktor;
         }
         return q;
+    }
+
+    /** Bolt darab → megjelenített mennyiség (doboz/darab). */
+    private double megjelenitettMennyiseg(TermekSor termek, double boltDarab, EgysegMegjelenites mod) {
+        double q = boltDarab > 0 ? boltDarab : 1;
+        if (termek == null) {
+            return q;
+        }
+        Double faktor = atvaltoFaktor(termek, aktivShopok());
+        if (faktor == null || faktor <= 0) {
+            return q;
+        }
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            return q / faktor;
+        }
+        if (mod == EgysegMegjelenites.SAJAT && egysegDoboz(termek.egyseg)) {
+            return q / faktor;
+        }
+        return q;
+    }
+
+    private static String egysegFelirat(EgysegMegjelenites mod) {
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            return "doboz";
+        }
+        if (mod == EgysegMegjelenites.DARAB) {
+            return "db";
+        }
+        return "egység";
+    }
+
+    private TermekSor termekById(int termekId) {
+        for (TermekSor t : osszes) {
+            if (t.id == termekId) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    private RendelesTetel rendelesTetel(int termekId, int webshopId) {
+        for (RendelesTetel t : rendelesSorok) {
+            if (t.termekId == termekId && t.webshopId == webshopId) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    private EgysegMegjelenites rendelesModTermekhez(TermekSor termek, int webshopId) {
+        if (termek != null) {
+            EgysegMegjelenites mentett = rendelesEgyseg.get(mennyisegKulcs(termek.id, webshopId));
+            if (mentett == EgysegMegjelenites.DOBOZ || mentett == EgysegMegjelenites.DARAB) {
+                return mentett;
+            }
+            return rendelesAlapEgyseg(termek);
+        }
+        return EgysegMegjelenites.DARAB;
+    }
+
+    private EgysegMegjelenites rendelesSorEgyseg(RendelesTetel tetel) {
+        if (tetel == null) {
+            return EgysegMegjelenites.DARAB;
+        }
+        EgysegMegjelenites mentett = rendelesEgyseg.get(mennyisegKulcs(tetel.termekId, tetel.webshopId));
+        if (mentett == EgysegMegjelenites.DOBOZ || mentett == EgysegMegjelenites.DARAB) {
+            return mentett;
+        }
+        return rendelesAlapEgyseg(termekById(tetel.termekId));
+    }
+
+    private EgysegMegjelenites rendelesAlapEgyseg(TermekSor termek) {
+        if (termek == null) {
+            return EgysegMegjelenites.DARAB;
+        }
+        EgysegMegjelenites s = sorEgyseg(termek);
+        if (s == EgysegMegjelenites.DOBOZ || s == EgysegMegjelenites.DARAB) {
+            return s;
+        }
+        return egysegDoboz(termek.egyseg) ? EgysegMegjelenites.DOBOZ : EgysegMegjelenites.DARAB;
+    }
+
+    /** Ártábla mennyiségmező változott: ha van rendelés-sor, mentés + kosár szinkron. */
+    private void mennyisegValtozottAzArTablaon(TermekSor termek, Webshop shop, double megjelenitett) {
+        if (termek == null || shop == null || megjelenitett <= 0) {
+            return;
+        }
+        RendelesTetel meglevo = rendelesTetel(termek.id, shop.id);
+        if (meglevo == null) {
+            return;
+        }
+        EgysegMegjelenites mod = rendelesModTermekhez(termek, shop.id);
+        double boltDarab = boltMennyisegDarabban(termek, megjelenitett, mod);
+        if (Math.abs(meglevo.mennyiseg - boltDarab) < 0.0001) {
+            return;
+        }
+        try {
+            tarolo.frissitRendelesMennyiseg(termek.id, shop.id, boltDarab);
+            meglevo.mennyiseg = boltDarab;
+            rendelesMennyiseg.put(mennyisegKulcs(termek.id, shop.id), megjelenitett);
+            allapot.setText("Rendelés mennyiség: " + termek.nev + " × " + formatMennyiseg(megjelenitett)
+                    + " " + egysegFelirat(mod)
+                    + (Math.abs(boltDarab - megjelenitett) > 0.0001
+                    ? " (= " + formatMennyiseg(boltDarab) + " db)" : ""));
+            if ("KOSARBAN".equals(meglevo.allapot)) {
+                kosarMennyisegSzinkron(meglevo, boltDarab);
+            }
+        } catch (SQLException ex) {
+            allapot.setText("Mennyiség mentése nem sikerült: " + ex.getMessage());
+        }
+    }
+
+    private void kosarMennyisegSzinkron(RendelesTetel tetel, double boltDarab) {
+        if (tetel == null || kosarMuvelesFut) {
+            if (kosarMuvelesFut) {
+                allapot.setText("Kosár foglalt – a helyi mennyiség mentve.");
+            }
+            return;
+        }
+        Webshop shop = balobauShop();
+        if (shop == null || tetel.webshopId != shop.id) {
+            return;
+        }
+        kosarMuvelesFut = true;
+        allapot.setText("Kosár mennyiség frissítése…");
+        final RendelesTetel masolat = tetel;
+        final double q = boltDarab;
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                VectorKosarKliens kliens = kosarKliens(shop);
+                VectorKosarKliens.MuveletEredmeny eredmeny = kliens.mennyisegBeallit(
+                        masolat.belsoId, masolat.boltCikkszam, masolat.termekNev, masolat.netto, q);
+                if (!eredmeny.ok) {
+                    tarolo.frissitRendelesAllapot(masolat.termekId, masolat.webshopId, "HIBA",
+                            eredmeny.uzenet, null);
+                    return eredmeny.uzenet == null ? "Kosár mennyiség frissítése sikertelen." : eredmeny.uzenet;
+                }
+                tarolo.frissitRendelesAllapot(masolat.termekId, masolat.webshopId, "KOSARBAN", null,
+                        szoveg(elsoNemUres(masolat.belsoId, masolat.boltCikkszam)));
+                return "Kosár mennyiség frissítve: " + formatMennyiseg(q) + " db";
+            }
+
+            @Override
+            protected void done() {
+                kosarMuvelesFut = false;
+                try {
+                    allapot.setText(get());
+                } catch (Exception ex) {
+                    cacheKosarTorles();
+                    allapot.setText("Kosár mennyiség frissítése megszakadt.");
+                }
+                rendelesTablaBetolt();
+            }
+        }.execute();
     }
 
     private static String mennyisegKulcs(int termekId, int webshopId) {
@@ -477,17 +683,29 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         rendelesSorok = new ArrayList<>(tetelek);
-        rendelesModel.setRowCount(0);
-        for (RendelesTetel t : rendelesSorok) {
-            rendelesModel.addRow(new Object[]{
-                t.termekNev == null ? ("#" + t.termekId) : t.termekNev,
-                t.boltNev == null ? ("#" + t.webshopId) : t.boltNev,
-                szoveg(elsoNemUres(t.boltCikkszam, t.belsoId)),
-                t.netto == null ? "—" : penz(t.netto),
-                t.mennyiseg,
-                rendelesAllapotSzoveg(t.allapot),
-                t.hiba == null ? "" : t.hiba
-            });
+        rendelesTablaNema = true;
+        try {
+            rendelesModel.setRowCount(0);
+            for (RendelesTetel t : rendelesSorok) {
+                TermekSor termek = termekById(t.termekId);
+                EgysegMegjelenites mod = rendelesSorEgyseg(t);
+                double megjelenitett = megjelenitettMennyiseg(termek, t.mennyiseg, mod);
+                String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
+                rendelesEgyseg.put(kulcs, mod);
+                rendelesMennyiseg.put(kulcs, megjelenitett);
+                rendelesModel.addRow(new Object[]{
+                    t.termekNev == null ? ("#" + t.termekId) : t.termekNev,
+                    t.boltNev == null ? ("#" + t.webshopId) : t.boltNev,
+                    szoveg(elsoNemUres(t.boltCikkszam, t.belsoId)),
+                    t.netto == null ? "—" : penz(t.netto),
+                    mod,
+                    megjelenitett,
+                    rendelesAllapotSzoveg(t.allapot),
+                    t.hiba == null ? "" : t.hiba
+                });
+            }
+        } finally {
+            rendelesTablaNema = false;
         }
     }
 
@@ -513,26 +731,82 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         };
     }
 
+    private void rendelesEgysegMent(int modellSor) {
+        if (modellSor < 0 || modellSor >= rendelesSorok.size()) {
+            return;
+        }
+        Object ertek = rendelesModel.getValueAt(modellSor, RENDELES_EGYSEG_OSZLOP);
+        EgysegMegjelenites mod = ertek instanceof EgysegMegjelenites m ? m : EgysegMegjelenites.DARAB;
+        if (mod != EgysegMegjelenites.DOBOZ && mod != EgysegMegjelenites.DARAB) {
+            mod = EgysegMegjelenites.DARAB;
+        }
+        RendelesTetel t = rendelesSorok.get(modellSor);
+        TermekSor termek = termekById(t.termekId);
+        String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
+        rendelesEgyseg.put(kulcs, mod);
+        if (termek != null) {
+            termekEgyseg.put(termek.id, mod);
+        }
+        double megjelenitett = megjelenitettMennyiseg(termek, t.mennyiseg, mod);
+        rendelesMennyiseg.put(kulcs, megjelenitett);
+        rendelesTablaNema = true;
+        try {
+            rendelesModel.setValueAt(mod, modellSor, RENDELES_EGYSEG_OSZLOP);
+            rendelesModel.setValueAt(megjelenitett, modellSor, RENDELES_MENNYISEG_OSZLOP);
+        } finally {
+            rendelesTablaNema = false;
+        }
+        allapot.setText("Egység: " + egysegFelirat(mod) + " (" + formatMennyiseg(megjelenitett) + ")");
+    }
+
     private void rendelesMennyisegMent(int modellSor) {
         if (modellSor < 0 || modellSor >= rendelesSorok.size()) {
             return;
         }
-        Object ertek = rendelesModel.getValueAt(modellSor, 4);
-        double mennyiseg;
+        Object ertek = rendelesModel.getValueAt(modellSor, RENDELES_MENNYISEG_OSZLOP);
+        double megjelenitett;
         try {
-            mennyiseg = ertek instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(ertek).replace(',', '.'));
+            megjelenitett = ertek instanceof Number n ? n.doubleValue()
+                    : Double.parseDouble(String.valueOf(ertek).replace(',', '.'));
         } catch (Exception ex) {
-            rendelesModel.setValueAt(rendelesSorok.get(modellSor).mennyiseg, modellSor, 4);
+            RendelesTetel regi = rendelesSorok.get(modellSor);
+            TermekSor termek = termekById(regi.termekId);
+            EgysegMegjelenites mod = rendelesSorEgyseg(regi);
+            rendelesTablaNema = true;
+            try {
+                rendelesModel.setValueAt(megjelenitettMennyiseg(termek, regi.mennyiseg, mod),
+                        modellSor, RENDELES_MENNYISEG_OSZLOP);
+            } finally {
+                rendelesTablaNema = false;
+            }
             return;
         }
-        if (mennyiseg <= 0) {
-            mennyiseg = 1;
-            rendelesModel.setValueAt(mennyiseg, modellSor, 4);
+        if (megjelenitett <= 0) {
+            megjelenitett = 1;
+            rendelesTablaNema = true;
+            try {
+                rendelesModel.setValueAt(megjelenitett, modellSor, RENDELES_MENNYISEG_OSZLOP);
+            } finally {
+                rendelesTablaNema = false;
+            }
         }
         RendelesTetel t = rendelesSorok.get(modellSor);
-        t.mennyiseg = mennyiseg;
+        TermekSor termek = termekById(t.termekId);
+        EgysegMegjelenites mod = rendelesSorEgyseg(t);
+        double boltDarab = boltMennyisegDarabban(termek, megjelenitett, mod);
+        t.mennyiseg = boltDarab;
+        String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
+        rendelesMennyiseg.put(kulcs, megjelenitett);
+        rendelesEgyseg.put(kulcs, mod);
         try {
-            tarolo.frissitRendelesMennyiseg(t.termekId, t.webshopId, mennyiseg);
+            tarolo.frissitRendelesMennyiseg(t.termekId, t.webshopId, boltDarab);
+            allapot.setText("Rendelés mennyiség mentve: " + formatMennyiseg(megjelenitett)
+                    + " " + egysegFelirat(mod)
+                    + (Math.abs(boltDarab - megjelenitett) > 0.0001
+                    ? " (= " + formatMennyiseg(boltDarab) + " db)" : ""));
+            if ("KOSARBAN".equals(t.allapot)) {
+                kosarMennyisegSzinkron(t, boltDarab);
+            }
         } catch (SQLException ex) {
             allapot.setText("Mennyiség mentése nem sikerült: " + ex.getMessage());
         }
@@ -596,8 +870,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     if (t.webshopId != shop.id) {
                         continue;
                     }
-                    VectorKosarKliens.MuveletEredmeny eredmeny = kliens.hozzaad(
-                            t.belsoId, t.boltCikkszam, t.termekNev, t.mennyiseg);
+                    VectorKosarKliens.MuveletEredmeny eredmeny;
+                    if ("KOSARBAN".equals(t.allapot)) {
+                        eredmeny = kliens.mennyisegBeallit(
+                                t.belsoId, t.boltCikkszam, t.termekNev, t.netto, t.mennyiseg);
+                    } else {
+                        eredmeny = kliens.hozzaad(
+                                t.belsoId, t.boltCikkszam, t.termekNev, t.mennyiseg);
+                    }
                     if (eredmeny.ok) {
                         ok++;
                         tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
@@ -823,9 +1103,27 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private void rendelesFulValtozott(ChangeEvent e) {
-        if (foFul != null && foFul.getSelectedIndex() == 1) {
+        if (foFul == null) {
+            return;
+        }
+        if (foFul.getSelectedIndex() == 1) {
             rendelesTablaBetolt();
             rendelesKosarFrissit(false);
+        } else if (foFul.getSelectedIndex() == 0) {
+            // Vissza az összehasonlításra: a mennyiségmezők a rendelésből frissüljenek.
+            try {
+                List<RendelesTetel> tetelek = tarolo.rendelesTetelek();
+                rendelesSorok = new ArrayList<>(tetelek);
+                for (RendelesTetel t : rendelesSorok) {
+                    TermekSor termek = termekById(t.termekId);
+                    EgysegMegjelenites mod = rendelesSorEgyseg(t);
+                    String kulcs = mennyisegKulcs(t.termekId, t.webshopId);
+                    rendelesEgyseg.put(kulcs, mod);
+                    rendelesMennyiseg.put(kulcs, megjelenitettMennyiseg(termek, t.mennyiseg, mod));
+                }
+            } catch (SQLException ignored) {
+            }
+            arTabla.repaint();
         }
     }
 
@@ -3159,7 +3457,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 try {
                     double q = Double.parseDouble(mennyisegMezo.getText().trim().replace(',', '.'));
                     if (q > 0) {
-                        rendelesMennyiseg.put(mennyisegKulcs(aktualis.termek.id, aktualis.shop.id), q);
+                        String kulcs = mennyisegKulcs(aktualis.termek.id, aktualis.shop.id);
+                        Double regi = rendelesMennyiseg.put(kulcs, q);
+                        if (regi == null || Math.abs(regi - q) > 0.0001) {
+                            mennyisegValtozottAzArTablaon(aktualis.termek, aktualis.shop, q);
+                        }
                     }
                 } catch (Exception ignored) {
                 }

@@ -77,7 +77,7 @@ final class GipszRajzAjanlat {
             GipszHelyiseg helyiseg = helyisegek.get(mappaId);
             if (helyiseg == null) {
                 if (kivul == null) {
-                    kivul = helyiseg("Mappán kívül");
+                    kivul = helyiseg(GipszArajanlatAblak.ALTALANOS);
                 }
                 helyiseg = kivul;
             }

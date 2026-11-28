@@ -41,7 +41,9 @@ import javax.swing.JFileChooser;
 import javax.swing.JInternalFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPopupMenu;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -72,6 +74,7 @@ import ui.theme.AppTheme;
 public class GipszArajanlatAblak extends JInternalFrame {
 
     private static final Locale HU = new Locale("hu", "HU");
+    static final String ALTALANOS = "Általános";
     private static final DecimalFormatSymbols HU_SZIMBOLUM = DecimalFormatSymbols.getInstance(HU);
 
     private static final int COL_NEV = 0;
@@ -530,6 +533,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         gombok.add(gomb("Egyedi tétel", this::egyediTetel));
         gombok.add(gomb("Képlet szerint", this::kepletSzerint));
         gombok.add(gomb("Felület törlése", this::feluletTorol));
+        JButton athelyezes = new JButton("Áthelyezés");
+        athelyezes.addActionListener(e -> feluletAthelyez(athelyezes));
+        gombok.add(athelyezes);
         gombok.add(gomb("Nyílás hozzáadása", this::nyilasHozzaad));
         gombok.add(gomb("Nyílás törlése", this::nyilasTorol));
 
@@ -1568,7 +1574,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (ajanlat.helyisegek == null) {
             ajanlat.helyisegek = new ArrayList<>();
         }
-        int sorszam = ajanlat.helyisegek.size() + 1;
+        int sorszam = 1;
+        for (GipszHelyiseg meglevo : ajanlat.helyisegek) {
+            if (meglevo != null && !altalanos(meglevo)) {
+                sorszam++;
+            }
+        }
         helyisegHozzaadCsendben("Helyiség " + sorszam, 2.75, 15);
         helyisegModel.addElement(ajanlat.helyisegek.get(ajanlat.helyisegek.size() - 1));
         helyisegLista.setSelectedIndex(helyisegModel.getSize() - 1);
@@ -1580,6 +1591,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         int idx = helyisegLista.getSelectedIndex();
         if (h == null || idx < 0) {
             info("Válasszon helyiséget.");
+            return;
+        }
+        if (altalanos(h)) {
+            info("Az Általános helyiség nem törölhető. A tételei itt maradnak.");
+            biztositAltalanos();
+            urlapToltes();
             return;
         }
         if (!igenNem("Törli a kijelölt helyiséget?")) {
@@ -2187,6 +2204,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         faPotlas(ajanlat);
+        biztositAltalanos();
         csendben(() -> {
             nevMezo.setText(ures(ajanlat.nev));
             megrendeloMezo.setText(ures(ajanlat.megrendelo));
@@ -2208,7 +2226,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             tipusCombo.setSelectedItem(ajanlat.dokumentumCim());
             helyisegModel.clear();
             for (GipszHelyiseg h : ajanlat.helyisegek) {
-                if (h != null && !altalanos(h)) {
+                if (h != null) {
                     helyisegModel.addElement(h);
                 }
             }
@@ -2243,7 +2261,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (h == null) {
             return;
         }
-        h.nev = helyisegNev.getText();
+        if (altalanos(h)) {
+            h.nev = ALTALANOS;
+            if (!ALTALANOS.equals(helyisegNev.getText())) {
+                csendben(() -> helyisegNev.setText(ALTALANOS));
+            }
+        } else {
+            h.nev = helyisegNev.getText();
+        }
         Double bel = olvas(belmagassagMezo.getText());
         if (bel != null) {
             h.belmagassagM = bel;
@@ -2985,7 +3010,118 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private static boolean altalanos(GipszHelyiseg h) {
-        return h != null && (h.nev == null || h.nev.trim().isEmpty());
+        if (h == null || h.nev == null || h.nev.trim().isEmpty()) {
+            return h != null;
+        }
+        return ALTALANOS.equalsIgnoreCase(h.nev.trim());
+    }
+
+    /** A névtelen és az Általános sorok egy helyiséggé állnak össze, a lista elején. */
+    private void biztositAltalanos() {
+        if (ajanlat == null) {
+            return;
+        }
+        if (ajanlat.helyisegek == null) {
+            ajanlat.helyisegek = new ArrayList<>();
+        }
+        GipszHelyiseg cel = null;
+        for (GipszHelyiseg h : ajanlat.helyisegek) {
+            if (h != null && h.nev != null && ALTALANOS.equalsIgnoreCase(h.nev.trim())) {
+                cel = h;
+                break;
+            }
+        }
+        if (cel == null) {
+            for (GipszHelyiseg h : ajanlat.helyisegek) {
+                if (h != null && (h.nev == null || h.nev.trim().isEmpty())) {
+                    cel = h;
+                    break;
+                }
+            }
+        }
+        if (cel == null) {
+            cel = new GipszHelyiseg();
+            cel.belmagassagM = 2.75;
+            cel.hordasiTavolsagM = 0;
+            cel.feluletek = new ArrayList<>();
+            ajanlat.helyisegek.add(cel);
+        }
+        cel.nev = ALTALANOS;
+        if (cel.feluletek == null) {
+            cel.feluletek = new ArrayList<>();
+        }
+        List<GipszHelyiseg> torlendo = new ArrayList<>();
+        for (GipszHelyiseg h : ajanlat.helyisegek) {
+            if (h == null || h == cel || !altalanos(h)) {
+                continue;
+            }
+            if (h.feluletek != null) {
+                for (GipszFelulet f : h.feluletek) {
+                    if (f != null && !cel.feluletek.contains(f)) {
+                        cel.feluletek.add(f);
+                    }
+                }
+            }
+            torlendo.add(h);
+        }
+        ajanlat.helyisegek.removeAll(torlendo);
+        ajanlat.helyisegek.remove(cel);
+        ajanlat.helyisegek.add(0, cel);
+        sorrendHelyisegek();
+        sorrendFeluletek(cel);
+    }
+
+    private void feluletAthelyez(JButton gomb) {
+        biztositAltalanos();
+        GipszFelulet f = kijeloltFelulet();
+        GipszHelyiseg innen = szerkesztettHelyiseg();
+        if (f == null || innen == null) {
+            info("Válasszon tételt.");
+            return;
+        }
+        JPopupMenu menu = new JPopupMenu();
+        for (GipszHelyiseg cel : ajanlat.helyisegek) {
+            if (cel == null || cel == innen) {
+                continue;
+            }
+            String nev = cel.nev == null || cel.nev.isBlank() ? ALTALANOS : cel.nev.trim();
+            JMenuItem pont = new JMenuItem(nev);
+            pont.addActionListener(e -> athelyezFelulet(innen, cel, f));
+            menu.add(pont);
+        }
+        if (menu.getComponentCount() == 0) {
+            info("Nincs másik helyiség.");
+            return;
+        }
+        menu.show(gomb, 0, gomb.getHeight());
+    }
+
+    private void athelyezFelulet(GipszHelyiseg innen, GipszHelyiseg cel, GipszFelulet f) {
+        if (innen == null || cel == null || f == null || innen.feluletek == null) {
+            return;
+        }
+        if (!innen.feluletek.remove(f)) {
+            return;
+        }
+        if (cel.feluletek == null) {
+            cel.feluletek = new ArrayList<>();
+        }
+        cel.feluletek.add(f);
+        if (!altalanos(cel)) {
+            munkamagassagAlap(cel, f);
+        } else {
+            f.munkamagassagKezi = false;
+            f.munkamagassagM = null;
+        }
+        sorrendFeluletek(innen);
+        sorrendFeluletek(cel);
+        helyisegLista.setSelectedValue(cel, true);
+        feluletModell.fireTableDataChanged();
+        int sor = cel.feluletek.indexOf(f);
+        if (sor >= 0) {
+            feluletTabla.setRowSelectionInterval(sor, sor);
+        }
+        szamolEsFrissit();
     }
 
     private GipszHelyiseg meglevoAltalanos() {
@@ -3010,20 +3146,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (h != null) {
             return h;
         }
+        biztositAltalanos();
         h = meglevoAltalanos();
-        if (h != null) {
-            return h;
-        }
-        if (ajanlat.helyisegek == null) {
-            ajanlat.helyisegek = new ArrayList<>();
-        }
-        h = new GipszHelyiseg();
-        h.nev = "";
-        h.belmagassagM = 2.75;
-        h.hordasiTavolsagM = 0;
-        h.feluletek = new ArrayList<>();
-        ajanlat.helyisegek.add(0, h);
-        sorrendHelyisegek();
         return h;
     }
 

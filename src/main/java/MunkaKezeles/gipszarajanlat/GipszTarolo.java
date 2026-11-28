@@ -20,9 +20,8 @@ import java.util.Set;
 
 /**
  * Gipszkarton árajánlat, norma és beállítás mentése a meglévő {@link Mysql} kapcsolaton.
- * Üres gipsz_norma táblába a teljes katalógus kerül. Ha már van sor, csak a hiányzó kódok
- * kerülnek be: a meglévő kód órája, ára és anyagai megmaradnak.
- * A fal- és álmennyezet-csoport, valamint az UA borda neve és egysége a rendezéskor frissül.
+ * Üres gipsz_norma táblába egyszer kerül alapkatalógus. Ha már van sor, a kész katalógust
+ * a program csak olvassa: nem szúr vissza törölt kódot, és nem írja felül az anyagot.
  */
 public class GipszTarolo {
 
@@ -33,14 +32,14 @@ public class GipszTarolo {
             + "WHEN '50-es válaszfal' THEN 1 "
             + "WHEN '75-ös válaszfal' THEN 2 "
             + "WHEN '100-as válaszfal' THEN 3 "
-            + "WHEN '125-ös válaszfal' THEN 4 "
-            + "WHEN '150-es válaszfal' THEN 5 "
-            + "WHEN 'Előtétfal' THEN 6 "
-            + "WHEN 'Álmennyezet, szimpla soros' THEN 7 "
-            + "WHEN 'Álmennyezet, szimpla váz, fafödém' THEN 8 "
-            + "WHEN 'Álmennyezet, szimpla váz, stukatúr' THEN 9 "
-            + "WHEN 'Álmennyezet, szimpla váz, beton' THEN 10 "
-            + "WHEN 'Álmennyezet, dupla soros' THEN 11 "
+            + "WHEN 'Duplaszerkezetű válaszfal / 50-es duplaszerkezet' THEN 4 "
+            + "WHEN 'Duplaszerkezetű válaszfal / 75-ös duplaszerkezet' THEN 5 "
+            + "WHEN 'Duplaszerkezetű válaszfal / 100-as duplaszerkezet' THEN 6 "
+            + "WHEN 'Előtétfal' THEN 7 "
+            + "WHEN 'Előtétfal / Installáció' THEN 8 "
+            + "WHEN 'Álmennyezet, szimpla váz, fafödém' THEN 9 "
+            + "WHEN 'Álmennyezet, szimpla váz, stukatúr' THEN 10 "
+            + "WHEN 'Álmennyezet, szimpla váz, beton' THEN 11 "
             + "WHEN 'Álmennyezet, dupla váz, fafödém' THEN 12 "
             + "WHEN 'Álmennyezet, dupla váz, stukatúr' THEN 13 "
             + "WHEN 'Álmennyezet, dupla váz, beton' THEN 14 "
@@ -106,39 +105,15 @@ public class GipszTarolo {
                     for (GipszNorma norma : alapNormak()) {
                         mentesNormaBelso(conn, norma);
                     }
-                } else if (hianyzoNormakBeszurasa(conn)) {
-                    // Az új kódok párosítása és eszközmásolása lent lefut.
+                    rendezKatalogus(conn);
+                    GipszTermekParosito.szigetelesRendez(conn);
+                    GipszTermekParosito.parosit(conn);
+                    GipszEszkozKapocs.szinkron(conn);
+                } else {
+                    // A kész (nem üres) katalógust indításkor csak olvassuk:
+                    // nincs hiányzó-kód beszúrás, nincs anyag-/eszköz-felülírás.
+                    NAPLO.info("Gipsz katalógus meglévő, felülírás kihagyva");
                 }
-                GipszValaszfalRendezes.rendez(conn);
-                boolean atmasolva = GipszEszkozKapocs.kesz(conn);
-                boolean parositaniKell = GipszTermekParosito.kellParositani(conn);
-                if (atmasolva && !parositaniKell) {
-                    conn.commit();
-                    katalogusKesz = true;
-                    normakCache = lekerNormak(conn);
-                    GipszSzamitas.frissitNormak(normakCache);
-                    biztositva = true;
-                    NAPLO.info("Gipsz katalógus kész, karbantartás kihagyva: "
-                            + (System.currentTimeMillis() - kezdet) + " ms");
-                    return;
-                }
-                rendezKatalogus(conn);
-                try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("UPDATE gipsz_norma SET hulladek=0.05 WHERE hulladek IN (0.08, 0.10)");
-                    st.executeUpdate("UPDATE gipsz_beallitas SET oradij=7000 WHERE oradij=7500");
-                    st.executeUpdate("UPDATE gipsz_beallitas SET tavolsag_viszonyitas_m=30 WHERE tavolsag_viszonyitas_m=15");
-                    st.executeUpdate("UPDATE gipsz_norma SET hulladek_sajat=1 WHERE hulladek_sajat=0 AND ABS(hulladek-0.05)>0.0000001");
-                }
-                valaszfalKategoria(conn);
-                valaszfalKarbantartas(conn);
-                GipszTermekParosito.szigetelesRendez(conn);
-                long parosKezdet = System.currentTimeMillis();
-                GipszTermekParosito.parosit(conn);
-                NAPLO.info("Gipsz termékpárosítás: " + (System.currentTimeMillis() - parosKezdet) + " ms");
-                long eszkozKezdet = System.currentTimeMillis();
-                GipszEszkozKapocs.szinkron(conn);
-                GipszValaszfalRendezes.rendez(conn);
-                NAPLO.info("Gipsz eszközmásolás: " + (System.currentTimeMillis() - eszkozKezdet) + " ms");
                 conn.commit();
                 katalogusKesz = true;
             } catch (SQLException ex) {

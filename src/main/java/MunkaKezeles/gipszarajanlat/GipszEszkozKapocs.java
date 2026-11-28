@@ -399,8 +399,10 @@ final class GipszEszkozKapocs {
         String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
         String nev = kulcs(norma.nev);
         boolean fal = kat.contains("valaszfal") || kat.contains("elotet") || kod.startsWith("VF")
-                || kod.startsWith("EF") || kod.startsWith("AK-") || "IV-FAL".equals(kod) || "IV-EF".equals(kod)
-                || nev.contains("valaszfal") || nev.contains("elotet") || nev.contains("aknafal");
+                || kod.startsWith("DV") || kod.startsWith("EF") || kod.startsWith("AK-")
+                || "IV-FAL".equals(kod) || "IV-EF".equals(kod)
+                || nev.contains("valaszfal") || nev.contains("elotet") || nev.contains("aknafal")
+                || nev.contains("duplaszerkezet");
         if (fal) {
             return "Egyenes - Magassággal";
         }
@@ -522,10 +524,11 @@ final class GipszEszkozKapocs {
             return "Egyéb";
         }
         String kulcs = kulcs(t);
-        if (kulcs.startsWith("valaszfal / ") || kulcs.startsWith("almennyezet / ")) {
+        if (kulcs.startsWith("valaszfal / ") || kulcs.startsWith("almennyezet / ")
+                || kulcs.startsWith("duplaszerkezet") || kulcs.startsWith("elotetfal / ")) {
             return t;
         }
-        if (kulcs.endsWith("valaszfal")) {
+        if (kulcs.endsWith("valaszfal") && !kulcs.contains("duplaszerkezet")) {
             return "Válaszfal / " + t;
         }
         int vesszo = t.indexOf(',');

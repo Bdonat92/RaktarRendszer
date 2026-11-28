@@ -2,6 +2,7 @@ package Arfigyelo;
 
 import Arfigyelo.ArfigyeloTarolo.ArSor;
 import Arfigyelo.ArfigyeloTarolo.Csoport;
+import Arfigyelo.ArfigyeloTarolo.KatalogusKat;
 import Arfigyelo.ArfigyeloTarolo.TermekSor;
 import Arfigyelo.ArfigyeloTarolo.Webshop;
 import FoSzal.Funkciok;
@@ -236,9 +237,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("A bal oldali fa csak a felvett csoportokat mutatja.  "
-                + "A párosítást a Webshop linkek / Ellenőrzés gombbal rögzíted. "
-                + "Az Árak lekérése a már jóváhagyott bolti árakat ellenőrzi, és külön jelzi az áremelkedést vagy árcsökkenést.");
+        JLabel szoveg = new JLabel("A bal oldali fa a figyelt katalógus-ágakat mutatja élő almappákkal (pl. Gipszkarton → Csavarok).  "
+                + "Új termék a katalógusban itt is megjelenik. "
+                + "A párosítást a Webshop linkek / Ellenőrzés gombbal rögzíted; az Árak lekérése a jóváhagyott árakat ellenőrzi.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -346,17 +347,35 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private void kategoriaFaBetolt() throws SQLException {
         faFrissul = true;
         csoportok = tarolo.csoportok();
+        Map<Integer, List<KatalogusKat>> gyerekek = new HashMap<>();
+        for (KatalogusKat kat : tarolo.katalogusKategoriak()) {
+            gyerekek.computeIfAbsent(kat.fomappa, k -> new ArrayList<>()).add(kat);
+        }
         DefaultMutableTreeNode root = new DefaultMutableTreeNode("Figyelt csoportok");
-        Map<Integer, DefaultMutableTreeNode> csomopontok = new HashMap<>();
+        Map<Integer, DefaultMutableTreeNode> mentett = new HashMap<>();
         for (Csoport csoport : csoportok) {
-            csomopontok.put(csoport.id, new DefaultMutableTreeNode(csoport));
+            Csoport megjelenitett = csoportMasolat(csoport);
+            megjelenitett.figyeltId = csoport.id;
+            megjelenitett.eloLeszarmazott = false;
+            mentett.put(csoport.id, new DefaultMutableTreeNode(megjelenitett));
+        }
+        Map<Integer, Csoport> csoportById = new HashMap<>();
+        for (Csoport csoport : csoportok) {
+            csoportById.put(csoport.id, csoport);
         }
         for (Csoport csoport : csoportok) {
-            DefaultMutableTreeNode node = csomopontok.get(csoport.id);
-            if (csoport.szuloId == null || !csomopontok.containsKey(csoport.szuloId)) {
+            DefaultMutableTreeNode node = mentett.get(csoport.id);
+            if (csoport.szuloId == null || !mentett.containsKey(csoport.szuloId)) {
                 root.add(node);
+                if (csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+                    katalogusAlmappaEpít(node, csoport.kategoriaId, csoport.id, gyerekek);
+                }
             } else {
-                csomopontok.get(csoport.szuloId).add(node);
+                Csoport szulo = csoportById.get(csoport.szuloId);
+                // Élő katalógus-ág alatt a mentett gyerekek feleslegesek / duplikálnának.
+                if (szulo != null && (szulo.kategoriaId == null || szulo.kategoriaId <= 0)) {
+                    mentett.get(csoport.szuloId).add(node);
+                }
             }
         }
         kategoriaFa.setModel(new DefaultTreeModel(root));
@@ -367,8 +386,39 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             if (csavar.getParent() instanceof DefaultMutableTreeNode szulo) {
                 kategoriaFa.expandPath(new TreePath(szulo.getPath()));
             }
+            kategoriaFa.expandPath(new TreePath(csavar.getPath()));
         }
         faFrissul = false;
+    }
+
+    private void katalogusAlmappaEpít(DefaultMutableTreeNode szuloNode, int szuloKategoriaId, int figyeltId,
+            Map<Integer, List<KatalogusKat>> gyerekek) {
+        List<KatalogusKat> lista = gyerekek.get(szuloKategoriaId);
+        if (lista == null) {
+            return;
+        }
+        for (KatalogusKat kat : lista) {
+            Csoport csoport = new Csoport();
+            csoport.id = -kat.id;
+            csoport.nev = kat.nev;
+            csoport.kategoriaId = kat.id;
+            csoport.szuloId = szuloKategoriaId;
+            csoport.figyeltId = figyeltId;
+            csoport.eloLeszarmazott = true;
+            DefaultMutableTreeNode node = new DefaultMutableTreeNode(csoport);
+            szuloNode.add(node);
+            katalogusAlmappaEpít(node, kat.id, figyeltId, gyerekek);
+        }
+    }
+
+    private static Csoport csoportMasolat(Csoport forras) {
+        Csoport cel = new Csoport();
+        cel.id = forras.id;
+        cel.nev = forras.nev;
+        cel.szuloId = forras.szuloId;
+        cel.kategoriaId = forras.kategoriaId;
+        cel.sorrend = forras.sorrend;
+        return cel;
     }
 
     private DefaultMutableTreeNode csavarCsomopont(DefaultMutableTreeNode node) {
@@ -453,16 +503,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         try {
-            if (tarolo.csoportLetezikKategoria(kategoria.getId())) {
-                JOptionPane.showMessageDialog(this, "Ez a kategória már rajta van a figyelőlistán.", "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+            if (tarolo.kategoriaMarFigyelt(kategoria.getId())) {
+                JOptionPane.showMessageDialog(this,
+                        "Ez a kategória már szerepel a figyelőlistán, vagy egy figyelt ág része.",
+                        "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
-            Csoport szulo = kijeloltCsoport();
-            Integer szuloId = null;
-            if (szulo != null) {
-                szuloId = szulo.kategoriaId == null ? szulo.id : szulo.szuloId;
-            }
-            tarolo.ujCsoport(kategoria.getNev(), szuloId, kategoria.getId());
+            tarolo.ujCsoport(kategoria.getNev(), null, kategoria.getId());
             kategoriaFaBetolt();
             termekekBetolt();
         } catch (SQLException ex) {
@@ -475,14 +522,19 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (csoport == null) {
             return;
         }
-        int valasz = JOptionPane.showConfirmDialog(this,
-                "Leveszed a figyelőlistáról: " + csoport.nev + "?",
-                "Árfigyelő", JOptionPane.OK_CANCEL_OPTION);
+        int torlendoId = csoport.figyeltId > 0 ? csoport.figyeltId : csoport.id;
+        if (torlendoId <= 0) {
+            return;
+        }
+        String uzenet = csoport.eloLeszarmazott
+                ? "A(z) " + csoport.nev + " a figyelt katalógus-ág része.\nLeveszed a teljes figyelt ágat a listáról?"
+                : "Leveszed a figyelőlistáról: " + csoport.nev + "?";
+        int valasz = JOptionPane.showConfirmDialog(this, uzenet, "Árfigyelő", JOptionPane.OK_CANCEL_OPTION);
         if (valasz != JOptionPane.OK_OPTION) {
             return;
         }
         try {
-            tarolo.torolCsoport(csoport.id);
+            tarolo.torolCsoport(torlendoId);
             kategoriaFaBetolt();
             termekekBetolt();
         } catch (SQLException ex) {

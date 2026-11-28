@@ -80,44 +80,192 @@ public final class ArfigyeloTarolo {
     }
 
     /**
-     * Üres figyelőlistán a gipszkarton anyagok alatti csavar-kategóriákkal indul.
-     * A többi szakmát a felületről lehet hozzátenni.
+     * Üres figyelőlistán a katalógus „Gipszkarton anyagok” ágát veszi fel gyökérként.
+     * A fa a kategoriak.fomappa élő hierarchiájából épül, ezért az almappák
+     * (pl. Csavarok) és az új termékek automatikusan megjelennek.
      */
     public void ensureKezdoCsoport() throws SQLException {
+        migracioLaposGipszFa();
         try (Connection conn = mysql.getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM arfigyelo_csoport")) {
             if (rs.next() && rs.getInt(1) > 0) {
+                nevekSzinkron();
                 return;
             }
         }
-        List<Kat> kategoriak = kategoriak();
-        Map<Integer, Kat> byId = new HashMap<>();
-        Map<Integer, List<Kat>> gyerekek = new HashMap<>();
-        for (Kat kat : kategoriak) {
-            byId.put(kat.id, kat);
-            gyerekek.computeIfAbsent(kat.szulo, k -> new ArrayList<>()).add(kat);
+        Kat gipsz = keresGipszGyoker();
+        if (gipsz != null) {
+            ujCsoport(gipsz.nev, null, gipsz.id);
+        } else {
+            ujCsoport("Gipszkarton anyagok", null, null);
         }
-        List<Kat> csavarok = new ArrayList<>();
-        for (Kat kat : kategoriak) {
-            if (kat.nev != null && kat.nev.toLowerCase(java.util.Locale.ROOT).contains("csavar") && gipszAg(kat, byId)) {
-                csavarok.add(kat);
-            }
-        }
-        List<Kat> levelek = new ArrayList<>();
-        for (Kat kat : csavarok) {
-            if (!vanCsavarLeszarmazott(kat.id, gyerekek, csavarok)) {
-                levelek.add(kat);
-            }
-        }
-        int szulo = ujCsoport("Gipszkarton anyagok", null, null);
-        if (levelek.isEmpty()) {
-            ujCsoport("Csavarok", szulo, null);
+    }
+
+    /**
+     * A régi seed a Gipszkarton alá közvetlenül a csavar-leveleket tette,
+     * a köztes Csavarok mappa nélkül. Ezt egy élő katalógus-gyökérre cseréli.
+     */
+    private void migracioLaposGipszFa() throws SQLException {
+        List<Csoport> mind = csoportok();
+        Kat gipsz = keresGipszGyoker();
+        if (gipsz == null) {
             return;
         }
-        for (Kat kat : levelek) {
-            ujCsoport(kat.nev, szulo, kat.id);
+        for (Csoport csoport : mind) {
+            if (csoport.szuloId != null) {
+                continue;
+            }
+            String nev = csoport.nev == null ? "" : csoport.nev.toLowerCase(java.util.Locale.ROOT);
+            boolean gipszNev = nev.contains("gipsz");
+            boolean szintetikus = csoport.kategoriaId == null && gipszNev;
+            boolean masKat = csoport.kategoriaId != null && csoport.kategoriaId != gipsz.id && gipszNev;
+            if (!szintetikus && !masKat) {
+                continue;
+            }
+            List<Integer> gyerekek = new ArrayList<>();
+            gyujtCsoport(csoport.id, mind, gyerekek);
+            try (Connection conn = mysql.getConnection();
+                 PreparedStatement del = conn.prepareStatement("DELETE FROM arfigyelo_csoport WHERE id=?")) {
+                for (int i = gyerekek.size() - 1; i >= 0; i--) {
+                    int id = gyerekek.get(i);
+                    if (id == csoport.id) {
+                        continue;
+                    }
+                    del.setInt(1, id);
+                    del.executeUpdate();
+                }
+            }
+            try (Connection conn = mysql.getConnection();
+                 PreparedStatement upd = conn.prepareStatement(
+                         "UPDATE arfigyelo_csoport SET nev=?, kategoria_id=?, szulo_id=NULL WHERE id=?")) {
+                upd.setString(1, gipsz.nev);
+                upd.setInt(2, gipsz.id);
+                upd.setInt(3, csoport.id);
+                upd.executeUpdate();
+            }
         }
+        // A gipsz ág alá tartozó, külön figyelt levelek feleslegesek, ha a gyökér már figyelve van.
+        mind = csoportok();
+        boolean vanGipszGyoker = false;
+        for (Csoport csoport : mind) {
+            if (csoport.szuloId == null && csoport.kategoriaId != null && csoport.kategoriaId == gipsz.id) {
+                vanGipszGyoker = true;
+                break;
+            }
+        }
+        if (!vanGipszGyoker) {
+            return;
+        }
+        Map<Integer, Kat> byId = new HashMap<>();
+        for (Kat kat : kategoriak()) {
+            byId.put(kat.id, kat);
+        }
+        for (Csoport csoport : new ArrayList<>(csoportok())) {
+            if (csoport.kategoriaId == null || csoport.kategoriaId == gipsz.id) {
+                continue;
+            }
+            Kat kat = byId.get(csoport.kategoriaId);
+            if (kat != null && gipszAg(kat, byId)) {
+                torolCsoport(csoport.id);
+            }
+        }
+    }
+
+    private void nevekSzinkron() throws SQLException {
+        Map<Integer, Kat> byId = new HashMap<>();
+        for (Kat kat : kategoriak()) {
+            byId.put(kat.id, kat);
+        }
+        for (Csoport csoport : csoportok()) {
+            if (csoport.kategoriaId == null) {
+                continue;
+            }
+            Kat kat = byId.get(csoport.kategoriaId);
+            if (kat == null || kat.nev == null || kat.nev.equals(csoport.nev)) {
+                continue;
+            }
+            try (Connection conn = mysql.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "UPDATE arfigyelo_csoport SET nev=? WHERE id=?")) {
+                ps.setString(1, kat.nev);
+                ps.setInt(2, csoport.id);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private Kat keresGipszGyoker() throws SQLException {
+        List<Kat> kategoriak = kategoriak();
+        Map<Integer, Kat> byId = new HashMap<>();
+        for (Kat kat : kategoriak) {
+            byId.put(kat.id, kat);
+        }
+        Kat jelolt = null;
+        for (Kat kat : kategoriak) {
+            String nev = kat.nev == null ? "" : kat.nev.toLowerCase(java.util.Locale.ROOT);
+            if (!nev.contains("gipsz")) {
+                continue;
+            }
+            if (!gipszAg(kat, byId)) {
+                continue;
+            }
+            // A legfelső gipsz nevű mappa a katalógusban.
+            Kat szulo = byId.get(kat.szulo);
+            String szuloNev = szulo == null || szulo.nev == null
+                    ? "" : szulo.nev.toLowerCase(java.util.Locale.ROOT);
+            if (szulo == null || kat.szulo <= 0 || !szuloNev.contains("gipsz")) {
+                if (jelolt == null || kat.pozicio < jelolt.pozicio) {
+                    jelolt = kat;
+                }
+            }
+        }
+        return jelolt;
+    }
+
+    /** Igaz, ha a kategória már figyelt gyökér, vagy egy figyelt gyökér élő leszármazottja. */
+    public boolean kategoriaMarFigyelt(int kategoriaId) throws SQLException {
+        if (kategoriaId <= 0) {
+            return false;
+        }
+        if (csoportLetezikKategoria(kategoriaId)) {
+            return true;
+        }
+        Map<Integer, Kat> byId = new HashMap<>();
+        for (Kat kat : kategoriak()) {
+            byId.put(kat.id, kat);
+        }
+        List<Integer> figyeltGyokerKat = new ArrayList<>();
+        for (Csoport csoport : csoportok()) {
+            if (csoport.szuloId == null && csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+                figyeltGyokerKat.add(csoport.kategoriaId);
+            }
+        }
+        int aktualis = kategoriaId;
+        for (int guard = 0; aktualis > 0 && guard < 40; guard++) {
+            if (figyeltGyokerKat.contains(aktualis)) {
+                return true;
+            }
+            Kat kat = byId.get(aktualis);
+            if (kat == null) {
+                return false;
+            }
+            aktualis = kat.szulo;
+        }
+        return false;
+    }
+
+    public List<KatalogusKat> katalogusKategoriak() throws SQLException {
+        List<KatalogusKat> lista = new ArrayList<>();
+        for (Kat kat : kategoriak()) {
+            KatalogusKat sor = new KatalogusKat();
+            sor.id = kat.id;
+            sor.nev = kat.nev;
+            sor.fomappa = kat.szulo;
+            sor.pozicio = kat.pozicio;
+            lista.add(sor);
+        }
+        return lista;
     }
 
     public List<Csoport> csoportok() throws SQLException {
@@ -485,7 +633,7 @@ public final class ArfigyeloTarolo {
 
     private List<Kat> kategoriak() throws SQLException {
         List<Kat> lista = new ArrayList<>();
-        String sql = "SELECT id, nev, fomappa FROM kategoriak";
+        String sql = "SELECT id, nev, fomappa, IFNULL(pozicio, 0) AS pozicio FROM kategoriak ORDER BY pozicio, nev";
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -494,6 +642,7 @@ public final class ArfigyeloTarolo {
                 kat.id = rs.getInt("id");
                 kat.nev = rs.getString("nev");
                 kat.szulo = rs.getInt("fomappa");
+                kat.pozicio = rs.getInt("pozicio");
                 lista.add(kat);
             }
         }
@@ -516,19 +665,6 @@ public final class ArfigyeloTarolo {
         return false;
     }
 
-    private static boolean vanCsavarLeszarmazott(int id, Map<Integer, List<Kat>> gyerekek, List<Kat> csavarok) {
-        List<Kat> alatta = gyerekek.get(id);
-        if (alatta == null) {
-            return false;
-        }
-        for (Kat gyerek : alatta) {
-            if (csavarok.contains(gyerek) || vanCsavarLeszarmazott(gyerek.id, gyerekek, csavarok)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static void gyujtCsoport(int id, List<Csoport> mind, List<Integer> cel) {
         cel.add(id);
         for (Csoport csoport : mind) {
@@ -542,6 +678,14 @@ public final class ArfigyeloTarolo {
         int id;
         String nev;
         int szulo;
+        int pozicio;
+    }
+
+    public static final class KatalogusKat {
+        public int id;
+        public String nev = "";
+        public int fomappa;
+        public int pozicio;
     }
 
     public static final class Csoport {
@@ -550,6 +694,10 @@ public final class ArfigyeloTarolo {
         public Integer szuloId;
         public Integer kategoriaId;
         public int sorrend;
+        /** A figyelőlista gyökér sorának azonosítója (elvételhez). */
+        public int figyeltId;
+        /** Élő katalógus-almappa, nem külön mentett figyelőlista-sor. */
+        public boolean eloLeszarmazott;
 
         @Override
         public String toString() {

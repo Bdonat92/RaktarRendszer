@@ -29,6 +29,7 @@ import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -72,6 +73,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final JTree kategoriaFa = new JTree();
     private final JTextField kereses = new JTextField(22);
     private final JCheckBox csakOlcsobb = new JCheckBox("Csak ahol máshol olcsóbb");
+    private final JComboBox<EgysegMegjelenites> egysegValaszto = new JComboBox<>(EgysegMegjelenites.values());
     private final JLabel osszegzes = new JLabel(" ");
     private final JLabel allapot = new JLabel(" ");
     private final JLabel automataIdozito = new JLabel(" ");
@@ -240,6 +242,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         gombok.add(keresGomb);
         csakOlcsobb.addActionListener(e -> tablaUjra());
         gombok.add(csakOlcsobb);
+        gombok.add(new JLabel("Egység"));
+        egysegValaszto.setSelectedItem(EgysegMegjelenites.SAJAT);
+        egysegValaszto.setToolTipText("A saját ár gyakran dobozár, a webshopok darabárat adnak. Itt válthatsz, és az összehasonlítás ehhez igazodik.");
+        egysegValaszto.addActionListener(e -> tablaUjra());
+        gombok.add(egysegValaszto);
         lekerGomb.setToolTipText("A jóváhagyott, rögzített bolti árakat újra lekéri, és jelzi az árváltozást.");
         lekerGomb.addActionListener(e -> arakLekerese(kivalasztottVagyLathato(), false));
         gombok.add(lekerGomb);
@@ -261,9 +268,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("A bal oldali fa a figyelt katalógus-ágakat mutatja élő almappákkal (pl. Gipszkarton → Csavarok).  "
-                + "A kereső minden figyelt kategóriában keres. "
-                + "Az árak havonta automatikusan is frissülnek; a hátralévő idő alul látszik.");
+        JLabel szoveg = new JLabel("A bal oldali fa a figyelt katalógus-ágakat mutatja.  "
+                + "Az Egység választóval darab- vagy dobozárra válthatsz (a webshopok darabárat adnak).  "
+                + "A kereső minden figyelt kategóriában keres; az árak havonta automatikusan is frissülnek.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -665,31 +672,36 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private Object[] sorObjektumok(TermekSor termek, List<Webshop> oszlopok) {
         Object[] sor = new Object[4 + oszlopok.size() + 2];
+        EgysegMegjelenites mod = kivalasztottEgyseg();
+        Double faktor = atvaltoFaktor(termek, oszlopok);
+        Double sajat = atvaltottSajat(termek, mod, faktor);
         sor[0] = termek.nev;
         sor[1] = termek.kategoria == null ? "" : termek.kategoria;
-        sor[2] = termek.egyseg == null ? "" : termek.egyseg;
-        sor[3] = penz(termek.sajatNetto);
+        sor[2] = megjelenitettEgysegNev(termek, mod, faktor);
+        sor[3] = penz(sajat);
         Double legjobb = null;
         String legjobbNev = null;
         for (Webshop shop : oszlopok) {
             ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-            if (arSzamit(ar) && (legjobb == null || ar.netto < legjobb)) {
-                legjobb = ar.netto;
+            Double bolt = atvaltottBolt(termek, ar, mod, faktor);
+            if (bolt != null && (legjobb == null || bolt < legjobb)) {
+                legjobb = bolt;
                 legjobbNev = shop.nev;
             }
         }
         for (int i = 0; i < oszlopok.size(); i++) {
             Webshop shop = oszlopok.get(i);
             ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-            sor[4 + i] = arCella(termek, ar, legjobb);
+            sor[4 + i] = arCella(termek, ar, sajat, legjobb, mod, faktor);
         }
         sor[sor.length - 2] = legjobbNev == null ? "—" : legjobbNev;
-        if (termek.sajatNetto != null && legjobb != null) {
-            double megtakaritas = termek.sajatNetto - legjobb;
+        if (sajat != null && legjobb != null) {
+            double megtakaritas = sajat - legjobb;
             ArCella.Hang hang = megtakaritas > 0.009 ? ArCella.Hang.OLCSOBB
                     : megtakaritas < -0.009 ? ArCella.Hang.DRAGABB : ArCella.Hang.SEMLEGES;
             String szoveg = (megtakaritas > 0 ? "+" : megtakaritas < 0 ? "−" : "") + penz(Math.abs(megtakaritas));
-            sor[sor.length - 1] = new ArCella(szoveg, "Saját nettó ár mínusz a legolcsóbb bolti ár.", hang);
+            sor[sor.length - 1] = new ArCella(szoveg,
+                    "Saját nettó mínusz a legolcsóbb bolti ár a kiválasztott egységben.", hang);
         } else {
             sor[sor.length - 1] = new ArCella("—", null, ArCella.Hang.SEMLEGES);
         }
@@ -703,7 +715,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return ar.jovahagyva || "KEZI".equals(ar.allapot);
     }
 
-    private static ArCella arCella(TermekSor termek, ArSor ar, Double legjobb) {
+    private ArCella arCella(TermekSor termek, ArSor ar, Double sajat, Double legjobb,
+            EgysegMegjelenites mod, Double faktor) {
         if (ar != null && "ELLENORZENDO".equals(ar.allapot)) {
             return new ArCella("ellenőrizendő", tipp(ar), ArCella.Hang.SEMLEGES);
         }
@@ -720,17 +733,152 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
             return new ArCella("link kell", "Add meg ennek a terméknek a linkjét ebben a boltban.", ArCella.Hang.SEMLEGES);
         }
+        Double bolt = atvaltottBolt(termek, ar, mod, faktor);
+        if (bolt == null) {
+            return new ArCella("—", tipp(ar), ArCella.Hang.SEMLEGES);
+        }
         String tipp = tipp(ar);
+        if (faktor != null && mod != EgysegMegjelenites.DARAB) {
+            tipp = (tipp == null ? "" : tipp + "\n") + "Tárolt darabár: " + penz(ar.netto)
+                    + "  ·  átváltás: " + formatFaktor(faktor) + " db/doboz";
+        }
         ArCella.Hang hang = ArCella.Hang.SEMLEGES;
-        if (termek.sajatNetto != null) {
-            if (ar.netto < termek.sajatNetto - 0.009) {
-                hang = Math.abs(ar.netto - (legjobb == null ? ar.netto : legjobb)) < 0.009
+        if (sajat != null) {
+            if (bolt < sajat - 0.009) {
+                hang = Math.abs(bolt - (legjobb == null ? bolt : legjobb)) < 0.009
                         ? ArCella.Hang.LEGJOBB : ArCella.Hang.OLCSOBB;
-            } else if (ar.netto > termek.sajatNetto + 0.009) {
+            } else if (bolt > sajat + 0.009) {
                 hang = ArCella.Hang.DRAGABB;
             }
         }
-        return new ArCella(penz(ar.netto), tipp, hang);
+        return new ArCella(penz(bolt), tipp, hang);
+    }
+
+    private EgysegMegjelenites kivalasztottEgyseg() {
+        Object ertek = egysegValaszto.getSelectedItem();
+        return ertek instanceof EgysegMegjelenites mod ? mod : EgysegMegjelenites.SAJAT;
+    }
+
+    private Double atvaltoFaktor(TermekSor termek, List<Webshop> oszlopok) {
+        if (termek.atvalto != null && termek.atvalto > 1
+                && dobozDarabPar(termek.egyseg, termek.egyseg2)) {
+            return termek.atvalto;
+        }
+        for (Webshop shop : oszlopok) {
+            ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
+            if (ar == null) {
+                continue;
+            }
+            Integer db = ArKereso.kiszerelesDb(ar.kiszereles);
+            if (db != null && db > 1) {
+                return db.doubleValue();
+            }
+        }
+        return null;
+    }
+
+    private static boolean dobozDarabPar(String egyseg, String egyseg2) {
+        return (egysegDoboz(egyseg) && egysegDarab(egyseg2))
+                || (egysegDarab(egyseg) && egysegDoboz(egyseg2));
+    }
+
+    private static boolean egysegDoboz(String egyseg) {
+        String n = egyseg == null ? "" : egyseg.toLowerCase(Locale.ROOT);
+        return n.contains("doboz") || n.equals("dob") || n.equals("dbx");
+    }
+
+    private static boolean egysegDarab(String egyseg) {
+        String n = egyseg == null ? "" : egyseg.toLowerCase(Locale.ROOT);
+        return n.contains("darab") || n.equals("db") || n.equals("db.") || n.equals("pcs");
+    }
+
+    /**
+     * A bolti árak darabárként vannak tárolva. Saját ár a termek.egyseg szerint.
+     * SAJAT: boltokat a saját egységre váltja (összehasonlítható).
+     * DARAB / DOBOZ: mindent arra az egységre.
+     */
+    private static Double atvaltottSajat(TermekSor termek, EgysegMegjelenites mod, Double faktor) {
+        if (termek.sajatNetto == null) {
+            return null;
+        }
+        if (faktor == null) {
+            return termek.sajatNetto;
+        }
+        boolean sajatDoboz = egysegDoboz(termek.egyseg);
+        boolean sajatDarab = egysegDarab(termek.egyseg);
+        if (mod == EgysegMegjelenites.SAJAT) {
+            return termek.sajatNetto;
+        }
+        if (mod == EgysegMegjelenites.DARAB) {
+            return sajatDoboz ? kerekitAr(termek.sajatNetto / faktor) : termek.sajatNetto;
+        }
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            return sajatDarab ? kerekitAr(termek.sajatNetto * faktor) : termek.sajatNetto;
+        }
+        return termek.sajatNetto;
+    }
+
+    private static Double atvaltottBolt(TermekSor termek, ArSor ar, EgysegMegjelenites mod, Double faktor) {
+        if (!arSzamit(ar)) {
+            return null;
+        }
+        // Tárolt bolti ár: darabár.
+        if (mod == EgysegMegjelenites.DARAB || faktor == null) {
+            return ar.netto;
+        }
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            return kerekitAr(ar.netto * faktor);
+        }
+        // SAJAT: ha a saját egység doboz, a boltot dobozra szorozzuk.
+        if (egysegDoboz(termek.egyseg)) {
+            return kerekitAr(ar.netto * faktor);
+        }
+        return ar.netto;
+    }
+
+    private enum EgysegMegjelenites {
+        SAJAT("Saját egység"),
+        DARAB("Darab"),
+        DOBOZ("Doboz");
+
+        private final String felirat;
+
+        EgysegMegjelenites(String felirat) {
+            this.felirat = felirat;
+        }
+
+        @Override
+        public String toString() {
+            return felirat;
+        }
+    }
+
+    private static String megjelenitettEgysegNev(TermekSor termek, EgysegMegjelenites mod, Double faktor) {
+        if (mod == EgysegMegjelenites.DARAB) {
+            return faktor == null && !egysegDarab(termek.egyseg)
+                    ? szovegVagy(termek.egyseg, "—") + " (?)"
+                    : "Darab";
+        }
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            return faktor == null && !egysegDoboz(termek.egyseg)
+                    ? szovegVagy(termek.egyseg, "—") + " (?)"
+                    : "Doboz";
+        }
+        return szovegVagy(termek.egyseg, "—");
+    }
+
+    private static double kerekitAr(double ertek) {
+        return Math.round(ertek * 10000d) / 10000d;
+    }
+
+    private static String formatFaktor(Double faktor) {
+        if (faktor == null) {
+            return "—";
+        }
+        if (Math.abs(faktor - Math.rint(faktor)) < 0.0001) {
+            return String.valueOf((long) Math.rint(faktor));
+        }
+        return PENZ.format(faktor);
     }
 
     private static String tipp(ArSor ar) {
@@ -809,12 +957,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private boolean olcsobb(TermekSor termek, List<Webshop> oszlopok) {
-        if (termek.sajatNetto == null) {
+        EgysegMegjelenites mod = kivalasztottEgyseg();
+        Double faktor = atvaltoFaktor(termek, oszlopok);
+        Double sajat = atvaltottSajat(termek, mod, faktor);
+        if (sajat == null) {
             return false;
         }
         for (Webshop shop : oszlopok) {
             ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-            if (arSzamit(ar) && ar.netto < termek.sajatNetto - 0.009) {
+            Double bolt = atvaltottBolt(termek, ar, mod, faktor);
+            if (bolt != null && bolt < sajat - 0.009) {
                 return true;
             }
         }

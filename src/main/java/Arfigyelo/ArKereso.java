@@ -1625,6 +1625,11 @@ public final class ArKereso {
         return osszeg;
     }
 
+    /** Kiszerelés szövegből a db/doboz mennyiség (pl. „1000 db/doboz” → 1000). */
+    public static Integer kiszerelesDb(String kiszereles) {
+        return dobozDb(kiszereles);
+    }
+
     private static Integer dobozDb(String kiszereles) {
         if (ures(kiszereles)) {
             return null;

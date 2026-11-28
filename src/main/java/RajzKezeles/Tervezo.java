@@ -33,6 +33,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import javax.imageio.ImageIO;
 import java.sql.ResultSet;
@@ -153,6 +154,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
     int allapot = -1;
     /** A méretarány vonala le van zárva, a valós hossz még hiányzik. */
     private boolean meretaranySzakaszKesz;
+    /** Árajánlat „Mérés rajzról”: a hosszmérés (allapot 3→4) eredménye méterben. */
+    private Consumer<Double> ajanlatHosszMeresKeszen;
+    /** Árajánlat „Mérés rajzról”: Escape / megszakítás visszatérés. */
+    private Runnable ajanlatHosszMeresMegszakitva;
     int x1 = 0;
     int y1 = 0;
     int x2 = 0;
@@ -2532,6 +2537,122 @@ public class Tervezo extends javax.swing.JInternalFrame {
         return "Kattints az első pontra a rajzon a méretarányhoz.";
     }
 
+    /**
+     * Nyitott rajz olvasó / tervező ablakok (fülek + lebegő MDI).
+     */
+    public static List<Tervezo> nyitottTervezok(KezeloFelulet foAblak) {
+        List<Tervezo> lista = new ArrayList<>();
+        if (foAblak == null) {
+            return lista;
+        }
+        if (foAblak.ValtoAblak != null) {
+            for (int i = 0; i < foAblak.ValtoAblak.getTabCount(); i++) {
+                Component c = foAblak.ValtoAblak.getComponentAt(i);
+                if (c instanceof Tervezo t && !lista.contains(t)) {
+                    lista.add(t);
+                }
+            }
+        }
+        if (foAblak.TartalomTerulet != null) {
+            for (javax.swing.JInternalFrame frame : foAblak.TartalomTerulet.getAllFrames()) {
+                if (frame instanceof Tervezo t && !lista.contains(t)) {
+                    lista.add(t);
+                }
+            }
+        }
+        return lista;
+    }
+
+    /** Rövid megjelenítő név a rajzválasztóhoz. */
+    public String rajzMegjelenitoNev() {
+        String title = getTitle();
+        if (title != null && !title.isBlank() && !"Rajz olvasó".equals(title)) {
+            return title.trim();
+        }
+        if (FoAblak != null && FoAblak.mysql != null && RajzId != null && !RajzId.isBlank()) {
+            String fajl = FoAblak.mysql.Leker("rajzok", "fajl_nev", "WHERE id='" + RajzId + "'");
+            if (fajl != null && !fajl.isBlank() && !"null".equalsIgnoreCase(fajl)) {
+                return fajl;
+            }
+            String alap = FoAblak.mysql.Leker("rajzok", "alaprajz", "WHERE id='" + RajzId + "'");
+            if (alap != null && !alap.isBlank() && !"null".equalsIgnoreCase(alap)) {
+                return alap;
+            }
+        }
+        if (title != null && !title.isBlank()) {
+            return title.trim();
+        }
+        return RajzId == null || RajzId.isBlank() ? "Rajz" : ("Rajz #" + RajzId);
+    }
+
+    /** Előrehozza a rajz ablakot (fül vagy lebegő keret). */
+    public void elorehozAblak() {
+        if (FoAblak != null && FoAblak.ValtoAblak != null) {
+            for (int i = 0; i < FoAblak.ValtoAblak.getTabCount(); i++) {
+                if (FoAblak.ValtoAblak.getComponentAt(i) == this) {
+                    aktivAblakFule();
+                    return;
+                }
+            }
+        }
+        try {
+            setSelected(true);
+        } catch (PropertyVetoException ignored) {
+        }
+        toFront();
+        requestFocusInWindow();
+        if (TervRajzLabel != null) {
+            TervRajzLabel.requestFocusInWindow();
+        }
+    }
+
+    /**
+     * Meglévő hosszmérés (allapot 3→4, gumiszalag). A kész hossz méterben a callbacknek megy;
+     * Escape / megszakítás a megszakítva Runnable-t hívja, mezőfelülírás nélkül.
+     * Méretarányt nem indít újra.
+     */
+    public boolean inditAjanlatHosszMeres(Consumer<Double> keszen, Runnable megszakitva) {
+        torolAjanlatHosszMeresVarakozas();
+        if (!vanBeallitottMeretarany()) {
+            frissitAllapotUzenet("Nincs beállított méretarány — előbb állítsd be a rajzon.");
+            return false;
+        }
+        ajanlatHosszMeresKeszen = keszen;
+        ajanlatHosszMeresMegszakitva = megszakitva;
+        torolReferenciaMeres();
+        allapot = 3;
+        String status = "Hossz mérés az árajánlathoz: válaszd ki az első pontot. Escape = megszakítás.";
+        megjegyezUtolsoRajzMod(3, status);
+        frissitAllapotUzenet(status);
+        frissitRajzAlapTarEszkozAllapotok();
+        if (TervRajzLabel instanceof TervRajz rajz) {
+            rajz.folyamatos = 0;
+            rajz.repaint();
+        }
+        return true;
+    }
+
+    private void torolAjanlatHosszMeresVarakozas() {
+        ajanlatHosszMeresKeszen = null;
+        ajanlatHosszMeresMegszakitva = null;
+    }
+
+    private void ajanlatHosszMeresKesz(double meter) {
+        Consumer<Double> keszen = ajanlatHosszMeresKeszen;
+        torolAjanlatHosszMeresVarakozas();
+        if (keszen != null) {
+            keszen.accept(meter);
+        }
+    }
+
+    private void ajanlatHosszMeresMegszakitasJelzes() {
+        Runnable megszakitva = ajanlatHosszMeresMegszakitva;
+        torolAjanlatHosszMeresVarakozas();
+        if (megszakitva != null) {
+            megszakitva.run();
+        }
+    }
+
     public void ajanlatARajzbol() {
         if (FoAblak == null || RajzId == null || RajzId.isBlank()) {
             JOptionPane.showMessageDialog(this, "Nincs nyitott rajz.", "Árajánlat a rajzból", JOptionPane.INFORMATION_MESSAGE);
@@ -3198,6 +3319,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
         if (allapot == -1) {
             return;
         }
+        boolean ajanlatMeres = ajanlatHosszMeresKeszen != null || ajanlatHosszMeresMegszakitva != null;
         TervRajz rajz = (TervRajz) TervRajzLabel;
 
         if (allapot == 48 || allapot == 49) {
@@ -3251,6 +3373,9 @@ public class Tervezo extends javax.swing.JInternalFrame {
         frissitRajzAlapTarEszkozAllapotok();
         frissitAllapotUzenet("Aktuális eszköz megszakítva.");
         TervRajzLabel.repaint();
+        if (ajanlatMeres) {
+            ajanlatHosszMeresMegszakitasJelzes();
+        }
     }
 
     private void frissitRajzAlapTarEszkozAllapotok() {
@@ -5452,11 +5577,16 @@ public class Tervezo extends javax.swing.JInternalFrame {
             x2 = evt.getX();
             y2 = evt.getY();
 
-            frissitAllapotUzenet("A szakasz hossza: " + Math.round(SzakaszSzamolo() * marany) + " cm");
+            double hosszCm = SzakaszSzamolo() * marany;
+            frissitAllapotUzenet("A szakasz hossza: " + Math.round(hosszCm) + " cm");
             
             ((TervRajz) TervRajzLabel).folyamatos = 0;
             TervRajzLabel.repaint();
             allapot = -1;
+            if (ajanlatHosszMeresKeszen != null) {
+                double meter = Math.round((hosszCm / 100.0) * 1000.0) / 1000.0;
+                ajanlatHosszMeresKesz(meter);
+            }
         }
         else if (allapot == 91)
         {

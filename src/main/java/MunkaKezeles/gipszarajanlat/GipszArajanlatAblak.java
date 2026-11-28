@@ -1,6 +1,7 @@
 package MunkaKezeles.gipszarajanlat;
 
 import FoSzal.KezeloFelulet;
+import RajzKezeles.Tervezo;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -16,6 +17,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.beans.PropertyVetoException;
 import java.io.File;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
@@ -201,6 +203,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private JLabel fulCim;
     /** Rajzból nyitott, még nem mentett ajánlat. Az üres új ajánlat helyett ez töltődik be. */
     private GipszArajanlat nyitoAjanlat;
+    /** Utolsó Méret 1 / Méret 2 / Nettó oszlop a „Mérés rajzról” céljához. */
+    private int utolsoMeretOszlop = COL_HOSSZ;
+    private boolean meretOszlopVolt;
 
     public static void megnyitRajzbol(KezeloFelulet foAblak, String munkaId, String rajzId,
             double marany, double belmagassagCm) {
@@ -538,6 +543,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         gombok.add(athelyezes);
         gombok.add(gomb("Nyílás hozzáadása", this::nyilasHozzaad));
         gombok.add(gomb("Nyílás törlése", this::nyilasTorol));
+        gombok.add(gomb("Mérés rajzról", this::meresRajzrol));
 
         feluletTabla.setRowHeight(32);
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -550,6 +556,24 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
             kepletFrissit();
             nyilasCimkeFrissit();
+        });
+        feluletTabla.getColumnModel().getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) {
+                return;
+            }
+            jegyezMeretOszlop(feluletTabla.getSelectedColumn());
+        });
+        feluletTabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                int col = feluletTabla.columnAtPoint(e.getPoint());
+                jegyezMeretOszlop(col);
+            }
+        });
+        feluletTabla.addPropertyChangeListener("tableCellEditor", e -> {
+            if (feluletTabla.isEditing()) {
+                jegyezMeretOszlop(feluletTabla.getEditingColumn());
+            }
         });
         feluletTabla.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "feluletSorTorol");
         feluletTabla.getActionMap().put("feluletSorTorol", new AbstractAction() {
@@ -3197,6 +3221,184 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (feluletTabla.isEditing() && feluletTabla.getCellEditor() != null) {
             feluletTabla.getCellEditor().stopCellEditing();
         }
+    }
+
+    private void jegyezMeretOszlop(int oszlop) {
+        if (oszlop == COL_HOSSZ || oszlop == COL_MAG || oszlop == COL_NETTO) {
+            utolsoMeretOszlop = oszlop;
+            meretOszlopVolt = true;
+        }
+    }
+
+    /**
+     * Cél oszlop: szerkesztett / kijelölt / utoljára kattintott Méret 1–2 / Nettó.
+     * Ha egyik sem egyértelmű: Méret 1; {@code alapertelmezettKi[0]=true} jelzi a szabály-üzenetet.
+     */
+    private int celMeretOszlop(boolean[] alapertelmezettKi) {
+        if (feluletTabla.isEditing()) {
+            int editing = feluletTabla.getEditingColumn();
+            if (editing == COL_HOSSZ || editing == COL_MAG || editing == COL_NETTO) {
+                if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
+                    alapertelmezettKi[0] = false;
+                }
+                return editing;
+            }
+        }
+        int selected = feluletTabla.getSelectedColumn();
+        if (selected == COL_HOSSZ || selected == COL_MAG || selected == COL_NETTO) {
+            if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
+                alapertelmezettKi[0] = false;
+            }
+            return selected;
+        }
+        if (meretOszlopVolt) {
+            if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
+                alapertelmezettKi[0] = false;
+            }
+            return utolsoMeretOszlop;
+        }
+        if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
+            alapertelmezettKi[0] = true;
+        }
+        return COL_HOSSZ;
+    }
+
+    private static String meretOszlopNev(int oszlop) {
+        if (oszlop == COL_MAG) {
+            return "Méret 2";
+        }
+        if (oszlop == COL_NETTO) {
+            return "Nettó";
+        }
+        return "Méret 1";
+    }
+
+    private void meresRajzrol() {
+        GipszFelulet f = kijeloltFelulet();
+        if (f == null) {
+            JOptionPane.showMessageDialog(this,
+                    "Válasszon ki egy felületsort, majd mérjen a rajzról.",
+                    "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        boolean[] alap = {false};
+        int celOszlop = celMeretOszlop(alap);
+        szerkesztesLezar();
+
+        List<Tervezo> rajzok = Tervezo.nyitottTervezok(foAblak);
+        if (rajzok.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                    "Nincs megnyitott rajz. Nyisson meg egy rajzot a munka adatlapjáról.",
+                    "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Tervezo celRajz;
+        if (rajzok.size() == 1) {
+            celRajz = rajzok.get(0);
+        } else {
+            String[] nevek = new String[rajzok.size()];
+            for (int i = 0; i < rajzok.size(); i++) {
+                nevek[i] = rajzok.get(i).rajzMegjelenitoNev();
+            }
+            JList<String> lista = new JList<>(nevek);
+            lista.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            lista.setSelectedIndex(0);
+            lista.setVisibleRowCount(Math.min(8, nevek.length));
+            int valasz = JOptionPane.showConfirmDialog(this,
+                    new JScrollPane(lista),
+                    "Melyik rajzon mérünk?",
+                    JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.PLAIN_MESSAGE);
+            if (valasz != JOptionPane.OK_OPTION || lista.getSelectedIndex() < 0) {
+                return;
+            }
+            celRajz = rajzok.get(lista.getSelectedIndex());
+        }
+
+        final int irandoOszlop = celOszlop;
+        final boolean jelezAlapertelmezett = alap[0];
+        if (!celRajz.vanBeallitottMeretarany()) {
+            JOptionPane.showMessageDialog(this,
+                    "A kiválasztott rajzon nincs beállított méretarány. Állítsa be a rajzon, majd próbálja újra.",
+                    "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        celRajz.elorehozAblak();
+        boolean indult = celRajz.inditAjanlatHosszMeres(
+                meter -> SwingUtilities.invokeLater(() -> mertHosszBeir(meter, irandoOszlop, jelezAlapertelmezett)),
+                () -> SwingUtilities.invokeLater(this::ajanlatElorehoz));
+        if (!indult) {
+            JOptionPane.showMessageDialog(this,
+                    "A kiválasztott rajzon nincs beállított méretarány. Állítsa be a rajzon, majd próbálja újra.",
+                    "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+            ajanlatElorehoz();
+        }
+    }
+
+    private void mertHosszBeir(double meter, int oszlop, boolean alapertelmezett) {
+        szerkesztesLezar();
+        GipszFelulet f = kijeloltFelulet();
+        if (f == null) {
+            ajanlatElorehoz();
+            JOptionPane.showMessageDialog(this,
+                    "A kijelölt felületsor már nem elérhető.",
+                    "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int cel = oszlop;
+        if (cel == COL_MAG && !m2(egyseg(f))) {
+            cel = COL_HOSSZ;
+        }
+        if (cel == COL_NETTO) {
+            f.mennyisegKezi = meter;
+            f.hosszM = 0;
+            f.magassagM = 0;
+        } else if (cel == COL_MAG) {
+            f.magassagM = meter;
+        } else {
+            f.hosszM = meter;
+            cel = COL_HOSSZ;
+        }
+        utolsoMeretOszlop = cel;
+        szamolEsFrissit();
+        ajanlatElorehoz();
+        int row = feluletTabla.getSelectedRow();
+        if (row >= 0) {
+            feluletTabla.setColumnSelectionInterval(cel, cel);
+            feluletTabla.editCellAt(row, cel);
+            Component editor = feluletTabla.getEditorComponent();
+            if (editor != null) {
+                editor.requestFocusInWindow();
+            }
+        }
+        String mezo = meretOszlopNev(cel);
+        String uzenet = "A mért hossz (" + szam(meter) + " m) a " + mezo + " mezőbe került.";
+        if (alapertelmezett) {
+            uzenet += "\n\nSzabály: a gomb a fókuszban lévő / kijelölt Méret 1, Méret 2 vagy Nettó mezőbe ír;"
+                    + " ha egyik sem egyértelmű, a Méret 1-be.";
+        }
+        JOptionPane.showMessageDialog(this, uzenet, "Mérés rajzról", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void ajanlatElorehoz() {
+        if (foAblak != null && KezeloFelulet.ValtoAblak != null) {
+            for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+                if (KezeloFelulet.ValtoAblak.getComponentAt(i) == this) {
+                    foAblak.kihagyAdatfrissitestKovetkezoTabValtaskor = true;
+                    KezeloFelulet.ValtoAblak.setSelectedIndex(i);
+                    foAblak.kihagyAdatfrissitestKovetkezoTabValtaskor = false;
+                    foAblak.ValtozottValtoAblakGyors();
+                    requestFocusInWindow();
+                    return;
+                }
+            }
+        }
+        try {
+            setSelected(true);
+        } catch (PropertyVetoException ignored) {
+        }
+        toFront();
+        requestFocusInWindow();
     }
 
     private void faPotlas(GipszArajanlat a) {

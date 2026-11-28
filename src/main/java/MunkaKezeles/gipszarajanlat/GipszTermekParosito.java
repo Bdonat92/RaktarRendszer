@@ -624,6 +624,13 @@ final class GipszTermekParosito {
         switch (szerep) {
             case "LAP":
                 return lapIllik(nev, norma);
+            case "LAPN":
+            case "LAPKOZ":
+                return lapFajta(nev, false, false);
+            case "LAPI":
+                return lapFajta(nev, true, false);
+            case "LAPT":
+                return lapFajta(nev, false, true);
             case "OSZLOP":
                 if (uaNorma(norma.kod, norma.nev)) {
                     // UA profil szál, a rögzítő darab nem a borda.
@@ -694,6 +701,24 @@ final class GipszTermekParosito {
             default:
                 return false;
         }
+    }
+
+    /** Szerep szerint választott lap, a norma nevétől függetlenül. */
+    private static boolean lapFajta(String nev, boolean impregn, boolean tuz) {
+        if (nev.contains("betetes") || nev.contains("szerelveny") || nev.contains("csavar") || nev.contains("hajlekony")) {
+            return false;
+        }
+        if (tuz) {
+            return (nev.contains("tuzgat") || nev.startsWith("rf ")) && !nev.contains("imp") && !nev.contains("15 mm")
+                    && !nev.contains("15mm");
+        }
+        if (impregn) {
+            return nev.contains("impregn") && !nev.contains("tuz");
+        }
+        return (nev.contains("rb") || nev.contains("a13"))
+                && (nev.contains("12,5") || nev.contains("12.5") || nev.contains("a13"))
+                && !nev.contains("9,5") && !nev.contains("15 mm") && !nev.contains("15mm")
+                && !nev.contains("a10") && !nev.contains("impregn") && !nev.contains("tuz");
     }
 
     /** Normál lap: gipszkarton, nem impregnált és nem tűz. IMP: impregnált karton. TUZ: RF tűzgátló, nem RFI. */

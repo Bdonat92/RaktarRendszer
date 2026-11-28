@@ -298,16 +298,19 @@ public final class GipszSzamitas {
         }
 
         if (m2 && norma.oszlopKiosztasM > 0 && felulet.hosszM > 0) {
-            double oszlop = oszlopFm(felulet.hosszM, felulet.magassagM, norma.oszlopKiosztasM);
-            double vezeto = 2 * felulet.hosszM;
+            double vazSzorzo = duplaVaz(norma) ? 2d : 1d;
+            double oszlop = oszlopFm(felulet.hosszM, felulet.magassagM, norma.oszlopKiosztasM) * vazSzorzo;
+            double vezeto = 2 * felulet.hosszM * vazSzorzo;
             sorok.add(termekSor(keresSzerep(norma, "OSZLOP"), "fm", oszlop));
             sorok.add(termekSor(keresSzerep(norma, "VEZETO"), "fm", vezeto));
             boolean sajatRogzites = keresSzerep(norma, "ACELEK") != null || keresSzerep(norma, "FACSAVAR") != null;
             if (!sajatRogzites) {
                 GipszNormaAnyag tipli = keresSzerep(norma, "TIPLI");
-                double tipliEgyseg = tipli == null || tipli.mennyisegPerEgyseg <= 0 ? 1.5d : tipli.mennyisegPerEgyseg;
-                sorok.add(termekSor(tipli, "db", vezeto * tipliEgyseg));
-                kiadott.add("TIPLI");
+                if (tipli != null) {
+                    double tipliEgyseg = tipli.mennyisegPerEgyseg <= 0 ? 1.5d : tipli.mennyisegPerEgyseg;
+                    sorok.add(termekSor(tipli, "db", vezeto * tipliEgyseg));
+                    kiadott.add("TIPLI");
+                }
             }
             kiadott.add("OSZLOP");
             kiadott.add("VEZETO");
@@ -329,6 +332,11 @@ public final class GipszSzamitas {
             }
         }
         return sorok;
+    }
+
+    private static boolean duplaVaz(GipszNorma norma) {
+        String kod = norma == null || norma.kod == null ? "" : norma.kod.toUpperCase(java.util.Locale.ROOT);
+        return kod.startsWith("DV");
     }
 
     private static double oszlopFm(double hossz, double magassag, double kiosztas) {

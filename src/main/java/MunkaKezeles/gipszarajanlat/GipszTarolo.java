@@ -109,6 +109,7 @@ public class GipszTarolo {
                 } else if (hianyzoNormakBeszurasa(conn)) {
                     // Az új kódok párosítása és eszközmásolása lent lefut.
                 }
+                GipszValaszfalRendezes.rendez(conn);
                 boolean atmasolva = GipszEszkozKapocs.kesz(conn);
                 boolean parositaniKell = GipszTermekParosito.kellParositani(conn);
                 if (atmasolva && !parositaniKell) {
@@ -136,6 +137,7 @@ public class GipszTarolo {
                 NAPLO.info("Gipsz termékpárosítás: " + (System.currentTimeMillis() - parosKezdet) + " ms");
                 long eszkozKezdet = System.currentTimeMillis();
                 GipszEszkozKapocs.szinkron(conn);
+                GipszValaszfalRendezes.rendez(conn);
                 NAPLO.info("Gipsz eszközmásolás: " + (System.currentTimeMillis() - eszkozKezdet) + " ms");
                 conn.commit();
                 katalogusKesz = true;
@@ -1704,33 +1706,6 @@ public class GipszTarolo {
     private static List<GipszNorma> alapNormak() {
         List<GipszNorma> lista = new ArrayList<>();
         GipszNormaAnyag gyapot = anyag("GYAPOT", "m2", 1);
-        hozzaad(lista, "50-es válaszfal", "VF50-11", "CW 50 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.68, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "50-es válaszfal", "VF50-22", "CW 50 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.00, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-11", "CW 75, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-22", "CW 75, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-33", "CW 75 válaszfal, 3 réteg/oldal, tűzgátló, szigetelt", "m2", 1.35, 0.08, 1, true, 2, 3, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-11-SZ", "CW 75, 1 réteg, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-22-SZ", "CW 75 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.12, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-11-IMP", "Impregnált válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.75, 0.10, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-22-IMP", "CW 75 impregnált válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.10, 0.10, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "75-ös válaszfal", "VF75-11-TUZ", "CW 75 tűzgátló lapos válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.85, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-11", "CW 100, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-22", "CW 100, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-33", "CW 100 válaszfal, 3 réteg/oldal, tűzgátló, szigetelt", "m2", 1.35, 0.08, 1, true, 2, 3, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-11-SZ", "CW 100 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-22-SZ", "CW 100 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.12, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-11-IMP", "CW 100 impregnált válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.75, 0.10, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-11-TUZ", "CW 100 tűzgátló lapos válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.85, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-22-TUZ", "CW 100 tűzgátló válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.25, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-DV", "CW 100 dupla váz, installációs fal, 1 réteg/oldal, szigetelt", "m2", 0.95, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "100-as válaszfal", "VF100-DV-SZ", "CW 100 dupla váz, 1 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "125-ös válaszfal", "VF125-11", "CW 125 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "125-ös válaszfal", "VF125-22", "CW 125 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "125-ös válaszfal", "VF125-11-SZ", "CW 125 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.78, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "125-ös válaszfal", "VF125-HG", "CW 125 hanggátló ikerváz, 2 réteg/oldal, szigetelt", "m2", 1.30, 0.08, 1, true, 2, 2, 0.625, gyapot);
-        hozzaad(lista, "150-es válaszfal", "VF150-11", "CW 150 válaszfal, 1 réteg/oldal, szigetelt", "m2", 0.70, 0.08, 1, true, 2, 1, 0.625, gyapot);
-        hozzaad(lista, "150-es válaszfal", "VF150-22", "CW 150 válaszfal, 2 réteg/oldal, szigetelt", "m2", 1.05, 0.08, 1, true, 2, 2, 0.625, gyapot);
-
         hozzaad(lista, "Előtétfal", "EF-RAG", "Előtétfal, ragasztott, 1 réteg", "m2", 0.40, 0.08, 1, true, 1, 1, 0);
         hozzaad(lista, "Előtétfal", "EF-CD-11", "CD vázas előtétfal, 1 réteg", "m2", 0.55, 0.08, 1, true, 1, 1, 0.60);
         hozzaad(lista, "Előtétfal", "EF-CD-22", "CD vázas előtétfal, 2 réteg", "m2", 0.85, 0.08, 1, true, 1, 2, 0.60);

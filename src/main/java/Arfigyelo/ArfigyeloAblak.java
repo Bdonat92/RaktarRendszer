@@ -15,6 +15,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -22,6 +23,8 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.MouseEvent;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.io.File;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
@@ -377,12 +380,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton kosarba = new JButton("Kosárba");
         JButton torles = new JButton("Törlés");
         JButton frissit = new JButton("Kosár frissítése");
+        JButton ajanlatPdf = new JButton("Ajánlat PDF");
+        ajanlatPdf.setToolTipText("Árajánlatkérő PDF a rendelés tételeiből (Borota fejléc).");
         kosarba.addActionListener(e -> rendelesKosarba());
         torles.addActionListener(e -> rendelesTorles());
         frissit.addActionListener(e -> rendelesKosarFrissit(true));
+        ajanlatPdf.addActionListener(e -> ajanlatPdfExport());
         gombok.add(kosarba);
         gombok.add(torles);
         gombok.add(frissit);
+        gombok.add(ajanlatPdf);
         JPanel fej = new JPanel(new BorderLayout(0, 6));
         fej.add(leiras, BorderLayout.CENTER);
         fej.add(gombok, BorderLayout.SOUTH);
@@ -996,6 +1003,63 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 rendelesTablaBetolt();
             }
         }.execute();
+    }
+
+    private void ajanlatPdfExport() {
+        List<RendelesTetel> tetelek = kijeloltRendelesek();
+        if (tetelek.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Nincs tétel a rendelés listán.",
+                    "Ajánlat PDF", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<ArfigyeloAjanlatPdf.Tetel> pdfTetelek = new ArrayList<>();
+        for (RendelesTetel t : tetelek) {
+            TermekSor termek = termekById(t.termekId);
+            EgysegMegjelenites mod = rendelesSorEgyseg(t);
+            double megjelenitett = megjelenitettMennyiseg(termek, t.mennyiseg, mod);
+            String mennyisegSzoveg = formatMennyiseg(megjelenitett) + " " + egysegFelirat(mod);
+            if (mod == EgysegMegjelenites.DOBOZ && Math.abs(t.mennyiseg - megjelenitett) > 0.0001) {
+                mennyisegSzoveg += "\n(= " + formatMennyiseg(t.mennyiseg) + " db)";
+            }
+            String megj = "";
+            if (!ures(t.boltNev)) {
+                megj = t.boltNev;
+            }
+            if (!ures(t.boltCikkszam)) {
+                megj = megj.isBlank() ? t.boltCikkszam : megj + " · " + t.boltCikkszam;
+            }
+            pdfTetelek.add(new ArfigyeloAjanlatPdf.Tetel(
+                    t.termekNev == null ? ("#" + t.termekId) : t.termekNev,
+                    mennyisegSzoveg,
+                    megj));
+        }
+        String javasoltNev = "Arajanlatkeres_"
+                + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
+        JFileChooser valaszto = new JFileChooser();
+        valaszto.setDialogTitle("Ajánlatkérő PDF mentése");
+        valaszto.setSelectedFile(new File(javasoltNev));
+        valaszto.setFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
+        if (valaszto.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File cel = valaszto.getSelectedFile();
+        if (cel == null) {
+            return;
+        }
+        if (!cel.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            cel = new File(cel.getParentFile(), cel.getName() + ".pdf");
+        }
+        try {
+            ArfigyeloAjanlatPdf.ir(cel, pdfTetelek);
+            allapot.setText("Ajánlatkérő PDF kész: " + cel.getName());
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().open(cel);
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                    ex.getMessage() == null ? "PDF készítés sikertelen." : ex.getMessage(),
+                    "Ajánlat PDF", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void rendelesTorles() {

@@ -1125,17 +1125,24 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         keresGomb.addActionListener(e -> frissit.run());
         kereso.addActionListener(e -> frissit.run());
         frissit.run();
-        JPanel fej = new JPanel(new BorderLayout(8, 0));
-        fej.add(new JLabel("PDF cikkszám / név:"), BorderLayout.WEST);
-        fej.add(kereso, BorderLayout.CENTER);
-        fej.add(keresGomb, BorderLayout.EAST);
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.add(new JLabel("<html>Válaszd ki a Bau System PDF tételt a(z) <b>"
-                + termek.nev + "</b> termékhez. A párosítás a cikkszámon marad, új PDF-nél az ár frissül.</html>"),
-                BorderLayout.NORTH);
-        panel.add(fej, BorderLayout.CENTER);
-        panel.add(new JScrollPane(tabla), BorderLayout.SOUTH);
-        panel.setPreferredSize(new Dimension(920, 420));
+        JLabel leiras = new JLabel("<html><body style='width:860px'>Válaszd ki a Bau System PDF tételt a(z) <b>"
+                + htmlEscape(termek.nev) + "</b> termékhez.<br>"
+                + "A párosítás a cikkszámon marad; új PDF-nél az ár frissül.</body></html>");
+        leiras.setBorder(new EmptyBorder(0, 0, 8, 0));
+        JPanel keresSor = new JPanel(new BorderLayout(8, 0));
+        keresSor.add(new JLabel("PDF cikkszám / név:"), BorderLayout.WEST);
+        keresSor.add(kereso, BorderLayout.CENTER);
+        keresSor.add(keresGomb, BorderLayout.EAST);
+        JPanel fejlec = new JPanel(new BorderLayout(0, 8));
+        fejlec.add(leiras, BorderLayout.NORTH);
+        fejlec.add(keresSor, BorderLayout.SOUTH);
+        JScrollPane tablaGorgeto = new JScrollPane(tabla);
+        tablaGorgeto.setPreferredSize(new Dimension(900, 340));
+        JPanel panel = new JPanel(new BorderLayout(0, 10));
+        panel.setBorder(new EmptyBorder(4, 4, 4, 4));
+        panel.add(fejlec, BorderLayout.NORTH);
+        panel.add(tablaGorgeto, BorderLayout.CENTER);
+        panel.setPreferredSize(new Dimension(920, 460));
         Object[] gombok = {"Jóváhagyás", "Mégse"};
         int valasz = JOptionPane.showOptionDialog(this, panel, "Bau System párosítás",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, gombok, gombok[0]);
@@ -1912,6 +1919,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private static String szovegVagy(String ertek, String uresHelyett) {
         return ertek == null || ertek.isBlank() ? uresHelyett : ertek;
+    }
+
+    private static String htmlEscape(String ertek) {
+        if (ertek == null || ertek.isEmpty()) {
+            return "";
+        }
+        return ertek
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private void shopokBetolt() throws SQLException {

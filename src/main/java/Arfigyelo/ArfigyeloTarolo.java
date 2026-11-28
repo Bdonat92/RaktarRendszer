@@ -86,6 +86,7 @@ public final class ArfigyeloTarolo {
      */
     public void ensureKezdoCsoport() throws SQLException {
         migracioLaposGipszFa();
+        javitHibasGipszGyoker();
         try (Connection conn = mysql.getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM arfigyelo_csoport")) {
@@ -104,7 +105,7 @@ public final class ArfigyeloTarolo {
 
     /**
      * A régi seed a Gipszkarton alá közvetlenül a csavar-leveleket tette,
-     * a köztes Csavarok mappa nélkül. Ezt egy élő katalógus-gyökérre cseréli.
+     * a köztes Csavarok mappa nélkül. Ezt a „Gipszkarton anyagok” élő gyökérre cseréli.
      */
     private void migracioLaposGipszFa() throws SQLException {
         List<Csoport> mind = csoportok();
@@ -119,8 +120,8 @@ public final class ArfigyeloTarolo {
             String nev = csoport.nev == null ? "" : csoport.nev.toLowerCase(java.util.Locale.ROOT);
             boolean gipszNev = nev.contains("gipsz");
             boolean szintetikus = csoport.kategoriaId == null && gipszNev;
-            boolean masKat = csoport.kategoriaId != null && csoport.kategoriaId != gipsz.id && gipszNev;
-            if (!szintetikus && !masKat) {
+            // Csak a régi, ellapított seedet migráljuk (szintetikus gyökér gyerekekkel).
+            if (!szintetikus) {
                 continue;
             }
             List<Integer> gyerekek = new ArrayList<>();
@@ -136,39 +137,61 @@ public final class ArfigyeloTarolo {
                     del.executeUpdate();
                 }
             }
-            try (Connection conn = mysql.getConnection();
-                 PreparedStatement upd = conn.prepareStatement(
-                         "UPDATE arfigyelo_csoport SET nev=?, kategoria_id=?, szulo_id=NULL WHERE id=?")) {
-                upd.setString(1, gipsz.nev);
-                upd.setInt(2, gipsz.id);
-                upd.setInt(3, csoport.id);
-                upd.executeUpdate();
-            }
+            frissitFigyeltGyoker(csoport.id, gipsz);
         }
-        // A gipsz ág alá tartozó, külön figyelt levelek feleslegesek, ha a gyökér már figyelve van.
-        mind = csoportok();
-        boolean vanGipszGyoker = false;
-        for (Csoport csoport : mind) {
-            if (csoport.szuloId == null && csoport.kategoriaId != null && csoport.kategoriaId == gipsz.id) {
-                vanGipszGyoker = true;
-                break;
-            }
-        }
-        if (!vanGipszGyoker) {
+    }
+
+    /**
+     * A hibás gyökérválasztás (pl. „Gipszkarton betétes ajtók”) helyett
+     * visszaállítja a „Gipszkarton anyagok” ágat, ha a jelenlegi figyelt mappa
+     * annak leszármazottja, de nincs alatta Csavarok.
+     */
+    private void javitHibasGipszGyoker() throws SQLException {
+        Kat anyagok = keresGipszGyoker();
+        if (anyagok == null) {
             return;
         }
+        List<Kat> kats = kategoriak();
         Map<Integer, Kat> byId = new HashMap<>();
-        for (Kat kat : kategoriak()) {
+        Map<Integer, List<Kat>> gyerekek = new HashMap<>();
+        for (Kat kat : kats) {
             byId.put(kat.id, kat);
+            gyerekek.computeIfAbsent(kat.szulo, k -> new ArrayList<>()).add(kat);
         }
-        for (Csoport csoport : new ArrayList<>(csoportok())) {
-            if (csoport.kategoriaId == null || csoport.kategoriaId == gipsz.id) {
+        if (!vanNevLeszarmazott(anyagok.id, "csavar", gyerekek, byId)) {
+            return;
+        }
+        for (Csoport csoport : csoportok()) {
+            if (csoport.szuloId != null || csoport.kategoriaId == null) {
                 continue;
             }
-            Kat kat = byId.get(csoport.kategoriaId);
-            if (kat != null && gipszAg(kat, byId)) {
-                torolCsoport(csoport.id);
+            if (csoport.kategoriaId == anyagok.id) {
+                continue;
             }
+            Kat aktualis = byId.get(csoport.kategoriaId);
+            if (aktualis == null) {
+                continue;
+            }
+            if (!leszarmazottja(aktualis.id, anyagok.id, byId)) {
+                continue;
+            }
+            // Szándékos Csavarok-ág figyelmét nem nyúljuk meg.
+            if (vanNevLeszarmazott(aktualis.id, "csavar", gyerekek, byId)
+                    || (aktualis.nev != null && aktualis.nev.toLowerCase(java.util.Locale.ROOT).contains("csavar"))) {
+                continue;
+            }
+            frissitFigyeltGyoker(csoport.id, anyagok);
+        }
+    }
+
+    private void frissitFigyeltGyoker(int csoportId, Kat gipsz) throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement upd = conn.prepareStatement(
+                     "UPDATE arfigyelo_csoport SET nev=?, kategoria_id=?, szulo_id=NULL WHERE id=?")) {
+            upd.setString(1, gipsz.nev);
+            upd.setInt(2, gipsz.id);
+            upd.setInt(3, csoportId);
+            upd.executeUpdate();
         }
     }
 
@@ -198,29 +221,103 @@ public final class ArfigyeloTarolo {
     private Kat keresGipszGyoker() throws SQLException {
         List<Kat> kategoriak = kategoriak();
         Map<Integer, Kat> byId = new HashMap<>();
+        Map<Integer, List<Kat>> gyerekek = new HashMap<>();
         for (Kat kat : kategoriak) {
             byId.put(kat.id, kat);
+            gyerekek.computeIfAbsent(kat.szulo, k -> new ArrayList<>()).add(kat);
         }
-        Kat jelolt = null;
+        Kat pontos = null;
+        Kat anyag = null;
+        Kat csavarosGyoker = null;
+        Kat fomappaNull = null;
         for (Kat kat : kategoriak) {
             String nev = kat.nev == null ? "" : kat.nev.toLowerCase(java.util.Locale.ROOT);
             if (!nev.contains("gipsz")) {
                 continue;
             }
-            if (!gipszAg(kat, byId)) {
-                continue;
+            if (nev.equals("gipszkarton anyagok") || nev.equals("gipszkarton anyag")) {
+                pontos = kat;
+                break;
             }
-            // A legfelső gipsz nevű mappa a katalógusban.
-            Kat szulo = byId.get(kat.szulo);
-            String szuloNev = szulo == null || szulo.nev == null
-                    ? "" : szulo.nev.toLowerCase(java.util.Locale.ROOT);
-            if (szulo == null || kat.szulo <= 0 || !szuloNev.contains("gipsz")) {
-                if (jelolt == null || kat.pozicio < jelolt.pozicio) {
-                    jelolt = kat;
+            if (nev.contains("anyag") && (anyag == null || kat.szulo < anyag.szulo
+                    || (kat.szulo == anyag.szulo && kat.pozicio < anyag.pozicio))) {
+                anyag = kat;
+            }
+            if (vanNevLeszarmazott(kat.id, "csavar", gyerekek, byId)) {
+                if (csavarosGyoker == null
+                        || melyseg(kat, byId) < melyseg(csavarosGyoker, byId)
+                        || (melyseg(kat, byId) == melyseg(csavarosGyoker, byId) && kat.pozicio < csavarosGyoker.pozicio)) {
+                    csavarosGyoker = kat;
                 }
             }
+            if (kat.szulo <= 0 && (fomappaNull == null || kat.pozicio < fomappaNull.pozicio)) {
+                fomappaNull = kat;
+            }
         }
-        return jelolt;
+        if (pontos != null) {
+            return pontos;
+        }
+        if (anyag != null) {
+            return anyag;
+        }
+        if (csavarosGyoker != null) {
+            return csavarosGyoker;
+        }
+        return fomappaNull;
+    }
+
+    private static boolean leszarmazottja(int katId, int oseId, Map<Integer, Kat> byId) {
+        int aktualis = katId;
+        for (int guard = 0; aktualis > 0 && guard < 40; guard++) {
+            if (aktualis == oseId) {
+                return true;
+            }
+            Kat kat = byId.get(aktualis);
+            if (kat == null) {
+                return false;
+            }
+            aktualis = kat.szulo;
+        }
+        return false;
+    }
+
+    private static int melyseg(Kat kat, Map<Integer, Kat> byId) {
+        int m = 0;
+        int id = kat.id;
+        for (int guard = 0; id > 0 && guard < 40; guard++) {
+            Kat aktualis = byId.get(id);
+            if (aktualis == null) {
+                break;
+            }
+            if (aktualis.szulo <= 0) {
+                return m;
+            }
+            m++;
+            id = aktualis.szulo;
+        }
+        return m;
+    }
+
+    private static boolean vanNevLeszarmazott(int gyokerId, String reszlet,
+            Map<Integer, List<Kat>> gyerekek, Map<Integer, Kat> byId) {
+        String kulcs = reszlet.toLowerCase(java.util.Locale.ROOT);
+        List<Integer> verem = new ArrayList<>();
+        verem.add(gyokerId);
+        for (int i = 0; i < verem.size() && i < 5000; i++) {
+            int id = verem.get(i);
+            List<Kat> alatta = gyerekek.get(id);
+            if (alatta == null) {
+                continue;
+            }
+            for (Kat gyerek : alatta) {
+                String nev = gyerek.nev == null ? "" : gyerek.nev.toLowerCase(java.util.Locale.ROOT);
+                if (nev.contains(kulcs)) {
+                    return true;
+                }
+                verem.add(gyerek.id);
+            }
+        }
+        return false;
     }
 
     /** Igaz, ha a kategória már figyelt gyökér, vagy egy figyelt gyökér élő leszármazottja. */
@@ -647,22 +744,6 @@ public final class ArfigyeloTarolo {
             }
         }
         return lista;
-    }
-
-    private static boolean gipszAg(Kat kat, Map<Integer, Kat> byId) {
-        int id = kat.id;
-        for (int guard = 0; id > 0 && guard < 30; guard++) {
-            Kat aktualis = byId.get(id);
-            if (aktualis == null) {
-                return false;
-            }
-            String nev = aktualis.nev == null ? "" : aktualis.nev.toLowerCase(java.util.Locale.ROOT);
-            if (nev.contains("gipsz")) {
-                return true;
-            }
-            id = aktualis.szulo;
-        }
-        return false;
     }
 
     private static void gyujtCsoport(int id, List<Csoport> mind, List<Integer> cel) {

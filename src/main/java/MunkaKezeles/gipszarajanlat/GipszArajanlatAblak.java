@@ -277,6 +277,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private GipszArajanlatAblak(KezeloFelulet foAblak, Betoltott adat) {
         super("Gipszkarton árajánlat", true, true, true, true);
         this.foAblak = foAblak;
+        setClosable(true);
+        setIconifiable(true);
+        setMaximizable(true);
+        setResizable(true);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setName("GipszArajanlatAblak");
         setSize(1280, 820);
         setPreferredSize(new Dimension(1280, 820));
@@ -354,6 +359,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
+        sav.add(gomb("Bezárás", this::bezar));
         return sav;
     }
 
@@ -881,8 +887,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         try {
             setClosed(true);
         } catch (Exception ex) {
-            dispose();
+            // dispose alább
         }
+        dispose();
         if (foAblak != null) {
             foAblak.repaint();
         }
@@ -1432,7 +1439,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 Dialog.ModalityType.APPLICATION_MODAL);
         JButton pdf = new JButton("PDF");
         pdf.addActionListener(e -> belsoPdf());
-        JButton bezar = new JButton("Bezár");
+        JButton bezar = new JButton("Bezárás");
         bezar.addActionListener(e -> dialog.dispose());
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         gombok.add(pdf);
@@ -1755,7 +1762,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 kapcsolodo ? "Kapcsolódó tétel" : "Tétel hozzáadása", Dialog.ModalityType.APPLICATION_MODAL);
         JButton hozzaad = new JButton("Hozzáad");
         hozzaad.addActionListener(e -> normaHozzaad(fa));
-        JButton bezar = new JButton("Bezár");
+        JButton bezar = new JButton("Bezárás");
         bezar.addActionListener(e -> dialog.dispose());
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         gombok.add(hozzaad);

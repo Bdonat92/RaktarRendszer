@@ -108,6 +108,11 @@ public class GipszNormaAblak extends JInternalFrame {
         super("Gipszkarton normák", true, true, true, true);
         this.foAblak = foAblak;
         this.mentve = mentve;
+        setClosable(true);
+        setIconifiable(true);
+        setMaximizable(true);
+        setResizable(true);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setName("GipszNormaAblak");
         setSize(1080, 680);
         setPreferredSize(new Dimension(1080, 680));
@@ -234,6 +239,7 @@ public class GipszNormaAblak extends JInternalFrame {
         also.add(gomb("Új norma", this::ujNorma));
         also.add(gomb("Tétel törlése", this::tetelTorol));
         also.add(gomb("Mentés", this::mentes));
+        also.add(gomb("Bezárás", this::bezar));
         gyoker.add(also, BorderLayout.SOUTH);
 
         getContentPane().add(gyoker);
@@ -278,8 +284,9 @@ public class GipszNormaAblak extends JInternalFrame {
         try {
             setClosed(true);
         } catch (Exception ex) {
-            dispose();
+            // dispose alább
         }
+        dispose();
         if (foAblak != null) {
             foAblak.repaint();
         }

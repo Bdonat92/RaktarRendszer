@@ -98,7 +98,7 @@ public class GipszBeallitasAblak extends JDialog {
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         JButton mentesGomb = new JButton("Mentés");
         mentesGomb.addActionListener(e -> mentes());
-        JButton bezarGomb = new JButton("Bezár");
+        JButton bezarGomb = new JButton("Bezárás");
         bezarGomb.addActionListener(e -> dispose());
         gombok.add(mentesGomb);
         gombok.add(bezarGomb);

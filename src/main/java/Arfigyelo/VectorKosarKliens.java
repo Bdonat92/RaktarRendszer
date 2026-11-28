@@ -40,49 +40,6 @@ public final class VectorKosarKliens {
                 || (shop.nev != null && shop.nev.toLowerCase(Locale.ROOT).contains("balobau"));
     }
 
-    /** Böngészőben nyitható kosár URL (cache-bust query, hogy friss tartalom jöjjön). */
-    public static String kosarBongeszoUrl(Webshop shop) {
-        String origin = shopEredet(shop);
-        return origin + "/Kosar?t=" + System.currentTimeMillis();
-    }
-
-    public static String shopEredet(Webshop shop) {
-        if (shop == null) {
-            throw new IllegalArgumentException("Nincs webshop.");
-        }
-        String login = shop.loginUrl == null ? "" : shop.loginUrl.trim();
-        String alap = shop.alapUrl == null ? "" : shop.alapUrl.trim();
-        try {
-            if (!ures(login) && hostVege(login, "balobau.hu")) {
-                return eredet(login);
-            }
-            if (!ures(alap) && hostVege(alap, "balobau.hu")) {
-                return eredet(alap);
-            }
-            if (!ures(login)) {
-                return eredet(login);
-            }
-            if (!ures(alap)) {
-                return eredet(alap);
-            }
-        } catch (Exception ex) {
-            // esik az alapértelmezettre
-        }
-        return "https://shop.balobau.hu";
-    }
-
-    private static String eredet(String url) {
-        java.net.URI cim = java.net.URI.create(url.trim());
-        if (cim.getScheme() == null || cim.getHost() == null) {
-            return url;
-        }
-        int port = cim.getPort();
-        if (port > 0 && port != 80 && port != 443) {
-            return cim.getScheme() + "://" + cim.getHost() + ":" + port;
-        }
-        return cim.getScheme() + "://" + cim.getHost();
-    }
-
     public void kapcsolodik() throws IOException, InterruptedException {
         if (!tamogatott(shop)) {
             throw new IOException("Egyelőre csak a BaloBau kosár támogatott.");

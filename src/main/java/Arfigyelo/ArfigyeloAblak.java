@@ -14,14 +14,13 @@ import FoSzal.KezeloFelulet;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.io.File;
-import java.net.URI;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -58,19 +57,17 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.InternalFrameAdapter;
 import javax.swing.event.InternalFrameEvent;
-import javax.swing.event.TreeSelectionEvent;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.JFileChooser;
 import ui.theme.AppTheme;
 
 /**
- * Figyelt termékcsoportok árainak összevetése. A bal oldali fa csak a felvett csoportokat mutatja,
- * a lekérés pedig a termékhez rögzített webshop-linket nyitja meg.
+ * Figyelt termékcsoportok árainak összevetése. A kategóriák a táblában nyithatók / zárhatók,
+ * a lekérés a termékhez rögzített webshop-linket nyitja meg.
  */
 public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
@@ -81,7 +78,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private final KezeloFelulet foAblak;
     private final ArfigyeloTarolo tarolo;
-    private final JTree kategoriaFa = new JTree();
     private final JTextField kereses = new JTextField(22);
     private final JCheckBox csakOlcsobb = new JCheckBox("Csak ahol máshol olcsóbb");
     private final JComboBox<EgysegMegjelenites> egysegValaszto = new JComboBox<>(EgysegMegjelenites.values());
@@ -146,11 +142,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private List<Webshop> shopok = List.of();
     private List<Csoport> csoportok = List.of();
     private List<TermekSor> osszes = List.of();
-    private List<TermekSor> lathato = List.of();
+    private List<TablaSor> tablaSorok = new ArrayList<>();
     private final Map<String, ArSor> arak = new HashMap<>();
+    private final Map<Integer, List<TermekSor>> termekekKatSzerint = new HashMap<>();
+    private final java.util.Set<String> kinyitottCsoportok = new java.util.HashSet<>();
+    private DefaultMutableTreeNode figyeltGyoker = new DefaultMutableTreeNode("Figyelt csoportok");
     private Webshop szerkesztett;
     private boolean lekeresFut;
-    private boolean faFrissul;
 
     public static void megnyit(KezeloFelulet fo) {
         javax.swing.JTabbedPane lapok = KezeloFelulet.ValtoAblak;
@@ -225,28 +223,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         oldal.add(eszkozsav(), BorderLayout.NORTH);
 
-        kategoriaFa.setRootVisible(true);
-        kategoriaFa.addTreeSelectionListener(this::kategoriaValasztva);
-        JScrollPane faGorgeto = new JScrollPane(kategoriaFa);
-        faGorgeto.setPreferredSize(new Dimension(250, 400));
-        JButton hozzaadas = new JButton("Hozzáadás");
-        JButton elvetel = new JButton("Elvétel");
-        hozzaadas.addActionListener(e -> kategoriaHozzaadas());
-        elvetel.addActionListener(e -> kategoriaElvetel());
-        JPanel faGombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        faGombok.add(hozzaadas);
-        faGombok.add(elvetel);
-        JPanel faFej = new JPanel(new BorderLayout(0, 4));
-        faFej.add(new JLabel("Figyelt csoportok"), BorderLayout.NORTH);
-        faFej.add(faGombok, BorderLayout.SOUTH);
-        JPanel faPanel = new JPanel(new BorderLayout(0, 6));
-        faPanel.add(faFej, BorderLayout.NORTH);
-        faPanel.add(faGorgeto, BorderLayout.CENTER);
-
         arTabla.setRowHeight(26);
         arTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         arTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        arTabla.setAutoCreateRowSorter(true);
+        arTabla.setAutoCreateRowSorter(false);
         arTabla.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
@@ -260,19 +240,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
             @Override
             public void mouseClicked(java.awt.event.MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2) {
-                    rendeleshezAd(arTabla.rowAtPoint(e.getPoint()), arTabla.columnAtPoint(e.getPoint()));
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                int sor = arTabla.rowAtPoint(e.getPoint());
+                int oszlop = arTabla.columnAtPoint(e.getPoint());
+                if (e.getClickCount() == 1 && oszlop == 0) {
+                    kategoriaSorKattintas(sor);
+                } else if (e.getClickCount() == 2) {
+                    rendeleshezAd(sor, oszlop);
                 }
             }
         });
         JScrollPane tablaGorgeto = new JScrollPane(arTabla);
-        JPanel jobb = new JPanel(new BorderLayout(0, 6));
-        jobb.add(magyarazat(), BorderLayout.NORTH);
-        jobb.add(tablaGorgeto, BorderLayout.CENTER);
-
-        JSplitPane osztas = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, faPanel, jobb);
-        osztas.setResizeWeight(0.22);
-        oldal.add(osztas, BorderLayout.CENTER);
+        JPanel kozep = new JPanel(new BorderLayout(0, 6));
+        kozep.add(magyarazat(), BorderLayout.NORTH);
+        kozep.add(tablaGorgeto, BorderLayout.CENTER);
+        oldal.add(kozep, BorderLayout.CENTER);
         return oldal;
     }
 
@@ -280,23 +264,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         JLabel leiras = new JLabel("<html>Dupla kattintás a BaloBau árcellán → ide kerül a tétel. "
-                + "Állítsd a mennyiséget, majd <b>Kosárba</b>. A törlés mindkét irányban szinkronizálódik. "
-                + "A <b>Böngésző kosár</b> megnyitja / újratölti a shop kosár oldalát.</html>");
+                + "Állítsd a mennyiséget, majd <b>Kosárba</b>. A törlés mindkét irányban szinkronizálódik.</html>");
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton kosarba = new JButton("Kosárba");
         JButton torles = new JButton("Törlés");
         JButton frissit = new JButton("Kosár frissítése");
-        JButton bongeszo = new JButton("Böngésző kosár");
-        bongeszo.setToolTipText("Megnyitja a BaloBau kosarat a böngészőben (friss tartalom). "
-                + "Kosárba rakás / törlés után automatikusan is megnyílik.");
         kosarba.addActionListener(e -> rendelesKosarba());
         torles.addActionListener(e -> rendelesTorles());
         frissit.addActionListener(e -> rendelesKosarFrissit(true));
-        bongeszo.addActionListener(e -> bongeszobenKosarMegnyit(true));
         gombok.add(kosarba);
         gombok.add(torles);
         gombok.add(frissit);
-        gombok.add(bongeszo);
         JPanel fej = new JPanel(new BorderLayout(0, 6));
         fej.add(leiras, BorderLayout.CENTER);
         fej.add(gombok, BorderLayout.SOUTH);
@@ -331,6 +309,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (shopIndex < 0 || shopIndex >= aktiv.size()) {
             return;
         }
+        if (termekASorbol(arTabla.convertRowIndexToModel(nezetSor)) == null) {
+            return;
+        }
         JPopupMenu menu = new JPopupMenu();
         JMenuItem parositas = new JMenuItem("Párosítás");
         int sor = nezetSor;
@@ -348,10 +329,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         int modellOszlop = arTabla.convertColumnIndexToModel(nezetOszlop);
         List<Webshop> aktiv = aktivShopok();
         int shopIndex = modellOszlop - 4;
-        if (modellSor < 0 || modellSor >= lathato.size() || shopIndex < 0 || shopIndex >= aktiv.size()) {
+        TermekSor termek = termekASorbol(modellSor);
+        if (termek == null || shopIndex < 0 || shopIndex >= aktiv.size()) {
             return;
         }
-        TermekSor termek = lathato.get(modellSor);
         Webshop shop = aktiv.get(shopIndex);
         if (!VectorKosarKliens.tamogatott(shop)) {
             JOptionPane.showMessageDialog(this,
@@ -549,11 +530,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
-                boolean sikeres = false;
                 try {
-                    String uzenet = get();
-                    allapot.setText(uzenet);
-                    sikeres = uzenet != null && uzenet.contains("kosárba") && !uzenet.startsWith("0 tétel");
+                    allapot.setText(get());
                 } catch (Exception ex) {
                     cacheKosarTorles();
                     allapot.setText("Kosárba küldés megszakadt.");
@@ -562,9 +540,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             "Rendelés", JOptionPane.WARNING_MESSAGE);
                 }
                 rendelesTablaBetolt();
-                if (sikeres) {
-                    bongeszobenKosarMegnyit(false);
-                }
             }
         }.execute();
     }
@@ -634,11 +609,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
-                boolean shopFrissit = false;
                 try {
-                    String uzenet = get();
-                    allapot.setText(uzenet);
-                    shopFrissit = uzenet != null && uzenet.contains("a shop kosárból is");
+                    allapot.setText(get());
                 } catch (Exception ex) {
                     cacheKosarTorles();
                     allapot.setText("Törlés megszakadt.");
@@ -647,38 +619,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             "Rendelés", JOptionPane.WARNING_MESSAGE);
                 }
                 rendelesTablaBetolt();
-                if (shopFrissit) {
-                    bongeszobenKosarMegnyit(false);
-                }
             }
         }.execute();
-    }
-
-    private void bongeszobenKosarMegnyit(boolean uzenetHaHiba) {
-        Webshop shop = balobauShop();
-        if (shop == null) {
-            if (uzenetHaHiba) {
-                JOptionPane.showMessageDialog(this, "Nincs aktív BaloBau webshop.",
-                        "Rendelés", JOptionPane.WARNING_MESSAGE);
-            }
-            return;
-        }
-        try {
-            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                throw new UnsupportedOperationException("A böngésző megnyitása nem támogatott ezen a gépen.");
-            }
-            URI cim = URI.create(VectorKosarKliens.kosarBongeszoUrl(shop));
-            Desktop.getDesktop().browse(cim);
-            allapot.setText("BaloBau kosár megnyitva a böngészőben.");
-        } catch (Exception ex) {
-            if (uzenetHaHiba) {
-                JOptionPane.showMessageDialog(this,
-                        "A böngésző kosár nem nyílt meg:\n" + ex.getMessage(),
-                        "Rendelés", JOptionPane.WARNING_MESSAGE);
-            } else {
-                allapot.setText("Böngésző kosár megnyitása nem sikerült: " + ex.getMessage());
-            }
-        }
     }
 
     private void rendelesKosarFrissit(boolean uzenet) {
@@ -807,10 +749,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JPanel eszkozsav() {
         JPanel sav = new JPanel(new BorderLayout());
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JButton hozzaadas = new JButton("Hozzáadás");
+        JButton elvetel = new JButton("Elvétel");
+        hozzaadas.setToolTipText("Figyelt kategória felvétele a listára.");
+        elvetel.setToolTipText("A kijelölt kategória-ág levétele a figyelőlistáról.");
+        hozzaadas.addActionListener(e -> kategoriaHozzaadas());
+        elvetel.addActionListener(e -> kategoriaElvetel());
+        gombok.add(hozzaadas);
+        gombok.add(elvetel);
         gombok.add(new JLabel("Termék"));
         gombok.add(kereses);
         JButton keresGomb = new JButton("Keresés");
-        keresGomb.setToolTipText("Minden figyelt kategóriában keres, nem csak a kijelölt mappában.");
+        keresGomb.setToolTipText("Minden figyelt kategóriában keres.");
         keresGomb.addActionListener(e -> termekekBetolt());
         kereses.setToolTipText("Keresés az összes figyelt kategóriában.");
         kereses.addActionListener(e -> termekekBetolt());
@@ -847,9 +797,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("Dupla kattintás a bolti áron → Rendelés fül (BaloBau).  "
-                + "Jobb klikk → Párosítás.  "
-                + "Az Egység választóval darab- vagy dobozárra válthatsz; a kereső minden figyelt kategóriában keres.");
+        JLabel szoveg = new JLabel("Kategória sorra kattintva nyitható / zárható.  "
+                + "Hozzáadás / Elvétel: figyelt ágak.  "
+                + "Dupla katt a bolti áron → Rendelés (BaloBau).  Jobb klikk → Párosítás.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -955,7 +905,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private void kategoriaFaBetolt() throws SQLException {
-        faFrissul = true;
         csoportok = tarolo.csoportok();
         Map<Integer, List<KatalogusKat>> gyerekek = new HashMap<>();
         for (KatalogusKat kat : tarolo.katalogusKategoriak()) {
@@ -982,23 +931,39 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
             } else {
                 Csoport szulo = csoportById.get(csoport.szuloId);
-                // Élő katalógus-ág alatt a mentett gyerekek feleslegesek / duplikálnának.
                 if (szulo != null && (szulo.kategoriaId == null || szulo.kategoriaId <= 0)) {
                     mentett.get(csoport.szuloId).add(node);
                 }
             }
         }
-        kategoriaFa.setModel(new DefaultTreeModel(root));
-        kategoriaFa.expandRow(0);
-        DefaultMutableTreeNode csavar = csavarCsomopont(root);
-        if (csavar != null) {
-            kategoriaFa.setSelectionPath(new TreePath(csavar.getPath()));
-            if (csavar.getParent() instanceof DefaultMutableTreeNode szulo) {
-                kategoriaFa.expandPath(new TreePath(szulo.getPath()));
+        figyeltGyoker = root;
+        if (kinyitottCsoportok.isEmpty()) {
+            DefaultMutableTreeNode csavar = csavarCsomopont(root);
+            if (csavar != null && csavar.getUserObject() instanceof Csoport c) {
+                kinyitottCsoportok.add(csoportKulcs(c));
+                if (csavar.getParent() instanceof DefaultMutableTreeNode szulo
+                        && szulo.getUserObject() instanceof Csoport sz) {
+                    kinyitottCsoportok.add(csoportKulcs(sz));
+                }
+            } else {
+                for (int i = 0; i < root.getChildCount(); i++) {
+                    DefaultMutableTreeNode gyerek = (DefaultMutableTreeNode) root.getChildAt(i);
+                    if (gyerek.getUserObject() instanceof Csoport c) {
+                        kinyitottCsoportok.add(csoportKulcs(c));
+                    }
+                }
             }
-            kategoriaFa.expandPath(new TreePath(csavar.getPath()));
         }
-        faFrissul = false;
+    }
+
+    private static String csoportKulcs(Csoport csoport) {
+        if (csoport == null) {
+            return "x";
+        }
+        if (csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+            return "k:" + csoport.kategoriaId;
+        }
+        return "f:" + (csoport.figyeltId > 0 ? csoport.figyeltId : csoport.id);
     }
 
     private void katalogusAlmappaEpít(DefaultMutableTreeNode szuloNode, int szuloKategoriaId, int figyeltId,
@@ -1054,33 +1019,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return null;
     }
 
-    private void kategoriaValasztva(TreeSelectionEvent e) {
-        if (!faFrissul) {
-            termekekBetolt();
-        }
-    }
-
-    private List<Integer> kategoriaIdk() {
-        List<Integer> ids = new ArrayList<>();
-        DefaultMutableTreeNode node = null;
-        if (kategoriaFa.getSelectionPath() != null
-                && kategoriaFa.getSelectionPath().getLastPathComponent() instanceof DefaultMutableTreeNode kijelolt) {
-            node = kijelolt;
-        } else if (kategoriaFa.getModel().getRoot() instanceof DefaultMutableTreeNode root) {
-            node = root;
-        }
-        if (node != null) {
-            gyujtKategoria(node, ids);
-        }
-        return ids;
-    }
-
-    /** Minden figyelt ág kategória-azonosítója (kereséshez / automata lekéréshez). */
+    /** Minden figyelt ág kategória-azonosítója. */
     private List<Integer> osszesFigyeltKategoriaIdk() {
         List<Integer> ids = new ArrayList<>();
-        if (kategoriaFa.getModel().getRoot() instanceof DefaultMutableTreeNode root) {
-            gyujtKategoria(root, ids);
-        }
+        gyujtKategoria(figyeltGyoker, ids);
         return ids;
     }
 
@@ -1094,14 +1036,41 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private Csoport kijeloltCsoport() {
-        if (kategoriaFa.getSelectionPath() == null
-                || !(kategoriaFa.getSelectionPath().getLastPathComponent() instanceof DefaultMutableTreeNode node)) {
-            return null;
-        }
-        if (node.getUserObject() instanceof Csoport csoport) {
-            return csoport;
+        int[] sorok = arTabla.getSelectedRows();
+        for (int nezet : sorok) {
+            int modell = arTabla.convertRowIndexToModel(nezet);
+            if (modell >= 0 && modell < tablaSorok.size()) {
+                TablaSor sor = tablaSorok.get(modell);
+                if (sor.kategoria) {
+                    return sor.csoport;
+                }
+            }
         }
         return null;
+    }
+
+    private void kategoriaSorKattintas(int nezetSor) {
+        if (nezetSor < 0) {
+            return;
+        }
+        int modell = arTabla.convertRowIndexToModel(nezetSor);
+        if (modell < 0 || modell >= tablaSorok.size()) {
+            return;
+        }
+        TablaSor sor = tablaSorok.get(modell);
+        if (!sor.kategoria || sor.csoport == null) {
+            return;
+        }
+        String kulcs = csoportKulcs(sor.csoport);
+        if (kinyitottCsoportok.contains(kulcs)) {
+            kinyitottCsoportok.remove(kulcs);
+        } else {
+            kinyitottCsoportok.add(kulcs);
+        }
+        tablaUjra();
+        if (modell < arTabla.getRowCount()) {
+            arTabla.getSelectionModel().setSelectionInterval(modell, modell);
+        }
     }
 
     private void kategoriaHozzaadas() {
@@ -1164,9 +1133,26 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private void termekekBetolt() {
         try {
             String szuro = kereses.getText();
-            boolean globalisKereses = szuro != null && !szuro.isBlank();
-            List<Integer> kategoriaIds = globalisKereses ? osszesFigyeltKategoriaIdk() : kategoriaIdk();
+            List<Integer> kategoriaIds = osszesFigyeltKategoriaIdk();
             osszes = tarolo.termekek(kategoriaIds, szuro);
+            termekekKatSzerint.clear();
+            for (TermekSor sor : osszes) {
+                termekekKatSzerint.computeIfAbsent(sor.kategoriaId, k -> new ArrayList<>()).add(sor);
+            }
+            if (szuro != null && !szuro.isBlank()) {
+                for (TermekSor sor : osszes) {
+                    if (sor.kategoriaId > 0) {
+                        kinyitottCsoportok.add("k:" + sor.kategoriaId);
+                    }
+                }
+                for (int i = 0; i < figyeltGyoker.getChildCount(); i++) {
+                    DefaultMutableTreeNode gyerek = (DefaultMutableTreeNode) figyeltGyoker.getChildAt(i);
+                    if (gyerek.getUserObject() instanceof Csoport c) {
+                        kinyitottCsoportok.add(csoportKulcs(c));
+                        kinyitOsszesLeszarmazott(gyerek);
+                    }
+                }
+            }
             List<Integer> ids = new ArrayList<>();
             for (TermekSor sor : osszes) {
                 ids.add(sor.id);
@@ -1176,6 +1162,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             tablaUjra();
         } catch (SQLException ex) {
             allapot.setText("A termékek betöltése nem sikerült: " + ex.getMessage());
+        }
+    }
+
+    private void kinyitOsszesLeszarmazott(DefaultMutableTreeNode node) {
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode gyerek = (DefaultMutableTreeNode) node.getChildAt(i);
+            if (gyerek.getUserObject() instanceof Csoport c) {
+                kinyitottCsoportok.add(csoportKulcs(c));
+            }
+            kinyitOsszesLeszarmazott(gyerek);
         }
     }
 
@@ -1201,14 +1197,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 oszlopok.add(shop);
             }
         }
-        lathato = new ArrayList<>();
-        for (TermekSor sor : osszes) {
-            if (!csakOlcsobb.isSelected() || olcsobb(sor, oszlopok)) {
-                lathato.add(sor);
-            }
-        }
         String[] fejek = new String[4 + oszlopok.size() + 2];
-        fejek[0] = "Termék";
+        fejek[0] = "Termék / kategória";
         fejek[1] = "Kategória";
         fejek[2] = "Egység";
         fejek[3] = "Saját nettó";
@@ -1219,14 +1209,25 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         fejek[fejek.length - 1] = "Megtakarítás";
         arModel.setColumnIdentifiers(fejek);
         arModel.setRowCount(0);
-        int olcsobbDb = 0;
-        for (TermekSor sor : lathato) {
-            if (olcsobb(sor, oszlopok)) {
-                olcsobbDb++;
-            }
-            arModel.addRow(sorObjektumok(sor, oszlopok));
+        tablaSorok = new ArrayList<>();
+        for (int i = 0; i < figyeltGyoker.getChildCount(); i++) {
+            faSorokHozzaad((DefaultMutableTreeNode) figyeltGyoker.getChildAt(i), 0, oszlopok);
         }
-        arTabla.getColumnModel().getColumn(0).setPreferredWidth(260);
+        int termekDb = 0;
+        int olcsobbDb = 0;
+        for (TablaSor sor : tablaSorok) {
+            if (sor.kategoria) {
+                arModel.addRow(kategoriaSorObjektumok(sor, oszlopok.size()));
+            } else {
+                termekDb++;
+                if (olcsobb(sor.termek, oszlopok)) {
+                    olcsobbDb++;
+                }
+                arModel.addRow(sorObjektumok(sor.termek, oszlopok, sor.szint));
+            }
+        }
+        arTabla.getColumnModel().getColumn(0).setPreferredWidth(360);
+        arTabla.getColumnModel().getColumn(0).setCellRenderer(new FaCellaRajzolo());
         arTabla.getColumnModel().getColumn(1).setPreferredWidth(160);
         arTabla.getColumnModel().getColumn(2).setPreferredWidth(70);
         arTabla.getColumnModel().getColumn(3).setPreferredWidth(110);
@@ -1238,23 +1239,67 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         arTabla.getColumnModel().getColumn(fejek.length - 2).setPreferredWidth(140);
         arTabla.getColumnModel().getColumn(fejek.length - 1).setPreferredWidth(120);
         arTabla.getColumnModel().getColumn(fejek.length - 1).setCellRenderer(rajzolo);
-        boolean globalisKereses = kereses.getText() != null && !kereses.getText().isBlank();
-        String kategoria = globalisKereses
-                ? "Keresés minden figyelt kategóriában"
-                : (kategoriaFa.getSelectionPath() == null
-                        ? "Minden kategória"
-                        : kategoriaFa.getSelectionPath().getLastPathComponent().toString());
-        osszegzes.setText(kategoria + "   ·   " + lathato.size() + " termék   ·   "
+        boolean keresesVan = kereses.getText() != null && !kereses.getText().isBlank();
+        osszegzes.setText((keresesVan ? "Keresés" : "Figyelt kategóriák")
+                + "   ·   " + termekDb + " látható termék   ·   "
                 + oszlopok.size() + " webshop   ·   " + olcsobbDb + " helyen olcsóbb kívül");
-        arTabla.setAutoCreateRowSorter(true);
+        arTabla.setAutoCreateRowSorter(false);
     }
 
-    private Object[] sorObjektumok(TermekSor termek, List<Webshop> oszlopok) {
+    private void faSorokHozzaad(DefaultMutableTreeNode node, int szint, List<Webshop> oszlopok) {
+        if (!(node.getUserObject() instanceof Csoport csoport)) {
+            return;
+        }
+        String kulcs = csoportKulcs(csoport);
+        boolean kinyitva = kinyitottCsoportok.contains(kulcs);
+        TablaSor katSor = new TablaSor();
+        katSor.kategoria = true;
+        katSor.csoport = csoport;
+        katSor.szint = szint;
+        katSor.kinyitva = kinyitva;
+        tablaSorok.add(katSor);
+        if (!kinyitva) {
+            return;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            faSorokHozzaad((DefaultMutableTreeNode) node.getChildAt(i), szint + 1, oszlopok);
+        }
+        if (csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+            List<TermekSor> tetelek = termekekKatSzerint.getOrDefault(csoport.kategoriaId, List.of());
+            for (TermekSor termek : tetelek) {
+                if (csakOlcsobb.isSelected() && !olcsobb(termek, oszlopok)) {
+                    continue;
+                }
+                TablaSor tSor = new TablaSor();
+                tSor.kategoria = false;
+                tSor.termek = termek;
+                tSor.szint = szint + 1;
+                tablaSorok.add(tSor);
+            }
+        }
+    }
+
+    private Object[] kategoriaSorObjektumok(TablaSor sor, int shopDb) {
+        Object[] row = new Object[4 + shopDb + 2];
+        String nyíl = sor.kinyitva ? "▼ " : "▶ ";
+        String behuzas = "    ".repeat(Math.max(0, sor.szint));
+        row[0] = behuzas + nyíl + (sor.csoport.nev == null ? "" : sor.csoport.nev);
+        row[1] = "";
+        row[2] = "";
+        row[3] = "";
+        for (int i = 0; i < shopDb + 2; i++) {
+            row[4 + i] = "";
+        }
+        return row;
+    }
+
+    private Object[] sorObjektumok(TermekSor termek, List<Webshop> oszlopok, int szint) {
         Object[] sor = new Object[4 + oszlopok.size() + 2];
         EgysegMegjelenites mod = kivalasztottEgyseg();
         Double faktor = atvaltoFaktor(termek, oszlopok);
         Double sajat = atvaltottSajat(termek, mod, faktor);
-        sor[0] = termek.nev;
+        String behuzas = "    ".repeat(Math.max(0, szint));
+        sor[0] = behuzas + termek.nev;
         sor[1] = termek.kategoria == null ? "" : termek.kategoria;
         sor[2] = megjelenitettEgysegNev(termek, mod, faktor);
         sor[3] = penz(sajat);
@@ -1559,12 +1604,20 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         List<TermekSor> cel = new ArrayList<>();
         for (int nezet : sorok) {
-            int modell = arTabla.convertRowIndexToModel(nezet);
-            if (modell >= 0 && modell < lathato.size()) {
-                cel.add(lathato.get(modell));
+            TermekSor termek = termekASorbol(arTabla.convertRowIndexToModel(nezet));
+            if (termek != null) {
+                cel.add(termek);
             }
         }
         return cel;
+    }
+
+    private TermekSor termekASorbol(int modellSor) {
+        if (modellSor < 0 || modellSor >= tablaSorok.size()) {
+            return null;
+        }
+        TablaSor sor = tablaSorok.get(modellSor);
+        return sor.kategoria ? null : sor.termek;
     }
 
     private void bauPdfBetoltes() {
@@ -1761,10 +1814,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         int modellOszlop = arTabla.convertColumnIndexToModel(nezetOszlop);
         List<Webshop> aktiv = aktivShopok();
         int shopIndex = modellOszlop - 4;
-        if (modellSor < 0 || modellSor >= lathato.size() || shopIndex < 0 || shopIndex >= aktiv.size()) {
+        TermekSor termek = termekASorbol(modellSor);
+        if (termek == null || shopIndex < 0 || shopIndex >= aktiv.size()) {
             return;
         }
-        TermekSor termek = lathato.get(modellSor);
         Webshop shop = aktiv.get(shopIndex);
         if (ArfigyeloTarolo.pdfForras(shop)) {
             bauParositas(termek, shop);
@@ -1835,11 +1888,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        int modell = arTabla.convertRowIndexToModel(sorok[0]);
-        if (modell < 0 || modell >= lathato.size()) {
+        TermekSor termek = termekASorbol(arTabla.convertRowIndexToModel(sorok[0]));
+        if (termek == null) {
+            JOptionPane.showMessageDialog(this, "Jelölj ki egy termék sort (nem kategóriát).",
+                    "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        TermekSor termek = lathato.get(modell);
         List<Webshop> aktiv = aktivShopok();
         if (aktiv.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Előbb vegyél fel webshopot a Webshopok és belépés fülön.",
@@ -2808,6 +2862,30 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 setText(cella.szoveg);
                 setToolTipText(cella.tipp);
             }
+            return comp;
+        }
+    }
+
+    private static final class TablaSor {
+        boolean kategoria;
+        Csoport csoport;
+        TermekSor termek;
+        int szint;
+        boolean kinyitva;
+    }
+
+    private final class FaCellaRajzolo extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                boolean hasFocus, int row, int column) {
+            Component comp = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            int modell = table.convertRowIndexToModel(row);
+            boolean kat = modell >= 0 && modell < tablaSorok.size() && tablaSorok.get(modell).kategoria;
+            if (!isSelected) {
+                setBackground(kat ? new Color(236, 240, 244) : Color.WHITE);
+            }
+            setFont(getFont().deriveFont(kat ? Font.BOLD : Font.PLAIN));
+            setToolTipText(kat ? "Kattints a nyitáshoz / záráshoz" : null);
             return comp;
         }
     }

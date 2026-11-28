@@ -1095,7 +1095,8 @@ public final class ArfigyeloTarolo {
                 + "SELECT id FROM kategoriak WHERE id IN (" + jel + ") "
                 + "UNION ALL "
                 + "SELECT k.id FROM kategoriak k INNER JOIN subcategories s ON k.fomappa = s.id) "
-                + "SELECT t.id, t.nev, t.egyseg, t.egyseg2, t.atvalto, IFNULL(k.nev, '') AS kategoria, "
+                + "SELECT t.id, t.nev, t.egyseg, t.egyseg2, t.atvalto, t.kategoria AS kategoria_id, "
+                + "IFNULL(k.nev, '') AS kategoria, "
                 + "(SELECT MIN(ta.netto_ar) FROM termek_arak ta "
                 + " WHERE ta.termekid = t.id AND ta.netto_ar > 0) AS sajat "
                 + "FROM termekek t "
@@ -1122,6 +1123,8 @@ public final class ArfigyeloTarolo {
                     sor.egyseg2 = rs.getString("egyseg2");
                     double atvalto = rs.getDouble("atvalto");
                     sor.atvalto = rs.wasNull() || atvalto <= 0 ? null : atvalto;
+                    int katId = rs.getInt("kategoria_id");
+                    sor.kategoriaId = rs.wasNull() ? 0 : katId;
                     sor.kategoria = rs.getString("kategoria");
                     double sajat = rs.getDouble("sajat");
                     sor.sajatNetto = rs.wasNull() ? null : sajat;
@@ -1431,6 +1434,7 @@ public final class ArfigyeloTarolo {
         public String egyseg2 = "";
         /** Másodlagos egység darabszáma 1 saját egységben (pl. Doboz→Darab: 1000). */
         public Double atvalto;
+        public int kategoriaId;
         public String kategoria = "";
         public Double sajatNetto;
     }

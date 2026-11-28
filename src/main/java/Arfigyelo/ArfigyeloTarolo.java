@@ -225,16 +225,17 @@ public final class ArfigyeloTarolo {
                     eredmeny.arValtozottDb++;
                     eredmeny.arValtozottCikkek.add(tetel.cikkszam.trim());
                 }
-                // Árváltozás-lista: emelkedés és csökkenés is, párosítástól függetlenül.
-                if (arValtozott && regiTetel != null && regiTetel.netto != null && tetel.netto != null) {
-                    eredmeny.arValtozasok.add(new PdfArValtozas(
-                            tetel.cikkszam.trim(),
-                            tetel.nev == null || tetel.nev.isBlank() ? tetel.cikkszam.trim() : tetel.nev.trim(),
-                            regiTetel.netto,
-                            tetel.netto));
+                // Árváltozás-ablak csak párosított tételeknél: emelkedés és csökkenés is.
+                String cikk = tetel.cikkszam.trim();
+                String megjelenitettNev = tetel.nev == null || tetel.nev.isBlank() ? cikk : tetel.nev.trim();
+                for (ParositottPdfAr par : parositottPdfArak(webshopId, cikk)) {
+                    if (par.netto != null && tetel.netto != null && !duplaEgyenlo(par.netto, tetel.netto)) {
+                        String nev = par.termekNev != null && !par.termekNev.isBlank()
+                                ? par.termekNev : megjelenitettNev;
+                        eredmeny.arValtozasok.add(new PdfArValtozas(cikk, nev, par.netto, tetel.netto));
+                    }
                 }
-                int frissitettPar = frissitParositottPdfAr(webshopId, tetel);
-                eredmeny.parositottFrissitve += frissitettPar;
+                eredmeny.parositottFrissitve += frissitParositottPdfAr(webshopId, tetel);
             }
         }
 
@@ -260,11 +261,40 @@ public final class ArfigyeloTarolo {
         return eredmeny;
     }
 
+    private List<ParositottPdfAr> parositottPdfArak(int webshopId, String cikkszam) throws SQLException {
+        String sql = "SELECT a.termek_id, a.netto_ar, t.nev AS termek_nev "
+                + "FROM arfigyelo_ar a "
+                + "LEFT JOIN termekek t ON t.id = a.termek_id "
+                + "WHERE a.webshop_id=? AND a.jovahagyva=1 AND ("
+                + "UPPER(a.bolt_cikkszam)=UPPER(?) OR UPPER(IFNULL(a.belso_id,''))=UPPER(?) "
+                + "OR UPPER(IFNULL(a.cikkszam,''))=UPPER(?))";
+        List<ParositottPdfAr> lista = new ArrayList<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, webshopId);
+            ps.setString(2, cikkszam);
+            ps.setString(3, cikkszam);
+            ps.setString(4, cikkszam);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ParositottPdfAr par = new ParositottPdfAr();
+                    par.termekId = rs.getInt("termek_id");
+                    double ar = rs.getDouble("netto_ar");
+                    par.netto = rs.wasNull() ? null : ar;
+                    par.termekNev = rs.getString("termek_nev");
+                    lista.add(par);
+                }
+            }
+        }
+        return lista;
+    }
+
     private int frissitParositottPdfAr(int webshopId, BauPdfParser.Tetel tetel) throws SQLException {
         String sql = "UPDATE arfigyelo_ar SET bolt_termek_nev=?, kiszereles=COALESCE(?, kiszereles), "
                 + "netto_ar=?, lekerdezve=NOW(), allapot=?, hiba=? "
                 + "WHERE webshop_id=? AND jovahagyva=1 AND ("
-                + "UPPER(bolt_cikkszam)=UPPER(?) OR UPPER(belso_id)=UPPER(?) OR UPPER(cikkszam)=UPPER(?))";
+                + "UPPER(bolt_cikkszam)=UPPER(?) OR UPPER(IFNULL(belso_id,''))=UPPER(?) "
+                + "OR UPPER(IFNULL(cikkszam,''))=UPPER(?))";
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, uresNull(tetel.nev));
@@ -287,6 +317,12 @@ public final class ArfigyeloTarolo {
             ps.setString(9, tetel.cikkszam);
             return ps.executeUpdate();
         }
+    }
+
+    private static final class ParositottPdfAr {
+        int termekId;
+        Double netto;
+        String termekNev;
     }
 
     private void jelezHianyzoPdfParositas(int webshopId, String cikkszam) throws SQLException {

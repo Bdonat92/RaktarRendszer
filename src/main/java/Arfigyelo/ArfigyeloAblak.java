@@ -1072,13 +1072,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                                     v.regiNetto,
                                     v.ujNetto));
                         }
-                        // Emelkedés és csökkenés is: mindig külön árváltozás-ablak.
+                        // Csak párosított tételek; emelkedés és csökkenés egyaránt.
                         arValtozasJelzes(valtozasok);
-                    } else if (eredmeny.arValtozottDb > 0) {
-                        JOptionPane.showMessageDialog(ArfigyeloAblak.this,
-                                eredmeny.arValtozottDb + " tételnél változott az ár a PDF-ben,\n"
-                                        + "de a részletes lista nem állt össze (pl. hiányzó régi/új nettó).",
-                                "Árváltozás", JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception ex) {
                     allapot.setText("PDF betöltés megszakadt.");
@@ -1745,7 +1740,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 csokkenes++;
             }
         }
-        String uzenet = valtozasok.size() + " tételnél árváltozás történt.\n"
+        String uzenet = valtozasok.size() + " párosított tételnél árváltozás történt.\n"
                 + emelkedes + " áremelkedés, " + csokkenes + " árcsökkenés.";
         JOptionPane.showMessageDialog(this, uzenet, "Árváltozás", JOptionPane.WARNING_MESSAGE);
         arValtozasMutat(valtozasok);

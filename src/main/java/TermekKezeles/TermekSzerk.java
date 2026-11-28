@@ -140,18 +140,20 @@ public class TermekSzerk extends javax.swing.JInternalFrame {
     
         
     public void BeszallitokHozzaRendel() {
-        int vColIndex = 0;
-        String[] values = new String[FoAblak.mysql.LekerSzam("beszallitok")];
-        
         List<Map<String, Object>> records = FoAblak.mysql.lekerAdatok(
             "beszallitok",
             Arrays.asList("Nev"),
             "ORDER by Nev ASC"
         );
+        if (records == null) {
+            records = Arrays.asList();
+        }
+        String[] values = new String[records.size()];
         int a = 0;
         for (Map<String, Object> record : records) {
-            values[a] = record.get("Nev").toString();
-            logger.info("Alk: " + record.get("Nev").toString() + "\r\n");
+            Object nevObj = record.get("Nev");
+            values[a] = nevObj == null ? "" : nevObj.toString();
+            logger.info("Alk: " + values[a] + "\r\n");
             a++;
         }
 
@@ -270,19 +272,29 @@ public class TermekSzerk extends javax.swing.JInternalFrame {
     
     public void BeszallitoLista () {
         DefaultTableModel model = (DefaultTableModel) EgysegArak.getModel();
+        if (termek == null || termek.get("id") == null) {
+            return;
+        }
         List<Map<String, Object>> TermekArakRecords = FoAblak.mysql.lekerAdatok(
             "termek_arak",
             Arrays.asList("besz_id", "netto_ar", "brutto_ar"),
             "WHERE termekid='"+termek.get("id").toString()+"'"
         );
         for (Map<String, Object> rec : TermekArakRecords) {
-            List<Map<String, Object>> beszallitokRecords = FoAblak.mysql.lekerAdatok(
-            "beszallitok",
-            Arrays.asList("Nev", "id"),
-            "WHERE id = '"+rec.get("besz_id")+"'"
-            );
-            
-            String beszNev = beszallitokRecords.get(0).get("Nev").toString();
+            Object beszIdObj = rec.get("besz_id");
+            String beszId = beszIdObj == null ? "" : beszIdObj.toString().trim();
+            String beszNev = "nincs beszállító";
+            if (!beszId.isEmpty() && !"0".equals(beszId)) {
+                List<Map<String, Object>> beszallitokRecords = FoAblak.mysql.lekerAdatok(
+                    "beszallitok",
+                    Arrays.asList("Nev", "id"),
+                    "WHERE id = '"+beszId+"'"
+                );
+                if (beszallitokRecords != null && !beszallitokRecords.isEmpty()
+                        && beszallitokRecords.get(0).get("Nev") != null) {
+                    beszNev = beszallitokRecords.get(0).get("Nev").toString();
+                }
+            }
             model.addRow(new Object[]{beszNev, rec.get("netto_ar") + " Ft", rec.get("brutto_ar") + " Ft"});
         }
     }

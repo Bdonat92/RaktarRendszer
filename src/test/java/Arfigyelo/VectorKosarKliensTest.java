@@ -11,6 +11,15 @@ import org.junit.jupiter.api.Test;
 public class VectorKosarKliensTest {
 
     @Test
+    void kosarBongeszoUrlShopHosttal() {
+        Webshop shop = new Webshop();
+        shop.loginUrl = "https://shop.balobau.hu/belepes/";
+        shop.alapUrl = "https://balobau.hu/";
+        String url = VectorKosarKliens.kosarBongeszoUrl(shop);
+        assertTrue(url.startsWith("https://shop.balobau.hu/Kosar?t="));
+    }
+
+    @Test
     void balobauTamogatottNevVagyHostAlapjan() {
         Webshop a = new Webshop();
         a.nev = "BaloBau";

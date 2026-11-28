@@ -14,12 +14,14 @@ import FoSzal.KezeloFelulet;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.io.File;
+import java.net.URI;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -278,17 +280,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JPanel oldal = new JPanel(new BorderLayout(0, 8));
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         JLabel leiras = new JLabel("<html>Dupla kattintás a BaloBau árcellán → ide kerül a tétel. "
-                + "Állítsd a mennyiséget, majd <b>Kosárba</b>. A törlés mindkét irányban szinkronizálódik.</html>");
+                + "Állítsd a mennyiséget, majd <b>Kosárba</b>. A törlés mindkét irányban szinkronizálódik. "
+                + "A <b>Böngésző kosár</b> megnyitja / újratölti a shop kosár oldalát.</html>");
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton kosarba = new JButton("Kosárba");
         JButton torles = new JButton("Törlés");
         JButton frissit = new JButton("Kosár frissítése");
+        JButton bongeszo = new JButton("Böngésző kosár");
+        bongeszo.setToolTipText("Megnyitja a BaloBau kosarat a böngészőben (friss tartalom). "
+                + "Kosárba rakás / törlés után automatikusan is megnyílik.");
         kosarba.addActionListener(e -> rendelesKosarba());
         torles.addActionListener(e -> rendelesTorles());
         frissit.addActionListener(e -> rendelesKosarFrissit(true));
+        bongeszo.addActionListener(e -> bongeszobenKosarMegnyit(true));
         gombok.add(kosarba);
         gombok.add(torles);
         gombok.add(frissit);
+        gombok.add(bongeszo);
         JPanel fej = new JPanel(new BorderLayout(0, 6));
         fej.add(leiras, BorderLayout.CENTER);
         fej.add(gombok, BorderLayout.SOUTH);
@@ -541,8 +549,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
+                boolean sikeres = false;
                 try {
-                    allapot.setText(get());
+                    String uzenet = get();
+                    allapot.setText(uzenet);
+                    sikeres = uzenet != null && uzenet.contains("kosárba") && !uzenet.startsWith("0 tétel");
                 } catch (Exception ex) {
                     cacheKosarTorles();
                     allapot.setText("Kosárba küldés megszakadt.");
@@ -551,6 +562,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             "Rendelés", JOptionPane.WARNING_MESSAGE);
                 }
                 rendelesTablaBetolt();
+                if (sikeres) {
+                    bongeszobenKosarMegnyit(false);
+                }
             }
         }.execute();
     }
@@ -620,8 +634,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
+                boolean shopFrissit = false;
                 try {
-                    allapot.setText(get());
+                    String uzenet = get();
+                    allapot.setText(uzenet);
+                    shopFrissit = uzenet != null && uzenet.contains("a shop kosárból is");
                 } catch (Exception ex) {
                     cacheKosarTorles();
                     allapot.setText("Törlés megszakadt.");
@@ -630,8 +647,38 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             "Rendelés", JOptionPane.WARNING_MESSAGE);
                 }
                 rendelesTablaBetolt();
+                if (shopFrissit) {
+                    bongeszobenKosarMegnyit(false);
+                }
             }
         }.execute();
+    }
+
+    private void bongeszobenKosarMegnyit(boolean uzenetHaHiba) {
+        Webshop shop = balobauShop();
+        if (shop == null) {
+            if (uzenetHaHiba) {
+                JOptionPane.showMessageDialog(this, "Nincs aktív BaloBau webshop.",
+                        "Rendelés", JOptionPane.WARNING_MESSAGE);
+            }
+            return;
+        }
+        try {
+            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                throw new UnsupportedOperationException("A böngésző megnyitása nem támogatott ezen a gépen.");
+            }
+            URI cim = URI.create(VectorKosarKliens.kosarBongeszoUrl(shop));
+            Desktop.getDesktop().browse(cim);
+            allapot.setText("BaloBau kosár megnyitva a böngészőben.");
+        } catch (Exception ex) {
+            if (uzenetHaHiba) {
+                JOptionPane.showMessageDialog(this,
+                        "A böngésző kosár nem nyílt meg:\n" + ex.getMessage(),
+                        "Rendelés", JOptionPane.WARNING_MESSAGE);
+            } else {
+                allapot.setText("Böngésző kosár megnyitása nem sikerült: " + ex.getMessage());
+            }
+        }
     }
 
     private void rendelesKosarFrissit(boolean uzenet) {

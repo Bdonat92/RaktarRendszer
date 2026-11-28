@@ -3,6 +3,8 @@ package Arfigyelo;
 import Arfigyelo.ArfigyeloTarolo.ArSor;
 import Arfigyelo.ArfigyeloTarolo.Csoport;
 import Arfigyelo.ArfigyeloTarolo.KatalogusKat;
+import Arfigyelo.ArfigyeloTarolo.PdfImportEredmeny;
+import Arfigyelo.ArfigyeloTarolo.PdfTetel;
 import Arfigyelo.ArfigyeloTarolo.RogzitettTetel;
 import Arfigyelo.ArfigyeloTarolo.TermekSor;
 import Arfigyelo.ArfigyeloTarolo.Webshop;
@@ -16,6 +18,7 @@ import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.File;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -50,11 +53,13 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.InternalFrameAdapter;
 import javax.swing.event.InternalFrameEvent;
 import javax.swing.event.TreeSelectionEvent;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
+import javax.swing.JFileChooser;
 import ui.theme.AppTheme;
 
 /**
@@ -255,6 +260,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton linkGomb = new JButton("Webshop linkek");
         linkGomb.addActionListener(e -> webshopLinkek());
         gombok.add(linkGomb);
+        JButton pdfGomb = new JButton("PDF árlista");
+        pdfGomb.setToolTipText("Bau System PDF árlista betöltése / frissítése.");
+        pdfGomb.addActionListener(e -> bauPdfBetoltes());
+        gombok.add(pdfGomb);
         sav.add(gombok, BorderLayout.NORTH);
         JPanel sor = new JPanel(new BorderLayout());
         JPanel bal = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
@@ -988,6 +997,184 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return cel;
     }
 
+    private void bauPdfBetoltes() {
+        try {
+            tarolo.ensureBauSystemShop();
+            shopokBetolt();
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        Webshop bau;
+        try {
+            bau = tarolo.bauSystemShop();
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (bau == null) {
+            JOptionPane.showMessageDialog(this, "A Bau System bolt nem található.", "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        JFileChooser valaszto = new JFileChooser();
+        valaszto.setDialogTitle("Bau System PDF árlista");
+        valaszto.setFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
+        if (valaszto.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File fajl = valaszto.getSelectedFile();
+        allapot.setText("PDF beolvasása…");
+        new SwingWorker<PdfImportEredmeny, Void>() {
+            private String hiba;
+
+            @Override
+            protected PdfImportEredmeny doInBackground() {
+                try {
+                    List<BauPdfParser.Tetel> tetelek = BauPdfParser.fajlbol(fajl);
+                    return tarolo.importBauPdf(bau.id, fajl.getName(), tetelek, null);
+                } catch (Exception ex) {
+                    hiba = ex.getMessage();
+                    return null;
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    PdfImportEredmeny eredmeny = get();
+                    if (eredmeny == null) {
+                        allapot.setText("PDF betöltés sikertelen.");
+                        JOptionPane.showMessageDialog(ArfigyeloAblak.this,
+                                hiba == null ? "Ismeretlen hiba." : hiba,
+                                "PDF árlista", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    betoltArak();
+                    String uzenet = eredmeny.tetelDb + " tétel a PDF-ből.\n"
+                            + eredmeny.ujDb + " új · "
+                            + eredmeny.arValtozottDb + " árváltozás · "
+                            + eredmeny.elhunytDb + " hiányzik az új listából · "
+                            + eredmeny.parositottFrissitve + " párosított ár frissült.";
+                    if (!eredmeny.elhunytCikkek.isEmpty()) {
+                        uzenet += "\n\nHiányzó példák: "
+                                + String.join(", ", eredmeny.elhunytCikkek.subList(0,
+                                        Math.min(8, eredmeny.elhunytCikkek.size())));
+                    }
+                    allapot.setText("Bau PDF betöltve: " + eredmeny.tetelDb + " tétel.");
+                    JOptionPane.showMessageDialog(ArfigyeloAblak.this, uzenet, "PDF árlista",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    if (!eredmeny.arValtozasok.isEmpty()) {
+                        List<ArValtozas> valtozasok = new ArrayList<>();
+                        for (ArfigyeloTarolo.PdfArValtozas v : eredmeny.arValtozasok) {
+                            valtozasok.add(new ArValtozas(
+                                    v.nev == null ? v.cikkszam : v.nev,
+                                    BauPdfParser.BAU_SHOP_NEV,
+                                    v.regiNetto,
+                                    v.ujNetto));
+                        }
+                        arValtozasJelzes(valtozasok);
+                    }
+                } catch (Exception ex) {
+                    allapot.setText("PDF betöltés megszakadt.");
+                    JOptionPane.showMessageDialog(ArfigyeloAblak.this, ex.getMessage(),
+                            "PDF árlista", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void bauParositas(TermekSor termek, Webshop shop) {
+        ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
+        JTextField kereso = new JTextField(20);
+        if (meglevo != null && !ures(meglevo.boltCikkszam)) {
+            kereso.setText(meglevo.boltCikkszam);
+        } else if (meglevo != null && !ures(meglevo.cikkszam)) {
+            kereso.setText(meglevo.cikkszam);
+        }
+        DefaultTableModel model = new DefaultTableModel(
+                new Object[]{"Cikkszám", "Alt", "Megnevezés", "Egység", "Nettó", "Kiszerelés"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable tabla = new JTable(model);
+        tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tabla.setAutoCreateRowSorter(true);
+        List<PdfTetel> talalatok = new ArrayList<>();
+        Runnable frissit = () -> {
+            model.setRowCount(0);
+            talalatok.clear();
+            try {
+                talalatok.addAll(tarolo.pdfTetelek(shop.id, true, kereso.getText()));
+                for (PdfTetel t : talalatok) {
+                    model.addRow(new Object[]{
+                        t.cikkszam,
+                        szovegVagy(t.altCikkszam, "—"),
+                        t.nev,
+                        szovegVagy(t.egyseg, "—"),
+                        penz(t.netto),
+                        szovegVagy(t.kiszereles, "—")
+                    });
+                }
+            } catch (SQLException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Bau System", JOptionPane.WARNING_MESSAGE);
+            }
+        };
+        JButton keresGomb = new JButton("Keresés");
+        keresGomb.addActionListener(e -> frissit.run());
+        kereso.addActionListener(e -> frissit.run());
+        frissit.run();
+        JPanel fej = new JPanel(new BorderLayout(8, 0));
+        fej.add(new JLabel("PDF cikkszám / név:"), BorderLayout.WEST);
+        fej.add(kereso, BorderLayout.CENTER);
+        fej.add(keresGomb, BorderLayout.EAST);
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.add(new JLabel("<html>Válaszd ki a Bau System PDF tételt a(z) <b>"
+                + termek.nev + "</b> termékhez. A párosítás a cikkszámon marad, új PDF-nél az ár frissül.</html>"),
+                BorderLayout.NORTH);
+        panel.add(fej, BorderLayout.CENTER);
+        panel.add(new JScrollPane(tabla), BorderLayout.SOUTH);
+        panel.setPreferredSize(new Dimension(920, 420));
+        Object[] gombok = {"Jóváhagyás", "Mégse"};
+        int valasz = JOptionPane.showOptionDialog(this, panel, "Bau System párosítás",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, gombok, gombok[0]);
+        if (valasz != 0) {
+            return;
+        }
+        int nezet = tabla.getSelectedRow();
+        if (nezet < 0) {
+            JOptionPane.showMessageDialog(this, "Jelölj ki egy PDF tételt.", "Bau System", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int modell = tabla.convertRowIndexToModel(nezet);
+        if (modell < 0 || modell >= talalatok.size()) {
+            return;
+        }
+        PdfTetel valasztott = talalatok.get(modell);
+        ArSor mentendo = new ArSor();
+        mentendo.termekId = termek.id;
+        mentendo.webshopId = shop.id;
+        mentendo.kereso = termek.nev;
+        mentendo.url = ArfigyeloTarolo.pdfTetelUrl(valasztott.cikkszam);
+        mentendo.cikkszam = valasztott.cikkszam;
+        mentendo.boltCikkszam = valasztott.cikkszam;
+        mentendo.belsoId = valasztott.altCikkszam;
+        mentendo.kiszereles = valasztott.kiszereles;
+        mentendo.boltNev = valasztott.nev;
+        mentendo.netto = valasztott.netto;
+        mentendo.jovahagyva = true;
+        mentendo.allapot = valasztott.netto == null ? "NINCS_AR" : "JOVAHAGYVA";
+        mentendo.hiba = valasztott.aktiv ? null : "A tétel jelenleg nem aktív a PDF katalógusban.";
+        try {
+            tarolo.mentAr(mentendo);
+            betoltArak();
+            allapot.setText("Bau párosítva: " + termek.nev + " → " + valasztott.cikkszam);
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Bau System", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
     private void kapcsolatSzerkesztes(int nezetSor, int nezetOszlop) {
         if (nezetSor < 0 || nezetOszlop < 0) {
             return;
@@ -1001,6 +1188,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         TermekSor termek = lathato.get(modellSor);
         Webshop shop = aktiv.get(shopIndex);
+        if (ArfigyeloTarolo.pdfForras(shop)) {
+            bauParositas(termek, shop);
+            return;
+        }
         ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
         JTextField keresoMezo = new JTextField(meglevo != null && meglevo.kereso != null && !meglevo.kereso.isBlank()
                 ? meglevo.kereso : termek.nev);
@@ -1095,12 +1286,34 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         int sor = 1;
         for (Webshop shop : aktiv) {
             ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-            JLabel fejlec = new JLabel(shop.nev);
+            JLabel fejlec = new JLabel(shop.nev + (ArfigyeloTarolo.pdfForras(shop) ? " (PDF)" : ""));
             fejlec.setFont(fejlec.getFont().deriveFont(java.awt.Font.BOLD));
             GridBagConstraints fejC = jel(sor);
             fejC.gridwidth = 2;
             form.add(fejlec, fejC);
             sor++;
+            if (ArfigyeloTarolo.pdfForras(shop)) {
+                JButton bauGomb = new JButton("Bau PDF tétel párosítása…");
+                bauGomb.addActionListener(e -> bauParositas(termek, shop));
+                GridBagConstraints bauC = jel(sor);
+                bauC.gridwidth = 2;
+                form.add(bauGomb, bauC);
+                sor++;
+                JLabel info = new JLabel(meglevo != null && meglevo.jovahagyva
+                        ? ("Párosítva: " + szovegVagy(meglevo.boltCikkszam, "—") + " · " + penz(meglevo.netto))
+                        : "Még nincs jóváhagyott Bau PDF kapcsolat.");
+                GridBagConstraints infoC = jel(sor);
+                infoC.gridwidth = 2;
+                form.add(info, infoC);
+                sor++;
+                linkMezok.add(new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url));
+                cikkMezok.add(new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam));
+                boltCikkMezok.add(new JTextField(meglevo == null || meglevo.boltCikkszam == null ? "" : meglevo.boltCikkszam));
+                belsoMezok.add(new JTextField(meglevo == null || meglevo.belsoId == null ? "" : meglevo.belsoId));
+                kiszerelesMezok.add(new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles));
+                jovahagyasMezok.add(new JCheckBox("", meglevo != null && meglevo.jovahagyva));
+                continue;
+            }
             JTextField link = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
             JTextField cikk = new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam);
             JTextField boltCikk = new JTextField(meglevo == null || meglevo.boltCikkszam == null ? "" : meglevo.boltCikkszam);
@@ -1133,6 +1346,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         try {
             for (int i = 0; i < aktiv.size(); i++) {
                 Webshop shop = aktiv.get(i);
+                if (ArfigyeloTarolo.pdfForras(shop)) {
+                    continue;
+                }
                 ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
                 ArSor mentendo = new ArSor();
                 mentendo.termekId = termek.id;
@@ -1246,6 +1462,47 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return !ures(meglevo.belsoId) || !ures(meglevo.boltCikkszam);
     }
 
+    /** Bau System / PDF forrás: a legutóbbi importált katalógusból frissít. */
+    private ArLekero.Eredmeny pdfKataloGusbol(Feladat feladat) {
+        String cikk = feladat.meglevo == null ? null : elsoNemUres(
+                feladat.meglevo.boltCikkszam, feladat.meglevo.cikkszam, feladat.meglevo.belsoId);
+        if (ures(cikk)) {
+            return new ArLekero.Eredmeny(null, null, feladat.meglevo == null ? null : feladat.meglevo.url,
+                    "NINCS_LINK", "Nincs rögzített Bau cikkszám.", List.of(), List.of(),
+                    null, null, null, false, false, true);
+        }
+        try {
+            PdfTetel tetel = tarolo.pdfTetelCikkszam(feladat.shop.id, cikk);
+            if (tetel == null || !tetel.aktiv) {
+                return new ArLekero.Eredmeny(null, null, ArfigyeloTarolo.pdfTetelUrl(cikk),
+                        "NINCS_TERMEK", "Hiányzik az aktuális PDF katalógusból. Tölts be új árlistát.",
+                        List.of(), List.of(), null, cikk, null, false, true, true);
+            }
+            boolean vanAr = tetel.netto != null;
+            return new ArLekero.Eredmeny(tetel.netto, tetel.nev, ArfigyeloTarolo.pdfTetelUrl(tetel.cikkszam),
+                    vanAr ? "JOVAHAGYVA" : "NINCS_AR",
+                    vanAr ? null : "A PDF-ben nincs nettó ár / rendelésre.",
+                    List.of(), List.of(), tetel.altCikkszam, tetel.cikkszam, tetel.kiszereles,
+                    vanAr, true, true);
+        } catch (SQLException ex) {
+            return new ArLekero.Eredmeny(null, null, ArfigyeloTarolo.pdfTetelUrl(cikk),
+                    "HIBA", ex.getMessage(), List.of(), List.of(),
+                    null, cikk, null, false, false, true);
+        }
+    }
+
+    private static String elsoNemUres(String... ertekek) {
+        if (ertekek == null) {
+            return null;
+        }
+        for (String e : ertekek) {
+            if (e != null && !e.isBlank()) {
+                return e.trim();
+            }
+        }
+        return null;
+    }
+
     private void egyArLekerese(TermekSor termek, Webshop shop, ArSor meglevo) {
         if (lekeresFut) {
             return;
@@ -1266,17 +1523,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 for (Feladat feladat : feladatok) {
                     i++;
                     publish(i + " / " + feladatok.size() + "   ·   " + feladat.termek.nev + "   ·   " + feladat.shop.nev);
-                    ArLekero.Munkamenet munkamenet = munkamenetek.computeIfAbsent(
-                            feladat.shop.id, id -> ArLekero.munkamenet(feladat.shop));
                     String kereso = feladat.meglevo != null && feladat.meglevo.kereso != null && !feladat.meglevo.kereso.isBlank()
                             ? feladat.meglevo.kereso : feladat.termek.nev;
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
                     String cikkszam = feladat.meglevo == null ? null : feladat.meglevo.cikkszam;
                     Double regiNetto = feladat.meglevo == null ? null : feladat.meglevo.netto;
-                    ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, cikkszam,
-                            feladat.meglevo == null ? null : feladat.meglevo.belsoId,
-                            feladat.meglevo == null ? null : feladat.meglevo.boltCikkszam,
-                            feladat.meglevo != null && feladat.meglevo.jovahagyva);
+                    ArLekero.Eredmeny eredmeny;
+                    if (ArfigyeloTarolo.pdfForras(feladat.shop)) {
+                        eredmeny = pdfKataloGusbol(feladat);
+                    } else {
+                        ArLekero.Munkamenet munkamenet = munkamenetek.computeIfAbsent(
+                                feladat.shop.id, id -> ArLekero.munkamenet(feladat.shop));
+                        eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, cikkszam,
+                                feladat.meglevo == null ? null : feladat.meglevo.belsoId,
+                                feladat.meglevo == null ? null : feladat.meglevo.boltCikkszam,
+                                feladat.meglevo != null && feladat.meglevo.jovahagyva);
+                    }
                     naplo.add(new EllenorzesNaplo(feladat.termek.id, feladat.shop.id, url,
                             feladat.shop.nev, feladat.termek.nev, kereso, cikkszam, eredmeny));
                     ArSor mentendo = new ArSor();
@@ -1313,6 +1575,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     }
                     mentendo.allapot = eredmeny.allapot;
                     mentendo.hiba = eredmeny.uzenet;
+                    if (eredmeny.url != null && !eredmeny.url.isBlank()) {
+                        mentendo.url = eredmeny.url;
+                    }
                     if ("ELLENORZENDO".equals(eredmeny.allapot) && !eredmeny.arIrhato
                             && !mentendo.jovahagyva) {
                         mentendo.netto = null;

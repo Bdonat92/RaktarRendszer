@@ -164,6 +164,12 @@ public final class ArLekero {
             if (belepesUzenet != null) {
                 return new Eredmeny(null, null, null, "BELEPES_HIBA", belepesUzenet);
             }
+            if (ArfigyeloTarolo.pdfForras(shop)
+                    || (termekUrl != null && termekUrl.trim().toLowerCase(Locale.ROOT).startsWith("pdf://"))) {
+                return new Eredmeny(null, null, termekUrl, "HIBA",
+                        "PDF árlista forrás: használd a PDF árlista betöltést / katalógus frissítést.",
+                        List.of(), List.of(), mentettBelsoId, mentettBoltCikkszam, null, false, false, jovahagyva);
+            }
             if (ures(termekUrl)) {
                 return new Eredmeny(null, null, null, "NINCS_LINK",
                         "Ehhez a bolthoz még nincs rögzített terméklink.");

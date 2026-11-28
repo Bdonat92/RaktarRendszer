@@ -73,17 +73,314 @@ public final class ArfigyeloTarolo {
                 + "kulcs VARCHAR(64) PRIMARY KEY, "
                 + "ertek VARCHAR(255) NOT NULL"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String pdfImport = "CREATE TABLE IF NOT EXISTS arfigyelo_pdf_import ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "webshop_id INT NOT NULL, "
+                + "fajlnev VARCHAR(255) NOT NULL, "
+                + "importalva DATETIME NOT NULL, "
+                + "tetel_db INT NOT NULL DEFAULT 0, "
+                + "ervenyesseg VARCHAR(255) DEFAULT NULL, "
+                + "KEY ix_pdf_import_shop (webshop_id)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String pdfTetel = "CREATE TABLE IF NOT EXISTS arfigyelo_pdf_tetel ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "webshop_id INT NOT NULL, "
+                + "cikkszam VARCHAR(80) NOT NULL, "
+                + "alt_cikkszam VARCHAR(80) DEFAULT NULL, "
+                + "nev VARCHAR(500) NOT NULL, "
+                + "egyseg VARCHAR(40) DEFAULT NULL, "
+                + "netto_ar DECIMAL(12,2) DEFAULT NULL, "
+                + "kiszereles VARCHAR(120) DEFAULT NULL, "
+                + "utolso_import_id INT DEFAULT NULL, "
+                + "aktiv TINYINT NOT NULL DEFAULT 1, "
+                + "UNIQUE KEY ux_pdf_tetel_cikk (webshop_id, cikkszam), "
+                + "KEY ix_pdf_tetel_shop (webshop_id)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
         try (Connection conn = mysql.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(webshop);
             stmt.execute(ar);
             stmt.execute(csoport);
             stmt.execute(meta);
+            stmt.execute(pdfImport);
+            stmt.execute(pdfTetel);
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN belso_id VARCHAR(64) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN bolt_cikkszam VARCHAR(190) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN kiszereles VARCHAR(120) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN jovahagyva TINYINT NOT NULL DEFAULT 0");
         }
+        ensureBauSystemShop();
+    }
+
+    public static boolean pdfForras(Webshop shop) {
+        if (shop == null) {
+            return false;
+        }
+        String url = shop.alapUrl == null ? "" : shop.alapUrl.trim().toLowerCase(java.util.Locale.ROOT);
+        return url.startsWith("pdf://");
+    }
+
+    public static String pdfTetelUrl(String cikkszam) {
+        String cikk = cikkszam == null ? "" : cikkszam.trim();
+        return BauPdfParser.BAU_PDF_URL + "/" + cikk;
+    }
+
+    public void ensureBauSystemShop() throws SQLException {
+        String sql = "SELECT id FROM arfigyelo_webshop WHERE alap_url=? OR LOWER(nev)=LOWER(?) LIMIT 1";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, BauPdfParser.BAU_PDF_URL);
+            ps.setString(2, BauPdfParser.BAU_SHOP_NEV);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return;
+                }
+            }
+        }
+        Webshop shop = new Webshop();
+        shop.nev = BauPdfParser.BAU_SHOP_NEV;
+        shop.alapUrl = BauPdfParser.BAU_PDF_URL;
+        shop.keresoUrl = "";
+        shop.bejelentkezes = false;
+        shop.loginUrl = "";
+        shop.userMezo = "";
+        shop.jelszoMezo = "";
+        shop.felhasznalo = "";
+        shop.jelszo = "";
+        shop.aktiv = true;
+        shop.megjegyzes = "PDF árlista (Bau92)";
+        mentWebshop(shop, true);
+    }
+
+    public Webshop bauSystemShop() throws SQLException {
+        for (Webshop shop : webshopok()) {
+            if (pdfForras(shop) || BauPdfParser.BAU_SHOP_NEV.equalsIgnoreCase(shop.nev)) {
+                return shop;
+            }
+        }
+        return null;
+    }
+
+    public PdfImportEredmeny importBauPdf(int webshopId, String fajlnev, List<BauPdfParser.Tetel> tetelek,
+            String ervenyesseg) throws SQLException {
+        PdfImportEredmeny eredmeny = new PdfImportEredmeny();
+        if (tetelek == null) {
+            tetelek = List.of();
+        }
+        Map<String, PdfTetel> regi = pdfTetelekMap(webshopId);
+        int importId;
+        String insertImport = "INSERT INTO arfigyelo_pdf_import (webshop_id, fajlnev, importalva, tetel_db, ervenyesseg) "
+                + "VALUES (?,?,NOW(),?,?)";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(insertImport, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, webshopId);
+            ps.setString(2, fajlnev == null ? "" : fajlnev);
+            ps.setInt(3, tetelek.size());
+            ps.setString(4, uresNull(ervenyesseg));
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("PDF import azonosító nem jött létre.");
+                }
+                importId = keys.getInt(1);
+            }
+        }
+        eredmeny.importId = importId;
+        eredmeny.tetelDb = tetelek.size();
+
+        String upsert = "INSERT INTO arfigyelo_pdf_tetel "
+                + "(webshop_id, cikkszam, alt_cikkszam, nev, egyseg, netto_ar, kiszereles, utolso_import_id, aktiv) "
+                + "VALUES (?,?,?,?,?,?,?,?,1) "
+                + "ON DUPLICATE KEY UPDATE alt_cikkszam=VALUES(alt_cikkszam), nev=VALUES(nev), egyseg=VALUES(egyseg), "
+                + "netto_ar=VALUES(netto_ar), kiszereles=VALUES(kiszereles), utolso_import_id=VALUES(utolso_import_id), aktiv=1";
+        java.util.Set<String> latott = new java.util.HashSet<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(upsert)) {
+            for (BauPdfParser.Tetel tetel : tetelek) {
+                if (tetel == null || tetel.cikkszam == null || tetel.cikkszam.isBlank()) {
+                    continue;
+                }
+                String kulcs = tetel.cikkszam.trim().toUpperCase(java.util.Locale.ROOT);
+                latott.add(kulcs);
+                PdfTetel regiTetel = regi.get(kulcs);
+                boolean uj = regiTetel == null;
+                boolean arValtozott = !uj && !duplaEgyenlo(regiTetel.netto, tetel.netto);
+                ps.setInt(1, webshopId);
+                ps.setString(2, tetel.cikkszam.trim());
+                ps.setString(3, uresNull(tetel.altCikkszam));
+                ps.setString(4, tetel.nev == null || tetel.nev.isBlank() ? tetel.cikkszam.trim() : tetel.nev.trim());
+                ps.setString(5, uresNull(tetel.egyseg));
+                if (tetel.netto == null) {
+                    ps.setNull(6, java.sql.Types.DECIMAL);
+                } else {
+                    ps.setDouble(6, tetel.netto);
+                }
+                ps.setString(7, uresNull(tetel.kiszereles));
+                ps.setInt(8, importId);
+                ps.executeUpdate();
+                if (uj) {
+                    eredmeny.ujDb++;
+                    eredmeny.ujCikkek.add(tetel.cikkszam.trim());
+                } else if (arValtozott) {
+                    eredmeny.arValtozottDb++;
+                    eredmeny.arValtozottCikkek.add(tetel.cikkszam.trim());
+                }
+                int frissitettPar = frissitParositottPdfAr(webshopId, tetel);
+                eredmeny.parositottFrissitve += frissitettPar;
+                if (frissitettPar > 0 && arValtozott && regiTetel != null && regiTetel.netto != null && tetel.netto != null) {
+                    eredmeny.arValtozasok.add(new PdfArValtozas(tetel.cikkszam.trim(), tetel.nev, regiTetel.netto, tetel.netto));
+                }
+            }
+        }
+
+        for (Map.Entry<String, PdfTetel> e : regi.entrySet()) {
+            if (latott.contains(e.getKey())) {
+                continue;
+            }
+            PdfTetel regiTetel = e.getValue();
+            if (!regiTetel.aktiv) {
+                continue;
+            }
+            try (Connection conn = mysql.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "UPDATE arfigyelo_pdf_tetel SET aktiv=0 WHERE webshop_id=? AND cikkszam=?")) {
+                ps.setInt(1, webshopId);
+                ps.setString(2, regiTetel.cikkszam);
+                ps.executeUpdate();
+            }
+            eredmeny.elhunytDb++;
+            eredmeny.elhunytCikkek.add(regiTetel.cikkszam);
+            jelezHianyzoPdfParositas(webshopId, regiTetel.cikkszam);
+        }
+        return eredmeny;
+    }
+
+    private int frissitParositottPdfAr(int webshopId, BauPdfParser.Tetel tetel) throws SQLException {
+        String sql = "UPDATE arfigyelo_ar SET bolt_termek_nev=?, kiszereles=COALESCE(?, kiszereles), "
+                + "netto_ar=?, lekerdezve=NOW(), allapot=?, hiba=? "
+                + "WHERE webshop_id=? AND jovahagyva=1 AND ("
+                + "UPPER(bolt_cikkszam)=UPPER(?) OR UPPER(belso_id)=UPPER(?) OR UPPER(cikkszam)=UPPER(?))";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, uresNull(tetel.nev));
+            ps.setString(2, uresNull(tetel.kiszereles));
+            if (tetel.netto == null) {
+                ps.setNull(3, java.sql.Types.DECIMAL);
+            } else {
+                ps.setDouble(3, tetel.netto);
+            }
+            if (tetel.rendelésre || tetel.netto == null) {
+                ps.setString(4, "NINCS_AR");
+                ps.setString(5, "Az új PDF-ben nincs nettó ár / rendelésre.");
+            } else {
+                ps.setString(4, "JOVAHAGYVA");
+                ps.setString(5, null);
+            }
+            ps.setInt(6, webshopId);
+            ps.setString(7, tetel.cikkszam);
+            ps.setString(8, tetel.cikkszam);
+            ps.setString(9, tetel.cikkszam);
+            return ps.executeUpdate();
+        }
+    }
+
+    private void jelezHianyzoPdfParositas(int webshopId, String cikkszam) throws SQLException {
+        String sql = "UPDATE arfigyelo_ar SET allapot='NINCS_TERMEK', hiba=?, lekerdezve=NOW() "
+                + "WHERE webshop_id=? AND jovahagyva=1 AND ("
+                + "UPPER(bolt_cikkszam)=UPPER(?) OR UPPER(belso_id)=UPPER(?) OR UPPER(cikkszam)=UPPER(?))";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "Hiányzik az új PDF-ből.");
+            ps.setInt(2, webshopId);
+            ps.setString(3, cikkszam);
+            ps.setString(4, cikkszam);
+            ps.setString(5, cikkszam);
+            ps.executeUpdate();
+        }
+    }
+
+    public List<PdfTetel> pdfTetelek(int webshopId, boolean csakAktiv, String kereso) throws SQLException {
+        boolean szuro = kereso != null && !kereso.isBlank();
+        String sql = "SELECT id, webshop_id, cikkszam, alt_cikkszam, nev, egyseg, netto_ar, kiszereles, "
+                + "utolso_import_id, aktiv FROM arfigyelo_pdf_tetel WHERE webshop_id=? "
+                + (csakAktiv ? "AND aktiv=1 " : "")
+                + (szuro ? "AND (cikkszam LIKE ? OR alt_cikkszam LIKE ? OR nev LIKE ?) " : "")
+                + "ORDER BY cikkszam";
+        List<PdfTetel> lista = new ArrayList<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int i = 1;
+            ps.setInt(i++, webshopId);
+            if (szuro) {
+                String like = "%" + kereso.trim() + "%";
+                ps.setString(i++, like);
+                ps.setString(i++, like);
+                ps.setString(i, like);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    lista.add(olvasPdfTetel(rs));
+                }
+            }
+        }
+        return lista;
+    }
+
+    public PdfTetel pdfTetelCikkszam(int webshopId, String cikkszam) throws SQLException {
+        if (cikkszam == null || cikkszam.isBlank()) {
+            return null;
+        }
+        String sql = "SELECT id, webshop_id, cikkszam, alt_cikkszam, nev, egyseg, netto_ar, kiszereles, "
+                + "utolso_import_id, aktiv FROM arfigyelo_pdf_tetel "
+                + "WHERE webshop_id=? AND (UPPER(cikkszam)=UPPER(?) OR UPPER(IFNULL(alt_cikkszam,''))=UPPER(?)) "
+                + "ORDER BY aktiv DESC LIMIT 1";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, webshopId);
+            ps.setString(2, cikkszam.trim());
+            ps.setString(3, cikkszam.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return olvasPdfTetel(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Map<String, PdfTetel> pdfTetelekMap(int webshopId) throws SQLException {
+        Map<String, PdfTetel> map = new HashMap<>();
+        for (PdfTetel tetel : pdfTetelek(webshopId, false, null)) {
+            map.put(tetel.cikkszam.toUpperCase(java.util.Locale.ROOT), tetel);
+        }
+        return map;
+    }
+
+    private static PdfTetel olvasPdfTetel(ResultSet rs) throws SQLException {
+        PdfTetel tetel = new PdfTetel();
+        tetel.id = rs.getInt("id");
+        tetel.webshopId = rs.getInt("webshop_id");
+        tetel.cikkszam = rs.getString("cikkszam");
+        tetel.altCikkszam = rs.getString("alt_cikkszam");
+        tetel.nev = rs.getString("nev");
+        tetel.egyseg = rs.getString("egyseg");
+        double ar = rs.getDouble("netto_ar");
+        tetel.netto = rs.wasNull() ? null : ar;
+        tetel.kiszereles = rs.getString("kiszereles");
+        int imp = rs.getInt("utolso_import_id");
+        tetel.utolsoImportId = rs.wasNull() ? null : imp;
+        tetel.aktiv = rs.getInt("aktiv") != 0;
+        return tetel;
+    }
+
+    private static boolean duplaEgyenlo(Double a, Double b) {
+        if (a == null && b == null) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return Math.abs(a - b) < 0.005;
     }
 
     private static final String META_UTOLSO_AUTOMATA = "utolso_automata_lekeres";
@@ -892,6 +1189,52 @@ public final class ArfigyeloTarolo {
     public static final class RogzitettTetel {
         public TermekSor termek = new TermekSor();
         public ArSor ar = new ArSor();
+    }
+
+    public static final class PdfTetel {
+        public int id;
+        public int webshopId;
+        public String cikkszam = "";
+        public String altCikkszam;
+        public String nev = "";
+        public String egyseg;
+        public Double netto;
+        public String kiszereles;
+        public Integer utolsoImportId;
+        public boolean aktiv = true;
+
+        @Override
+        public String toString() {
+            String ar = netto == null ? "—" : netto + " Ft";
+            return cikkszam + " · " + nev + " · " + ar;
+        }
+    }
+
+    public static final class PdfArValtozas {
+        public final String cikkszam;
+        public final String nev;
+        public final double regiNetto;
+        public final double ujNetto;
+
+        public PdfArValtozas(String cikkszam, String nev, double regiNetto, double ujNetto) {
+            this.cikkszam = cikkszam;
+            this.nev = nev;
+            this.regiNetto = regiNetto;
+            this.ujNetto = ujNetto;
+        }
+    }
+
+    public static final class PdfImportEredmeny {
+        public int importId;
+        public int tetelDb;
+        public int ujDb;
+        public int arValtozottDb;
+        public int elhunytDb;
+        public int parositottFrissitve;
+        public final List<String> ujCikkek = new ArrayList<>();
+        public final List<String> arValtozottCikkek = new ArrayList<>();
+        public final List<String> elhunytCikkek = new ArrayList<>();
+        public final List<PdfArValtozas> arValtozasok = new ArrayList<>();
     }
 
     public static final class Webshop {

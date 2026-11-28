@@ -1174,7 +1174,7 @@ public class GipszNormaAblak extends JInternalFrame {
         anyag.arEgyseg = valasztottEgyseg == null || String.valueOf(valasztottEgyseg).isBlank()
                 ? kis : tisztitEgyseg(String.valueOf(valasztottEgyseg));
         anyag.mennyisegPerEgyseg = mennyiseg;
-        anyag.szerep = szerepTermekbol(termek.nev);
+        anyag.szerep = GipszEszkozKapocs.szerepTermekbol(termek.nev);
         String beszNev = besz.getSelectedItem() == null ? "" : String.valueOf(besz.getSelectedItem());
         if (!"Alapértelmezett".equals(beszNev)) {
             for (GipszTermekParosito.Beszallito b : beszallitok) {
@@ -1330,44 +1330,4 @@ public class GipszNormaAblak extends JInternalFrame {
         anyagFrissit();
     }
 
-    private static String szerepTermekbol(String nev) {
-        String kulcs = nev == null ? "" : nev.toLowerCase(java.util.Locale.ROOT);
-        if (kulcs.contains("3,5 x 25") || kulcs.contains("3,5x25")) {
-            return "CSAVAR25";
-        }
-        if (kulcs.contains("3,5 x 35") || kulcs.contains("3,5x35")) {
-            return "CSAVAR35";
-        }
-        if (kulcs.contains("3,5 x 45") || kulcs.contains("3,5x45") || kulcs.contains("3,5 x 55")) {
-            return "CSAVAR45";
-        }
-        if (kulcs.contains("4,2 x 13") || kulcs.contains("opel")) {
-            return "LEMEZCSAVAR";
-        }
-        if (kulcs.contains("beüt") || kulcs.contains("tipli")) {
-            return "TIPLI";
-        }
-        if (kulcs.contains("függeszt") || kulcs.contains("fugesz")) {
-            return "FUGESZTO";
-        }
-        if (kulcs.contains("rb ") || kulcs.contains("gipszkarton") || kulcs.contains("karton")) {
-            return "LAP";
-        }
-        if (kulcs.contains("cw ") || kulcs.startsWith("cd ")) {
-            return "OSZLOP";
-        }
-        if (kulcs.contains("uw ") || kulcs.startsWith("ud ")) {
-            return "VEZETO";
-        }
-        if (kulcs.contains("ursa") || kulcs.contains("rockwool") || kulcs.contains("gyapot")) {
-            return "GYAPOT";
-        }
-        if (kulcs.contains("glett") || kulcs.contains("hézag")) {
-            return "GLETT";
-        }
-        if (kulcs.contains("élvéd")) {
-            return "ELVEDO";
-        }
-        return "EGYEB";
-    }
 }

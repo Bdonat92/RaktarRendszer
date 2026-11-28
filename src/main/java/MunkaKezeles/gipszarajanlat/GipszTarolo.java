@@ -108,8 +108,10 @@ public class GipszTarolo {
                     beszurBeallitas(conn, alapBeallitas(conn));
                 }
                 if (darab(conn, "SELECT COUNT(*) FROM gipsz_norma") == 0) {
+                    // Üres katalógus: egyszeri mag a régi anyagtáblába a párosításhoz,
+                    // majd az eszköz listára másolódik; utána a futó kód nem ír oda.
                     for (GipszNorma norma : alapNormak()) {
-                        mentesNormaBelso(conn, norma);
+                        magNormaAnyagokkal(conn, norma);
                     }
                     rendezKatalogus(conn);
                     GipszTermekParosito.szigetelesRendez(conn);
@@ -228,7 +230,7 @@ public class GipszTarolo {
         }
     }
 
-    /** Új norma, ha az id 0, különben frissítés. Az anyagokat cseréli. */
+    /** Új norma, ha az id 0, különben frissítés. Az anyagokat az eszköz listájára írja. */
     public void mentesNorma(GipszNorma norma) {
         if (norma == null) {
             throw new IllegalArgumentException("A norma hiányzik.");
@@ -240,6 +242,8 @@ public class GipszTarolo {
             try {
                 mentesNormaBelso(conn, norma);
                 GipszEszkozKapocs.szinkron(conn);
+                GipszEszkozKapocs.frissitEszkozId(conn, norma);
+                GipszEszkozKapocs.mentesAnyagok(conn, norma);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -255,7 +259,7 @@ public class GipszTarolo {
     }
 
     /**
-     * A kijelölt norma és a gipsz_norma_anyag kapcsolatai. Az ajánlat sorainak normaId-ja megmarad.
+     * A kijelölt norma és a kapcsolt eszköz. Az ajánlat sorainak normaId-ja megmarad.
      * @return null, ha a kapcsolt eszköz is törölhető volt; különben a rajzos mondat
      */
     public String torolNorma(int id) {
@@ -922,7 +926,12 @@ public class GipszTarolo {
         if (norma.id <= 0) {
             beszurNorma(conn, norma);
         }
-        torolNormaAnyagok(conn, norma.id);
+        // Az anyagok az eszkoz_termekekbe kerülnek (mentesNorma → mentesAnyagok).
+    }
+
+    /** Csak az üres katalógus első feltöltéséhez: mag a párosítóhoz, utána eszközre másolódik. */
+    private void magNormaAnyagokkal(Connection conn, GipszNorma norma) throws SQLException {
+        beszurNorma(conn, norma);
         if (norma.anyagok == null) {
             return;
         }
@@ -1037,21 +1046,14 @@ public class GipszTarolo {
         if (lista.isEmpty()) {
             return lista;
         }
-        Map<Integer, GipszNorma> szerintId = new HashMap<>();
         for (GipszNorma norma : lista) {
-            szerintId.put(norma.id, norma);
-        }
-        String anyagSql = "SELECT id, norma_id, nev, egyseg, mennyiseg_per_egyseg, egysegar, hulladek, "
-                + "szerep, termek_id, beszallito_id, ar_egyseg FROM gipsz_norma_anyag ORDER BY norma_id, sorrend, id";
-        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(anyagSql)) {
-            while (rs.next()) {
-                GipszNormaAnyag anyag = olvasAnyag(rs);
-                GipszNorma norma = szerintId.get(anyag.normaId);
-                if (norma != null) {
-                    norma.anyagok.add(anyag);
-                }
+            if (norma.anyagok == null) {
+                norma.anyagok = new ArrayList<>();
+            } else {
+                norma.anyagok.clear();
             }
         }
+        // Anyagforrás: eszkoz_termekek (nem a gipsz_norma_anyag).
         GipszEszkozKapocs.alkalmaz(conn, lista);
         return lista;
     }

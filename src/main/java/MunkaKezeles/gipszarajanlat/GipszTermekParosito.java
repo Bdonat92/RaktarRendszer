@@ -181,8 +181,6 @@ final class GipszTermekParosito {
                     ? new HashMap<>() : arakBeszallitora(conn, termekIdk);
             Map<Integer, Ar> arPozitiv = termekIdk.isEmpty()
                     ? new HashMap<>() : arakPozitiv(conn, termekIdk);
-            try (PreparedStatement egysegPs = conn.prepareStatement(
-                    "UPDATE gipsz_norma_anyag SET ar_egyseg=? WHERE id=? AND (ar_egyseg IS NULL OR ar_egyseg='')")) {
             for (GipszNorma norma : kell) {
                 if (norma == null || norma.anyagok == null) {
                     continue;
@@ -203,17 +201,15 @@ final class GipszTermekParosito {
                         continue;
                     }
                     anyag.termekNev = termek.nev;
+                    if (anyag.szerep == null || anyag.szerep.isBlank()) {
+                        anyag.szerep = GipszEszkozKapocs.szerepTermekbol(termek.nev);
+                    }
                     anyag.egysegFo = termek.egyseg == null ? "" : termek.egyseg;
                     anyag.egysegMasodik = tisztitEgyseg(termek.egyseg2);
                     anyag.atvalto = termek.atvalto;
                     String kis = anyag.egysegMasodik.isBlank() ? tisztitEgyseg(termek.egyseg) : anyag.egysegMasodik;
                     if (anyag.arEgyseg == null || anyag.arEgyseg.isBlank()) {
                         anyag.arEgyseg = kis;
-                        if (anyag.id > 0 && kis != null && !kis.isBlank()) {
-                            egysegPs.setString(1, kis);
-                            egysegPs.setInt(2, anyag.id);
-                            egysegPs.addBatch();
-                        }
                     }
                     anyag.egyseg = kis.isBlank() ? anyag.egyseg : kis;
                     String beszId = anyag.beszallitoId == null ? termek.alapBesz : Integer.toString(anyag.beszallitoId);
@@ -235,8 +231,6 @@ final class GipszTermekParosito {
                         anyag.beszallitoNev = beszallitoNev.getOrDefault(termek.alapBesz, "");
                     }
                 }
-            }
-            egysegPs.executeBatch();
             }
             for (GipszNorma norma : kell) {
                 norma.anyagFeloldva = true;

@@ -126,15 +126,24 @@ final class GipszEszkozKapocs {
             return;
         }
         biztosEszkozTermekOszlopok(conn);
+        biztosAjanlatNevOszlop(conn);
         Map<Integer, String[]> eszkoz = new HashMap<>();
-        try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery(
-                        "SELECT e.id, e.nev, e.kategoria FROM eszkozok e "
-                                + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id")) {
+        boolean vanAjanlatNev = vanOszlop(conn, "eszkozok", "ajanlat_nev");
+        String eszkozSql = vanAjanlatNev
+                ? "SELECT e.id, e.nev, e.kategoria, e.ajanlat_nev FROM eszkozok e "
+                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id"
+                : "SELECT e.id, e.nev, e.kategoria FROM eszkozok e "
+                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(eszkozSql)) {
             while (rs.next()) {
+                String ajanlat = "";
+                if (vanAjanlatNev) {
+                    ajanlat = rs.getString("ajanlat_nev") == null ? "" : rs.getString("ajanlat_nev").trim();
+                }
                 eszkoz.put(rs.getInt("id"), new String[]{
                     rs.getString("nev") == null ? "" : rs.getString("nev").trim(),
-                    rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim()
+                    rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim(),
+                    ajanlat
                 });
             }
         }
@@ -185,6 +194,7 @@ final class GipszEszkozKapocs {
                     norma.nev = adat[0];
                 }
                 norma.eszkozKategoria = adat[1];
+                norma.ajanlatNev = adat.length > 2 ? adat[2] : "";
             }
             LinkedHashMap<Integer, EszkozAnyagSor> sorok = menny.getOrDefault(norma.eszkozId, new LinkedHashMap<>());
             List<GipszNormaAnyag> uj = new ArrayList<>();
@@ -269,6 +279,34 @@ final class GipszEszkozKapocs {
                     norma.eszkozId = rs.wasNull() || eszkoz <= 0 ? null : eszkoz;
                 }
             }
+        }
+    }
+
+    /** A norma űrlapján szerkesztett ajánlati megnevezést az eszközre írja. */
+    static void mentesAjanlatNev(Connection conn, GipszNorma norma) throws SQLException {
+        if (norma == null || norma.eszkozId == null || norma.eszkozId <= 0) {
+            return;
+        }
+        biztosAjanlatNevOszlop(conn);
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE eszkozok SET ajanlat_nev=? WHERE id=?")) {
+            String szoveg = norma.ajanlatNev == null ? "" : norma.ajanlatNev.trim();
+            if (szoveg.isEmpty()) {
+                ps.setNull(1, Types.VARCHAR);
+            } else {
+                ps.setString(1, szoveg);
+            }
+            ps.setInt(2, norma.eszkozId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void biztosAjanlatNevOszlop(Connection conn) {
+        if (vanOszlop(conn, "eszkozok", "ajanlat_nev")) {
+            return;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE eszkozok ADD COLUMN ajanlat_nev TEXT NULL");
+        } catch (SQLException ignore) {
         }
     }
 

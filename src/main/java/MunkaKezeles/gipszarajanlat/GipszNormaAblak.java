@@ -31,8 +31,10 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTree;
+import RajzKezeles.UjEszkoz;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -91,6 +93,7 @@ public class GipszNormaAblak extends JInternalFrame {
     private final JTextField tetelKategoria = new JTextField();
     private final JTextField tetelKod = new JTextField();
     private final JTextField tetelNev = new JTextField();
+    private final JTextArea tetelAjanlatNev = new JTextArea(3, 28);
     private final JComboBox<String> tetelEgyseg = new JComboBox<>(new String[]{"m2", "fm", "db"});
     private final JTextField tetelOra = new JTextField();
     private final JTextField tetelHull = new JTextField();
@@ -238,6 +241,7 @@ public class GipszNormaAblak extends JInternalFrame {
         JPanel also = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         also.add(gomb("Új norma", this::ujNorma));
         also.add(gomb("Tétel törlése", this::tetelTorol));
+        also.add(gomb("Eszköz szerkesztése", this::eszkozSzerkesztes));
         also.add(gomb("Mentés", this::mentes));
         also.add(gomb("Bezárás", this::bezar));
         gyoker.add(also, BorderLayout.SOUTH);
@@ -471,6 +475,21 @@ public class GipszNormaAblak extends JInternalFrame {
         }
     }
 
+    private void eszkozSzerkesztes() {
+        tetelAlkalmaz();
+        GipszNorma n = kijelolt;
+        if (n == null || n.eszkozId == null || n.eszkozId <= 0) {
+            info("Nincs kapcsolt eszköz ehhez a normához.");
+            return;
+        }
+        if (foAblak == null) {
+            hiba("A főablak nem elérhető.");
+            return;
+        }
+        UjEszkoz uj = new UjEszkoz(foAblak, String.valueOf(n.eszkozId));
+        uj.show();
+    }
+
     private void anyagFrissit() {
         if (anyagTabla.isEditing() && anyagTabla.getCellEditor() != null) {
             anyagTabla.getCellEditor().stopCellEditing();
@@ -553,10 +572,16 @@ public class GipszNormaAblak extends JInternalFrame {
     private JPanel tetelUrlap() {
         JPanel panel = new JPanel(new GridBagLayout());
         panel.setBorder(BorderFactory.createTitledBorder("Kijelölt tétel"));
+        tetelAjanlatNev.setLineWrap(true);
+        tetelAjanlatNev.setWrapStyleWord(true);
+        tetelAjanlatNev.setFont(tetelNev.getFont());
+        JScrollPane ajanlatGorgo = new JScrollPane(tetelAjanlatNev);
+        ajanlatGorgo.setPreferredSize(new Dimension(280, 64));
         int y = 0;
         y = sor(panel, y, "Kategória", tetelKategoria);
         y = sor(panel, y, "Kód", tetelKod);
         y = sor(panel, y, "Név", tetelNev);
+        y = sor(panel, y, "Ajánlati megnevezés", ajanlatGorgo);
         y = sor(panel, y, "Egység", tetelEgyseg);
         y = sor(panel, y, "Óra/egység", tetelOra);
         y = sor(panel, y, "Hulladék %", tetelHull);
@@ -597,6 +622,7 @@ public class GipszNormaAblak extends JInternalFrame {
         tetelKategoria.getDocument().addDocumentListener(friss);
         tetelKod.getDocument().addDocumentListener(friss);
         tetelNev.getDocument().addDocumentListener(friss);
+        tetelAjanlatNev.getDocument().addDocumentListener(friss);
         tetelOra.getDocument().addDocumentListener(friss);
         tetelHull.getDocument().addDocumentListener(friss);
         tetelAlak.getDocument().addDocumentListener(friss);
@@ -788,6 +814,7 @@ public class GipszNormaAblak extends JInternalFrame {
             tetelKategoria.setEnabled(van);
             tetelKod.setEnabled(van);
             tetelNev.setEnabled(van);
+            tetelAjanlatNev.setEnabled(van);
             tetelEgyseg.setEnabled(van);
             tetelOra.setEnabled(van);
             tetelHull.setEnabled(van);
@@ -799,6 +826,7 @@ public class GipszNormaAblak extends JInternalFrame {
             tetelKategoria.setText(van ? ures(n.kategoria) : "");
             tetelKod.setText(van ? ures(n.kod) : "");
             tetelNev.setText(van ? ures(n.nev) : "");
+            tetelAjanlatNev.setText(van ? ures(n.ajanlatNev) : "");
             if (van) {
                 hozzaEgyseg(tetelEgyseg, n.egyseg);
                 tetelEgyseg.setSelectedItem(ures(n.egyseg).isEmpty() ? "m2" : n.egyseg);
@@ -823,6 +851,7 @@ public class GipszNormaAblak extends JInternalFrame {
         n.kategoria = tetelKategoria.getText() == null ? "" : tetelKategoria.getText().trim();
         n.kod = tetelKod.getText() == null ? "" : tetelKod.getText().trim();
         n.nev = tetelNev.getText() == null ? "" : tetelNev.getText().trim();
+        n.ajanlatNev = tetelAjanlatNev.getText() == null ? "" : tetelAjanlatNev.getText().trim();
         Object egyseg = tetelEgyseg.getSelectedItem();
         if (egyseg != null) {
             n.egyseg = String.valueOf(egyseg).trim();

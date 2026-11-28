@@ -337,6 +337,17 @@ public final class GipszPdf {
         return sor == null || sor.mennyiseg == 0 ? 0 : sor.munkadij / sor.mennyiseg;
     }
 
+    /** Vevői tábla: marketing név, ha van. */
+    private static String vevoiNev(GipszSorEredmeny sor) {
+        if (sor == null) {
+            return "";
+        }
+        if (sor.vevoiMegnevezes != null && !sor.vevoiMegnevezes.isBlank()) {
+            return sor.vevoiMegnevezes.trim();
+        }
+        return sor.megnevezes == null ? "" : sor.megnevezes;
+    }
+
     private static void vevoiTabla(Document doc, Betuk betuk, Adat adat) throws DocumentException {
         PdfPTable tabla = new PdfPTable(OSZLOP);
         tabla.setWidthPercentage(100);
@@ -363,7 +374,7 @@ public final class GipszPdf {
                 volt = true;
                 BaseColor hatter = feher ? BaseColor.WHITE : VILAGOS_SZURKE;
                 feher = !feher;
-                vevoiSor(tabla, betuk, sor.megnevezes, sor.mennyiseg, sor.egyseg,
+                vevoiSor(tabla, betuk, vevoiNev(sor), sor.mennyiseg, sor.egyseg,
                         anyagEgyseg(sor), munkaEgyseg(sor), sor.osszesen, hatter);
             }
         }

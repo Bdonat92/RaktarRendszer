@@ -10,6 +10,11 @@ public class GipszNorma {
     public String kategoria = "";
     public String kod = "";
     public String nev = "";
+    /**
+     * Marketinges megnevezés az ajánlat PDF/Excel vevői táblájához ({@code eszkozok.ajanlat_nev}).
+     * Üresen a rövid {@link #nev} marad a vevőnél is.
+     */
+    public String ajanlatNev = "";
     /** Kapcsolt sor az eszkozok táblában. A név, a kategória és a termékek onnan jönnek. */
     public Integer eszkozId;
     /** Az eszköz kategóriaútvonala, csak megjelenítésre. A gipsz_norma.kategoria marad a számításnak. */

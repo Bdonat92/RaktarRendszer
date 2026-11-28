@@ -179,9 +179,10 @@ public final class GipszExcel {
                 CellStyle kozep = savos ? st.kozepSav : st.kozep;
                 CellStyle menny = savos ? st.mennySav : st.menny;
                 CellStyle penz = savos ? st.penzSav : st.penz;
-                vevoiSor(sheet, r, sor.megnevezes, sor.mennyiseg, sor.egyseg,
+                String vevoiNev = vevoiNev(sor);
+                vevoiSor(sheet, r, vevoiNev, sor.mennyiseg, sor.egyseg,
                         anyagEgyseg(sor), munkaEgyseg(sor), sor.osszesen, szoveg, kozep, menny, penz);
-                magassag(row, sor.megnevezes, 46);
+                magassag(row, vevoiNev, 46);
                 r++;
             }
         }
@@ -408,6 +409,17 @@ public final class GipszExcel {
 
     private static double munkaEgyseg(GipszSorEredmeny sor) {
         return sor == null || sor.mennyiseg == 0 ? 0 : sor.munkadij / sor.mennyiseg;
+    }
+
+    /** Vevői lap: marketing név, ha van. */
+    private static String vevoiNev(GipszSorEredmeny sor) {
+        if (sor == null) {
+            return "";
+        }
+        if (sor.vevoiMegnevezes != null && !sor.vevoiMegnevezes.isBlank()) {
+            return sor.vevoiMegnevezes.trim();
+        }
+        return sor.megnevezes == null ? "" : sor.megnevezes;
     }
 
     private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st) {

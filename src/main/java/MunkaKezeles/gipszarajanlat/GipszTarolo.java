@@ -249,6 +249,7 @@ public class GipszTarolo {
                 GipszEszkozKapocs.szinkron(conn);
                 GipszEszkozKapocs.frissitEszkozId(conn, norma);
                 GipszEszkozKapocs.mentesAnyagok(conn, norma);
+                GipszEszkozKapocs.mentesAjanlatNev(conn, norma);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -799,6 +800,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "tipus", "VARCHAR(40) NOT NULL DEFAULT 'Árajánlat'");
         oszlopHaHianyzik(conn, "gipsz_norma", "hulladek_sajat", "TINYINT(1) NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_norma", "eszkoz_id", "INT NULL");
+        oszlopHaHianyzik(conn, "eszkozok", "ajanlat_nev", "TEXT NULL");
         munkamagassagKeziOszlop(conn);
     }
 

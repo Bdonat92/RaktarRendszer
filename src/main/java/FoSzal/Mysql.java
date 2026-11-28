@@ -611,6 +611,15 @@ public class Mysql {
         }
     }
 
+    /** Idempotens {@code eszkozok.ajanlat_nev} – marketinges tételmegnevezés az ajánlathoz. */
+    public void ensureEszkozAjanlatNev() {
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            ensureRajzFalNezetColumn(stmt, "ALTER TABLE eszkozok ADD COLUMN ajanlat_nev TEXT NULL");
+        } catch (SQLException ex) {
+            logger.log(Level.WARNING, "ensureEszkozAjanlatNev", ex);
+        }
+    }
+
     /** Alap szekrénybe való eszközök (kismegszakítók, FI-relé, főkapcsoló, stb.) + termék + BOM. */
     public void ensureSzekrenyEszkozSeed() {
         if (SZEKRENY_ESZKOZ_SEED_DONE.get()) {

@@ -145,7 +145,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private int csend;
     private boolean munkaFaTolt;
-    private boolean kapcsolodoMod;
     private String utolsoSzamitasHiba;
 
     private final JTree munkaFa = new JTree(new DefaultTreeModel(new DefaultMutableTreeNode("Munkák")));
@@ -542,7 +541,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         gombok.setOpaque(false);
         gombok.add(gomb("Tétel hozzáadása", this::tetelHozzaad));
-        gombok.add(gomb("Kapcsolódó tétel", this::kapcsolodoTetel));
         gombok.add(gomb("Egyedi tétel", this::egyediTetel));
         gombok.add(gomb("Képlet szerint", this::kepletSzerint));
         gombok.add(gomb("Felület törlése", this::feluletTorol));
@@ -1671,34 +1669,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamolEsFrissit();
     }
 
-    private void katalogusMod() {
-        kapcsolodoMod = false;
-        if (katalogusAllapot != null) {
-            katalogusAllapot.setText("Kattintás: a tétel a helyiség végére kerül.");
-        }
-        katalogusFrissit();
-    }
-
     private void tetelHozzaad() {
-        kapcsolodoMod = false;
-        tetelFaDialog(false);
+        tetelFaDialog();
     }
 
-    private void kapcsolodoTetel() {
-        if (kijeloltHelyiseg() == null || kijeloltFelulet() == null) {
-            info("Válasszon felületet a kapcsolódó tételhez.");
-            return;
-        }
-        if (kiegeszitoNormak().isEmpty()) {
-            info("Nincs kiegészítő tétel a katalógusban.");
-            return;
-        }
-        kapcsolodoMod = true;
-        tetelFaDialog(true);
-    }
-
-    private void tetelFaDialog(boolean kapcsolodo) {
-        List<GipszNorma> forras = kapcsolodo ? kiegeszitoNormak() : rendezettNormak(true);
+    private void tetelFaDialog() {
+        List<GipszNorma> forras = rendezettNormak(true);
         JTree fa = new JTree(new DefaultTreeModel(faGyoker(forras, "")));
         fa.setRootVisible(false);
         fa.setShowsRootHandles(true);
@@ -1763,7 +1739,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         });
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
-                kapcsolodo ? "Kapcsolódó tétel" : "Tétel hozzáadása", Dialog.ModalityType.APPLICATION_MODAL);
+                "Tétel hozzáadása", Dialog.ModalityType.APPLICATION_MODAL);
         JButton hozzaad = new JButton("Hozzáad");
         hozzaad.addActionListener(e -> normaHozzaad(fa));
         JButton bezar = new JButton("Bezárás");
@@ -2069,24 +2045,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void tetelFelvesz(GipszNorma valasztott) {
         if (valasztott == null) {
-            return;
-        }
-        if (kapcsolodoMod) {
-            GipszHelyiseg h = kijeloltHelyiseg();
-            GipszFelulet forras = kijeloltFelulet();
-            if (h == null || forras == null) {
-                info("Válasszon felületet a kapcsolódó tételhez.");
-                return;
-            }
-            String forrasEgyseg = egyseg(forras);
-            String celEgyseg = egysegNorma(valasztott);
-            Double orokolt = null;
-            boolean uresMennyiseg = !m2(celEgyseg);
-            if (m2(forrasEgyseg) && m2(celEgyseg)) {
-                orokolt = feluletNetto(forras);
-                uresMennyiseg = false;
-            }
-            feluletBeszur(h, valasztott, feluletTabla.getSelectedRow() + 1, uresMennyiseg, orokolt);
             return;
         }
         GipszHelyiseg h = celHelyiseg();
@@ -2646,7 +2604,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void katalogusFrissit() {
         String elozo = kategoriaLista.getSelectedValue();
-        List<GipszNorma> forras = kapcsolodoMod ? kiegeszitoNormak() : rendezettNormak(true);
+        List<GipszNorma> forras = rendezettNormak(true);
         kategoriaModel.clear();
         for (String kat : kategoriak(forras)) {
             kategoriaModel.addElement(kat);
@@ -2666,23 +2624,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
         tetelModell.fireTableDataChanged();
     }
 
-    private List<GipszNorma> kiegeszitoNormak() {
-        List<GipszNorma> lista = new ArrayList<>();
-        for (GipszNorma n : rendezettNormak(true)) {
-            if (n != null && kiegeszitoKategoria(kategoriaNev(n))) {
-                lista.add(n);
-            }
-        }
-        return lista;
-    }
-
     private List<GipszNorma> lathatoTetelek() {
         String kat = kategoriaLista.getSelectedValue();
         if (kat == null) {
             return new ArrayList<>();
         }
         String keres = tetelKeres.getText();
-        List<GipszNorma> forras = kapcsolodoMod ? kiegeszitoNormak() : rendezettNormak(true);
+        List<GipszNorma> forras = rendezettNormak(true);
         List<GipszNorma> lista = new ArrayList<>();
         for (GipszNorma n : forras) {
             if (n == null || !kat.equals(kategoriaNev(n))) {
@@ -2796,13 +2744,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         }
         return rendezett;
-    }
-
-    private static boolean kiegeszitoKategoria(String kat) {
-        return "Felületképzés".equals(kat)
-                || "Nyílás és élképzés".equals(kat)
-                || "Szerelvény".equals(kat)
-                || "Egyéb".equals(kat);
     }
 
     private void munkaKivalasztva() {

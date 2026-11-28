@@ -7,7 +7,12 @@ import java.util.List;
 public class GipszSorEredmeny {
 
     public String helyiseg = "";
+    /** Rövid / belső név (szerkesztő tábla, kalkuláció). */
     public String megnevezes = "";
+    /**
+     * Vevői PDF/Excel megnevezés: eszköz {@code ajanlat_nev}, ha van; különben {@link #megnevezes}.
+     */
+    public String vevoiMegnevezes = "";
     public String egyseg = "";
     public double mennyiseg;
     /** Igaz, ha a mennyiség nem a méretekből, hanem kézi nettóból jön. */

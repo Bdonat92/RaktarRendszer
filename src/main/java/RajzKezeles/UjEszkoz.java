@@ -79,6 +79,9 @@ public class UjEszkoz extends javax.swing.JInternalFrame {
     private javax.swing.JLabel modulSzelessegLabel;
     private javax.swing.JSpinner modulSzelessegMezo;
     private javax.swing.JButton ikonFeltoltesBtn;
+    private javax.swing.JLabel ajanlatNevCimke;
+    private javax.swing.JTextArea ajanlatNevMezo;
+    private javax.swing.JScrollPane ajanlatNevGorgo;
 
     private static class AnyagFaElem {
         final String id;
@@ -136,6 +139,7 @@ IkonPanel.add(ikonFeltoltesBtn);
 
         kategoriaLista.addActionListener(e -> frissitRajzEszkozPanel());
         frissitRajzEszkozPanel();
+        ajanlatNevMezoFelvetel();
 
         KatFa1.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
@@ -193,9 +197,10 @@ IkonPanel.add(ikonFeltoltesBtn);
             FoAblak.InfoPanel("Sikertelen - Nem található a szerkesztendő eszköz.");
             return;
         }
+        FoAblak.mysql.ensureEszkozAjanlatNev();
         List<Map<String, Object>> eszkozAdatok = FoAblak.mysql.lekerAdatok(
                 "eszkozok",
-                Arrays.asList("id", "nev", "kategoria", "tipus", "ikon"),
+                Arrays.asList("id", "nev", "kategoria", "tipus", "ikon", "ajanlat_nev"),
                 "WHERE id='" + szerkesztettEszkozId + "' LIMIT 1"
         );
         if (eszkozAdatok.isEmpty()) {
@@ -211,6 +216,9 @@ IkonPanel.add(ikonFeltoltesBtn);
 
         eredetiEszkozNev = eszkozNev;
         nev.setText(eszkozNev);
+        if (ajanlatNevMezo != null) {
+            ajanlatNevMezo.setText(ertek(row, "ajanlat_nev"));
+        }
         setTitle("Eszköz szerkesztése - " + eszkozNev);
         frissitTabCim();
         if (!kategoriaComboTartalmaz(kategoria)) {
@@ -851,12 +859,17 @@ IkonPanel.add(ikonFeltoltesBtn);
             if (szerkesztesMod) {
                 eszkozModosit(eszkozNev, ikon_nev);
                 mentModulSzelessegHaKell(szerkesztettEszkozId);
+                mentAjanlatNev(szerkesztettEszkozId);
             } else {
                 long Eszkozid = FoAblak.mysql.UjEszkoz(eszkozNev,kategoriaLista.getSelectedItem().toString(),eszkoz.getSelectedItem().toString(),ikon_nev);
                 eszkozAnyagokMentese(Eszkozid+"");
                 mentModulSzelessegHaKell(String.valueOf(Eszkozid));
+                mentAjanlatNev(String.valueOf(Eszkozid));
                 FoAblak.InfoPanel("Siker - Termék sikeresen hozzáadva!");
                 nev.setText("");
+                if (ajanlatNevMezo != null) {
+                    ajanlatNevMezo.setText("");
+                }
             }
 
             FoAblak.AblakFrissit("Rajz olvasó",2);
@@ -922,6 +935,118 @@ IkonPanel.add(ikonFeltoltesBtn);
         FoAblak.mysql.AdatAtir("eszkozok", "modul_szelesseg", String.valueOf(modul),
                 "WHERE id='" + eszkozId + "'");
         EszkozTar.invalidateKatalogus();
+    }
+
+    private void ajanlatNevMezoFelvetel() {
+        ajanlatNevCimke = new javax.swing.JLabel("Ajánlati megnevezés:");
+        ajanlatNevCimke.setFont(new java.awt.Font("Arial", 1, 12));
+        ajanlatNevCimke.setForeground(new java.awt.Color(51, 51, 51));
+        ajanlatNevMezo = new javax.swing.JTextArea(3, 40);
+        ajanlatNevMezo.setFont(new java.awt.Font("Arial", 0, 12));
+        ajanlatNevMezo.setLineWrap(true);
+        ajanlatNevMezo.setWrapStyleWord(true);
+        ajanlatNevGorgo = new javax.swing.JScrollPane(ajanlatNevMezo);
+        ajanlatNevGorgo.setPreferredSize(new Dimension(520, 58));
+
+        javax.swing.GroupLayout layout = (javax.swing.GroupLayout) getContentPane().getLayout();
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(layout.createSequentialGroup()
+                        .addComponent(Text2)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(jSeparator1))
+                    .addGroup(layout.createSequentialGroup()
+                        .addGap(35, 35, 35)
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addComponent(jLabel2)
+                            .addComponent(jLabel4)
+                            .addComponent(ajanlatNevCimke))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(layout.createSequentialGroup()
+                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                                    .addComponent(nev, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                    .addComponent(eszkoz, 0, 194, Short.MAX_VALUE))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(layout.createSequentialGroup()
+                                        .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                        .addComponent(kategoriaLista, javax.swing.GroupLayout.PREFERRED_SIZE, 208, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                    .addComponent(IkonPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                            .addComponent(ajanlatNevGorgo))
+                        .addGap(0, 0, Short.MAX_VALUE))
+                    .addGroup(layout.createSequentialGroup()
+                        .addComponent(Text3)
+                        .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addGroup(layout.createSequentialGroup()
+                        .addGap(0, 0, Short.MAX_VALUE)
+                        .addComponent(MentesBtn)
+                        .addGap(10, 10, 10))
+                    .addGroup(layout.createSequentialGroup()
+                        .addComponent(UjkategBtn)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(BezarBtn)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(KivalasBtn)
+                        .addContainerGap())
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                        .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addComponent(jScrollPane2, javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jScrollPane1))
+                        .addContainerGap())))
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(BezarBtn)
+                    .addComponent(KivalasBtn)
+                    .addComponent(UjkategBtn))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(Text2)
+                    .addComponent(jSeparator1, javax.swing.GroupLayout.PREFERRED_SIZE, 10, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(jLabel2)
+                    .addComponent(nev, javax.swing.GroupLayout.PREFERRED_SIZE, 26, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel3)
+                    .addComponent(kategoriaLista, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(ajanlatNevCimke)
+                    .addComponent(ajanlatNevGorgo, javax.swing.GroupLayout.PREFERRED_SIZE, 58, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(IkonPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel4, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(eszkoz, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 180, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(Text3)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 58, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(MentesBtn)
+                .addContainerGap())
+        );
+        setPreferredSize(new java.awt.Dimension(560, 580));
+    }
+
+    private void mentAjanlatNev(String eszkozId) {
+        if (eszkozId == null || eszkozId.isBlank() || ajanlatNevMezo == null) {
+            return;
+        }
+        FoAblak.mysql.ensureEszkozAjanlatNev();
+        String szoveg = ajanlatNevMezo.getText() == null ? "" : ajanlatNevMezo.getText().trim();
+        FoAblak.mysql.AdatAtir("eszkozok", "ajanlat_nev", szoveg.isEmpty() ? null : szoveg,
+                "WHERE id='" + eszkozId + "'");
     }
 
     private boolean szekrenyEszkozModulMezoAktiv() {

@@ -95,6 +95,7 @@ public final class GipszSzamitas {
         GipszSorEredmeny sor = new GipszSorEredmeny();
         sor.helyiseg = helyiseg.nev == null ? "" : helyiseg.nev;
         sor.megnevezes = megnevezes(felulet, norma, egyedi);
+        sor.vevoiMegnevezes = vevoiMegnevezes(norma, sor.megnevezes);
         sor.egyseg = egyedi ? egyediEgyseg(felulet) : (norma == null || norma.egyseg == null ? "" : norma.egyseg);
         sor.mennyiseg = egyedi ? egyediMennyiseg(felulet) : mennyiseg(felulet, norma);
         sor.keziMennyiseg = felulet.mennyisegKezi != null;
@@ -158,6 +159,17 @@ public final class GipszSzamitas {
             return norma.nev;
         }
         return "";
+    }
+
+    /** Vevői tábla: eszköz marketing neve, ha van; különben a rövid megnevezés. */
+    private static String vevoiMegnevezes(GipszNorma norma, String rovid) {
+        if (norma != null && norma.ajanlatNev != null) {
+            String ajanlat = norma.ajanlatNev.trim();
+            if (!ajanlat.isEmpty()) {
+                return ajanlat;
+            }
+        }
+        return rovid == null ? "" : rovid;
     }
 
     /** Kézi mennyiség. Üres kézi: méretekből — m2 mindkettő → szorzat, csak Méret 1 → az; fm/db → Méret 1. */

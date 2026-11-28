@@ -265,8 +265,17 @@ public class GipszTarolo {
         GipszSzamitas.frissitNormak(normakCache);
     }
 
-    /** A teljes fát menti, és visszaadja az árajánlat id-ját. */
+    /** Meglévő ajánlat felülírása, vagy új rekord, ha még nincs azonosító. */
     public int mentesArajanlat(GipszArajanlat arajanlat) {
+        return mentesArajanlat(arajanlat, false);
+    }
+
+    /** Mindig új ajánlat ugyanahhoz a munkához. A régi rekord és a fái megmaradnak. */
+    public int mentesMaskent(GipszArajanlat arajanlat) {
+        return mentesArajanlat(arajanlat, true);
+    }
+
+    private int mentesArajanlat(GipszArajanlat arajanlat, boolean maskent) {
         if (arajanlat == null) {
             throw new IllegalArgumentException("Az árajánlat hiányzik.");
         }
@@ -276,8 +285,13 @@ public class GipszTarolo {
             boolean auto = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
+                if (maskent) {
+                    arajanlat.id = 0;
+                }
                 int id = mentesFej(conn, arajanlat);
-                torolFa(conn, id);
+                if (!maskent) {
+                    torolFa(conn, id);
+                }
                 mentesFa(conn, id, arajanlat);
                 conn.commit();
                 arajanlat.id = id;

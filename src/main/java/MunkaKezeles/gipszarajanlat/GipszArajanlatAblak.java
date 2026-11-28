@@ -291,6 +291,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Új", this::ujAjanlatKerdes));
         sav.add(gomb("Megnyitás", this::megnyitas));
         sav.add(gomb("Mentés", () -> mentes()));
+        sav.add(gomb("Mentés másként", this::mentesMaskent));
         sav.add(gomb("Normák", this::normakMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
@@ -898,8 +899,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba(ex);
             return;
         }
-        if ((munkak == null || munkak.isEmpty()) && (fejek == null || fejek.isEmpty())) {
-            info("Még nincs munka és mentett ajánlat.");
+        if (!vanMentettAjanlat(munkak, fejek)) {
+            info("Még nincs mentett ajánlat.");
             return;
         }
         Integer id = fejValasztas(munkak, fejek);
@@ -949,6 +950,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ok.addActionListener(e -> {
             Integer id = faAjanlatId(fa);
             if (id == null) {
+                JOptionPane.showMessageDialog(dialog, "Válasszon egy mentett ajánlatot.",
+                        "Mentett ajánlat", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             valasztott[0] = id;
@@ -1032,17 +1035,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private DefaultMutableTreeNode ajanlatFa(List<GipszTarolo.MunkaSor> munkak, List<GipszArajanlat> fejek, String szuro) {
         Map<Integer, List<GipszArajanlat>> szerint = new LinkedHashMap<>();
-        List<GipszArajanlat> arva = new ArrayList<>();
         if (fejek != null) {
             for (GipszArajanlat fej : fejek) {
-                if (fej == null) {
+                if (fej == null || fej.munkaid == null || fej.munkaid <= 0) {
                     continue;
                 }
-                if (fej.munkaid == null || fej.munkaid <= 0) {
-                    arva.add(fej);
-                } else {
-                    szerint.computeIfAbsent(fej.munkaid, id -> new ArrayList<>()).add(fej);
-                }
+                szerint.computeIfAbsent(fej.munkaid, id -> new ArrayList<>()).add(fej);
             }
         }
         String q = szuro == null ? "" : szuro;
@@ -1071,15 +1069,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
             ajanlatAllapot(gyoker, ALLAPOT_NEVEK[bejegyzes.getKey()], bejegyzes.getValue(), rendezo, szerint, q);
         }
         ajanlatAllapot(gyoker, "Egyéb állapot", egyeb, rendezo, szerint, q);
-        DefaultMutableTreeNode nincs = new DefaultMutableTreeNode("Nincs munka");
-        for (GipszArajanlat fej : arva) {
-            if (q.isEmpty() || fejFelirat(fej).toLowerCase(HU).contains(q)) {
-                nincs.add(new DefaultMutableTreeNode(fej));
-            }
-        }
-        if (nincs.getChildCount() > 0) {
-            gyoker.add(nincs);
-        }
         return gyoker;
     }
 
@@ -1113,16 +1102,23 @@ public class GipszArajanlatAblak extends JInternalFrame {
             for (GipszTarolo.MunkaSor sor : munkak) {
                 DefaultMutableTreeNode munka = new DefaultMutableTreeNode(sor);
                 List<GipszArajanlat> ajanlatok = szerint.get(sor.id);
+                boolean munkaTalalat = q.isEmpty()
+                        || munkaFelirat(sor).toLowerCase(HU).contains(q)
+                        || nev.toLowerCase(HU).contains(q);
                 if (ajanlatok != null) {
                     for (GipszArajanlat fej : ajanlatok) {
-                        if (q.isEmpty() || fejIllik(fej, sor, q)) {
+                        if (munkaTalalat || fejIllik(fej, sor, q)) {
                             munka.add(new DefaultMutableTreeNode(fej));
                         }
                     }
                 }
-                kivitelezo.add(munka);
+                if (munka.getChildCount() > 0) {
+                    kivitelezo.add(munka);
+                }
             }
-            allapot.add(kivitelezo);
+            if (kivitelezo.getChildCount() > 0) {
+                allapot.add(kivitelezo);
+            }
         }
         if (allapot.getChildCount() > 0) {
             gyoker.add(allapot);
@@ -1130,18 +1126,35 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private boolean munkaLatszik(GipszTarolo.MunkaSor sor, List<GipszArajanlat> ajanlatok, String q) {
+        if (ajanlatok == null || ajanlatok.isEmpty()) {
+            return false;
+        }
         if (q == null || q.isEmpty()) {
             return true;
         }
         if (munkaFelirat(sor).toLowerCase(HU).contains(q) || kivitelezoCsoport(sor).toLowerCase(HU).contains(q)) {
             return true;
         }
-        if (ajanlatok == null) {
-            return false;
-        }
         for (GipszArajanlat fej : ajanlatok) {
             if (fejIllik(fej, sor, q)) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean vanMentettAjanlat(List<GipszTarolo.MunkaSor> munkak, List<GipszArajanlat> fejek) {
+        if (munkak == null || fejek == null) {
+            return false;
+        }
+        for (GipszTarolo.MunkaSor sor : munkak) {
+            if (sor == null) {
+                continue;
+            }
+            for (GipszArajanlat fej : fejek) {
+                if (fej != null && fej.munkaid != null && fej.munkaid == sor.id) {
+                    return true;
+                }
             }
         }
         return false;
@@ -1162,27 +1175,101 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba("A dátum éééé-hh-nn formátumú legyen.");
             return false;
         }
+        if (!munkahozKotve()) {
+            return false;
+        }
         fejOlvas();
-        boolean nincsMunka = ajanlat.munkaid == null || ajanlat.munkaid <= 0;
+        if (!nevBiztos("Ajánlat neve", ajanlat.id <= 0)) {
+            return false;
+        }
         try {
             int id = tarolo.mentesArajanlat(ajanlat);
-            ajanlat.id = id;
-            GipszArajanlat betoltott = tarolo.betolt(id);
-            if (betoltott != null) {
-                ajanlat = betoltott;
-                faPotlas(ajanlat);
-                urlapToltes();
-            }
-            String uzenet = "Ajánlat mentve. Azonosító: " + id;
-            if (nincsMunka) {
-                uzenet = uzenet + "\nNincs munka hozzárendelve, a fájl a munka mappájába csak kiválasztás után menthető.";
-            }
-            info(uzenet);
+            mentettBetolt(id, "Ajánlat mentve. Azonosító: " + id);
             return true;
         } catch (Exception ex) {
             hiba(ex);
             return false;
         }
+    }
+
+    private void mentesMaskent() {
+        if (tarolo == null) {
+            hiba("Az adattár nem elérhető.");
+            return;
+        }
+        if (ajanlat == null) {
+            info("Nincs megnyitott árajánlat.");
+            return;
+        }
+        szerkesztesLezar();
+        if (!datumMezoRendben()) {
+            hiba("A dátum éééé-hh-nn formátumú legyen.");
+            return;
+        }
+        if (!munkahozKotve()) {
+            return;
+        }
+        fejOlvas();
+        String alap = ajanlat.nev == null ? "" : ajanlat.nev.trim();
+        String kert = nevKerdes("Új ajánlat neve", alap.isEmpty() ? "másolat" : alap + " másolat");
+        if (kert == null || kert.isBlank()) {
+            return;
+        }
+        ajanlat.nev = kert.trim();
+        nevMezo.setText(ajanlat.nev);
+        try {
+            int id = tarolo.mentesMaskent(ajanlat);
+            mentettBetolt(id, "Új ajánlat mentve. Azonosító: " + id);
+        } catch (Exception ex) {
+            hiba(ex);
+        }
+    }
+
+    private boolean munkahozKotve() {
+        if (ajanlat != null && ajanlat.munkaid != null && ajanlat.munkaid > 0) {
+            return true;
+        }
+        info("A mentéshez rendelje az ajánlatot egy munkához.");
+        return false;
+    }
+
+    /** Üres névvel nem ment. Új rekordnál csak akkor kérdez, ha a mező üres. */
+    private boolean nevBiztos(String cim, boolean kerdezHaUres) {
+        String nev = ajanlat.nev == null ? "" : ajanlat.nev.trim();
+        if (!nev.isEmpty()) {
+            ajanlat.nev = nev;
+            return true;
+        }
+        if (!kerdezHaUres) {
+            info("Az ajánlat neve nem lehet üres.");
+            return false;
+        }
+        String kert = nevKerdes(cim, "");
+        if (kert == null || kert.isBlank()) {
+            return false;
+        }
+        ajanlat.nev = kert.trim();
+        nevMezo.setText(ajanlat.nev);
+        return true;
+    }
+
+    private String nevKerdes(String cim, String alap) {
+        Object valasz = JOptionPane.showInputDialog(this, cim, cim, JOptionPane.PLAIN_MESSAGE, null, null, alap);
+        if (valasz == null) {
+            return null;
+        }
+        return String.valueOf(valasz).trim();
+    }
+
+    private void mentettBetolt(int id, String uzenet) {
+        ajanlat.id = id;
+        GipszArajanlat betoltott = tarolo.betolt(id);
+        if (betoltott != null) {
+            ajanlat = betoltott;
+            faPotlas(ajanlat);
+            urlapToltes();
+        }
+        info(uzenet);
     }
 
     private boolean pdfKerdes() {
@@ -2926,17 +3013,16 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private String fejFelirat(GipszArajanlat a) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(a.id).append(" — ");
-        sb.append(a.nev == null || a.nev.isBlank() ? "(névtelen)" : a.nev.trim());
+        String nev = a.nev == null ? "" : a.nev.trim();
+        if (!nev.isEmpty()) {
+            return nev;
+        }
         String datum = a.datum == null ? "" : String.valueOf(a.datum);
-        if (!datum.isBlank()) {
-            sb.append(" — ").append(datum);
+        String tipus = a.dokumentumCim();
+        if (datum.isEmpty()) {
+            return tipus;
         }
-        if (a.megrendelo != null && !a.megrendelo.isBlank()) {
-            sb.append(" — ").append(a.megrendelo.trim());
-        }
-        return sb.toString();
+        return datum + " " + tipus;
     }
 
     private String datumSzoveg(GipszArajanlat a) {

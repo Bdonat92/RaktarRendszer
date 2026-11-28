@@ -2530,6 +2530,14 @@ public class Tervezo extends javax.swing.JInternalFrame {
         return "A rajz használata előtt állíts be méretarányt. Válaszd a méretarány eszközt, jelölj ki egy ismert szakaszt, majd add meg a valós hosszát.";
     }
 
+    public void ajanlatARajzbol() {
+        if (FoAblak == null || RajzId == null || RajzId.isBlank()) {
+            JOptionPane.showMessageDialog(this, "Nincs nyitott rajz.", "Árajánlat a rajzból", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyitRajzbol(FoAblak, MunkaId, RajzId, marany, Belmagassag);
+    }
+
     public void jelezMeretaranyKell() {
         allapot = 0;
         if (MeretArany != null) {

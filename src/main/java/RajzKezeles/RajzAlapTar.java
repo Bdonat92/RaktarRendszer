@@ -420,6 +420,23 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         sav.add(Box.createVerticalStrut(4));
         sav.add(jButton1);
         sav.add(Box.createVerticalStrut(4));
+        JButton ajanlatGomb = new JButton("<html><center>Árajánlat<br>a rajzból</center></html>");
+        ajanlatGomb.setToolTipText("Árajánlat a rajzból — a mappák helyiségek, az eszközök tételek.");
+        ajanlatGomb.setMargin(new Insets(2, 2, 2, 2));
+        ajanlatGomb.setFont(ajanlatGomb.getFont().deriveFont(Font.PLAIN, 9f));
+        ajanlatGomb.setFocusPainted(false);
+        ajanlatGomb.setAlignmentX(Component.CENTER_ALIGNMENT);
+        Dimension ajanlatMeret = new Dimension(BAL_IKON_MAX_SZEL + 4, 48);
+        ajanlatGomb.setPreferredSize(ajanlatMeret);
+        ajanlatGomb.setMaximumSize(ajanlatMeret);
+        ajanlatGomb.setMinimumSize(new Dimension(36, 40));
+        ajanlatGomb.addActionListener(evt -> {
+            if (AlAblak != null) {
+                AlAblak.ajanlatARajzbol();
+            }
+        });
+        sav.add(ajanlatGomb);
+        sav.add(Box.createVerticalStrut(4));
         sav.add(Minusz);
         sav.add(Box.createVerticalStrut(4));
         sav.add(btnVarazsTorles);

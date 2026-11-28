@@ -196,6 +196,46 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JLabel afaErtek = ertekCimke();
     private final JLabel bruttoErtek = ertekCimke();
     private JLabel fulCim;
+    /** Rajzból nyitott, még nem mentett ajánlat. Az üres új ajánlat helyett ez töltődik be. */
+    private GipszArajanlat nyitoAjanlat;
+
+    public static void megnyitRajzbol(KezeloFelulet foAblak, String munkaId, String rajzId,
+            double marany, double belmagassagCm) {
+        if (foAblak == null) {
+            return;
+        }
+        foAblak.MutatBetoltesUzenet("Árajánlat készítése a rajzból...");
+        new SwingWorker<Betoltott, Void>() {
+            @Override
+            protected Betoltott doInBackground() {
+                GipszTarolo betoltott = new GipszTarolo(foAblak.mysql);
+                betoltott.biztositTablakEsAlapadatok();
+                GipszArajanlat kesz = GipszRajzAjanlat.keszit(
+                        foAblak.mysql, betoltott.mindenNorma(), munkaId, rajzId, marany, belmagassagCm);
+                if (kesz.oradij <= 0) {
+                    GipszBeallitas beall = betoltott.beallitas();
+                    kesz.oradij = beall == null ? 0 : beall.oradij;
+                    kesz.afaSzazalek = beall == null ? 27 : beall.afaSzazalek;
+                    kesz.napiOra = beall == null || beall.napiOra <= 0 ? 8 : beall.napiOra;
+                }
+                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNorma(), kesz);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    GipszArajanlatAblak ablak = new GipszArajanlatAblak(foAblak, get());
+                    ablak.beill();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(foAblak,
+                            "Nem sikerült árajánlatot készíteni a rajzból: " + ex.getMessage(),
+                            "Hiba", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    foAblak.ElrejtBetoltesUzenet();
+                }
+            }
+        }.execute();
+    }
 
     public static void megnyit(KezeloFelulet foAblak) {
         if (foAblak == null) {
@@ -242,6 +282,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         AppTheme.styleFrameTree(this);
         disz();
         if (adat != null) {
+            nyitoAjanlat = adat.elokeszitett;
             toltesKesz(adat.tarolo, adat.beallitas, adat.normak);
         }
     }
@@ -251,10 +292,17 @@ public class GipszArajanlatAblak extends JInternalFrame {
         final GipszBeallitas beallitas;
         final List<GipszNorma> normak;
 
+        final GipszArajanlat elokeszitett;
+
         Betoltott(GipszTarolo tarolo, GipszBeallitas beallitas, List<GipszNorma> normak) {
+            this(tarolo, beallitas, normak, null);
+        }
+
+        Betoltott(GipszTarolo tarolo, GipszBeallitas beallitas, List<GipszNorma> normak, GipszArajanlat elokeszitett) {
             this.tarolo = tarolo;
             this.beallitas = beallitas;
             this.normak = normak;
+            this.elokeszitett = elokeszitett;
         }
     }
 
@@ -842,7 +890,42 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (fulCim != null) {
             fulCim.setText(getTitle());
         }
-        ujAjanlat();
+        if (nyitoAjanlat != null) {
+            elokeszitettAjanlat(nyitoAjanlat);
+            nyitoAjanlat = null;
+        } else {
+            ujAjanlat();
+        }
+    }
+
+    private void elokeszitettAjanlat(GipszArajanlat kesz) {
+        szerkesztesLezar();
+        kesz.id = 0;
+        if (kesz.datum == null) {
+            kesz.datum = java.sql.Date.valueOf(LocalDate.now());
+        }
+        if (kesz.oradij <= 0 && beallitas != null) {
+            kesz.oradij = beallitas.oradij;
+        }
+        if (kesz.afaSzazalek <= 0 && beallitas != null) {
+            kesz.afaSzazalek = beallitas.afaSzazalek;
+        }
+        if (kesz.napiOra <= 0) {
+            kesz.napiOra = beallitas == null || beallitas.napiOra <= 0 ? 8 : beallitas.napiOra;
+        }
+        if (kesz.letszam < 1) {
+            kesz.letszam = 2;
+        }
+        if (kesz.helyisegek == null) {
+            kesz.helyisegek = new ArrayList<>();
+        }
+        ajanlat = kesz;
+        urlapToltes();
+        String cim = kesz.nev == null || kesz.nev.isBlank() ? "Gipszkarton árajánlat" : "Gipszkarton árajánlat — " + kesz.nev;
+        setTitle(cim);
+        if (fulCim != null) {
+            fulCim.setText(getTitle());
+        }
     }
 
     private void ujAjanlatKerdes() {

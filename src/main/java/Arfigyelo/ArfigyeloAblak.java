@@ -36,6 +36,8 @@ import java.util.Locale;
 import java.util.Map;
 import javax.swing.AbstractCellEditor;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -191,6 +193,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private Webshop szerkesztett;
     private boolean lekeresFut;
     private static final int ELSO_BOLT_OSZLOP = 3;
+    /** Terméksor: ár felül + mennyiség/Kosár alul — AppTheme 28px-e ezt összenyomná. */
+    private static final int TERMEK_SOR_MAGASSAG = 78;
+    private static final int KATEGORIA_SOR_MAGASSAG = 28;
 
     public static void megnyit(KezeloFelulet fo) {
         javax.swing.JTabbedPane lapok = KezeloFelulet.ValtoAblak;
@@ -226,6 +231,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         belepesMezokAllapot();
         AppTheme.styleFrameTree(this);
         AppTheme.makeInternalFrameFrameless(this);
+        // AppTheme minden JTable-t 28 px-re állít; a bolti celláknak magasabb sor kell.
+        arTabla.setRowHeight(TERMEK_SOR_MAGASSAG);
         setBorder(BorderFactory.createEmptyBorder());
         if (KezeloFelulet.ValtoAblak.getTabCount() == 0) {
             KezeloFelulet.ValtoAblak.setVisible(true);
@@ -265,7 +272,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         oldal.add(eszkozsav(), BorderLayout.NORTH);
 
-        arTabla.setRowHeight(28);
+        arTabla.setRowHeight(TERMEK_SOR_MAGASSAG);
         arTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         arTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         arTabla.setAutoCreateRowSorter(false);
@@ -1643,15 +1650,20 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         BoltArRajzolo boltRajzolo = new BoltArRajzolo();
         ArCellaRajzolo megtakaritasRajzolo = new ArCellaRajzolo();
         for (int i = 0; i < oszlopok.size(); i++) {
-            arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setPreferredWidth(170);
+            arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setPreferredWidth(150);
+            arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setMinWidth(130);
             arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setCellRenderer(boltRajzolo);
             arTabla.getColumnModel().getColumn(ELSO_BOLT_OSZLOP + i).setCellEditor(new BoltArSzerkeszto());
         }
         arTabla.getColumnModel().getColumn(fejek.length - 2).setPreferredWidth(140);
         arTabla.getColumnModel().getColumn(fejek.length - 1).setPreferredWidth(120);
         arTabla.getColumnModel().getColumn(fejek.length - 1).setCellRenderer(megtakaritasRajzolo);
+        // Előbb az alap terméksor-magasság, utána a kategória-sorok alacsonyabbra.
+        arTabla.setRowHeight(TERMEK_SOR_MAGASSAG);
         for (int i = 0; i < tablaSorok.size(); i++) {
-            arTabla.setRowHeight(i, tablaSorok.get(i).kategoria ? 28 : 86);
+            if (tablaSorok.get(i).kategoria) {
+                arTabla.setRowHeight(i, KATEGORIA_SOR_MAGASSAG);
+            }
         }
         boolean keresesVan = kereses.getText() != null && !kereses.getText().isBlank();
         osszegzes.setText((keresesVan ? "Keresés" : "Figyelt kategóriák")
@@ -3334,34 +3346,42 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return ures;
         }
 
-        JPanel panel = new JPanel(new BorderLayout(0, 4));
-        panel.setBorder(new EmptyBorder(6, 6, 6, 6));
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(new EmptyBorder(4, 4, 4, 4));
         panel.setOpaque(true);
 
         JLabel arCimke = new JLabel("—", JLabel.CENTER);
         arCimke.setName("arCimke");
         arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 13f));
         arCimke.setOpaque(false);
+        arCimke.setAlignmentX(Component.CENTER_ALIGNMENT);
+        arCimke.setMaximumSize(new Dimension(Short.MAX_VALUE, 22));
 
         JTextField mennyisegMezo = new JTextField("1");
         mennyisegMezo.setName("mennyiseg");
         mennyisegMezo.setHorizontalAlignment(JTextField.CENTER);
         mennyisegMezo.setColumns(3);
-        mennyisegMezo.setPreferredSize(new Dimension(44, 26));
+        mennyisegMezo.setMaximumSize(new Dimension(48, 24));
+        mennyisegMezo.setPreferredSize(new Dimension(40, 24));
 
         JButton kosarGomb = new JButton("Kosár");
         kosarGomb.setName("kosar");
-        kosarGomb.setMargin(new Insets(2, 8, 2, 8));
-        kosarGomb.setPreferredSize(new Dimension(70, 26));
+        kosarGomb.setMargin(new Insets(1, 6, 1, 6));
+        kosarGomb.setMaximumSize(new Dimension(72, 24));
+        kosarGomb.setPreferredSize(new Dimension(64, 24));
 
-        JPanel also = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0));
+        JPanel also = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
         also.setName("also");
         also.setOpaque(false);
+        also.setAlignmentX(Component.CENTER_ALIGNMENT);
+        also.setMaximumSize(new Dimension(Short.MAX_VALUE, 28));
         also.add(mennyisegMezo);
         also.add(kosarGomb);
 
-        panel.add(arCimke, BorderLayout.NORTH);
-        panel.add(also, BorderLayout.SOUTH);
+        panel.add(arCimke);
+        panel.add(Box.createVerticalStrut(4));
+        panel.add(also);
 
         String arSzoveg = ertek.cella.szoveg == null || ertek.cella.szoveg.isBlank() ? "—" : ertek.cella.szoveg;
         arCimke.setText(arSzoveg);
@@ -3392,7 +3412,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JPanel panel = boltArPanelKeszit(value instanceof BoltArCella c ? c : null, false, isSelected,
                     table.getSelectionBackground());
             int szelesseg = table.getColumnModel().getColumn(column).getWidth();
-            int magassag = table.getRowHeight(row);
+            int magassag = Math.max(table.getRowHeight(row), TERMEK_SOR_MAGASSAG);
+            if (row >= 0 && row < tablaSorok.size() && tablaSorok.get(row).kategoria) {
+                magassag = KATEGORIA_SOR_MAGASSAG;
+            }
+            panel.setPreferredSize(new Dimension(szelesseg, magassag));
             panel.setSize(szelesseg, magassag);
             panel.doLayout();
             return panel;
@@ -3421,7 +3445,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 return ures;
             }
             JPanel panel = boltArPanelKeszit(aktualis, true, false, table.getSelectionBackground());
-            panel.setSize(table.getColumnModel().getColumn(column).getWidth(), table.getRowHeight(row));
+            int szelesseg = table.getColumnModel().getColumn(column).getWidth();
+            int magassag = Math.max(table.getRowHeight(row), TERMEK_SOR_MAGASSAG);
+            panel.setPreferredSize(new Dimension(szelesseg, magassag));
+            panel.setSize(szelesseg, magassag);
             panel.doLayout();
             mennyisegMezo = (JTextField) keresKomponens(panel, "mennyiseg");
             JButton kosarGomb = (JButton) keresKomponens(panel, "kosar");

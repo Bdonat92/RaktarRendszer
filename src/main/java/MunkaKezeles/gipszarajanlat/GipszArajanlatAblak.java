@@ -1035,12 +1035,17 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private DefaultMutableTreeNode ajanlatFa(List<GipszTarolo.MunkaSor> munkak, List<GipszArajanlat> fejek, String szuro) {
         Map<Integer, List<GipszArajanlat>> szerint = new LinkedHashMap<>();
+        List<GipszArajanlat> nincsMunka = new ArrayList<>();
         if (fejek != null) {
             for (GipszArajanlat fej : fejek) {
-                if (fej == null || fej.munkaid == null || fej.munkaid <= 0) {
+                if (fej == null) {
                     continue;
                 }
-                szerint.computeIfAbsent(fej.munkaid, id -> new ArrayList<>()).add(fej);
+                if (fej.munkaid == null || fej.munkaid <= 0) {
+                    nincsMunka.add(fej);
+                } else {
+                    szerint.computeIfAbsent(fej.munkaid, id -> new ArrayList<>()).add(fej);
+                }
             }
         }
         String q = szuro == null ? "" : szuro;
@@ -1065,6 +1070,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 .comparing((GipszTarolo.MunkaSor s) -> s.nev == null ? "" : s.nev, String.CASE_INSENSITIVE_ORDER)
                 .thenComparingInt(s -> s.id);
         DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Munkák");
+        nincsMunkaCsoport(gyoker, nincsMunka, q);
         for (Map.Entry<Integer, List<GipszTarolo.MunkaSor>> bejegyzes : allapotok.entrySet()) {
             ajanlatAllapot(gyoker, ALLAPOT_NEVEK[bejegyzes.getKey()], bejegyzes.getValue(), rendezo, szerint, q);
         }
@@ -1125,6 +1131,22 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
     }
 
+    private void nincsMunkaCsoport(DefaultMutableTreeNode gyoker, List<GipszArajanlat> lista, String q) {
+        if (lista == null || lista.isEmpty()) {
+            return;
+        }
+        DefaultMutableTreeNode csoport = new DefaultMutableTreeNode("Munkához nem rendelt");
+        String szuro = q == null ? "" : q;
+        for (GipszArajanlat fej : lista) {
+            if (szuro.isEmpty() || fejFelirat(fej).toLowerCase(HU).contains(szuro)) {
+                csoport.add(new DefaultMutableTreeNode(fej));
+            }
+        }
+        if (csoport.getChildCount() > 0) {
+            gyoker.add(csoport);
+        }
+    }
+
     private boolean munkaLatszik(GipszTarolo.MunkaSor sor, List<GipszArajanlat> ajanlatok, String q) {
         if (ajanlatok == null || ajanlatok.isEmpty()) {
             return false;
@@ -1144,6 +1166,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private boolean vanMentettAjanlat(List<GipszTarolo.MunkaSor> munkak, List<GipszArajanlat> fejek) {
+        if (fejek != null) {
+            for (GipszArajanlat fej : fejek) {
+                if (fej != null && (fej.munkaid == null || fej.munkaid <= 0)) {
+                    return true;
+                }
+            }
+        }
         if (munkak == null || fejek == null) {
             return false;
         }
@@ -1175,7 +1204,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba("A dátum éééé-hh-nn formátumú legyen.");
             return false;
         }
-        if (!munkahozKotve()) {
+        if (ajanlat == null) {
+            info("Nincs megnyitott árajánlat.");
             return false;
         }
         fejOlvas();
@@ -1206,9 +1236,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba("A dátum éééé-hh-nn formátumú legyen.");
             return;
         }
-        if (!munkahozKotve()) {
-            return;
-        }
         fejOlvas();
         String alap = ajanlat.nev == null ? "" : ajanlat.nev.trim();
         String kert = nevKerdes("Új ajánlat neve", alap.isEmpty() ? "másolat" : alap + " másolat");
@@ -1223,14 +1250,6 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } catch (Exception ex) {
             hiba(ex);
         }
-    }
-
-    private boolean munkahozKotve() {
-        if (ajanlat != null && ajanlat.munkaid != null && ajanlat.munkaid > 0) {
-            return true;
-        }
-        info("A mentéshez rendelje az ajánlatot egy munkához.");
-        return false;
     }
 
     /** Üres névvel nem ment. Új rekordnál csak akkor kérdez, ha a mező üres. */

@@ -1028,7 +1028,8 @@ public class GipszTarolo {
     }
 
     private static void fejParameterek(PreparedStatement ps, GipszArajanlat arajanlat) throws SQLException {
-        if (arajanlat.munkaid == null) {
+        if (arajanlat.munkaid == null || arajanlat.munkaid <= 0) {
+            arajanlat.munkaid = null;
             ps.setNull(1, Types.INTEGER);
         } else {
             ps.setInt(1, arajanlat.munkaid);

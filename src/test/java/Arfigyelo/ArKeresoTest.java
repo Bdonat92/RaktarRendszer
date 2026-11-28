@@ -203,6 +203,12 @@ class ArKeresoTest {
         List<ArKereso.Talalat> kiegeszitett = ArKereso.visimpexArakkal(List.of(htmlSor), talalatok);
         assertEquals(1.97, kiegeszitett.get(0).ar, 0.001);
         assertEquals("1000 db/doboz", kiegeszitett.get(0).kiszereles);
+
+        ArKereso.Talalat arNelkul = new ArKereso.Talalat("Csak név a HTML-ből", "https://visimpex.hu/x",
+                null, null, null, null, null, null, 0);
+        List<ArKereso.Talalat> keresobol = ArKereso.visimpexArakkal(List.of(arNelkul), talalatok);
+        assertEquals(1.97, keresobol.get(0).ar, 0.001);
+        assertEquals("001-003-001-024", keresobol.get(0).sku);
     }
 
     @Test

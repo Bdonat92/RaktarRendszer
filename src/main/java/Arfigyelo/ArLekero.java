@@ -223,18 +223,17 @@ public final class ArLekero {
                             mentettBoltCikkszam, url);
                     osszes.clear();
                     osszes.addAll(friss);
-                    if (!lapok.isEmpty() && arNelkul(osszes)) {
+                    if (!lapok.isEmpty()) {
                         LapInfo utolso = lapok.get(lapok.size() - 1);
-                        lapok.set(lapok.size() - 1, new LapInfo(utolso.url, utolso.cim, utolso.meret,
-                                osszes.size(),
-                                "A Visimpex oldal termékeket adott, de a nettó ár a keresőből sem jött.",
-                                utolso.minta));
-                    } else if (!lapok.isEmpty() && !arNelkul(osszes)) {
-                        LapInfo utolso = lapok.get(lapok.size() - 1);
-                        if (utolso.hiba != null && utolso.hiba.contains("rejtett")) {
-                            lapok.set(lapok.size() - 1, new LapInfo(utolso.url, utolso.cim, utolso.meret,
-                                    osszes.size(), null, utolso.minta));
+                        String megjegyzes;
+                        if (arNelkul(osszes)) {
+                            megjegyzes = "A Visimpex nettó ár a belépett keresőből sem jött. "
+                                    + "Ellenőrizd, hogy a bolt belépése aktív-e.";
+                        } else {
+                            megjegyzes = "A Visimpex nettó ár a belépett keresőből jött.";
                         }
+                        lapok.set(lapok.size() - 1, new LapInfo(utolso.url, utolso.cim, utolso.meret,
+                                osszes.size(), megjegyzes, utolso.minta));
                     }
                 }
                 boolean mentett = jovahagyva && (!ures(mentettBelsoId) || !ures(mentettBoltCikkszam));
@@ -325,7 +324,8 @@ public final class ArLekero {
 
         /**
          * A Visimpex termékoldalon az ár gyakran csak JS után jelenik meg.
-         * A belépett CikkKereses API-ból jön a nettó partnerár.
+         * A belépett CikkKereses API adja a nettó partnerárat; ha a HTML-ben nincs ár,
+         * a kereső találatai lesznek a választható tételek.
          */
         private List<ArKereso.Talalat> visimpexArakkal(List<ArKereso.Talalat> htmlTetelek, String keresett,
                 String cikkszam, String mentettBoltCikkszam, String oldalUrl) {
@@ -335,13 +335,34 @@ public final class ArLekero {
             }
             List<ArKereso.Talalat> osszegyujtott = new ArrayList<>();
             Set<String> latottLekerdezes = new HashSet<>();
-            for (String lekerdezes : List.of(
-                    ures(cikkszam) ? "" : cikkszam.trim(),
-                    ures(mentettBoltCikkszam) ? "" : mentettBoltCikkszam.trim(),
-                    ures(keresett) ? "" : keresett.trim())) {
+            List<String> lekerdezesek = new ArrayList<>();
+            if (!ures(cikkszam)) {
+                lekerdezesek.add(cikkszam.trim());
+            }
+            if (!ures(mentettBoltCikkszam)) {
+                lekerdezesek.add(mentettBoltCikkszam.trim());
+            }
+            if (!ures(keresett)) {
+                lekerdezesek.add(keresett.trim());
+                String rovid = visimpexRovidKereso(keresett);
+                if (!ures(rovid)) {
+                    lekerdezesek.add(rovid);
+                }
+            }
+            for (ArKereso.Talalat tetel : aktualis) {
+                if (tetel != null && !ures(tetel.sku)) {
+                    lekerdezesek.add(tetel.sku.trim());
+                }
+            }
+            int hivas = 0;
+            for (String lekerdezes : lekerdezesek) {
                 if (lekerdezes.length() < 2 || !latottLekerdezes.add(lekerdezes.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
+                if (hivas >= 16) {
+                    break;
+                }
+                hivas++;
                 List<ArKereso.Talalat> talalatok = visimpexKeres(lekerdezes, oldalUrl, 40);
                 osszegyujtott.addAll(talalatok);
                 aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
@@ -349,21 +370,20 @@ public final class ArLekero {
                     return aktualis;
                 }
             }
-            int hivas = 0;
-            for (ArKereso.Talalat tetel : new ArrayList<>(aktualis)) {
-                if (tetel == null || tetel.ar != null || ures(tetel.sku) || hivas >= 12) {
+            List<ArKereso.Talalat> arasos = new ArrayList<>();
+            Set<String> latottSku = new HashSet<>();
+            for (ArKereso.Talalat tetel : osszegyujtott) {
+                if (tetel == null || tetel.ar == null) {
                     continue;
                 }
-                if (!latottLekerdezes.add(tetel.sku.toLowerCase(Locale.ROOT))) {
+                String kulcs = ures(tetel.sku) ? "nev:" + ArKereso.elotag(tetel.nev) : ArKereso.elotag(tetel.sku);
+                if (!latottSku.add(kulcs)) {
                     continue;
                 }
-                hivas++;
-                List<ArKereso.Talalat> talalatok = visimpexKeres(tetel.sku, oldalUrl, 8);
-                osszegyujtott.addAll(talalatok);
-                aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
+                arasos.add(tetel);
             }
-            if (aktualis.isEmpty() && !osszegyujtott.isEmpty()) {
-                return ArKereso.visimpexArakkal(List.of(), osszegyujtott);
+            if (!arasos.isEmpty() && (aktualis.isEmpty() || arNelkul(aktualis))) {
+                return arasos;
             }
             return aktualis;
         }
@@ -394,6 +414,9 @@ public final class ArLekero {
                         "kiftt", "0",
                         "csoport_hossz", "6");
                 String json = urlapKuldes(client, origin + "/cikk/lista/CikkKereses", torzs, origin + "/");
+                if (ures(json) || json.trim().startsWith("<")) {
+                    return List.of();
+                }
                 return ArKereso.visimpexKereses(json, origin);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
@@ -401,6 +424,28 @@ public final class ArLekero {
             } catch (Exception ex) {
                 return List.of();
             }
+        }
+
+        private static String visimpexRovidKereso(String keresett) {
+            if (ures(keresett)) {
+                return null;
+            }
+            String tisztitott = keresett.replaceAll("(?i)\\([^)]*\\)", " ").replace(',', ' ');
+            String[] darabok = tisztitott.trim().split("\\s+");
+            if (darabok.length <= 3) {
+                return tisztitott.trim();
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Math.min(4, darabok.length); i++) {
+                if (darabok[i].isBlank()) {
+                    continue;
+                }
+                if (sb.length() > 0) {
+                    sb.append(' ');
+                }
+                sb.append(darabok[i]);
+            }
+            return sb.toString();
         }
     }
 
@@ -495,11 +540,13 @@ public final class ArLekero {
     private static String visimpexBelepes(HttpClient client, Webshop shop, String login) {
         try {
             String origin = eredet(ures(shop.alapUrl) ? login : shop.alapUrl.trim());
+            letolt(client, origin + "/");
             String torzs = urlap("loginname", shop.felhasznalo.trim(), "password", shop.jelszo, "redirect", origin + "/");
-            String valasz = urlapKuldes(client, origin + "/user/Login/Login", torzs, login);
+            String valasz = htmlUrlapKuldes(client, origin + "/user/Login/Login", torzs, origin + "/", origin);
             if (valasz.contains("Hibás e-mail cím vagy jelszó") || valasz.contains("Hibás felhasználónév vagy jelszó")) {
                 return "Hibás e-mail cím vagy jelszó.";
             }
+            letolt(client, origin + "/");
             return null;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -511,16 +558,49 @@ public final class ArLekero {
 
     private static String urlapKuldes(HttpClient client, String cim, String torzs, String referer)
             throws IOException, InterruptedException {
-        HttpRequest keres = HttpRequest.newBuilder(URI.create(cim))
+        return urlapKuldes(client, cim, torzs, referer, true);
+    }
+
+    private static String htmlUrlapKuldes(HttpClient client, String cim, String torzs, String referer, String origin)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(cim))
+                .timeout(Duration.ofSeconds(30))
+                .header("User-Agent", BONGESZO)
+                .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Referer", referer)
+                .POST(HttpRequest.BodyPublishers.ofString(torzs));
+        if (!ures(origin)) {
+            builder.header("Origin", origin);
+        }
+        HttpResponse<InputStream> valasz = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        String szoveg = szovegge(valasz);
+        if (valasz.statusCode() >= 400) {
+            throw new IOException("HTTP " + valasz.statusCode());
+        }
+        return szoveg;
+    }
+
+    private static String urlapKuldes(HttpClient client, String cim, String torzs, String referer, boolean ajax)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(cim))
                 .timeout(Duration.ofSeconds(30))
                 .header("User-Agent", BONGESZO)
                 .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                 .header("Accept", "application/json, text/javascript, */*; q=0.01")
-                .header("X-Requested-With", "XMLHttpRequest")
                 .header("Referer", referer)
-                .POST(HttpRequest.BodyPublishers.ofString(torzs))
-                .build();
-        HttpResponse<InputStream> valasz = client.send(keres, HttpResponse.BodyHandlers.ofInputStream());
+                .POST(HttpRequest.BodyPublishers.ofString(torzs));
+        if (ajax) {
+            builder.header("X-Requested-With", "XMLHttpRequest");
+        }
+        try {
+            URI uri = URI.create(cim);
+            if (uri.getScheme() != null && uri.getHost() != null) {
+                builder.header("Origin", eredet(cim));
+            }
+        } catch (Exception ignored) {
+        }
+        HttpResponse<InputStream> valasz = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         String szoveg = szovegge(valasz);
         if (valasz.statusCode() >= 400) {
             throw new IOException("HTTP " + valasz.statusCode());

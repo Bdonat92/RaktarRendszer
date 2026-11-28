@@ -1089,7 +1089,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 return false;
             }
         };
-        List<String> mintak = new ArrayList<>();
         List<JovahagyCel> celok = new ArrayList<>();
         int oldalDb = 0;
         int tetelDb = 0;
@@ -1103,7 +1102,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     naplo.shop, naplo.sajat, naplo.kereso, szovegVagy(naplo.cikkszam, "—"),
                     "—", "—", "—", 0, naplo.uzenet == null ? rovidAllapot(naplo.allapot) : naplo.uzenet
                 });
-                mintak.add("");
             }
             for (int i = 0; i < naplo.lapok.size(); i++) {
                 ArLekero.LapInfo lap = naplo.lapok.get(i);
@@ -1114,7 +1112,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     szovegVagy(lap.cim, "—"), szovegVagy(lap.url, "—"), lap.meret, lap.tetel,
                     szovegVagy(megjegyzes, rovidAllapot(naplo.allapot))
                 });
-                mintak.add(lap.minta == null ? "" : lap.minta);
             }
             boolean vanCikkszam = !ures(naplo.cikkszam);
             if (vanCikkszam) {
@@ -1162,26 +1159,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 return c;
             }
         });
-        JTextArea minta = new JTextArea(5, 40);
-        minta.setLineWrap(true);
-        minta.setWrapStyleWord(true);
-        minta.setEditable(false);
-        minta.setText("Válassz egy sort a felső táblában: itt a letöltött oldal szövegének eleje látszik.");
-        lapTabla.getSelectionModel().addListSelectionListener(e -> {
-            if (e.getValueIsAdjusting()) {
-                return;
-            }
-            int nezet = lapTabla.getSelectedRow();
-            if (nezet < 0) {
-                return;
-            }
-            int modell = lapTabla.convertRowIndexToModel(nezet);
-            minta.setText(modell >= 0 && modell < mintak.size() ? mintak.get(modell) : "");
-            minta.setCaretPosition(0);
-        });
-        if (lapModel.getRowCount() > 0) {
-            lapTabla.setRowSelectionInterval(0, 0);
-        }
         String osszeg = naplok.size() + " lekérés · " + oldalDb + " letöltött oldal · "
                 + tetelDb + " kiolvasott tétel";
         if (cikkszamSzuro) {
@@ -1189,7 +1166,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         osszeg += " · " + illo + " került az azonosításba · " + kivalasztott + " kiválasztva.";
         if (tetelDb == 0) {
-            osszeg += " A HTML-ből nem jött ki terméknév: a felső sorra kattintva alul az oldal szövege látszik.";
+            osszeg += " Nem jött ki választható tétel a boltból.";
         }
         JLabel fejlec = new JLabel(osszeg);
         fejlec.setBorder(new EmptyBorder(8, 8, 8, 8));
@@ -1198,9 +1175,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JPanel also = new JPanel(new BorderLayout());
         also.add(new JScrollPane(tetelTabla), BorderLayout.CENTER);
         also.add(jovahagyGomb, BorderLayout.NORTH);
-        JScrollPane mintaGorgeto = new JScrollPane(minta);
-        mintaGorgeto.setPreferredSize(new Dimension(400, 110));
-        also.add(mintaGorgeto, BorderLayout.SOUTH);
         JSplitPane osztas = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(lapTabla), also);
         osztas.setResizeWeight(0.38);
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Lekérés ellenőrzése");

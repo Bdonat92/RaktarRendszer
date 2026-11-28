@@ -7,10 +7,12 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -1384,7 +1386,14 @@ public final class ArKereso {
             return lista;
         }
         try {
-            JsonNode rows = JSON.readTree(json).path("Rows");
+            JsonNode gyoker = JSON.readTree(json);
+            JsonNode rows = gyoker.path("Rows");
+            if (!rows.isArray()) {
+                rows = gyoker.path("rows");
+            }
+            if (!rows.isArray()) {
+                rows = gyoker.path("Data").path("Rows");
+            }
             if (!rows.isArray()) {
                 return lista;
             }
@@ -1427,7 +1436,7 @@ public final class ArKereso {
         List<Talalat> forras = htmlTetelek == null ? List.of() : htmlTetelek;
         List<Talalat> arak = kereses == null ? List.of() : kereses;
         if (forras.isEmpty()) {
-            return new ArrayList<>(arak);
+            return arasosEgyedi(arak);
         }
         if (arak.isEmpty()) {
             return new ArrayList<>(forras);
@@ -1440,11 +1449,17 @@ public final class ArKereso {
             arMap.putIfAbsent(elotag(ar.sku), ar);
         }
         List<Talalat> cel = new ArrayList<>();
+        boolean vanAr = false;
         for (Talalat tetel : forras) {
             if (tetel == null) {
                 continue;
             }
-            if (tetel.ar != null || ures(tetel.sku)) {
+            if (tetel.ar != null) {
+                cel.add(tetel);
+                vanAr = true;
+                continue;
+            }
+            if (ures(tetel.sku)) {
                 cel.add(tetel);
                 continue;
             }
@@ -1453,9 +1468,32 @@ public final class ArKereso {
                 cel.add(tetel);
                 continue;
             }
+            vanAr = true;
             cel.add(new Talalat(tetel.nev, elsoNemUres(tetel.url, ar.url), tetel.sku, tetel.atmero, tetel.hossz,
                     elsoNemUres(tetel.kiszereles, ar.kiszereles),
                     elsoNemUres(tetel.belsoId, ar.belsoId), ar.ar, tetel.egyezes));
+        }
+        if (!vanAr) {
+            List<Talalat> arasos = arasosEgyedi(arak);
+            if (!arasos.isEmpty()) {
+                return arasos;
+            }
+        }
+        return cel;
+    }
+
+    private static List<Talalat> arasosEgyedi(List<Talalat> arak) {
+        List<Talalat> cel = new ArrayList<>();
+        Set<String> latott = new HashSet<>();
+        for (Talalat ar : arak) {
+            if (ar == null || ar.ar == null) {
+                continue;
+            }
+            String kulcs = ures(ar.sku) ? "nev:" + elotag(ar.nev) : elotag(ar.sku);
+            if (!latott.add(kulcs)) {
+                continue;
+            }
+            cel.add(ar);
         }
         return cel;
     }

@@ -84,12 +84,19 @@ final class GipszTermekParosito {
     static boolean kellParositani(Connection conn) throws SQLException {
         String sql = "SELECT "
                 + "(SELECT COUNT(*) FROM gipsz_norma_anyag WHERE szerep IS NULL OR szerep='') "
+                // Tetőtér: Rigips szerint 35/45 mm famenetes, nem 25 mm CSAVAR25.
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_oldal>0 AND n.lap_reteg>=1 "
+                + "AND n.kod NOT LIKE 'TT%' AND IFNULL(n.kategoria,'') NOT LIKE '%etőtér%' "
+                + "AND IFNULL(n.kategoria,'') NOT LIKE '%etoter%' "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR25')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_reteg>=2 "
+                + "AND n.kod NOT LIKE 'TT%' "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR35')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_reteg>=3 "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR45')) "
+                + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE (n.kod LIKE 'TT%' OR n.kategoria LIKE '%etőtér%' OR n.kategoria LIKE '%etoter%') "
+                + "AND n.egyseg='m2' AND n.lap_reteg>=1 "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR35')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='LEMEZCSAVAR')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.oszlop_kiosztas_m>0 "
@@ -292,9 +299,21 @@ final class GipszTermekParosito {
         if (norma.lapOldal > 0 && norma.lapReteg > 0) {
             biztos(conn, norma, megvan, lista, "LAP", "m2", norma.lapOldal * norma.lapReteg);
         }
+        boolean m2 = "m2".equalsIgnoreCase(norma.egyseg);
+        boolean mennyezet = cdVaz(norma);
+        boolean dupla = kulcs(norma.kategoria).contains("dupla");
+        boolean fodem = fodemMennyezet(norma);
+        boolean fal = valaszfal(norma.kategoria, norma.kod, norma.nev);
         if (norma.kiosztas > 0) {
-            biztos(conn, norma, megvan, lista, "OSZLOP", "fm", 0);
-            biztos(conn, norma, megvan, lista, "VEZETO", "fm", 0);
+            // Rigips 1.2: válaszfal CW 2 + UW 0,8 fm/m²; álmennyezet CD 4 + UD 1,3 fm/m² (hozzávetőleges).
+            // Méretes ajánlatnál a GipszSzamitas kiosztásból számol, ez a katalógus-alap.
+            if (mennyezet) {
+                biztos(conn, norma, megvan, lista, "OSZLOP", "fm", 4d);
+                biztos(conn, norma, megvan, lista, "VEZETO", "fm", 1.3d);
+            } else {
+                biztos(conn, norma, megvan, lista, "OSZLOP", "fm", 2d);
+                biztos(conn, norma, megvan, lista, "VEZETO", "fm", fal ? 0.8d : 1.3d);
+            }
         }
         if (uaNorma(norma.kod, norma.nev) && norma.kiosztas <= 0) {
             biztos(conn, norma, megvan, lista, "OSZLOP", "fm", 1);
@@ -302,27 +321,47 @@ final class GipszTermekParosito {
                 biztos(conn, norma, megvan, lista, "LEMEZCSAVAR", "db", 2);
             }
         }
-        boolean m2 = "m2".equalsIgnoreCase(norma.egyseg);
-        boolean mennyezet = cdVaz(norma);
-        boolean dupla = kulcs(norma.kategoria).contains("dupla");
-        boolean fodem = fodemMennyezet(norma);
-        if (m2 && norma.lapOldal > 0 && norma.lapReteg >= 1 && !uaNorma(norma.kod, norma.nev)) {
-            biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 14d * norma.lapOldal);
-            if (norma.lapReteg >= 2) {
-                biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 14d * norma.lapOldal);
+        if (m2 && norma.lapOldal > 0 && norma.lapReteg >= 1 && !uaNorma(norma.kod, norma.nev)
+                && !tetoterNorma(norma)) {
+            // Rigips: fal 2×1 → 26 db 25 mm; 2×2 → 26 db 35 + 9 db 25; mennyezet 20 db; előtét ~13 db.
+            if (mennyezet) {
+                if (norma.lapReteg >= 2) {
+                    biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 20d);
+                    biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 7d);
+                } else {
+                    biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 20d);
+                }
+            } else if (fal) {
+                if (norma.lapReteg >= 2) {
+                    biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 26d);
+                    biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 9d);
+                } else {
+                    biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 26d);
+                }
+            } else if (norma.lapReteg >= 2) {
+                biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 13d);
+                biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 5d);
+            } else {
+                biztos(conn, norma, megvan, lista, "CSAVAR25", "db", 13d);
             }
             if (norma.lapReteg >= 3) {
-                biztos(conn, norma, megvan, lista, "CSAVAR45", "db", 14d * norma.lapOldal);
+                biztos(conn, norma, megvan, lista, "CSAVAR45", "db", mennyezet ? 12d : 12d);
             }
+        }
+        if (m2 && tetoterNorma(norma) && norma.lapReteg >= 1) {
+            // Rigips tetőtéri: 20 db 35 mm + 12 db 45 mm (fa aljzat).
+            biztos(conn, norma, megvan, lista, "CSAVAR35", "db", 20d);
+            biztos(conn, norma, megvan, lista, "CSAVAR45", "db", 12d);
         }
         if (m2 && norma.kiosztas > 0) {
             biztos(conn, norma, megvan, lista, "LEMEZCSAVAR", "db", mennyezet && dupla ? 3d : 2d);
             if (!fodem) {
-                biztos(conn, norma, megvan, lista, "TIPLI", "db", 1.5d);
+                double tipli = fal ? 1.8d : (mennyezet ? 1.6d : 2.4d);
+                biztos(conn, norma, megvan, lista, "TIPLI", "db", tipli);
             }
         }
         if (m2 && mennyezet && norma.lapOldal > 0 && !fodem) {
-            biztos(conn, norma, megvan, lista, "FUGESZTO", "db", 1.2d);
+            biztos(conn, norma, megvan, lista, "FUGESZTO", "db", 1.6d);
         }
         if (fodem) {
             fodemAnyag(conn, norma, megvan, lista);
@@ -330,7 +369,7 @@ final class GipszTermekParosito {
         if (m2 && mennyezet && dupla) {
             biztos(conn, norma, megvan, lista, "CDKERESZT", "fm", 1.6d);
         }
-        if (m2 && valaszfal(norma.kategoria, norma.kod, norma.nev)) {
+        if (m2 && fal) {
             biztos(conn, norma, megvan, lista, "GYAPOT", "m2", 1d);
         }
     }
@@ -371,18 +410,27 @@ final class GipszTermekParosito {
             throws SQLException {
         String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
         boolean duplaVaz = kod.contains("-D");
+        // Rigips függesztett mennyezet: ~1,6 db/m² gyorsfüggesztő / horgony.
         if (duplaVaz) {
-            biztos(conn, norma, megvan, lista, "PALCA", "db", 3d);
+            biztos(conn, norma, megvan, lista, "PALCA", "db", 1.6d);
         } else if (kod.startsWith("AM-FA-")) {
-            biztos(conn, norma, megvan, lista, "GYORSFUGGESZTO", "db", 3d);
+            biztos(conn, norma, megvan, lista, "GYORSFUGGESZTO", "db", 1.6d);
         } else {
-            biztos(conn, norma, megvan, lista, "DIREKTFUGGESZTO", "db", 3d);
+            biztos(conn, norma, megvan, lista, "DIREKTFUGGESZTO", "db", 1.6d);
         }
         if (kod.startsWith("AM-BE-")) {
-            biztos(conn, norma, megvan, lista, "ACELEK", "db", 3d);
+            biztos(conn, norma, megvan, lista, "ACELEK", "db", 1.6d);
         } else {
             biztos(conn, norma, megvan, lista, "FACSAVAR", "db", 6d);
         }
+    }
+
+    private static boolean tetoterNorma(Norma norma) {
+        if (norma == null) {
+            return false;
+        }
+        String kod = norma.kod == null ? "" : norma.kod.toUpperCase(Locale.ROOT);
+        return kod.startsWith("TT") || kulcs(norma.kategoria).contains("tetoter");
     }
 
     /**
@@ -657,11 +705,11 @@ final class GipszTermekParosito {
                 return nev.contains("elvedo") && !nev.contains("halos") && !nev.contains("hajlekony");
             case "CSAVAR":
             case "CSAVAR25":
-                return csavarMeret(nev, "25") && !nev.contains("rigidur") && !nev.contains("molly");
+                return csavarTn(nev, "25", norma);
             case "CSAVAR35":
-                return csavarMeret(nev, "35");
+                return csavarTn(nev, "35", norma);
             case "CSAVAR45":
-                return csavarMeret(nev, "45") || csavarMeret(nev, "55");
+                return csavarTn(nev, "45", norma) || csavarTn(nev, "55", norma);
             case "LEMEZCSAVAR":
                 return nev.contains("4,2 x 13") || nev.contains("4,2x13") || (nev.contains("opel") && nev.contains("13"));
             case "TIPLI":
@@ -742,12 +790,24 @@ final class GipszTermekParosito {
                 && !nev.contains("a10") && !nev.contains("impregn") && !nev.contains("tuz");
     }
 
-    /** 3,5×25 nem egyezik a 3,5×250-nel. A famenetes és a fémmenetes közül a rövidebb név marad. */
+    /** 3,5×25 nem egyezik a 3,5×250-nel. */
     private static boolean csavarMeret(String nev, String mm) {
-        if (!nev.contains("csavar") || nev.contains("rigidur") || nev.contains("forgacs") || nev.contains("opel")) {
+        if (!nev.contains("csavar") || nev.contains("rigidur") || nev.contains("forgacs") || nev.contains("opel")
+                || nev.contains("molly")) {
             return false;
         }
         return nev.contains("3,5 x " + mm) || nev.contains("3,5x" + mm) || nev.contains("3.5 x " + mm);
+    }
+
+    /** Rigips 212/TN ≈ fémmenetes fémvázra; tetőtér fa aljzatra famenetes. */
+    private static boolean csavarTn(String nev, String mm, Norma norma) {
+        if (!csavarMeret(nev, mm)) {
+            return false;
+        }
+        if (tetoterNorma(norma)) {
+            return nev.contains("famenetes") && !nev.contains("femmenetes");
+        }
+        return nev.contains("femmenetes");
     }
 
     /** URSA DF39 a névben és a vastagság. Rockwool Multirock: 50 mm = 5 cm, 100 = 10 cm, 150 = 15 cm. */

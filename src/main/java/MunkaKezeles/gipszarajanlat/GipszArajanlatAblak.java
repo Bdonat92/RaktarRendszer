@@ -109,7 +109,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         "Álmennyezet, dupla váz, fafödém", "Álmennyezet, dupla váz, stukatúr", "Álmennyezet, dupla váz, beton",
         "Álmennyezet, egyéb",
         "Dobozolás", "Felár", "Tetőtér", "Szigetelés", "Nyílás és élképzés", "Felületképzés", "Szerelvény",
-        "Akna", "Íves", "Egyéb"
+        "Akna", "Íves", "Egyéb",
+        "Rendszerminősített / Válaszfal", "Rendszerminősített / Álmennyezet", "Rendszerminősített / Előtétfal"
     };
 
     private static final String SAJAT_GENERAL = "Saját generálkivitelezés";

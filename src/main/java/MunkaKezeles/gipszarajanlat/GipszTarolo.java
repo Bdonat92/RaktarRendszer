@@ -60,6 +60,9 @@ public class GipszTarolo {
             + "WHEN 'Egyéb' THEN 29 "
             + "WHEN 'Dobozolás' THEN 30 "
             + "WHEN 'Felár' THEN 31 "
+            + "WHEN 'Rendszerminősített / Válaszfal' THEN 32 "
+            + "WHEN 'Rendszerminősített / Álmennyezet' THEN 33 "
+            + "WHEN 'Rendszerminősített / Előtétfal' THEN 34 "
             + "ELSE 100 END";
 
     private static final String FEJ_OSZLOPOK
@@ -120,6 +123,8 @@ public class GipszTarolo {
                 } else {
                     // A kész (nem üres) katalógust indításkor csak olvassuk:
                     // nincs hiányzó-kód beszúrás, nincs anyag-/eszköz-felülírás.
+                    // A rendszerminősített (RM-*) tételek anyaglistája kizárólag az
+                    // eszkoz_termekekben él; az indítás nem párosít rájuk újra.
                     NAPLO.info("Gipsz katalógus meglévő, felülírás kihagyva");
                 }
                 conn.commit();

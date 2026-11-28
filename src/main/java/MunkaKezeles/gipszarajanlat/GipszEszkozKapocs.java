@@ -107,6 +107,11 @@ final class GipszEszkozKapocs {
                     ps.executeUpdate();
                 }
             }
+            // Rendszerminősített (RM-*): az anyaglista az eszkoz_termekeken van;
+            // üres gipsz_norma_anyagból ne írjon vissza régi / seed párosítást.
+            if (norma.kod != null && norma.kod.toUpperCase(Locale.ROOT).startsWith("RM-")) {
+                continue;
+            }
             anyagotMasol(conn, eszkozId, lista);
         }
         uresGipszKategoria(conn, normak);
@@ -303,14 +308,18 @@ final class GipszEszkozKapocs {
         if (kulcs.contains("függeszt") || kulcs.contains("fuggesz")) {
             return "FUGESZTO";
         }
-        if (kulcs.contains("rb ") || kulcs.contains("gipszkarton") || kulcs.contains("karton")) {
+        if (kulcs.contains("rb ") || kulcs.contains("gipszkarton") || kulcs.contains("karton")
+                || kulcs.contains("gkb") || kulcs.contains("gkf") || kulcs.contains("gkb-i")) {
             return "LAP";
         }
         if (kulcs.contains("cw ") || kulcs.startsWith("cw") || kulcs.contains("cd ") || kulcs.startsWith("cd ")
-                || kulcs.startsWith("ua ")) {
+                || kulcs.contains("ua ") || kulcs.startsWith("ua ") || kulcs.contains("-ua ")
+                || kulcs.contains(" knauf-fix-cw") || kulcs.contains(" knauf-fix-cd")
+                || kulcs.contains(" knauf-fix-ua")) {
             return "OSZLOP";
         }
-        if (kulcs.contains("uw ") || kulcs.startsWith("uw") || kulcs.contains("ud ") || kulcs.startsWith("ud ")) {
+        if (kulcs.contains("uw ") || kulcs.startsWith("uw") || kulcs.contains("ud ") || kulcs.startsWith("ud ")
+                || kulcs.contains(" knauf-fix-uw") || kulcs.contains(" knauf-fix-ud")) {
             return "VEZETO";
         }
         if (kulcs.contains("ursa") || kulcs.contains("rockwool") || kulcs.contains("gyapot")
@@ -561,7 +570,7 @@ final class GipszEszkozKapocs {
             return "Válaszfal / " + t;
         }
         if (kulcs.startsWith("valaszfal / ") || kulcs.startsWith("almennyezet / ")
-                || kulcs.startsWith("elotetfal / ")) {
+                || kulcs.startsWith("elotetfal / ") || kulcs.startsWith("rendszerminositett")) {
             return t;
         }
         if (kulcs.endsWith("valaszfal") && !kulcs.contains("duplaszerkezet")) {

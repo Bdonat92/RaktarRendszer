@@ -151,6 +151,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
     JLabel kep = new JLabel();
     ImageIcon Eicon;
     int allapot = -1;
+    /** A méretarány vonala le van zárva, a valós hossz még hiányzik. */
+    private boolean meretaranySzakaszKesz;
     int x1 = 0;
     int y1 = 0;
     int x2 = 0;
@@ -2527,7 +2529,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     public String meretaranyKotelezoUzenet() {
-        return "A rajz használata előtt állíts be méretarányt. Válaszd a méretarány eszközt, jelölj ki egy ismert szakaszt, majd add meg a valós hosszát.";
+        return "Kattints az első pontra a rajzon a méretarányhoz.";
     }
 
     public void ajanlatARajzbol() {
@@ -2539,11 +2541,80 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     public void jelezMeretaranyKell() {
+        inditMeretarany();
+    }
+
+    /** Két pont és a beírt hossz. Új rajznál és a méretarány gombnál ugyanaz. */
+    public void inditMeretarany() {
         allapot = 0;
+        meretaranySzakaszKesz = false;
         if (MeretArany != null) {
-            MeretArany.setVisible(true);
+            MeretArany.setVisible(false);
         }
-        frissitAllapotUzenet(meretaranyKotelezoUzenet());
+        if (TervRajzLabel instanceof TervRajz rajz) {
+            rajz.folyamatos = 0;
+            rajz.repaint();
+        }
+        frissitAllapotUzenet("Kattints az első pontra a rajzon a méretarányhoz.");
+    }
+
+    private void meretaranyHossztKer() {
+        if (SzakaszSzamolo() < 2) {
+            meretaranySzakaszKesz = false;
+            allapot = 1;
+            frissitAllapotUzenet("A két pont túl közel van. Kattints távolabb a második pontra.");
+            return;
+        }
+        while (true) {
+            String beirt = JOptionPane.showInputDialog(this, "A két pont valós hossza méterben:", "Méretarány");
+            if (beirt == null) {
+                meretaranySzakaszKesz = true;
+                allapot = 1;
+                frissitAllapotUzenet("A vonal megmaradt. Kattints a hossz megadásához, vagy Escape az újrakezdéshez.");
+                return;
+            }
+            double meter = Funkciok.SzovegDoublera(beirt.trim().replace(" ", "").replace(',', '.'));
+            if (beirt.isBlank() || meter <= 0) {
+                JOptionPane.showMessageDialog(this,
+                        "Adj meg egy nullánál nagyobb hosszt méterben.",
+                        "Méretarány", JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            meretaranyMent(meter);
+            return;
+        }
+    }
+
+    /** A tárolt skála továbbra is cm / képpont: a méterben beírt hossz százszorosa. */
+    private void meretaranyMent(double meter) {
+        double pixel = SzakaszSzamolo();
+        if (pixel < 2) {
+            meretaranySzakaszKesz = false;
+            allapot = 1;
+            frissitAllapotUzenet("A két pont túl közel van. Kattints távolabb a második pontra.");
+            return;
+        }
+        marany = (meter * 100.0) / pixel;
+        meretaranySzakaszKesz = false;
+        allapot = -1;
+        if (MeretArany != null) {
+            MeretArany.setVisible(false);
+        }
+        if (TervRajzLabel instanceof TervRajz rajz) {
+            rajz.folyamatos = 0;
+            rajz.repaint();
+        }
+        frissitAllapotUzenet("Méretarány sikeressen beállítva.");
+        final String rajzIdLocal = RajzId;
+        final double maranyLocal = marany;
+        final int nagyitasLocal = RajzAlapTarAblak == null ? 100 : RajzAlapTarAblak.nagyito.getValue();
+        RAJZ_DB_EXECUTOR.execute(() -> {
+            FoAblak.mysql.AdatAtir("rajzok", "marany", maranyLocal + "", "WHERE id='" + rajzIdLocal + "'");
+            FoAblak.mysql.AdatAtir("rajzok", "nagyitas", nagyitasLocal + "", "WHERE id='" + rajzIdLocal + "'");
+        });
+        if (RajzAlapTarAblak != null) {
+            RajzAlapTarAblak.frissitEszkozAllapotok();
+        }
     }
 
     public void megjegyezUtolsoRajzMod(int rajzMod, String status) {
@@ -3120,6 +3191,10 @@ public class Tervezo extends javax.swing.JInternalFrame {
     }
 
     private void megszakitAktualisRajzFolyamat() {
+        if (allapot == 0 || allapot == 1) {
+            inditMeretarany();
+            return;
+        }
         if (allapot == -1) {
             return;
         }
@@ -5195,20 +5270,36 @@ public class Tervezo extends javax.swing.JInternalFrame {
         String hSzin = (szin != null && !szin.isEmpty()) ? szin : "33,33,33";
         String hatterMappaStr = String.valueOf(hatterMappaId);
 
-        if(allapot == 0) {//Méretarány beállítása
+        if(allapot == 0) {//Méretarány: első pont
             allapot = 1;
+            meretaranySzakaszKesz = false;
             x1 = evt.getX();
-            logger.info("X1: " + x1 + "\r\n");
             y1 = evt.getY();
-            frissitAllapotUzenet("Kérlek add meg a szakasz befejező pontját is.");
+            x2 = x1;
+            y2 = y1;
+            TervRajz rajz = (TervRajz) TervRajzLabel;
+            rajz.X1 = x1;
+            rajz.Y1 = y1;
+            rajz.X2 = x1;
+            rajz.Y2 = y1;
+            rajz.folyamatos = 1;
+            rajz.repaint();
+            frissitAllapotUzenet("Kattints a második pontra. A vonal a kurzorig húzódik.");
         }
-        else if (allapot == 1) //Méretarány beállítása
+        else if (allapot == 1) //Méretarány: második pont, majd a valós hossz
         {
-            x2 = evt.getX();
-            logger.info("X2: " + x2 + "\r\n");
-            y2 = evt.getY();
-            frissitAllapotUzenet("Kérlek add meg a szakasz hosszát cm-ben, majd kattints a mentés gombra.");
-            allapot = -1;
+            if (!meretaranySzakaszKesz) {
+                x2 = evt.getX();
+                y2 = evt.getY();
+                TervRajz rajz = (TervRajz) TervRajzLabel;
+                rajz.X1 = x1;
+                rajz.Y1 = y1;
+                rajz.X2 = x2;
+                rajz.Y2 = y2;
+                rajz.folyamatos = 1;
+                rajz.repaint();
+            }
+            meretaranyHossztKer();
         }
         else if (allapot == 80) {
             // Kapcsolat-vonal kezdőpontja
@@ -5942,6 +6033,17 @@ public class Tervezo extends javax.swing.JInternalFrame {
                     + Math.round(Math.abs(alaprajzGyorsPozMerolegesOffsetPx))
                     + " px, görgővel méret: " + alaprajzGyorsPozJeloloMeretPx + " px, kattintás = mentés.");
             frissitReferenciaMeres(evt);
+            return;
+        }
+        if (allapot == 1 && !meretaranySzakaszKesz) {
+            x2 = evt.getX();
+            y2 = evt.getY();
+            TervRajz rajz = (TervRajz) TervRajzLabel;
+            rajz.X1 = x1;
+            rajz.Y1 = y1;
+            rajz.X2 = x2;
+            rajz.Y2 = y2;
+            rajz.repaint();
             return;
         }
         if(allapot == 4) {

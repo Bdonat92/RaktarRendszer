@@ -861,7 +861,10 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
             return;
         }
         if (ujAllapot == 0) {
-            AlAblak.MeretArany.setVisible(true);
+            AlAblak.inditMeretarany();
+            frissitAktivModGombok();
+            frissitVisszavonGombAllapot();
+            return;
         }
         AlAblak.allapot = ujAllapot;
         AlAblak.torolReferenciaMeres();

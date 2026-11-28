@@ -70,7 +70,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final JButton lekerGomb = new JButton("Árak lekérése");
     private final JButton ellenorzesGomb = new JButton("Ellenőrzés");
     private List<EllenorzesNaplo> utolsoEllenorzes = List.of();
+    private List<ArValtozas> utolsoArValtozasok = List.of();
     private JDialog ellenorzo;
+    private JDialog arValtozasAblak;
     private final DefaultTableModel arModel = new DefaultTableModel() {
         @Override
         public boolean isCellEditable(int row, int column) {
@@ -217,6 +219,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         gombok.add(keresGomb);
         csakOlcsobb.addActionListener(e -> tablaUjra());
         gombok.add(csakOlcsobb);
+        lekerGomb.setToolTipText("A jóváhagyott, rögzített bolti árakat újra lekéri, és jelzi az árváltozást.");
         lekerGomb.addActionListener(e -> arakLekerese(kivalasztottVagyLathato()));
         gombok.add(lekerGomb);
         ellenorzesGomb.addActionListener(e -> ellenorzesUjra());
@@ -234,7 +237,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private JLabel magyarazat() {
         JLabel szoveg = new JLabel("A bal oldali fa csak a felvett csoportokat mutatja.  "
-                + "A Webshop linkek a listaoldal címe. Cikkszámmal csak az azzal kezdődő cikknévű tételek számítanak, cikkszám nélkül a lista a saját névvel azonosítódik.");
+                + "A párosítást a Webshop linkek / Ellenőrzés gombbal rögzíted. "
+                + "Az Árak lekérése a már jóváhagyott bolti árakat ellenőrzi, és külön jelzi az áremelkedést vagy árcsökkenést.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }
@@ -938,40 +942,48 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         for (TermekSor termek : termekek) {
             for (Webshop shop : aktiv) {
                 ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-                boolean vanUrl = meglevo != null && meglevo.url != null && !meglevo.url.isBlank();
-                if (vanUrl) {
+                if (rogzitettArEllenorizheto(meglevo)) {
                     feladatok.add(new Feladat(termek, shop, meglevo));
                 }
             }
         }
         if (feladatok.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Ehhez a termékhez még nincs webshop-link. A Webshop linkek gombbal add meg a listaoldalt, és ha kell, a cikkszámot.",
+                    "Nincs jóváhagyott, rögzített bolti ár a kiválasztott termékekhez.\n"
+                            + "Először a Webshop linkek / Ellenőrzés gombbal párosítsd és hagyd jóvá a tételeket.",
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         if (feladatok.size() > 40) {
             int valasz = JOptionPane.showConfirmDialog(this,
-                    feladatok.size() + " árlap lekérése indul. Folytatod?",
+                    feladatok.size() + " rögzített ár ellenőrzése indul. Folytatod?",
                     "Árfigyelő", JOptionPane.OK_CANCEL_OPTION);
             if (valasz != JOptionPane.OK_OPTION) {
                 return;
             }
         }
-        lekeresIndit(feladatok);
+        lekeresIndit(feladatok, true);
+    }
+
+    private static boolean rogzitettArEllenorizheto(ArSor meglevo) {
+        if (meglevo == null || ures(meglevo.url) || !meglevo.jovahagyva) {
+            return false;
+        }
+        return !ures(meglevo.belsoId) || !ures(meglevo.boltCikkszam);
     }
 
     private void egyArLekerese(TermekSor termek, Webshop shop, ArSor meglevo) {
         if (lekeresFut) {
             return;
         }
-        lekeresIndit(List.of(new Feladat(termek, shop, meglevo)));
+        lekeresIndit(List.of(new Feladat(termek, shop, meglevo)), false);
     }
 
-    private void lekeresIndit(List<Feladat> feladatok) {
+    private void lekeresIndit(List<Feladat> feladatok, boolean arvaltozasEllenorzes) {
         lekeresFut = true;
         lekerGomb.setEnabled(false);
         List<EllenorzesNaplo> naplo = new ArrayList<>();
+        List<ArValtozas> valtozasok = new ArrayList<>();
         new SwingWorker<Void, String>() {
             @Override
             protected Void doInBackground() {
@@ -986,6 +998,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             ? feladat.meglevo.kereso : feladat.termek.nev;
                     String url = feladat.meglevo == null ? null : feladat.meglevo.url;
                     String cikkszam = feladat.meglevo == null ? null : feladat.meglevo.cikkszam;
+                    Double regiNetto = feladat.meglevo == null ? null : feladat.meglevo.netto;
                     ArLekero.Eredmeny eredmeny = munkamenet.leker(feladat.termek.nev, kereso, url, cikkszam,
                             feladat.meglevo == null ? null : feladat.meglevo.belsoId,
                             feladat.meglevo == null ? null : feladat.meglevo.boltCikkszam,
@@ -1030,6 +1043,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             && !mentendo.jovahagyva) {
                         mentendo.netto = null;
                     }
+                    if (eredmeny.arIrhato && eredmeny.netto != null && regiNetto != null
+                            && Math.abs(eredmeny.netto - regiNetto) >= 0.005) {
+                        valtozasok.add(new ArValtozas(
+                                feladat.termek.nev,
+                                feladat.shop.nev,
+                                regiNetto,
+                                eredmeny.netto));
+                    }
                     try {
                         tarolo.mentAr(mentendo);
                     } catch (SQLException ex) {
@@ -1050,13 +1071,24 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 lekerGomb.setEnabled(true);
                 try {
                     get();
-                    allapot.setText("A lekérés kész.");
+                    if (arvaltozasEllenorzes) {
+                        allapot.setText(valtozasok.isEmpty()
+                                ? "Árellenőrzés kész. Nincs árváltozás."
+                                : "Árellenőrzés kész. " + valtozasok.size() + " árváltozás.");
+                    } else {
+                        allapot.setText("A lekérés kész.");
+                    }
                 } catch (Exception ex) {
                     allapot.setText("A lekérés megszakadt.");
                 }
                 betoltArak();
                 utolsoEllenorzes = naplo;
-                if (!naplo.isEmpty()) {
+                utolsoArValtozasok = List.copyOf(valtozasok);
+                if (arvaltozasEllenorzes) {
+                    if (!valtozasok.isEmpty()) {
+                        arValtozasJelzes(valtozasok);
+                    }
+                } else if (!naplo.isEmpty()) {
                     ellenorzesMutat(naplo);
                 }
             }
@@ -1066,11 +1098,83 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private void ellenorzesUjra() {
         if (utolsoEllenorzes == null || utolsoEllenorzes.isEmpty()) {
             JOptionPane.showMessageDialog(this,
-                    "Még nincs lekérés. Az Árak lekérése után itt látod a letöltött oldalakat és tételeket.",
+                    "Még nincs lekérés. Párosításkor vagy az Árak lekérése után itt látod a letöltött oldalakat és tételeket.",
                     "Lekérés ellenőrzése", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         ellenorzesMutat(utolsoEllenorzes);
+    }
+
+    private void arValtozasJelzes(List<ArValtozas> valtozasok) {
+        int emelkedes = 0;
+        int csokkenes = 0;
+        for (ArValtozas v : valtozasok) {
+            if (v.emelkedes) {
+                emelkedes++;
+            } else {
+                csokkenes++;
+            }
+        }
+        String uzenet = valtozasok.size() + " rögzített tételnél árváltozás történt.\n"
+                + emelkedes + " áremelkedés, " + csokkenes + " árcsökkenés.";
+        JOptionPane.showMessageDialog(this, uzenet, "Árváltozás", JOptionPane.WARNING_MESSAGE);
+        arValtozasMutat(valtozasok);
+    }
+
+    private void arValtozasMutat(List<ArValtozas> valtozasok) {
+        if (arValtozasAblak != null) {
+            arValtozasAblak.dispose();
+        }
+        DefaultTableModel model = new DefaultTableModel(
+                new Object[]{"Bolt", "Termék", "Régi nettó", "Új nettó", "Változás", "Irány"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        for (ArValtozas v : valtozasok) {
+            double diff = v.ujNetto - v.regiNetto;
+            String elojel = diff > 0 ? "+" : "";
+            model.addRow(new Object[]{
+                v.shop,
+                v.termek,
+                penz(v.regiNetto),
+                penz(v.ujNetto),
+                elojel + penz(diff),
+                v.emelkedes ? "Áremelkedés" : "Árcsökkenés"
+            });
+        }
+        JTable tabla = new JTable(model);
+        tabla.setAutoCreateRowSorter(true);
+        tabla.setRowHeight(24);
+        tabla.getColumnModel().getColumn(0).setPreferredWidth(140);
+        tabla.getColumnModel().getColumn(1).setPreferredWidth(360);
+        tabla.getColumnModel().getColumn(2).setPreferredWidth(110);
+        tabla.getColumnModel().getColumn(3).setPreferredWidth(110);
+        tabla.getColumnModel().getColumn(4).setPreferredWidth(110);
+        tabla.getColumnModel().getColumn(5).setPreferredWidth(120);
+        tabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                    boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                int modell = table.convertRowIndexToModel(row);
+                if (!isSelected && modell >= 0 && modell < valtozasok.size()) {
+                    c.setBackground(valtozasok.get(modell).emelkedes ? DRÁGÁBB : OLCSÓBB);
+                }
+                return c;
+            }
+        });
+        JLabel fejlec = new JLabel("A rögzített bolti árak változása a legutóbbi ellenőrzés szerint.");
+        fejlec.setBorder(new EmptyBorder(8, 8, 8, 8));
+        JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Árváltozások");
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.add(fejlec, BorderLayout.NORTH);
+        dialog.add(new JScrollPane(tabla), BorderLayout.CENTER);
+        dialog.setSize(980, 420);
+        dialog.setLocationRelativeTo(SwingUtilities.getWindowAncestor(this));
+        arValtozasAblak = dialog;
+        dialog.setVisible(true);
     }
 
     private void ellenorzesMutat(List<EllenorzesNaplo> naplok) {
@@ -1352,6 +1456,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             this.termek = termek;
             this.shop = shop;
             this.meglevo = meglevo;
+        }
+    }
+
+    private static final class ArValtozas {
+        final String termek;
+        final String shop;
+        final double regiNetto;
+        final double ujNetto;
+        final boolean emelkedes;
+
+        ArValtozas(String termek, String shop, double regiNetto, double ujNetto) {
+            this.termek = termek;
+            this.shop = shop;
+            this.regiNetto = regiNetto;
+            this.ujNetto = ujNetto;
+            this.emelkedes = ujNetto > regiNetto;
         }
     }
 

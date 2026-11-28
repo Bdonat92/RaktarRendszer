@@ -2000,7 +2000,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
             dialog.dispose();
         });
         megse.addActionListener(e -> dialog.dispose());
-        dialog.setSize(640, 520);
+        dialog.setMinimumSize(new Dimension(640, 600));
+        dialog.setPreferredSize(new Dimension(700, 680));
+        dialog.setSize(700, 680);
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
         if (!elfogadva[0]) {

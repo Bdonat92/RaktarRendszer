@@ -1374,6 +1374,92 @@ public final class ArKereso {
         return lista;
     }
 
+    /**
+     * A Visimpex CikkKereses JSON válaszából. A belépett partner nettó ára a KEDVARNETTO,
+     * ha az üres, a listaár jön. A termékoldalon a JS-es ár helyett ezt használjuk.
+     */
+    public static List<Talalat> visimpexKereses(String json, String alapUrl) {
+        List<Talalat> lista = new ArrayList<>();
+        if (ures(json)) {
+            return lista;
+        }
+        try {
+            JsonNode rows = JSON.readTree(json).path("Rows");
+            if (!rows.isArray()) {
+                return lista;
+            }
+            for (JsonNode row : rows) {
+                if (lista.size() >= LISTA_LIMIT) {
+                    break;
+                }
+                String nev = jsonSzoveg(row.get("CIKKNEV"));
+                String sku = jsonSzoveg(row.get("CIKKSZAM"));
+                if (ures(nev) && ures(sku)) {
+                    continue;
+                }
+                Double ar = jsonArTobb(row, "KEDVARNETTO", "ar_kedvar", "LISTAARNETTO");
+                String url = abszolut(alapUrl, jsonSzoveg(row.get("URL")));
+                String belso = elsoNemUres(jsonSzoveg(row.get("CIKKID")),
+                        elsoNemUres(jsonSzoveg(row.get("CikkID")), jsonSzoveg(row.get("cikkid"))));
+                String egyszeru = jsonSzoveg(row.get("ar_me"));
+                String kiszer = ures(egyszeru) ? null : egyszeru;
+                String atmero = null;
+                String hossz = null;
+                Matcher par = MERET_PAR.matcher(nev);
+                if (par.find()) {
+                    atmero = par.group(1);
+                    hossz = par.group(2);
+                }
+                lista.add(new Talalat(ures(nev) ? sku : nev, url, ures(sku) ? null : sku, atmero, hossz,
+                        kiszer, ures(belso) ? null : belso, ar, 0));
+            }
+        } catch (Exception ex) {
+            return lista;
+        }
+        return lista;
+    }
+
+    /**
+     * A HTML-ből kiolvasott Visimpex tételekhez a keresőből jövő nettó árakat írja be
+     * a cikkszám alapján. Üres HTML-listánál a kereső találatai maradnak.
+     */
+    public static List<Talalat> visimpexArakkal(List<Talalat> htmlTetelek, List<Talalat> kereses) {
+        List<Talalat> forras = htmlTetelek == null ? List.of() : htmlTetelek;
+        List<Talalat> arak = kereses == null ? List.of() : kereses;
+        if (forras.isEmpty()) {
+            return new ArrayList<>(arak);
+        }
+        if (arak.isEmpty()) {
+            return new ArrayList<>(forras);
+        }
+        Map<String, Talalat> arMap = new LinkedHashMap<>();
+        for (Talalat ar : arak) {
+            if (ar == null || ures(ar.sku) || ar.ar == null) {
+                continue;
+            }
+            arMap.putIfAbsent(elotag(ar.sku), ar);
+        }
+        List<Talalat> cel = new ArrayList<>();
+        for (Talalat tetel : forras) {
+            if (tetel == null) {
+                continue;
+            }
+            if (tetel.ar != null || ures(tetel.sku)) {
+                cel.add(tetel);
+                continue;
+            }
+            Talalat ar = arMap.get(elotag(tetel.sku));
+            if (ar == null) {
+                cel.add(tetel);
+                continue;
+            }
+            cel.add(new Talalat(tetel.nev, elsoNemUres(tetel.url, ar.url), tetel.sku, tetel.atmero, tetel.hossz,
+                    elsoNemUres(tetel.kiszereles, ar.kiszereles),
+                    elsoNemUres(tetel.belsoId, ar.belsoId), ar.ar, tetel.egyezes));
+        }
+        return cel;
+    }
+
     public static String vectorUzenet(String json) {
         try {
             JsonNode node = JSON.readTree(json == null ? "" : json);
@@ -1444,6 +1530,9 @@ public final class ArKereso {
             String arSzoveg = belsoSzoveg(blokk, "variant-price");
             if (ures(arSzoveg)) {
                 arSzoveg = osztalySzoveg(blokk, "price", "-netto");
+            }
+            if (ures(arSzoveg)) {
+                arSzoveg = osztalySzoveg(blokk, "price", "-normal");
             }
             if (ures(nev) && ures(sku) && ures(meret)) {
                 continue;

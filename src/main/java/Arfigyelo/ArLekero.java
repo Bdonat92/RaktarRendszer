@@ -218,6 +218,25 @@ public final class ArLekero {
                     }
                     lapUrl = kovetkezo;
                 }
+                if (hostVege(url, "visimpex.hu")) {
+                    List<ArKereso.Talalat> friss = visimpexArakkal(osszes, keresett, cikkszam,
+                            mentettBoltCikkszam, url);
+                    osszes.clear();
+                    osszes.addAll(friss);
+                    if (!lapok.isEmpty() && arNelkul(osszes)) {
+                        LapInfo utolso = lapok.get(lapok.size() - 1);
+                        lapok.set(lapok.size() - 1, new LapInfo(utolso.url, utolso.cim, utolso.meret,
+                                osszes.size(),
+                                "A Visimpex oldal termékeket adott, de a nettó ár a keresőből sem jött.",
+                                utolso.minta));
+                    } else if (!lapok.isEmpty() && !arNelkul(osszes)) {
+                        LapInfo utolso = lapok.get(lapok.size() - 1);
+                        if (utolso.hiba != null && utolso.hiba.contains("rejtett")) {
+                            lapok.set(lapok.size() - 1, new LapInfo(utolso.url, utolso.cim, utolso.meret,
+                                    osszes.size(), null, utolso.minta));
+                        }
+                    }
+                }
                 boolean mentett = jovahagyva && (!ures(mentettBelsoId) || !ures(mentettBoltCikkszam));
                 if (mentett) {
                     ArKereso.Talalat kotott = ArKereso.kotes(osszes, mentettBelsoId, mentettBoltCikkszam);
@@ -229,6 +248,13 @@ public final class ArLekero {
                     Double ar = kotott.ar;
                     if (ar == null && !ures(kotott.url) && !kotott.url.equals(url)) {
                         ar = arKinyer(lap(kotott.url));
+                    }
+                    if (ar == null && hostVege(url, "visimpex.hu")) {
+                        ar = visimpexEgyAr(elsoNemUres(mentettBoltCikkszam, kotott.sku), url);
+                        if (ar != null) {
+                            kotott = new ArKereso.Talalat(kotott.nev, kotott.url, kotott.sku, kotott.atmero,
+                                    kotott.hossz, kotott.kiszereles, kotott.belsoId, ar, kotott.egyezes);
+                        }
                     }
                     String cimke = ArKereso.megjelenites(kotott);
                     if (ar == null) {
@@ -252,6 +278,13 @@ public final class ArLekero {
                 Double ar = talalat.ar;
                 if (ar == null && !ures(talalat.url) && !talalat.url.equals(url)) {
                     ar = arKinyer(lap(talalat.url));
+                }
+                if (ar == null && hostVege(url, "visimpex.hu")) {
+                    ar = visimpexEgyAr(elsoNemUres(talalat.sku, cikkszam), url);
+                    if (ar != null) {
+                        talalat = new ArKereso.Talalat(talalat.nev, talalat.url, talalat.sku, talalat.atmero,
+                                talalat.hossz, talalat.kiszereles, talalat.belsoId, ar, talalat.egyezes);
+                    }
                 }
                 String cimke = ArKereso.megjelenites(talalat);
                 String javaslat = "Egyértelmű javaslat: " + cimke
@@ -287,6 +320,86 @@ public final class ArLekero {
                 return null;
             } catch (Exception ex) {
                 return null;
+            }
+        }
+
+        /**
+         * A Visimpex termékoldalon az ár gyakran csak JS után jelenik meg.
+         * A belépett CikkKereses API-ból jön a nettó partnerár.
+         */
+        private List<ArKereso.Talalat> visimpexArakkal(List<ArKereso.Talalat> htmlTetelek, String keresett,
+                String cikkszam, String mentettBoltCikkszam, String oldalUrl) {
+            List<ArKereso.Talalat> aktualis = htmlTetelek == null ? new ArrayList<>() : new ArrayList<>(htmlTetelek);
+            if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis)) {
+                return aktualis;
+            }
+            List<ArKereso.Talalat> osszegyujtott = new ArrayList<>();
+            Set<String> latottLekerdezes = new HashSet<>();
+            for (String lekerdezes : List.of(
+                    ures(cikkszam) ? "" : cikkszam.trim(),
+                    ures(mentettBoltCikkszam) ? "" : mentettBoltCikkszam.trim(),
+                    ures(keresett) ? "" : keresett.trim())) {
+                if (lekerdezes.length() < 2 || !latottLekerdezes.add(lekerdezes.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                List<ArKereso.Talalat> talalatok = visimpexKeres(lekerdezes, oldalUrl, 40);
+                osszegyujtott.addAll(talalatok);
+                aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
+                if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis)) {
+                    return aktualis;
+                }
+            }
+            int hivas = 0;
+            for (ArKereso.Talalat tetel : new ArrayList<>(aktualis)) {
+                if (tetel == null || tetel.ar != null || ures(tetel.sku) || hivas >= 12) {
+                    continue;
+                }
+                if (!latottLekerdezes.add(tetel.sku.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                hivas++;
+                List<ArKereso.Talalat> talalatok = visimpexKeres(tetel.sku, oldalUrl, 8);
+                osszegyujtott.addAll(talalatok);
+                aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
+            }
+            if (aktualis.isEmpty() && !osszegyujtott.isEmpty()) {
+                return ArKereso.visimpexArakkal(List.of(), osszegyujtott);
+            }
+            return aktualis;
+        }
+
+        private Double visimpexEgyAr(String lekerdezes, String oldalUrl) {
+            if (ures(lekerdezes) || lekerdezes.trim().length() < 2) {
+                return null;
+            }
+            for (ArKereso.Talalat tetel : visimpexKeres(lekerdezes.trim(), oldalUrl, 8)) {
+                if (tetel != null && tetel.ar != null) {
+                    if (ures(tetel.sku) || ArKereso.elotag(tetel.sku).equals(ArKereso.elotag(lekerdezes))
+                            || ArKereso.cikkszamBenneVan(tetel.nev, tetel.sku, lekerdezes)) {
+                        return tetel.ar;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private List<ArKereso.Talalat> visimpexKeres(String lekerdezes, String oldalUrl, int limit) {
+            try {
+                String origin = eredet(oldalUrl);
+                String torzs = urlap(
+                        "q", lekerdezes,
+                        "csoport", "1",
+                        "limit", String.valueOf(Math.max(8, Math.min(limit, 80))),
+                        "focsoportra", "0",
+                        "kiftt", "0",
+                        "csoport_hossz", "6");
+                String json = urlapKuldes(client, origin + "/cikk/lista/CikkKereses", torzs, origin + "/");
+                return ArKereso.visimpexKereses(json, origin);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            } catch (Exception ex) {
+                return List.of();
             }
         }
     }
@@ -456,6 +569,15 @@ public final class ArLekero {
             }
         }
         return true;
+    }
+
+    private static boolean vanHianyzoAr(List<ArKereso.Talalat> tetelek) {
+        for (ArKereso.Talalat tetel : tetelek) {
+            if (tetel != null && tetel.ar == null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean vanKiemeltAr(String html) {

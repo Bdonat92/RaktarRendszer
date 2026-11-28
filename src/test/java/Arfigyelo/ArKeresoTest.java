@@ -185,6 +185,27 @@ class ArKeresoTest {
     }
 
     @Test
+    void visimpexKeresesANettoPartneraratAdja() {
+        String json = "{\"Rows\":["
+                + "{\"CIKKNEV\":\"Gipszkarton cs. fémmenetű 3,5x25\",\"CIKKSZAM\":\"001-003-001-024\","
+                + "\"URL\":\"/gipszkarton-csavar.html\",\"KEDVARNETTO\":\"1,97\",\"CIKKID\":\"8243\",\"ar_me\":\"db\"},"
+                + "{\"CIKKNEV\":\"Gipszkarton cs. fémmenetű 3,5x35\",\"CIKKSZAM\":\"001-003-001-025\","
+                + "\"URL\":\"/gipszkarton-csavar-35.html\",\"LISTAARNETTO\":\"2,10\"}"
+                + "]}";
+        List<ArKereso.Talalat> talalatok = ArKereso.visimpexKereses(json, "https://visimpex.hu/");
+        assertEquals(2, talalatok.size());
+        assertEquals(1.97, talalatok.get(0).ar, 0.001);
+        assertEquals("001-003-001-024", talalatok.get(0).sku);
+        assertEquals("8243", talalatok.get(0).belsoId);
+
+        ArKereso.Talalat htmlSor = new ArKereso.Talalat("Gipszkarton csavar", "https://visimpex.hu/csavar",
+                "001-003-001-024", "3,5", "25", "1000 db/doboz", null, null, 0);
+        List<ArKereso.Talalat> kiegeszitett = ArKereso.visimpexArakkal(List.of(htmlSor), talalatok);
+        assertEquals(1.97, kiegeszitett.get(0).ar, 0.001);
+        assertEquals("1000 db/doboz", kiegeszitett.get(0).kiszereles);
+    }
+
+    @Test
     void beirtCikkszamotABoltiCikkszamTartalmazza() {
         assertTrue(ArKereso.cikkszamBenneVan(
                 "KO FS-3525 ....Gipszkarton csavar (fémhez) 3,5x25 mm", "01821", "KO FS"));

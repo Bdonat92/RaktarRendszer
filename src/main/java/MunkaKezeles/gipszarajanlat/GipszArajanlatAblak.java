@@ -2275,6 +2275,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         fejOlvas();
         try {
+            if (tarolo != null) {
+                tarolo.feloldAjanlat(ajanlat);
+            }
             eredmeny = beallitas == null ? null : GipszSzamitas.szamol(ajanlat, beallitas);
             utolsoSzamitasHiba = null;
         } catch (Exception ex) {

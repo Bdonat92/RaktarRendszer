@@ -404,15 +404,6 @@ public class GipszNormaAblak extends JInternalFrame {
             tarolo = new GipszTarolo(foAblak.mysql);
             tarolo.biztositTablakEsAlapadatok();
             beallitas = tarolo.beallitas();
-            beszallitok.clear();
-            beszallitok.addAll(tarolo.beszallitok());
-            beszallitoCombo.removeAllItems();
-            beszallitoCombo.addItem("Alapértelmezett");
-            for (GipszTermekParosito.Beszallito beszallito : beszallitok) {
-                if (beszallito.nev != null && !beszallito.nev.isBlank()) {
-                    beszallitoCombo.addItem(beszallito.nev);
-                }
-            }
             List<GipszNorma> mind = tarolo.mindenNorma();
             normak.clear();
             if (mind != null) {
@@ -804,8 +795,26 @@ public class GipszNormaAblak extends JInternalFrame {
             }
         }
         kijelolt = n;
+        if (n != null && tarolo != null) {
+            tarolo.feloldNormak(java.util.List.of(n));
+            beszallitoHaKell();
+        }
         tetelMezoToltes();
         anyagFrissit();
+    }
+
+    private void beszallitoHaKell() {
+        if (!beszallitok.isEmpty() || tarolo == null) {
+            return;
+        }
+        beszallitok.addAll(tarolo.beszallitok());
+        beszallitoCombo.removeAllItems();
+        beszallitoCombo.addItem("Alapértelmezett");
+        for (GipszTermekParosito.Beszallito beszallito : beszallitok) {
+            if (beszallito.nev != null && !beszallito.nev.isBlank()) {
+                beszallitoCombo.addItem(beszallito.nev);
+            }
+        }
     }
 
     private void faFrissit() {

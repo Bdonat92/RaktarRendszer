@@ -14,6 +14,8 @@ public class GipszNorma {
     public Integer eszkozId;
     /** Az eszköz kategóriaútvonala, csak megjelenítésre. A gipsz_norma.kategoria marad a számításnak. */
     public String eszkozKategoria = "";
+    /** A termék név, egység, beszállító és ár már be van olvasva. A katalógusfa enélkül is épül. */
+    public boolean anyagFeloldva;
     /** m2, fm vagy db. */
     public String egyseg = "m2";
     public double oraPerEgyseg;

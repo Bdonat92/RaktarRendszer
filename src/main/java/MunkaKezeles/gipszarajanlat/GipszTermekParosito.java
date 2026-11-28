@@ -9,9 +9,11 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A gipsz norma anyagait a meglévő termekek és termek_arak táblához köti.
@@ -79,9 +81,9 @@ final class GipszTermekParosito {
     }
 
     /** Egy lekérdezés: csak hiányzó szerep, üres termek_id vagy A10-es normál lap esetén megy tovább a törzs. */
-    private static boolean kellParositani(Connection conn) throws SQLException {
+    static boolean kellParositani(Connection conn) throws SQLException {
         String sql = "SELECT "
-                + "(SELECT COUNT(*) FROM gipsz_norma_anyag WHERE termek_id IS NULL OR szerep IS NULL OR szerep='') "
+                + "(SELECT COUNT(*) FROM gipsz_norma_anyag WHERE szerep IS NULL OR szerep='') "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_oldal>0 AND n.lap_reteg>=1 "
                 + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma_anyag a WHERE a.norma_id=n.id AND a.szerep='CSAVAR25')) "
                 + "+ (SELECT COUNT(*) FROM gipsz_norma n WHERE n.egyseg='m2' AND n.lap_reteg>=2 "
@@ -129,17 +131,52 @@ final class GipszTermekParosito {
         if (normak == null || normak.isEmpty()) {
             return;
         }
-        try {
-            Map<Integer, Termek> termekek = new HashMap<>();
-            for (Termek termek : kapcsoltTermekek(conn)) {
-                termekek.put(termek.id, termek);
+        List<GipszNorma> kell = new ArrayList<>();
+        for (GipszNorma norma : normak) {
+            if (norma != null && !norma.anyagFeloldva) {
+                kell.add(norma);
             }
-            Map<String, String> beszallitoNev = beszallitoNevek(conn);
-            Map<String, Ar> arBeszallito = arakBeszallitora(conn);
-            Map<Integer, Ar> arPozitiv = arakPozitiv(conn);
+        }
+        if (kell.isEmpty()) {
+            return;
+        }
+        try {
+            Set<Integer> termekIdk = new HashSet<>();
+            Set<String> beszallitoIdk = new HashSet<>();
+            for (GipszNorma norma : kell) {
+                if (norma.anyagok == null) {
+                    continue;
+                }
+                for (GipszNormaAnyag anyag : norma.anyagok) {
+                    if (anyag == null || anyag.termekId == null || anyag.termekId <= 0) {
+                        continue;
+                    }
+                    termekIdk.add(anyag.termekId);
+                    if (anyag.beszallitoId != null && anyag.beszallitoId > 0) {
+                        beszallitoIdk.add(Integer.toString(anyag.beszallitoId));
+                    }
+                }
+            }
+            Map<Integer, Termek> termekek = new HashMap<>();
+            if (!termekIdk.isEmpty()) {
+                for (Termek termek : termekekAzonositoira(conn, termekIdk)) {
+                    termekek.put(termek.id, termek);
+                }
+            }
+            for (Termek termek : termekek.values()) {
+                if (termek.alapBesz != null && !termek.alapBesz.isBlank()) {
+                    beszallitoIdk.add(termek.alapBesz.trim());
+                }
+            }
+            Map<String, String> beszallitoNev = beszallitoIdk.isEmpty()
+                    ? new HashMap<>() : beszallitoNevek(conn, beszallitoIdk);
+            Map<String, Ar> arBeszallito = termekIdk.isEmpty()
+                    ? new HashMap<>() : arakBeszallitora(conn, termekIdk);
+            Map<Integer, Ar> arPozitiv = termekIdk.isEmpty()
+                    ? new HashMap<>() : arakPozitiv(conn, termekIdk);
             try (PreparedStatement egysegPs = conn.prepareStatement(
                     "UPDATE gipsz_norma_anyag SET ar_egyseg=? WHERE id=? AND (ar_egyseg IS NULL OR ar_egyseg='')")) {
-            for (GipszNorma norma : normak) {
+            for (GipszNorma norma : kell) {
                 if (norma == null || norma.anyagok == null) {
                     continue;
                 }
@@ -193,6 +230,9 @@ final class GipszTermekParosito {
                 }
             }
             egysegPs.executeBatch();
+            }
+            for (GipszNorma norma : kell) {
+                norma.anyagFeloldva = true;
             }
         } catch (SQLException ex) {
             // Ár nélkül a sor 0 forinttal jelenik meg.
@@ -351,6 +391,9 @@ final class GipszTermekParosito {
      * csak akkor változik, ha ugyanazon a során tényleg két gyapot van.
      */
     static void szigetelesRendez(Connection conn) throws SQLException {
+        if (!kellSzigetelestRendezni(conn)) {
+            return;
+        }
         List<Termek> termekek = termekek(conn);
         Map<Integer, Termek> szerint = new HashMap<>();
         for (Termek termek : termekek) {
@@ -921,15 +964,123 @@ final class GipszTermekParosito {
         return mapa;
     }
 
+    private static boolean kellSzigetelestRendezni(Connection conn) throws SQLException {
+        String sql = "SELECT "
+                + "(SELECT COUNT(*) FROM gipsz_norma_anyag WHERE (szerep='GYAPOT' OR szerep IS NULL OR szerep='') "
+                + "AND (termek_id IS NULL OR termek_id<=0) "
+                + "AND (UPPER(IFNULL(szerep,''))='GYAPOT' OR LOWER(nev) LIKE '%gyapot%' OR LOWER(nev) LIKE '%ursa%' "
+                + "OR LOWER(nev) LIKE '%ásvány%' OR LOWER(nev) LIKE '%asvany%')) "
+                + "+ (SELECT COUNT(*) FROM (SELECT norma_id FROM gipsz_norma_anyag WHERE szerep='GYAPOT' "
+                + "GROUP BY norma_id HAVING COUNT(*)>1) d)";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            return rs.next() && rs.getInt(1) > 0;
+        }
+    }
+
     private static Map<String, String> beszallitoNevek(Connection conn) throws SQLException {
+        return beszallitoNevek(conn, null);
+    }
+
+    private static Map<String, String> beszallitoNevek(Connection conn, Set<String> idk) throws SQLException {
         Map<String, String> mapa = new HashMap<>();
-        try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery("SELECT id, nev FROM beszallitok")) {
+        String sql = "SELECT id, nev FROM beszallitok";
+        if (idk != null) {
+            if (idk.isEmpty()) {
+                return mapa;
+            }
+            sql = sql + " WHERE id IN (" + idezo(idk) + ")";
+        }
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 mapa.put(Integer.toString(rs.getInt("id")), rs.getString("nev") == null ? "" : rs.getString("nev").trim());
             }
         }
         return mapa;
+    }
+
+    private static List<Termek> termekekAzonositoira(Connection conn, Set<Integer> idk) throws SQLException {
+        if (idk == null || idk.isEmpty()) {
+            return new ArrayList<>();
+        }
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, nev, egyseg, egyseg2, atvalto, alap_besz FROM termekek WHERE id IN (");
+        boolean elso = true;
+        for (Integer id : idk) {
+            if (id == null || id <= 0) {
+                continue;
+            }
+            if (!elso) {
+                sql.append(',');
+            }
+            sql.append(id);
+            elso = false;
+        }
+        if (elso) {
+            return new ArrayList<>();
+        }
+        sql.append(')');
+        return termekLista(conn, sql.toString());
+    }
+
+    private static Map<String, Ar> arakBeszallitora(Connection conn, Set<Integer> termekIdk) throws SQLException {
+        Map<String, Ar> mapa = new HashMap<>();
+        if (termekIdk == null || termekIdk.isEmpty()) {
+            return mapa;
+        }
+        String sql = "SELECT a.termekid, a.besz_id, a.netto_ar, a.netto_ar2 FROM termek_arak a "
+                + "INNER JOIN (SELECT termekid, besz_id, MAX(id) mid FROM termek_arak "
+                + "WHERE termekid IN (" + szamok(termekIdk) + ") GROUP BY termekid, besz_id) u ON a.id = u.mid";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                String besz = rs.getString("besz_id") == null ? "" : rs.getString("besz_id").trim();
+                mapa.put(rs.getInt("termekid") + "#" + besz, new Ar(rs.getDouble("netto_ar"), rs.getDouble("netto_ar2")));
+            }
+        }
+        return mapa;
+    }
+
+    private static Map<Integer, Ar> arakPozitiv(Connection conn, Set<Integer> termekIdk) throws SQLException {
+        Map<Integer, Ar> mapa = new HashMap<>();
+        if (termekIdk == null || termekIdk.isEmpty()) {
+            return mapa;
+        }
+        String sql = "SELECT a.termekid, a.netto_ar, a.netto_ar2 FROM termek_arak a "
+                + "INNER JOIN (SELECT termekid, MAX(id) mid FROM termek_arak WHERE netto_ar > 0 "
+                + "AND termekid IN (" + szamok(termekIdk) + ") GROUP BY termekid) u ON a.id = u.mid";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                mapa.put(rs.getInt("termekid"), new Ar(rs.getDouble("netto_ar"), rs.getDouble("netto_ar2")));
+            }
+        }
+        return mapa;
+    }
+
+    private static String szamok(Set<Integer> idk) {
+        StringBuilder sb = new StringBuilder();
+        for (Integer id : idk) {
+            if (id == null || id <= 0) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(id);
+        }
+        return sb.length() == 0 ? "0" : sb.toString();
+    }
+
+    private static String idezo(Set<String> idk) {
+        StringBuilder sb = new StringBuilder();
+        for (String id : idk) {
+            if (id == null || id.isBlank()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append('\'').append(id.replace("'", "''")).append('\'');
+        }
+        return sb.length() == 0 ? "''" : sb.toString();
     }
 
     private static Map<String, Ar> arakBeszallitora(Connection conn) throws SQLException {

@@ -26,7 +26,23 @@ final class GipszEszkozKapocs {
     private GipszEszkozKapocs() {
     }
 
+    static boolean kesz(Connection conn) throws SQLException {
+        String sql = "SELECT "
+                + "(SELECT COUNT(*) FROM gipsz_norma n WHERE n.eszkoz_id IS NULL OR n.eszkoz_id<=0 "
+                + "OR NOT EXISTS (SELECT 1 FROM eszkozok e WHERE e.id=n.eszkoz_id "
+                + "AND e.kategoria LIKE 'Gipszkartonszerelés / %')) "
+                + "+ (SELECT COUNT(*) FROM eszkozok e WHERE TRIM(e.kategoria)='Gipszkartonszerelés' "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma n WHERE n.eszkoz_id=e.id) "
+                + "AND NOT EXISTS (SELECT 1 FROM rajzelem r WHERE r.nev=e.nev OR r.ertek=e.nev))";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            return rs.next() && rs.getInt(1) == 0;
+        }
+    }
+
     static void szinkron(Connection conn) throws SQLException {
+        if (kesz(conn)) {
+            return;
+        }
         regiGipszTorles(conn);
         Map<String, Integer> nevSzerint = new HashMap<>();
         Set<Integer> letezo = new HashSet<>();
@@ -100,7 +116,9 @@ final class GipszEszkozKapocs {
         }
         Map<Integer, String[]> eszkoz = new HashMap<>();
         try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery("SELECT id, nev, kategoria FROM eszkozok")) {
+                ResultSet rs = st.executeQuery(
+                        "SELECT e.id, e.nev, e.kategoria FROM eszkozok e "
+                                + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id")) {
             while (rs.next()) {
                 eszkoz.put(rs.getInt("id"), new String[]{
                     rs.getString("nev") == null ? "" : rs.getString("nev").trim(),
@@ -109,15 +127,10 @@ final class GipszEszkozKapocs {
             }
         }
         Map<Integer, List<double[]>> menny = new HashMap<>();
-        Map<Integer, String> termekNev = new HashMap<>();
         try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery("SELECT id, nev FROM termekek")) {
-            while (rs.next()) {
-                termekNev.put(rs.getInt("id"), rs.getString("nev") == null ? "" : rs.getString("nev").trim());
-            }
-        }
-        try (Statement st = conn.createStatement();
-                ResultSet rs = st.executeQuery("SELECT eszkoz_id, termek_id, mennyiseg FROM eszkoz_termekek")) {
+                ResultSet rs = st.executeQuery(
+                        "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg FROM eszkoz_termekek t "
+                                + "INNER JOIN gipsz_norma n ON n.eszkoz_id=t.eszkoz_id")) {
             while (rs.next()) {
                 int eszkozId = rs.getInt("eszkoz_id");
                 int termekId = rs.getInt("termek_id");
@@ -155,9 +168,6 @@ final class GipszEszkozKapocs {
                 for (double[] sor : sorok) {
                     if ((int) sor[0] == anyag.termekId) {
                         anyag.mennyisegPerEgyseg = sor[1];
-                        if (anyag.termekNev == null || anyag.termekNev.isBlank()) {
-                            anyag.termekNev = termekNev.getOrDefault(anyag.termekId, "");
-                        }
                         megvan.add(anyag.termekId);
                         break;
                     }
@@ -171,8 +181,6 @@ final class GipszEszkozKapocs {
                 GipszNormaAnyag anyag = new GipszNormaAnyag();
                 anyag.normaId = norma.id;
                 anyag.termekId = termekId;
-                anyag.termekNev = termekNev.getOrDefault(termekId, "");
-                anyag.nev = anyag.termekNev;
                 anyag.egyseg = "db";
                 anyag.mennyisegPerEgyseg = sor[1];
                 norma.anyagok.add(anyag);

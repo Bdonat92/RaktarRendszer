@@ -10,6 +10,7 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.logging.Logger;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +25,8 @@ import java.util.Set;
  * A fal- és álmennyezet-csoport, valamint az UA borda neve és egysége a rendezéskor frissül.
  */
 public class GipszTarolo {
+
+    private static final Logger NAPLO = Logger.getLogger(GipszTarolo.class.getName());
 
     private static final String KATEGORIA_RENDEZES
             = "CASE kategoria "
@@ -60,6 +63,8 @@ public class GipszTarolo {
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus";
 
     private static volatile boolean semaKesz;
+    /** A kész katalógus karbantartása folyamatonként egyszer fut. */
+    private static volatile boolean katalogusKesz;
 
     private final Mysql mysql;
     private boolean biztositva;
@@ -76,10 +81,20 @@ public class GipszTarolo {
         if (biztositva) {
             return;
         }
+        long kezdet = System.currentTimeMillis();
         try (Connection conn = mysql.getConnection()) {
             if (!semaKesz) {
+                long semaKezdet = System.currentTimeMillis();
                 sema(conn);
                 semaKesz = true;
+                NAPLO.info("Gipsz séma: " + (System.currentTimeMillis() - semaKezdet) + " ms");
+            }
+            if (katalogusKesz) {
+                normakCache = lekerNormak(conn);
+                GipszSzamitas.frissitNormak(normakCache);
+                biztositva = true;
+                NAPLO.info("Gipsz katalógus kész, csak olvasás: " + (System.currentTimeMillis() - kezdet) + " ms");
+                return;
             }
             boolean auto = conn.getAutoCommit();
             conn.setAutoCommit(false);
@@ -91,8 +106,20 @@ public class GipszTarolo {
                     for (GipszNorma norma : alapNormak()) {
                         mentesNormaBelso(conn, norma);
                     }
-                } else {
-                    hianyzoNormakBeszurasa(conn);
+                } else if (hianyzoNormakBeszurasa(conn)) {
+                    // Az új kódok párosítása és eszközmásolása lent lefut.
+                }
+                boolean atmasolva = GipszEszkozKapocs.kesz(conn);
+                boolean parositaniKell = GipszTermekParosito.kellParositani(conn);
+                if (atmasolva && !parositaniKell) {
+                    conn.commit();
+                    katalogusKesz = true;
+                    normakCache = lekerNormak(conn);
+                    GipszSzamitas.frissitNormak(normakCache);
+                    biztositva = true;
+                    NAPLO.info("Gipsz katalógus kész, karbantartás kihagyva: "
+                            + (System.currentTimeMillis() - kezdet) + " ms");
+                    return;
                 }
                 rendezKatalogus(conn);
                 try (Statement st = conn.createStatement()) {
@@ -104,9 +131,14 @@ public class GipszTarolo {
                 valaszfalKategoria(conn);
                 valaszfalKarbantartas(conn);
                 GipszTermekParosito.szigetelesRendez(conn);
+                long parosKezdet = System.currentTimeMillis();
                 GipszTermekParosito.parosit(conn);
+                NAPLO.info("Gipsz termékpárosítás: " + (System.currentTimeMillis() - parosKezdet) + " ms");
+                long eszkozKezdet = System.currentTimeMillis();
                 GipszEszkozKapocs.szinkron(conn);
+                NAPLO.info("Gipsz eszközmásolás: " + (System.currentTimeMillis() - eszkozKezdet) + " ms");
                 conn.commit();
+                katalogusKesz = true;
             } catch (SQLException ex) {
                 conn.rollback();
                 throw ex;
@@ -119,6 +151,7 @@ public class GipszTarolo {
         }
         GipszSzamitas.frissitNormak(normakCache);
         biztositva = true;
+        NAPLO.info("Gipsz katalógus betöltve: " + (System.currentTimeMillis() - kezdet) + " ms");
     }
 
     public GipszBeallitas beallitas() {
@@ -561,7 +594,58 @@ public class GipszTarolo {
 
     /** Friss beállítás és a teljes normakatalógus alapján számol. */
     public GipszSzamitasEredmeny szamol(GipszArajanlat arajanlat) {
-        return GipszSzamitas.szamol(arajanlat, beallitas(), mindenNorma());
+        biztositTablakEsAlapadatok();
+        feloldAjanlat(arajanlat);
+        return GipszSzamitas.szamol(arajanlat, beallitas(), normakCache);
+    }
+
+    /** Csak a megadott normák termékeit, árait és beszállítóit olvassa be. */
+    public void feloldNormak(List<GipszNorma> normak) {
+        if (normak == null || normak.isEmpty()) {
+            return;
+        }
+        List<GipszNorma> kell = new ArrayList<>();
+        for (GipszNorma norma : normak) {
+            if (norma != null && !norma.anyagFeloldva) {
+                kell.add(norma);
+            }
+        }
+        if (kell.isEmpty()) {
+            return;
+        }
+        try (Connection conn = mysql.getConnection()) {
+            GipszTermekParosito.felold(conn, kell);
+        } catch (SQLException ex) {
+            NAPLO.warning("A kijelölt norma anyagainak feloldása sikertelen: " + ex.getMessage());
+        }
+    }
+
+    /** Az ajánlaton lévő tételek belső adata. A katalógus többi tétele kimarad. */
+    public void feloldAjanlat(GipszArajanlat fej) {
+        if (fej == null || fej.helyisegek == null || normakCache == null) {
+            return;
+        }
+        java.util.Set<Integer> idk = new java.util.HashSet<>();
+        for (GipszHelyiseg helyiseg : fej.helyisegek) {
+            if (helyiseg == null || helyiseg.feluletek == null) {
+                continue;
+            }
+            for (GipszFelulet felulet : helyiseg.feluletek) {
+                if (felulet != null && felulet.normaId > 0) {
+                    idk.add(felulet.normaId);
+                }
+            }
+        }
+        if (idk.isEmpty()) {
+            return;
+        }
+        List<GipszNorma> kell = new ArrayList<>();
+        for (GipszNorma norma : normakCache) {
+            if (norma != null && idk.contains(norma.id)) {
+                kell.add(norma);
+            }
+        }
+        feloldNormak(kell);
     }
 
     private void sema(Connection conn) throws SQLException {
@@ -973,7 +1057,6 @@ public class GipszTarolo {
                 }
             }
         }
-        GipszTermekParosito.felold(conn, lista);
         GipszEszkozKapocs.alkalmaz(conn, lista);
         return lista;
     }
@@ -1496,7 +1579,7 @@ public class GipszTarolo {
         }
     }
 
-    private void hianyzoNormakBeszurasa(Connection conn) throws SQLException {
+    private boolean hianyzoNormakBeszurasa(Connection conn) throws SQLException {
         Set<String> meglevo = new HashSet<>();
         Map<String, Integer> maxSorrend = new HashMap<>();
         try (Statement st = conn.createStatement();
@@ -1527,6 +1610,7 @@ public class GipszTarolo {
             mentesNormaBelso(conn, norma);
             meglevo.add(kod);
         }
+        return !kovetkezo.isEmpty();
     }
 
     private static boolean munkaLetezik(Connection conn, String nev, String cim) throws SQLException {

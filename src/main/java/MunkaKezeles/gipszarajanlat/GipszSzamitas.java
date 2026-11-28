@@ -160,26 +160,12 @@ public final class GipszSzamitas {
         return "";
     }
 
-    /** Kézi mennyiség. m2-nél, ha az üres: méret1 × méret2. fm: Méret 1. db: 1. */
+    /** Kézi mennyiség. Üres kézi: méretekből — m2 mindkettő → szorzat, csak Méret 1 → az; fm/db → Méret 1. */
     private static double egyediMennyiseg(GipszFelulet felulet) {
         if (felulet.mennyisegKezi != null) {
             return felulet.mennyisegKezi;
         }
-        String egyseg = egysegKulcs(felulet.egyediEgyseg);
-        if ("m²".equals(egyseg)) {
-            egyseg = "m2";
-        }
-        if ("m2".equals(egyseg)) {
-            double netto = felulet.hosszM * felulet.magassagM;
-            return netto < 0 ? 0 : netto;
-        }
-        if ("fm".equals(egyseg)) {
-            return felulet.hosszM;
-        }
-        if ("db".equals(egyseg)) {
-            return 1;
-        }
-        return 0;
+        return mennyisegMeretekbol(felulet, egysegKulcs(felulet.egyediEgyseg), false);
     }
 
     private static String egyediEgyseg(GipszFelulet felulet) {
@@ -203,16 +189,37 @@ public final class GipszSzamitas {
         if (felulet.mennyisegKezi != null) {
             return felulet.mennyisegKezi;
         }
-        String egyseg = egysegKulcs(norma == null ? "" : norma.egyseg);
+        return mennyisegMeretekbol(felulet, egysegKulcs(norma == null ? "" : norma.egyseg), true);
+    }
+
+    /**
+     * Nettó a méretekből (kézi override nélkül).
+     * m2: mindkét méret → Méret1×Méret2 (− nyílás); csak Méret 1 → az (üres Méret 2 ne szorozzon 0-val).
+     * fm / egy dimenzió: Méret 1. db: Méret 1, ha üres akkor 1.
+     */
+    private static double mennyisegMeretekbol(GipszFelulet felulet, String egyseg, boolean nyilasLevon) {
+        if ("m²".equals(egyseg)) {
+            egyseg = "m2";
+        }
         if ("m2".equals(egyseg)) {
-            double netto = felulet.hosszM * felulet.magassagM - nyilasTerulet(felulet);
+            double netto;
+            if (felulet.hosszM != 0 && felulet.magassagM != 0) {
+                netto = felulet.hosszM * felulet.magassagM;
+                if (nyilasLevon) {
+                    netto -= nyilasTerulet(felulet);
+                }
+            } else if (felulet.hosszM != 0) {
+                netto = felulet.hosszM;
+            } else {
+                netto = 0;
+            }
             return netto < 0 ? 0 : netto;
         }
         if ("fm".equals(egyseg)) {
             return felulet.hosszM;
         }
         if ("db".equals(egyseg)) {
-            return 1;
+            return felulet.hosszM != 0 ? felulet.hosszM : 1;
         }
         return 0;
     }

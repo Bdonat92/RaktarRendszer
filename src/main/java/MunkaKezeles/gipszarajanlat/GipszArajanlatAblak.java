@@ -556,7 +556,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         feluletTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         feluletTabla.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        feluletTabla.setToolTipText("A Nettó kézi mennyiség: m², fm vagy db, nyíláslevonás nélkül. Üres Nettó: m² Méret 1 × Méret 2 mínusz a nyílások, fm Méret 1, db 1. Üres munkamagasság és vízszintes hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója.");
+        feluletTabla.setToolTipText("Kézi Nettó törli a Méret 1–2-t; Méret beírása törli a kézi Nettót. Üres Nettó: m² mindkét méret → szorzat (− nyílás), csak Méret 1 → az; fm/db → Méret 1. Üres munkamagasság és vízszintes hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója.");
         feluletTabla.getSelectionModel().addListSelectionListener(e -> {
             if (!hangos() || e.getValueIsAdjusting()) {
                 return;
@@ -2141,13 +2141,24 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (sor != null) {
             return sor.mennyiseg;
         }
-        double netto = f.hosszM * f.magassagM;
-        if (f.nyilasok != null) {
-            for (GipszNyilas ny : f.nyilasok) {
-                if (ny != null) {
-                    netto -= ny.terulet();
+        String e = egyseg(f);
+        if (fm(e) || db(e)) {
+            return f.hosszM != 0 ? f.hosszM : (db(e) ? 1 : 0);
+        }
+        double netto;
+        if (f.hosszM != 0 && f.magassagM != 0) {
+            netto = f.hosszM * f.magassagM;
+            if (f.nyilasok != null) {
+                for (GipszNyilas ny : f.nyilasok) {
+                    if (ny != null) {
+                        netto -= ny.terulet();
+                    }
                 }
             }
+        } else if (f.hosszM != 0) {
+            netto = f.hosszM;
+        } else {
+            netto = 0;
         }
         return netto < 0 ? 0 : netto;
     }
@@ -3387,8 +3398,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
             f.magassagM = 0;
         } else if (cel == COL_MAG) {
             f.magassagM = meter;
+            f.mennyisegKezi = null;
         } else {
             f.hosszM = meter;
+            f.mennyisegKezi = null;
             cel = COL_HOSSZ;
         }
         utolsoMeretOszlop = cel;
@@ -3883,8 +3896,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_HOSSZ:
                     if (v != null) {
                         f.hosszM = v;
+                        f.mennyisegKezi = null;
                     } else if (szoveg.isEmpty()) {
                         f.hosszM = 0;
+                        f.mennyisegKezi = null;
+                    } else {
+                        return;
                     }
                     break;
                 case COL_NETTO:
@@ -3901,8 +3918,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_MAG:
                     if (v != null) {
                         f.magassagM = v;
+                        f.mennyisegKezi = null;
                     } else if (szoveg.isEmpty()) {
                         f.magassagM = 0;
+                        f.mennyisegKezi = null;
+                    } else {
+                        return;
                     }
                     break;
                 case COL_MUNKA:

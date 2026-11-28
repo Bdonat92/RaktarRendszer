@@ -297,7 +297,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 if (e.getClickCount() == 1 && oszlop == 0) {
                     kategoriaSorKattintas(sor);
                 } else if (e.getClickCount() == 2) {
-                    rendeleshezAd(sor, oszlop);
+                    // Dupla kattintás → párosítás; kosár a cella alatti mennyiség + Kosár gombbal.
+                    kapcsolatSzerkesztes(sor, oszlop);
                 }
             }
         });
@@ -380,22 +381,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         menu.show(arTabla, e.getX(), e.getY());
     }
 
-    private void rendeleshezAd(int nezetSor, int nezetOszlop) {
-        if (nezetSor < 0 || nezetOszlop < 0) {
-            return;
-        }
-        int modellSor = arTabla.convertRowIndexToModel(nezetSor);
-        int modellOszlop = arTabla.convertColumnIndexToModel(nezetOszlop);
-        List<Webshop> aktiv = aktivShopok();
-        int shopIndex = modellOszlop - ELSO_BOLT_OSZLOP;
-        TermekSor termek = termekASorbol(modellSor);
-        if (termek == null || shopIndex < 0 || shopIndex >= aktiv.size()) {
-            return;
-        }
-        double mennyiseg = mentettMennyiseg(termek.id, aktiv.get(shopIndex).id);
-        rendeleshezAd(termek, aktiv.get(shopIndex), mennyiseg);
-    }
-
     private void rendeleshezAd(TermekSor termek, Webshop shop, double mennyiseg) {
         if (termek == null || shop == null) {
             return;
@@ -414,7 +399,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
         if (ar == null || !ar.jovahagyva || ar.netto == null) {
             JOptionPane.showMessageDialog(this,
-                    "Előbb párosítsd és hagyd jóvá a BaloBau árat (jobb klikk → Párosítás).",
+                    "Előbb párosítsd és hagyd jóvá a BaloBau árat (dupla kattintás → Párosítás).",
                     "Rendelés", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -1214,7 +1199,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private JLabel magyarazat() {
         JLabel szoveg = new JLabel("Kategória: ▶/▼.  Egység soronként állítható.  "
-                + "Bolti ár alatt mennyiség + Kosár → Rendelés (BaloBau).  Jobb klikk → Párosítás.");
+                + "Bolti ár alatt mennyiség + Kosár → Rendelés (BaloBau).  "
+                + "Dupla katt / jobb klikk → Párosítás.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
     }

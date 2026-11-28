@@ -1638,7 +1638,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private DefaultMutableTreeNode faGyoker(List<GipszNorma> forras, String szuro) {
         DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Tételek");
-        Map<String, DefaultMutableTreeNode> kategoriak = new LinkedHashMap<>();
+        Map<String, DefaultMutableTreeNode> mappak = new LinkedHashMap<>();
         String q = szuro == null ? "" : szuro;
         if (forras == null) {
             return gyoker;
@@ -1651,16 +1651,35 @@ public class GipszArajanlatAblak extends JInternalFrame {
             if (!q.isEmpty() && !szoveg.contains(q)) {
                 continue;
             }
-            String kat = kategoriaNev(n);
-            DefaultMutableTreeNode csomop = kategoriak.get(kat);
-            if (csomop == null) {
-                csomop = new DefaultMutableTreeNode(kat);
-                kategoriak.put(kat, csomop);
-                gyoker.add(csomop);
-            }
-            csomop.add(new DefaultMutableTreeNode(n));
+            mappa(gyoker, mappak, kategoriaNev(n)).add(new DefaultMutableTreeNode(n));
         }
         return gyoker;
+    }
+
+    private static DefaultMutableTreeNode mappa(DefaultMutableTreeNode gyoker,
+            Map<String, DefaultMutableTreeNode> mappak, String utvonal) {
+        String[] reszek = (utvonal == null || utvonal.isBlank() ? "Egyéb" : utvonal).split(" / ");
+        StringBuilder ut = new StringBuilder();
+        DefaultMutableTreeNode szulo = gyoker;
+        for (String resz : reszek) {
+            String cim = resz == null ? "" : resz.trim();
+            if (cim.isEmpty()) {
+                continue;
+            }
+            if (ut.length() > 0) {
+                ut.append(" / ");
+            }
+            ut.append(cim);
+            String kulcs = ut.toString();
+            DefaultMutableTreeNode node = mappak.get(kulcs);
+            if (node == null) {
+                node = new DefaultMutableTreeNode(cim);
+                szulo.add(node);
+                mappak.put(kulcs, node);
+            }
+            szulo = node;
+        }
+        return szulo;
     }
 
     private void egyediTetel() {

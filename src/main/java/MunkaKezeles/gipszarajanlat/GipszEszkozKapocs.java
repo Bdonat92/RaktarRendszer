@@ -21,11 +21,13 @@ import java.util.Set;
 final class GipszEszkozKapocs {
 
     static final String RAJZON_MARAD = "Az eszköz a rajz miatt megmarad.";
+    static final String GYOKER = "Gipszkartonszerelés";
 
     private GipszEszkozKapocs() {
     }
 
     static void szinkron(Connection conn) throws SQLException {
+        regiGipszTorles(conn);
         Map<String, Integer> nevSzerint = new HashMap<>();
         Set<Integer> letezo = new HashSet<>();
         try (Statement st = conn.createStatement();
@@ -49,7 +51,8 @@ final class GipszEszkozKapocs {
         }
         for (GipszNorma norma : normak) {
             List<GipszNormaAnyag> lista = anyagok.getOrDefault(norma.id, new ArrayList<>());
-            int eszkozId = norma.eszkozId == null ? 0 : norma.eszkozId;
+            int eredeti = norma.eszkozId == null ? 0 : norma.eszkozId;
+            int eszkozId = eredeti;
             if (eszkozId > 0 && !letezo.contains(eszkozId)) {
                 eszkozId = 0;
             }
@@ -71,7 +74,11 @@ final class GipszEszkozKapocs {
                     eszkozId = beszurEszkoz(conn, nev, ut, tipus);
                     letezo.add(eszkozId);
                     nevSzerint.put(kulcs(nev), eszkozId);
+                    kategoriaFrissit(conn, eszkozId, ut);
                 }
+            }
+            if (eredeti > 0 && eredeti == eszkozId) {
+                kategoriaFrissit(conn, eszkozId, ut);
             }
             foglalt.add(eszkozId);
             if (norma.eszkozId == null || norma.eszkozId != eszkozId) {
@@ -84,6 +91,7 @@ final class GipszEszkozKapocs {
             }
             anyagotMasol(conn, eszkozId, lista);
         }
+        uresGipszKategoria(conn, normak);
     }
 
     static void alkalmaz(Connection conn, List<GipszNorma> normak) throws SQLException {
@@ -231,6 +239,115 @@ final class GipszEszkozKapocs {
     }
 
     static String kategoriaUtvonal(String kategoria) {
+        String t = csupaszGyoker(kategoria);
+        if (t.isEmpty()) {
+            return GYOKER + " / Egyéb";
+        }
+        String belso = belsoUtvonal(t);
+        belso = csupaszGyoker(belso);
+        if (belso.isEmpty()) {
+            return GYOKER + " / Egyéb";
+        }
+        return GYOKER + " / " + belso;
+    }
+
+    static String sorrendKulcs(String megjelenites) {
+        if (megjelenites == null) {
+            return "";
+        }
+        String t = csupaszGyoker(megjelenites);
+        if (t.startsWith("Válaszfal / ")) {
+            return t.substring("Válaszfal / ".length());
+        }
+        if (t.startsWith("Álmennyezet / ")) {
+            return "Álmennyezet, " + t.substring("Álmennyezet / ".length());
+        }
+        return t;
+    }
+
+    /** A norma-átmásolás előtti, gipsz_norma-hoz nem kötött Gipszkartonszerelés tételek. */
+    private static void regiGipszTorles(Connection conn) throws SQLException {
+        String sql = "SELECT e.id, e.nev, e.kategoria FROM eszkozok e "
+                + "WHERE NOT EXISTS (SELECT 1 FROM gipsz_norma n WHERE n.eszkoz_id=e.id)";
+        List<int[]> azon = new ArrayList<>();
+        List<String> nevek = new ArrayList<>();
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                String kat = rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim();
+                if (!regiGipszMappa(kat)) {
+                    continue;
+                }
+                azon.add(new int[]{rs.getInt("id")});
+                nevek.add(rs.getString("nev") == null ? "" : rs.getString("nev").trim());
+            }
+        }
+        for (int i = 0; i < azon.size(); i++) {
+            String nev = nevek.get(i);
+            if (!nev.isEmpty() && rajzonVan(conn, nev)) {
+                continue;
+            }
+            int id = azon.get(i)[0];
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM eszkoz_termekek WHERE eszkoz_id=?")) {
+                ps.setInt(1, id);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM eszkozok WHERE id=?")) {
+                ps.setInt(1, id);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private static boolean regiGipszMappa(String kategoria) {
+        return GYOKER.equalsIgnoreCase(kategoria == null ? "" : kategoria.trim());
+    }
+
+    private static void kategoriaFrissit(Connection conn, int eszkozId, String ut) throws SQLException {
+        String sql = "UPDATE eszkozok SET kategoria=? WHERE id=? AND (kategoria IS NULL OR kategoria<>?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, ut);
+            ps.setInt(2, eszkozId);
+            ps.setString(3, ut);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void uresGipszKategoria(Connection conn, List<GipszNorma> normak) throws SQLException {
+        Set<String> regi = new HashSet<>();
+        regi.add(GYOKER);
+        for (GipszNorma norma : normak) {
+            String belso = belsoUtvonal(csupaszGyoker(norma.kategoria));
+            if (!belso.isEmpty()) {
+                regi.add(belso);
+            }
+        }
+        for (String nev : regi) {
+            if (nev.startsWith(GYOKER + " / ")) {
+                continue;
+            }
+            if (darab(conn, "SELECT COUNT(*) FROM eszkozok WHERE kategoria='" + nev.replace("'", "''") + "'") > 0) {
+                continue;
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM eszkozkategoriak WHERE nev=?")) {
+                ps.setString(1, nev);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private static String csupaszGyoker(String kategoria) {
+        String t = kategoria == null ? "" : kategoria.trim();
+        String prefix = GYOKER + " / ";
+        while (t.startsWith(prefix)) {
+            t = t.substring(prefix.length()).trim();
+        }
+        if (GYOKER.equalsIgnoreCase(t)) {
+            return "";
+        }
+        return t;
+    }
+
+    private static String belsoUtvonal(String kategoria) {
         String t = kategoria == null ? "" : kategoria.trim();
         if (t.isEmpty()) {
             return "Egyéb";
@@ -247,19 +364,6 @@ final class GipszEszkozKapocs {
             return "Álmennyezet / " + t.substring(vesszo + 1).trim();
         }
         return t;
-    }
-
-    static String sorrendKulcs(String megjelenites) {
-        if (megjelenites == null) {
-            return "";
-        }
-        if (megjelenites.startsWith("Válaszfal / ")) {
-            return megjelenites.substring("Válaszfal / ".length());
-        }
-        if (megjelenites.startsWith("Álmennyezet / ")) {
-            return "Álmennyezet, " + megjelenites.substring("Álmennyezet / ".length());
-        }
-        return megjelenites;
     }
 
     private static void anyagotMasol(Connection conn, int eszkozId, List<GipszNormaAnyag> anyagok) throws SQLException {

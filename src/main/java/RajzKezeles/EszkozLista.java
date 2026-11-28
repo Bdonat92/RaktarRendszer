@@ -115,7 +115,9 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                         logger.info("\r\n Lefut egy\r\n");
                     }
                     else if(elem.tipus == EszkozFaElem.KATEGORIA) {
-                        KatIdFeltet = "kategoria='"+sqlEscape(elem.nev)+"'";
+                        String ut = elem.kategoriaNev == null || elem.kategoriaNev.isBlank() ? elem.nev : elem.kategoriaNev;
+                        String esc = sqlEscape(ut);
+                        KatIdFeltet = "(kategoria='"+esc+"' OR kategoria LIKE '"+esc+" / %')";
                         TermekIdFeltet = "id!='0'";
                         logger.info("\r\n Lefut k\r\n");
                     }
@@ -146,6 +148,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
 
     private void EszkozFaBetolt() {
         DefaultMutableTreeNode root = new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.ROOT, "0", "Eszközök", ""));
+        java.util.Map<String, DefaultMutableTreeNode> mappak = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> kategoriak = FoAblak.mysql.lekerAdatok(
                 "eszkozkategoriak",
                 Arrays.asList("id", "nev"),
@@ -154,7 +157,7 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         for (Map<String, Object> katRow : kategoriak) {
             String katId = String.valueOf(katRow.get("id"));
             String katNev = String.valueOf(katRow.get("nev"));
-            DefaultMutableTreeNode katNode = new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.KATEGORIA, katId, katNev, ""));
+            DefaultMutableTreeNode katNode = mappa(root, mappak, katNev, katId);
             List<Map<String, Object>> eszkozok = FoAblak.mysql.lekerAdatok(
                     "eszkozok",
                     Arrays.asList("id", "nev"),
@@ -165,10 +168,38 @@ public class EszkozLista extends javax.swing.JInternalFrame {
                 String eszkozNev = String.valueOf(eszkozRow.get("nev"));
                 katNode.add(new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.ESZKOZ, eszkozId, eszkozNev, katNev)));
             }
-            root.add(katNode);
         }
         defaultTreeModel = new DefaultTreeModel(root);
         KatFa.setModel(defaultTreeModel);
+    }
+
+    /** A „ / ” útvonal mappa, a levél a teljes kategórianév. */
+    private DefaultMutableTreeNode mappa(DefaultMutableTreeNode gyoker,
+            java.util.Map<String, DefaultMutableTreeNode> mappak, String utvonal, String katId) {
+        String[] reszek = (utvonal == null || utvonal.isBlank() ? "Egyéb" : utvonal).split(" / ");
+        StringBuilder ut = new StringBuilder();
+        DefaultMutableTreeNode szulo = gyoker;
+        for (int i = 0; i < reszek.length; i++) {
+            String cim = reszek[i] == null ? "" : reszek[i].trim();
+            if (cim.isEmpty()) {
+                continue;
+            }
+            if (ut.length() > 0) {
+                ut.append(" / ");
+            }
+            ut.append(cim);
+            String kulcs = ut.toString();
+            DefaultMutableTreeNode node = mappak.get(kulcs);
+            if (node == null) {
+                boolean level = i == reszek.length - 1;
+                node = new DefaultMutableTreeNode(new EszkozFaElem(
+                        EszkozFaElem.KATEGORIA, level ? katId : "0", cim, kulcs));
+                szulo.add(node);
+                mappak.put(kulcs, node);
+            }
+            szulo = node;
+        }
+        return szulo;
     }
 
     private EszkozFaElem kivalasztottFaElem() {

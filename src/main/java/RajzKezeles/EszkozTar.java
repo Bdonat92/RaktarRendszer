@@ -142,31 +142,54 @@ public class EszkozTar extends javax.swing.JInternalFrame {
             return;
         }
 
+        java.util.Map<String, DefaultMutableTreeNode> mappak = new java.util.LinkedHashMap<>();
         for (String kat_nev : kategoriak) {
-            DefaultMutableTreeNode kategoriaNode = new DefaultMutableTreeNode(kat_nev);
-            eszkozokNode.add(kategoriaNode);
-
             List<String> eszkozokData = eszkozokKat.getOrDefault(kat_nev, List.of());
+            DefaultMutableTreeNode kategoriaNode = null;
             String elozo = "";
-            boolean vanTalalat = false;
             for (String termek_nev : eszkozokData) {
                 boolean megfelelSzuronek = szuroKisbetu.isEmpty()
                         || termek_nev.toLowerCase().contains(szuroKisbetu)
                         || kat_nev.toLowerCase().contains(szuroKisbetu);
                 if (megfelelSzuronek && !elozo.equals(termek_nev)) {
-                    DefaultMutableTreeNode termekNode = new DefaultMutableTreeNode(termek_nev);
-                    kategoriaNode.add(termekNode);
+                    if (kategoriaNode == null) {
+                        kategoriaNode = rajzMappa(eszkozokNode, mappak, kat_nev);
+                    }
+                    kategoriaNode.add(new DefaultMutableTreeNode(termek_nev));
                     elozo = termek_nev;
-                    vanTalalat = true;
                 }
-            }
-            if (!vanTalalat) {
-                eszkozokNode.remove(kategoriaNode);
             }
         }
 
         DefaultTreeModel defaultTreeModel = new DefaultTreeModel( eszkozokNode );
         Eszkozok.setModel(defaultTreeModel);
+    }
+
+    /** A „ / ” kategóriaútvonal mappákra bomlik. A levél az eszköz neve marad. */
+    private static DefaultMutableTreeNode rajzMappa(DefaultMutableTreeNode gyoker,
+            java.util.Map<String, DefaultMutableTreeNode> mappak, String utvonal) {
+        String[] reszek = (utvonal == null || utvonal.isBlank() ? "Egyéb" : utvonal).split(" / ");
+        StringBuilder ut = new StringBuilder();
+        DefaultMutableTreeNode szulo = gyoker;
+        for (String resz : reszek) {
+            String cim = resz == null ? "" : resz.trim();
+            if (cim.isEmpty()) {
+                continue;
+            }
+            if (ut.length() > 0) {
+                ut.append(" / ");
+            }
+            ut.append(cim);
+            String kulcs = ut.toString();
+            DefaultMutableTreeNode node = mappak.get(kulcs);
+            if (node == null) {
+                node = new DefaultMutableTreeNode(cim);
+                szulo.add(node);
+                mappak.put(kulcs, node);
+            }
+            szulo = node;
+        }
+        return szulo;
     }
 
     private String sqlEscape(String ertek) {
@@ -543,6 +566,9 @@ public class EszkozTar extends javax.swing.JInternalFrame {
                     if (selectedPath != null) {
                         DefaultMutableTreeNode selectedNode = 
                             (DefaultMutableTreeNode) selectedPath.getLastPathComponent();
+                        if (selectedNode.getChildCount() > 0) {
+                            return;
+                        }
                         String eszkozNev = selectedNode.getUserObject().toString();
                         alkalmazEszkozValasztas(eszkozNev);
                     }

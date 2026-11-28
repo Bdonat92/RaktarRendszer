@@ -49,6 +49,20 @@ public class VectorKosarKliensTest {
     }
 
     @Test
+    void egyezoTetelekIdVagyCikkszamAlapjan() {
+        VectorKosarKliens.KosarTetel a = new VectorKosarKliens.KosarTetel();
+        a.id = "10";
+        a.cikkszam = "AAA";
+        VectorKosarKliens.KosarTetel b = new VectorKosarKliens.KosarTetel();
+        b.id = "20";
+        b.cikkszam = "BBB";
+        List<VectorKosarKliens.KosarTetel> lista = List.of(a, b);
+        assertEquals(1, VectorKosarKliens.egyezoTetelek(lista, "10", null).size());
+        assertEquals(1, VectorKosarKliens.egyezoTetelek(lista, null, "BBB").size());
+        assertEquals(0, VectorKosarKliens.egyezoTetelek(lista, "99", "ZZZ").size());
+    }
+
+    @Test
     void addToCartSikerEsHibaJson() {
         VectorKosarKliens.MuveletEredmeny ok = VectorKosarKliens.vectorValasz(
                 "{\"Success\":true,\"Data\":{\"MESSAGE\":\"Rendben\"}}", "alap");

@@ -104,7 +104,51 @@ public final class VectorKosarKliens {
 
     public MuveletEredmeny torol(String belsoId, String cikkszam, String keszletkod, Double netto, double mennyiseg)
             throws IOException, InterruptedException {
+        return torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
+    }
+
+    /**
+     * Először a live kosárból kikeresi a sort (pontos rid/keszletkod/mennyiség),
+     * törli, majd újraolvassa — így nem kell böngészős lapfrissítés a szerver oldalon.
+     */
+    public MuveletEredmeny torolMegbizhatoan(String belsoId, String cikkszam, String keszletkod,
+            Double netto, double mennyiseg) throws IOException, InterruptedException {
         biztosKapcsolat();
+        List<KosarTetel> elozo = kosarOlvas();
+        List<KosarTetel> celok = egyezoTetelek(elozo, belsoId, cikkszam);
+        if (celok.isEmpty()) {
+            // Nincs a live kosárban: egy közvetlen törlés próbálkozás a tárolt adatokkal.
+            MuveletEredmeny kozvetlen = deleteFromCart(belsoId, cikkszam, keszletkod, netto, mennyiseg);
+            List<KosarTetel> utan = kosarOlvas();
+            if (egyezoTetelek(utan, belsoId, cikkszam).isEmpty()) {
+                return MuveletEredmeny.ok("A tétel nincs / már nincs a BaloBau kosárban.");
+            }
+            return kozvetlen.ok ? kozvetlen : MuveletEredmeny.hiba(
+                    ures(kozvetlen.uzenet) ? "A tétel nem került ki a kosárból." : kozvetlen.uzenet);
+        }
+        for (KosarTetel t : celok) {
+            MuveletEredmeny egy = deleteFromCart(t.id, t.cikkszam, t.keszletkod, t.netto, t.mennyiseg);
+            if (!egy.ok) {
+                // Vector néha Success nélkül válaszol; a végső ellenőrzés dönt.
+            }
+        }
+        List<KosarTetel> utan = kosarOlvas();
+        if (egyezoTetelek(utan, belsoId, cikkszam).isEmpty()) {
+            return MuveletEredmeny.ok("A tétel kikerült a BaloBau kosárból.");
+        }
+        // Második kör: újra a maradék sorokra.
+        for (KosarTetel t : egyezoTetelek(utan, belsoId, cikkszam)) {
+            deleteFromCart(t.id, t.cikkszam, t.keszletkod, t.netto, t.mennyiseg);
+        }
+        List<KosarTetel> vegso = kosarOlvas();
+        if (egyezoTetelek(vegso, belsoId, cikkszam).isEmpty()) {
+            return MuveletEredmeny.ok("A tétel kikerült a BaloBau kosárból.");
+        }
+        return MuveletEredmeny.hiba("A tétel a törlés után is a BaloBau kosárban maradt.");
+    }
+
+    private MuveletEredmeny deleteFromCart(String belsoId, String cikkszam, String keszletkod,
+            Double netto, double mennyiseg) throws IOException, InterruptedException {
         String origin = munkamenet.shopEredet();
         String torzs = munkamenet.urlapMezok(
                 "id", ures(belsoId) ? "" : belsoId.trim(),
@@ -114,7 +158,41 @@ public final class VectorKosarKliens {
                 "mennyiseg", mennyisegSzoveg(mennyiseg <= 0 ? 1 : mennyiseg),
                 "async", "1");
         String valasz = munkamenet.postAjax(origin + "/ajax/kosar/DeleteFromCart", torzs, origin + "/Kosar");
-        return vectorValasz(valasz, "A tétel kikerült a BaloBau kosárból.");
+        if (valasz == null || valasz.isBlank()) {
+            return MuveletEredmeny.ok("A tétel kikerült a BaloBau kosárból.");
+        }
+        MuveletEredmeny parsed = vectorValasz(valasz, "A tétel kikerült a BaloBau kosárból.");
+        if (parsed.ok) {
+            return parsed;
+        }
+        // A DeleteFromCart gyakran Success mező nélkül jön; a live ellenőrzés dönt.
+        try {
+            JsonNode node = JSON.readTree(valasz);
+            if (!node.has("Success")) {
+                return MuveletEredmeny.ok("A tétel kikerült a BaloBau kosárból.");
+            }
+        } catch (Exception ignored) {
+            return MuveletEredmeny.ok("A tétel kikerült a BaloBau kosárból.");
+        }
+        return parsed;
+    }
+
+    static List<KosarTetel> egyezoTetelek(List<KosarTetel> lista, String belsoId, String cikkszam) {
+        List<KosarTetel> talalat = new ArrayList<>();
+        if (lista == null) {
+            return talalat;
+        }
+        for (KosarTetel t : lista) {
+            if (t == null) {
+                continue;
+            }
+            boolean idOk = !ures(belsoId) && belsoId.equalsIgnoreCase(t.id);
+            boolean cikkOk = !ures(cikkszam) && cikkszam.equalsIgnoreCase(t.cikkszam);
+            if (idOk || cikkOk) {
+                talalat.add(t);
+            }
+        }
+        return talalat;
     }
 
     static List<KosarTetel> parseKosarHtml(String html) {

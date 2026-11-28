@@ -7,6 +7,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -67,15 +69,113 @@ public final class ArfigyeloTarolo {
                 + "kategoria_id INT DEFAULT NULL, "
                 + "sorrend INT NOT NULL DEFAULT 0"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String meta = "CREATE TABLE IF NOT EXISTS arfigyelo_meta ("
+                + "kulcs VARCHAR(64) PRIMARY KEY, "
+                + "ertek VARCHAR(255) NOT NULL"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
         try (Connection conn = mysql.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(webshop);
             stmt.execute(ar);
             stmt.execute(csoport);
+            stmt.execute(meta);
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN belso_id VARCHAR(64) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN bolt_cikkszam VARCHAR(190) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN kiszereles VARCHAR(120) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN jovahagyva TINYINT NOT NULL DEFAULT 0");
+        }
+    }
+
+    private static final String META_UTOLSO_AUTOMATA = "utolso_automata_lekeres";
+    private static final DateTimeFormatter META_IDO = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    public LocalDateTime utolsoAutomataLekeres() throws SQLException {
+        String ertek = metaErtek(META_UTOLSO_AUTOMATA);
+        if (ertek == null || ertek.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(ertek.trim(), META_IDO);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    public void mentUtolsoAutomataLekeres(LocalDateTime ido) throws SQLException {
+        if (ido == null) {
+            return;
+        }
+        mentMeta(META_UTOLSO_AUTOMATA, META_IDO.format(ido));
+    }
+
+    public List<RogzitettTetel> jovahagyottTetelek() throws SQLException {
+        String sql = "SELECT a.termek_id, a.webshop_id, a.kereso, a.termek_url, a.cikkszam, a.belso_id, "
+                + "a.bolt_cikkszam, a.kiszereles, a.jovahagyva, a.bolt_termek_nev, a.netto_ar, a.allapot, a.hiba, "
+                + "a.lekerdezve, t.nev AS termek_nev, t.egyseg, IFNULL(k.nev, '') AS kategoria "
+                + "FROM arfigyelo_ar a "
+                + "INNER JOIN termekek t ON t.id = a.termek_id "
+                + "LEFT JOIN kategoriak k ON k.id = t.kategoria "
+                + "WHERE a.jovahagyva = 1 "
+                + "AND a.termek_url IS NOT NULL AND TRIM(a.termek_url) <> '' "
+                + "AND ((a.belso_id IS NOT NULL AND TRIM(a.belso_id) <> '') "
+                + " OR (a.bolt_cikkszam IS NOT NULL AND TRIM(a.bolt_cikkszam) <> '')) "
+                + "ORDER BY t.nev, a.webshop_id";
+        List<RogzitettTetel> lista = new ArrayList<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                RogzitettTetel tetel = new RogzitettTetel();
+                tetel.termek = new TermekSor();
+                tetel.termek.id = rs.getInt("termek_id");
+                tetel.termek.nev = rs.getString("termek_nev");
+                tetel.termek.egyseg = rs.getString("egyseg");
+                tetel.termek.kategoria = rs.getString("kategoria");
+                tetel.ar = new ArSor();
+                tetel.ar.termekId = tetel.termek.id;
+                tetel.ar.webshopId = rs.getInt("webshop_id");
+                tetel.ar.kereso = rs.getString("kereso");
+                tetel.ar.url = rs.getString("termek_url");
+                tetel.ar.cikkszam = rs.getString("cikkszam");
+                tetel.ar.belsoId = rs.getString("belso_id");
+                tetel.ar.boltCikkszam = rs.getString("bolt_cikkszam");
+                tetel.ar.kiszereles = rs.getString("kiszereles");
+                tetel.ar.jovahagyva = rs.getInt("jovahagyva") != 0;
+                tetel.ar.boltNev = rs.getString("bolt_termek_nev");
+                double ar = rs.getDouble("netto_ar");
+                tetel.ar.netto = rs.wasNull() ? null : ar;
+                tetel.ar.allapot = rs.getString("allapot");
+                tetel.ar.hiba = rs.getString("hiba");
+                Timestamp ido = rs.getTimestamp("lekerdezve");
+                tetel.ar.lekerdezve = ido == null ? null : ido.toLocalDateTime().toString().replace('T', ' ');
+                lista.add(tetel);
+            }
+        }
+        return lista;
+    }
+
+    private String metaErtek(String kulcs) throws SQLException {
+        String sql = "SELECT ertek FROM arfigyelo_meta WHERE kulcs=?";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, kulcs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getString(1);
+                }
+            }
+        }
+        return null;
+    }
+
+    private void mentMeta(String kulcs, String ertek) throws SQLException {
+        String sql = "INSERT INTO arfigyelo_meta (kulcs, ertek) VALUES (?,?) "
+                + "ON DUPLICATE KEY UPDATE ertek=VALUES(ertek)";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, kulcs);
+            ps.setString(2, ertek);
+            ps.executeUpdate();
         }
     }
 
@@ -784,6 +884,11 @@ public final class ArfigyeloTarolo {
         public String toString() {
             return nev;
         }
+    }
+
+    public static final class RogzitettTetel {
+        public TermekSor termek = new TermekSor();
+        public ArSor ar = new ArSor();
     }
 
     public static final class Webshop {

@@ -191,7 +191,12 @@ public final class AppTheme {
 
         if (component instanceof JTable) {
             JTable table = (JTable) component;
-            table.setRowHeight(28);
+            Object egyediMagassag = table.getClientProperty("AppTheme.rowHeight");
+            if (egyediMagassag instanceof Integer mag && mag > 0) {
+                table.setRowHeight(mag);
+            } else {
+                table.setRowHeight(28);
+            }
             table.setBackground(BG_CARD);
             table.setForeground(TEXT_PRIMARY);
             table.setSelectionBackground(TABLE_SELECTION);

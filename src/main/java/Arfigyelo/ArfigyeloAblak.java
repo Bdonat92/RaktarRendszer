@@ -1067,12 +1067,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         List<ArValtozas> valtozasok = new ArrayList<>();
                         for (ArfigyeloTarolo.PdfArValtozas v : eredmeny.arValtozasok) {
                             valtozasok.add(new ArValtozas(
-                                    v.nev == null ? v.cikkszam : v.nev,
+                                    v.nev == null || v.nev.isBlank() ? v.cikkszam : v.nev,
                                     BauPdfParser.BAU_SHOP_NEV,
                                     v.regiNetto,
                                     v.ujNetto));
                         }
+                        // Emelkedés és csökkenés is: mindig külön árváltozás-ablak.
                         arValtozasJelzes(valtozasok);
+                    } else if (eredmeny.arValtozottDb > 0) {
+                        JOptionPane.showMessageDialog(ArfigyeloAblak.this,
+                                eredmeny.arValtozottDb + " tételnél változott az ár a PDF-ben,\n"
+                                        + "de a részletes lista nem állt össze (pl. hiányzó régi/új nettó).",
+                                "Árváltozás", JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception ex) {
                     allapot.setText("PDF betöltés megszakadt.");
@@ -1739,7 +1745,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 csokkenes++;
             }
         }
-        String uzenet = valtozasok.size() + " rögzített tételnél árváltozás történt.\n"
+        String uzenet = valtozasok.size() + " tételnél árváltozás történt.\n"
                 + emelkedes + " áremelkedés, " + csokkenes + " árcsökkenés.";
         JOptionPane.showMessageDialog(this, uzenet, "Árváltozás", JOptionPane.WARNING_MESSAGE);
         arValtozasMutat(valtozasok);
@@ -1789,7 +1795,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 return c;
             }
         });
-        JLabel fejlec = new JLabel("A rögzített bolti árak változása a legutóbbi ellenőrzés szerint.");
+        JLabel fejlec = new JLabel("Áremelkedések és árcsökkenések a legutóbbi ellenőrzés / PDF import szerint.");
         fejlec.setBorder(new EmptyBorder(8, 8, 8, 8));
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this), "Árváltozások");
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);

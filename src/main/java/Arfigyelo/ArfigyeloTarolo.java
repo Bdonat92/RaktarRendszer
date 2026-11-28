@@ -225,11 +225,16 @@ public final class ArfigyeloTarolo {
                     eredmeny.arValtozottDb++;
                     eredmeny.arValtozottCikkek.add(tetel.cikkszam.trim());
                 }
+                // Árváltozás-lista: emelkedés és csökkenés is, párosítástól függetlenül.
+                if (arValtozott && regiTetel != null && regiTetel.netto != null && tetel.netto != null) {
+                    eredmeny.arValtozasok.add(new PdfArValtozas(
+                            tetel.cikkszam.trim(),
+                            tetel.nev == null || tetel.nev.isBlank() ? tetel.cikkszam.trim() : tetel.nev.trim(),
+                            regiTetel.netto,
+                            tetel.netto));
+                }
                 int frissitettPar = frissitParositottPdfAr(webshopId, tetel);
                 eredmeny.parositottFrissitve += frissitettPar;
-                if (frissitettPar > 0 && arValtozott && regiTetel != null && regiTetel.netto != null && tetel.netto != null) {
-                    eredmeny.arValtozasok.add(new PdfArValtozas(tetel.cikkszam.trim(), tetel.nev, regiTetel.netto, tetel.netto));
-                }
             }
         }
 

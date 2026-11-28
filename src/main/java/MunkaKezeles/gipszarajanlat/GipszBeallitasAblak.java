@@ -22,7 +22,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Közös gipszkarton számítási beállítások (óradíj, pótlékok, hulladékelszállítás, ÁFA).
+ * Közös gipszkarton számítási beállítások (óradíj, létszám, haszonkulcs, pótlékok, hulladékelszállítás, ÁFA).
  * Mentés a {@code gipsz_beallitas} táblába.
  */
 public class GipszBeallitasAblak extends JDialog {
@@ -44,6 +44,8 @@ public class GipszBeallitasAblak extends JDialog {
     private final JTextField sebessegMezo = new JTextField(8);
     private final JTextField ingyenesUtazasMezo = new JTextField(8);
     private final JTextField napiOraMezo = new JTextField(8);
+    private final JTextField letszamMezo = new JTextField(8);
+    private final JTextField haszonMezo = new JTextField(8);
     private final JTextField hulladekMezo = new JTextField(8);
     private final JTextField kontenerM3Mezo = new JTextField(8);
     private final JTextField kontenerFtMezo = new JTextField(8);
@@ -78,6 +80,8 @@ public class GipszBeallitasAblak extends JDialog {
         y = sor(mezoPanel, y, "Ingyenes utazás (km)", ingyenesUtazasMezo);
         y = sor(mezoPanel, y, "Utazási sebesség (km/h)", sebessegMezo);
         y = sor(mezoPanel, y, "Napi munkaóra", napiOraMezo);
+        y = sor(mezoPanel, y, "Hányan végzik", letszamMezo);
+        y = sor(mezoPanel, y, "Haszonkulcs %", haszonMezo);
         y = sor(mezoPanel, y, "Alap hulladék %", hulladekMezo);
         y = sor(mezoPanel, y, "Konténer m3", kontenerM3Mezo);
         y = sor(mezoPanel, y, "Konténer Ft/db", kontenerFtMezo);
@@ -136,6 +140,8 @@ public class GipszBeallitasAblak extends JDialog {
         sebessegMezo.setText(GipszArajanlatAblak.szam(beallitas.utazasKmPerOra));
         ingyenesUtazasMezo.setText(GipszArajanlatAblak.szam(beallitas.ingyenesUtazasKm));
         napiOraMezo.setText(GipszArajanlatAblak.szam(beallitas.napiOra > 0 ? beallitas.napiOra : 8));
+        letszamMezo.setText(Integer.toString(beallitas.letszam < 1 ? 2 : beallitas.letszam));
+        haszonMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonSzazalek));
         hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
         kontenerM3Mezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerM3));
         kontenerFtMezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerFt));
@@ -173,6 +179,9 @@ public class GipszBeallitasAblak extends JDialog {
         beallitas.ingyenesUtazasKm = kotelezo(ingyenesUtazasMezo, "Ingyenes utazás");
         beallitas.utazasKmPerOra = kotelezo(sebessegMezo, "Utazási sebesség");
         beallitas.napiOra = kotelezo(napiOraMezo, "Napi munkaóra");
+        int fo = (int) Math.round(kotelezo(letszamMezo, "Hányan végzik"));
+        beallitas.letszam = fo < 1 ? 1 : fo;
+        beallitas.haszonSzazalek = kotelezo(haszonMezo, "Haszonkulcs %");
         beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;
         beallitas.kontenerM3 = kotelezo(kontenerM3Mezo, "Konténer m3");
         beallitas.kontenerFt = kotelezo(kontenerFtMezo, "Konténer Ft/db");

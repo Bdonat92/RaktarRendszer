@@ -27,6 +27,10 @@ public class GipszBeallitas {
     public double ingyenesUtazasKm = 30;
     /** Napi munkaóra a munkanap és a kiszállások számához. */
     public double napiOra = 8;
+    /** Új árajánlat alap létszáma („hányan végzik”). Legalább 1. */
+    public int letszam = 2;
+    /** Új árajánlat alap haszonkulcsa, százalék. */
+    public double haszonSzazalek = 0;
     /** 27, ha a beallitasok tábla Afa kulcsa nem olvasható. */
     public double afaSzazalek = 27;
     /** Új felület és a norma alap hulladéka. 0,05 = 5%. */

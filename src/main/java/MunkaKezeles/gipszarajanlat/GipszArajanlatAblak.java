@@ -408,12 +408,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         mezo(adatok, 0, y, "Áfa", afaMezo);
         afaMezo.setToolTipText("Százalék");
         mezo(adatok, 2, y, "Hányan végzik", letszamMezo);
-        letszamMezo.setToolTipText("Létszám. Alap 2, legalább 1.");
+        letszamMezo.setToolTipText("Létszám. Új ajánlatnál a közös beállítás, legalább 1.");
         y++;
         mezo(adatok, 0, y, "Napi óra", napiOraMezo);
         napiOraMezo.setToolTipText("Napi munkaóra. Előtöltve a közös beállításból.");
         mezo(adatok, 2, y, "Haszonkulcs %", haszonMezo);
-        haszonMezo.setToolTipText("Az anyagár százaléka. A hulladék a mennyiségben van, ide nem kerül még egyszer.");
+        haszonMezo.setToolTipText("Az anyagár százaléka. Új ajánlatnál a közös beállítás. A hulladék a mennyiségben van, ide nem kerül még egyszer.");
         y++;
         mezo(adatok, 0, y, "Vízszintes hordás (m)", vizszintesMezo);
         vizszintesMezo.setToolTipText("Ugyanazon a szinten, a lerakóhelytől a felületig. A helyiség felülírhatja.");
@@ -952,7 +952,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
             kesz.napiOra = beallitas == null || beallitas.napiOra <= 0 ? 8 : beallitas.napiOra;
         }
         if (kesz.letszam < 1) {
-            kesz.letszam = 2;
+            kesz.letszam = beallitas == null || beallitas.letszam < 1 ? 2 : beallitas.letszam;
+        }
+        if (kesz.haszonSzazalek == 0 && beallitas != null) {
+            kesz.haszonSzazalek = beallitas.haszonSzazalek;
         }
         if (kesz.helyisegek == null) {
             kesz.helyisegek = new ArrayList<>();
@@ -987,7 +990,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ajanlat.kedvezmenySzazalek = 0;
         ajanlat.oradij = beallitas == null ? 0 : beallitas.oradij;
         ajanlat.afaSzazalek = beallitas == null ? 27 : beallitas.afaSzazalek;
-        ajanlat.letszam = 2;
+        ajanlat.letszam = beallitas == null || beallitas.letszam < 1 ? 2 : beallitas.letszam;
+        ajanlat.haszonSzazalek = beallitas == null ? 0 : beallitas.haszonSzazalek;
         ajanlat.napiOra = beallitas == null || beallitas.napiOra <= 0 ? 8 : beallitas.napiOra;
         ajanlat.tipus = "Árajánlat";
         urlapToltes();

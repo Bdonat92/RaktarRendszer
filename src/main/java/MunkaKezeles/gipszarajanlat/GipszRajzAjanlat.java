@@ -25,7 +25,7 @@ final class GipszRajzAjanlat {
         ajanlat.id = 0;
         ajanlat.tipus = "Árajánlat";
         ajanlat.datum = java.sql.Date.valueOf(java.time.LocalDate.now());
-        ajanlat.letszam = 2;
+        ajanlat.letszam = 0;
         int munka = Funkciok.SzovegSzamma(munkaId);
         ajanlat.munkaid = munka > 0 ? munka : null;
         String rajzNev = fajlNev(mysql, rajzId);

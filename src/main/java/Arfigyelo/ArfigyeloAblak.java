@@ -126,7 +126,40 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             super.setValueAt(ertek, row, column);
         }
     };
-    private final JTable arTabla = new JTable(arModel);
+    private Timer boltSzerkesztesKeslelteto;
+    /**
+     * Bolti cellánál az első kattintás késleltetve indít szerkesztőt,
+     * így a dupla kattintás eléri a táblát (párosítás), nem nyeli el az editor.
+     */
+    private final JTable arTabla = new JTable(arModel) {
+        @Override
+        public boolean editCellAt(int row, int column, EventObject e) {
+            if (e instanceof MouseEvent me && SwingUtilities.isLeftMouseButton(me)) {
+                int modellOszlop = convertColumnIndexToModel(column);
+                boolean boltOszlop = modellOszlop >= ELSO_BOLT_OSZLOP
+                        && modellOszlop < getColumnCount() - 2;
+                if (boltOszlop && me.getClickCount() >= 2) {
+                    boltSzerkesztesKesleltetesTorlese();
+                    return false;
+                }
+                if (boltOszlop && me.getClickCount() == 1) {
+                    boltSzerkesztesKesleltetesTorlese();
+                    final int r = row;
+                    final int c = column;
+                    boltSzerkesztesKeslelteto = new Timer(280, ev -> {
+                        if (isShowing() && r >= 0 && r < getRowCount()) {
+                            // EventObject nélkül: azonnali szerkesztés (nincs újabb késleltetés).
+                            ArfigyeloAblak.this.arTablaEditAzonnal(r, c);
+                        }
+                    });
+                    boltSzerkesztesKeslelteto.setRepeats(false);
+                    boltSzerkesztesKeslelteto.start();
+                    return false;
+                }
+            }
+            return super.editCellAt(row, column, e);
+        }
+    };
     private final DefaultTableModel rendelesModel = new DefaultTableModel(
             new Object[]{"Termék", "Bolt", "Cikkszám", "Nettó", "Egység", "Mennyiség", "Állapot", "Megjegyzés"}, 0) {
         @Override
@@ -280,6 +313,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
                 arTablaPopup(e);
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() >= 2) {
+                    boltSzerkesztesKesleltetesTorlese();
+                    tablaSzerkesztesLeallit();
+                    int sor = arTabla.rowAtPoint(e.getPoint());
+                    int oszlop = arTabla.columnAtPoint(e.getPoint());
+                    kapcsolatSzerkesztes(sor, oszlop);
+                }
             }
 
             @Override
@@ -296,9 +336,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 int oszlop = arTabla.columnAtPoint(e.getPoint());
                 if (e.getClickCount() == 1 && oszlop == 0) {
                     kategoriaSorKattintas(sor);
-                } else if (e.getClickCount() == 2) {
-                    // Dupla kattintás → párosítás; kosár a cella alatti mennyiség + Kosár gombbal.
-                    kapcsolatSzerkesztes(sor, oszlop);
                 }
             }
         });
@@ -2258,6 +2295,19 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
     }
 
+    private void boltSzerkesztesKesleltetesTorlese() {
+        if (boltSzerkesztesKeslelteto != null) {
+            boltSzerkesztesKeslelteto.stop();
+            boltSzerkesztesKeslelteto = null;
+        }
+    }
+
+    /** Szerkesztő indítás késleltetés nélkül (a Timer hívja). */
+    private void arTablaEditAzonnal(int nezetSor, int nezetOszlop) {
+        boltSzerkesztesKesleltetesTorlese();
+        arTabla.editCellAt(nezetSor, nezetOszlop);
+    }
+
     private void kapcsolatSzerkesztes(int nezetSor, int nezetOszlop) {
         if (nezetSor < 0 || nezetOszlop < 0) {
             return;
@@ -2270,7 +2320,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (termek == null || shopIndex < 0 || shopIndex >= aktiv.size()) {
             return;
         }
-        Webshop shop = aktiv.get(shopIndex);
+        kapcsolatSzerkesztes(termek, aktiv.get(shopIndex));
+    }
+
+    private void kapcsolatSzerkesztes(TermekSor termek, Webshop shop) {
+        if (termek == null || shop == null) {
+            return;
+        }
+        boltSzerkesztesKesleltetesTorlese();
+        tablaSzerkesztesLeallit();
         if (ArfigyeloTarolo.pdfForras(shop)) {
             bauParositas(termek, shop);
             return;
@@ -3445,6 +3503,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
         @Override
         public boolean isCellEditable(EventObject e) {
+            // Dupla kattintás = párosítás, ne szerkesztés.
+            if (e instanceof MouseEvent me && me.getClickCount() >= 2) {
+                return false;
+            }
             return !(e instanceof MouseEvent me) || me.getClickCount() >= 1;
         }
 
@@ -3466,6 +3528,24 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JPanel panel = boltArPanelKeszit(aktualis, true, false, table.getSelectionBackground());
             mennyisegMezo = (JTextField) keresKomponens(panel, "mennyiseg");
             JButton kosarGomb = (JButton) keresKomponens(panel, "kosar");
+            JLabel arCimke = (JLabel) keresKomponens(panel, "arCimke");
+            java.awt.event.MouseAdapter duplaParositas = new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || e.getClickCount() < 2) {
+                        return;
+                    }
+                    BoltArCella c = aktualis;
+                    fireEditingCanceled();
+                    if (c != null) {
+                        kapcsolatSzerkesztes(c.termek, c.shop);
+                    }
+                }
+            };
+            panel.addMouseListener(duplaParositas);
+            if (arCimke != null) {
+                arCimke.addMouseListener(duplaParositas);
+            }
             if (kosarGomb != null) {
                 for (var l : kosarGomb.getActionListeners()) {
                     kosarGomb.removeActionListener(l);

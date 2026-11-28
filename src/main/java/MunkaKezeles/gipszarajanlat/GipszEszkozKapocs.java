@@ -524,8 +524,11 @@ final class GipszEszkozKapocs {
             return "Egyéb";
         }
         String kulcs = kulcs(t);
+        if (kulcs.startsWith("duplaszerkezet")) {
+            return "Válaszfal / " + t;
+        }
         if (kulcs.startsWith("valaszfal / ") || kulcs.startsWith("almennyezet / ")
-                || kulcs.startsWith("duplaszerkezet") || kulcs.startsWith("elotetfal / ")) {
+                || kulcs.startsWith("elotetfal / ")) {
             return t;
         }
         if (kulcs.endsWith("valaszfal") && !kulcs.contains("duplaszerkezet")) {

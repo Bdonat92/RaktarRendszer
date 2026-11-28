@@ -148,6 +148,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
     };
     private final JTable rendelesTabla = new JTable(rendelesModel);
+    private static final int RENDELES_NETTO_OSZLOP = 3;
     private static final int RENDELES_EGYSEG_OSZLOP = 4;
     private static final int RENDELES_MENNYISEG_OSZLOP = 5;
     private JTabbedPane foFul;
@@ -704,15 +705,40 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     t.termekNev == null ? ("#" + t.termekId) : t.termekNev,
                     t.boltNev == null ? ("#" + t.webshopId) : t.boltNev,
                     szoveg(elsoNemUres(t.boltCikkszam, t.belsoId)),
-                    t.netto == null ? "—" : penz(t.netto),
+                    rendelesNettoSzoveg(t, termek, mod),
                     mod,
                     megjelenitett,
                     rendelesAllapotSzoveg(t.allapot),
                     t.hiba == null ? "" : t.hiba
                 });
             }
+            rendelesOszlopSzelesseg();
         } finally {
             rendelesTablaNema = false;
+        }
+    }
+
+    /** A tárolt bolti ár darabár; Doboz egységnél × átváltó. */
+    private String rendelesNettoSzoveg(RendelesTetel t, TermekSor termek, EgysegMegjelenites mod) {
+        if (t == null || t.netto == null) {
+            return "—";
+        }
+        if (mod == EgysegMegjelenites.DOBOZ) {
+            Double faktor = termek == null ? null : atvaltoFaktor(termek, aktivShopok());
+            if (faktor != null && faktor > 0) {
+                return penz(kerekitAr(t.netto * faktor));
+            }
+        }
+        return penz(t.netto);
+    }
+
+    private void rendelesOszlopSzelesseg() {
+        if (rendelesTabla.getColumnCount() < 8) {
+            return;
+        }
+        int[] szeles = {220, 110, 100, 90, 90, 90, 90, 160};
+        for (int i = 0; i < szeles.length && i < rendelesTabla.getColumnCount(); i++) {
+            rendelesTabla.getColumnModel().getColumn(i).setPreferredWidth(szeles[i]);
         }
     }
 
@@ -758,12 +784,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         rendelesMennyiseg.put(kulcs, megjelenitett);
         rendelesTablaNema = true;
         try {
+            rendelesModel.setValueAt(rendelesNettoSzoveg(t, termek, mod), modellSor, RENDELES_NETTO_OSZLOP);
             rendelesModel.setValueAt(mod, modellSor, RENDELES_EGYSEG_OSZLOP);
             rendelesModel.setValueAt(megjelenitett, modellSor, RENDELES_MENNYISEG_OSZLOP);
         } finally {
             rendelesTablaNema = false;
         }
-        allapot.setText("Egység: " + egysegFelirat(mod) + " (" + formatMennyiseg(megjelenitett) + ")");
+        allapot.setText("Egység: " + egysegFelirat(mod) + " · nettó "
+                + rendelesNettoSzoveg(t, termek, mod)
+                + " · " + formatMennyiseg(megjelenitett));
     }
 
     private void rendelesMennyisegMent(int modellSor) {

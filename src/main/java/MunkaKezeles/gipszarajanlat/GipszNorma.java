@@ -10,6 +10,10 @@ public class GipszNorma {
     public String kategoria = "";
     public String kod = "";
     public String nev = "";
+    /** Kapcsolt sor az eszkozok táblában. A név, a kategória és a termékek onnan jönnek. */
+    public Integer eszkozId;
+    /** Az eszköz kategóriaútvonala, csak megjelenítésre. A gipsz_norma.kategoria marad a számításnak. */
+    public String eszkozKategoria = "";
     /** m2, fm vagy db. */
     public String egyseg = "m2";
     public double oraPerEgyseg;

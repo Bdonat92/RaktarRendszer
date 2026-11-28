@@ -105,6 +105,7 @@ public class GipszTarolo {
                 valaszfalKarbantartas(conn);
                 GipszTermekParosito.szigetelesRendez(conn);
                 GipszTermekParosito.parosit(conn);
+                GipszEszkozKapocs.szinkron(conn);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -222,6 +223,7 @@ public class GipszTarolo {
             conn.setAutoCommit(false);
             try {
                 mentesNormaBelso(conn, norma);
+                GipszEszkozKapocs.szinkron(conn);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -236,21 +238,39 @@ public class GipszTarolo {
         GipszSzamitas.frissitNormak(normakCache);
     }
 
-    /** A kijelölt norma és a gipsz_norma_anyag kapcsolatai. Az ajánlat sorainak normaId-ja megmarad. */
-    public void torolNorma(int id) {
+    /**
+     * A kijelölt norma és a gipsz_norma_anyag kapcsolatai. Az ajánlat sorainak normaId-ja megmarad.
+     * @return null, ha a kapcsolt eszköz is törölhető volt; különben a rajzos mondat
+     */
+    public String torolNorma(int id) {
         if (id <= 0) {
-            return;
+            return null;
         }
         biztositTablakEsAlapadatok();
+        String uzenet = null;
         try (Connection conn = mysql.getConnection()) {
             boolean auto = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
+                int eszkozId = 0;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT eszkoz_id FROM gipsz_norma WHERE id=?")) {
+                    ps.setInt(1, id);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            eszkozId = rs.getInt("eszkoz_id");
+                            if (rs.wasNull()) {
+                                eszkozId = 0;
+                            }
+                        }
+                    }
+                }
                 torolNormaAnyagok(conn, id);
                 try (PreparedStatement ps = conn.prepareStatement("DELETE FROM gipsz_norma WHERE id=?")) {
                     ps.setInt(1, id);
                     ps.executeUpdate();
                 }
+                uzenet = GipszEszkozKapocs.torolEszkozt(conn, eszkozId);
                 conn.commit();
             } catch (SQLException ex) {
                 conn.rollback();
@@ -263,6 +283,7 @@ public class GipszTarolo {
         }
         normakCache = lekerNormak();
         GipszSzamitas.frissitNormak(normakCache);
+        return uzenet;
     }
 
     /** Meglévő ajánlat felülírása, vagy új rekord, ha még nincs azonosító. */
@@ -697,6 +718,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "emelet", "INT NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "tipus", "VARCHAR(40) NOT NULL DEFAULT 'Árajánlat'");
         oszlopHaHianyzik(conn, "gipsz_norma", "hulladek_sajat", "TINYINT(1) NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_norma", "eszkoz_id", "INT NULL");
         munkamagassagKeziOszlop(conn);
     }
 
@@ -926,7 +948,7 @@ public class GipszTarolo {
     private List<GipszNorma> lekerNormak(Connection conn) throws SQLException {
         List<GipszNorma> lista = new ArrayList<>();
         String sql = "SELECT id, kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, alak_szorzo, "
-                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat "
+                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat, eszkoz_id "
                 + "FROM gipsz_norma ORDER BY " + KATEGORIA_RENDEZES + ", sorrend, id";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
@@ -952,6 +974,7 @@ public class GipszTarolo {
             }
         }
         GipszTermekParosito.felold(conn, lista);
+        GipszEszkozKapocs.alkalmaz(conn, lista);
         return lista;
     }
 
@@ -980,6 +1003,8 @@ public class GipszTarolo {
         norma.lapOldal = rs.getInt("lap_oldal");
         norma.lapReteg = rs.getInt("lap_reteg");
         norma.hulladekSajat = rs.getInt("hulladek_sajat") != 0;
+        int eszkoz = rs.getInt("eszkoz_id");
+        norma.eszkozId = rs.wasNull() || eszkoz <= 0 ? null : eszkoz;
         return norma;
     }
 

@@ -2557,6 +2557,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
 
     private static String kategoriaNev(GipszNorma n) {
+        if (n != null && n.eszkozKategoria != null && !n.eszkozKategoria.isBlank()) {
+            return n.eszkozKategoria.trim();
+        }
         if (n == null || n.kategoria == null || n.kategoria.isBlank()) {
             return "Egyéb";
         }
@@ -2564,8 +2567,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private static int kategoriaSorrend(String kat) {
+        String kulcs = GipszEszkozKapocs.sorrendKulcs(kat);
         for (int i = 0; i < KATEGORIA_SORREND.length; i++) {
-            if (KATEGORIA_SORREND[i].equalsIgnoreCase(kat)) {
+            if (KATEGORIA_SORREND[i].equalsIgnoreCase(kulcs)) {
                 return i;
             }
         }

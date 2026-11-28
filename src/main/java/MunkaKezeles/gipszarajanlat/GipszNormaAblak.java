@@ -506,7 +506,10 @@ public class GipszNormaAblak extends JInternalFrame {
         }
         try {
             if (n.id > 0 && tarolo != null) {
-                tarolo.torolNorma(n.id);
+                String rajz = tarolo.torolNorma(n.id);
+                if (rajz != null) {
+                    info(rajz);
+                }
             }
         } catch (RuntimeException ex) {
             hiba(ex);
@@ -1000,6 +1003,9 @@ public class GipszNormaAblak extends JInternalFrame {
     }
 
     private static String kategoriaSzoveg(GipszNorma n) {
+        if (n != null && n.eszkozKategoria != null && !n.eszkozKategoria.isBlank()) {
+            return n.eszkozKategoria.trim();
+        }
         if (n == null || n.kategoria == null || n.kategoria.isBlank()) {
             return "Egyéb";
         }
@@ -1007,8 +1013,9 @@ public class GipszNormaAblak extends JInternalFrame {
     }
 
     private static int katSorrend(String kat) {
+        String kulcs = GipszEszkozKapocs.sorrendKulcs(kat);
         for (int i = 0; i < KATEGORIAK.length; i++) {
-            if (KATEGORIAK[i].equalsIgnoreCase(kat)) {
+            if (KATEGORIAK[i].equalsIgnoreCase(kulcs)) {
                 return i;
             }
         }

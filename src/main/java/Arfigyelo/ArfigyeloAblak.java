@@ -284,9 +284,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         int sor = 0;
         sor = urlapSor(form, sor, "Bolt neve", shopNev);
         sor = urlapSor(form, sor, "Webcím", shopUrl);
+        shopUrl.setToolTipText("BaloBau: https://shop.balobau.hu/  ·  Koelner: https://webshop.koelner.hu/");
         sor = urlapSor(form, sor, "Keresőcím", shopKereso);
         sor = urlapJelolo(form, sor, shopBelep);
         sor = urlapSor(form, sor, "Belépési cím", shopLogin);
+        shopLogin.setToolTipText("BaloBau: https://shop.balobau.hu/belepes/  ·  A belépés ezen a hoston történik.");
         sor = urlapSor(form, sor, "Felhasználó mező neve", shopUserMezo);
         sor = urlapSor(form, sor, "Jelszó mező neve", shopJelszoMezo);
         sor = urlapSor(form, sor, "Felhasználónév", shopUser);

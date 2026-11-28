@@ -526,15 +526,41 @@ public final class ArLekero {
 
     private static String vectorBelepes(HttpClient client, Webshop shop, String login) {
         try {
-            String cim = eredet(ures(shop.alapUrl) ? login : shop.alapUrl.trim()) + "/ajax/Belepes/Bejelentkezes";
+            // A BaloBau marketing oldala balobau.hu, a webshop shop.balobau.hu.
+            // A belépési AJAX mindig a belépési cím hostján van.
+            String origin = vectorEredet(shop, login);
+            String belepesOldal = origin + "/belepes/";
+            try {
+                letolt(client, belepesOldal);
+            } catch (Exception ignored) {
+                if (!ures(login)) {
+                    letolt(client, login);
+                }
+            }
+            String cim = origin + "/ajax/Belepes/Bejelentkezes";
             String torzs = urlap("login_username", shop.felhasznalo.trim(), "login_password", shop.jelszo, "u", "/");
-            return ArKereso.vectorUzenet(urlapKuldes(client, cim, torzs, login));
+            String referer = ures(login) ? belepesOldal : login;
+            return ArKereso.vectorUzenet(urlapKuldes(client, cim, torzs, referer));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return "A belépés megszakadt.";
         } catch (Exception ex) {
             return "A belépés nem sikerült: " + rovidUzenet(ex);
         }
+    }
+
+    /** Vector (Koelner/BaloBau): a belépési oldal hostja az irányadó, nem a marketing domain. */
+    private static String vectorEredet(Webshop shop, String login) {
+        if (!ures(login)) {
+            try {
+                return eredet(login.trim());
+            } catch (Exception ignored) {
+            }
+        }
+        if (!ures(shop.alapUrl)) {
+            return eredet(shop.alapUrl.trim());
+        }
+        throw new IllegalArgumentException("Nincs webshop- vagy belépési cím.");
     }
 
     private static String visimpexBelepes(HttpClient client, Webshop shop, String login) {

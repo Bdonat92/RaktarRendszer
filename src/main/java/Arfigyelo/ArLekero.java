@@ -155,6 +155,34 @@ public final class ArLekero {
             this.client = client;
         }
 
+        /** null, ha a belépés rendben van (vagy nem kellett). */
+        public String belepesHiba() {
+            return belepesUzenet;
+        }
+
+        public String shopEredet() {
+            if (hostVege(shop.loginUrl, "balobau.hu") || hostVege(shop.alapUrl, "balobau.hu")
+                    || hostVege(shop.loginUrl, "koelner.hu") || hostVege(shop.alapUrl, "koelner.hu")
+                    || (shop.userMezo != null && shop.userMezo.equalsIgnoreCase("login_username"))) {
+                return vectorEredet(shop, shop.loginUrl);
+            }
+            String cim = ures(shop.alapUrl) ? shop.loginUrl : shop.alapUrl;
+            return eredet(cim);
+        }
+
+        public String getHtml(String cim) throws IOException, InterruptedException {
+            return letolt(client, cim);
+        }
+
+        public String postAjax(String cim, String torzs, String referer)
+                throws IOException, InterruptedException {
+            return urlapKuldes(client, cim, torzs, referer, true);
+        }
+
+        public String urlapMezok(String... mezok) {
+            return urlap(mezok);
+        }
+
         public Eredmeny leker(String termekNev, String kereso, String termekUrl, String cikkszam) {
             return leker(termekNev, kereso, termekUrl, cikkszam, null, null, false);
         }

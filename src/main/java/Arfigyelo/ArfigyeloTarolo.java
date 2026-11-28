@@ -96,6 +96,23 @@ public final class ArfigyeloTarolo {
                 + "UNIQUE KEY ux_pdf_tetel_cikk (webshop_id, cikkszam), "
                 + "KEY ix_pdf_tetel_shop (webshop_id)"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        String rendeles = "CREATE TABLE IF NOT EXISTS arfigyelo_rendeles_tetel ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "termek_id INT NOT NULL, "
+                + "webshop_id INT NOT NULL, "
+                + "mennyiseg DECIMAL(12,3) NOT NULL DEFAULT 1, "
+                + "bolt_cikkszam VARCHAR(190) DEFAULT NULL, "
+                + "belso_id VARCHAR(64) DEFAULT NULL, "
+                + "termek_nev VARCHAR(255) DEFAULT NULL, "
+                + "bolt_nev VARCHAR(120) DEFAULT NULL, "
+                + "netto_ar DECIMAL(12,2) DEFAULT NULL, "
+                + "allapot VARCHAR(40) NOT NULL DEFAULT 'DRAFT', "
+                + "hiba VARCHAR(255) DEFAULT NULL, "
+                + "shop_sor_kulcs VARCHAR(120) DEFAULT NULL, "
+                + "frissitve DATETIME DEFAULT NULL, "
+                + "UNIQUE KEY ux_rendeles_termek_shop (termek_id, webshop_id), "
+                + "KEY ix_rendeles_shop (webshop_id)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
         try (Connection conn = mysql.getConnection(); Statement stmt = conn.createStatement()) {
             stmt.execute(webshop);
             stmt.execute(ar);
@@ -103,6 +120,7 @@ public final class ArfigyeloTarolo {
             stmt.execute(meta);
             stmt.execute(pdfImport);
             stmt.execute(pdfTetel);
+            stmt.execute(rendeles);
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN cikkszam VARCHAR(80) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN belso_id VARCHAR(64) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN bolt_cikkszam VARCHAR(190) DEFAULT NULL");
@@ -110,6 +128,114 @@ public final class ArfigyeloTarolo {
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN jovahagyva TINYINT NOT NULL DEFAULT 0");
         }
         ensureBauSystemShop();
+    }
+
+    public List<RendelesTetel> rendelesTetelek() throws SQLException {
+        String sql = "SELECT r.id, r.termek_id, r.webshop_id, r.mennyiseg, r.bolt_cikkszam, r.belso_id, "
+                + "r.termek_nev, r.bolt_nev, r.netto_ar, r.allapot, r.hiba, r.shop_sor_kulcs, r.frissitve, "
+                + "IFNULL(t.nev, r.termek_nev) AS termek_nev_db, IFNULL(w.nev, r.bolt_nev) AS bolt_nev_db "
+                + "FROM arfigyelo_rendeles_tetel r "
+                + "LEFT JOIN termekek t ON t.id = r.termek_id "
+                + "LEFT JOIN arfigyelo_webshop w ON w.id = r.webshop_id "
+                + "ORDER BY r.frissitve DESC, r.id DESC";
+        List<RendelesTetel> lista = new ArrayList<>();
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                lista.add(olvasRendeles(rs));
+            }
+        }
+        return lista;
+    }
+
+    public void mentRendelesTetel(RendelesTetel tetel) throws SQLException {
+        String sql = "INSERT INTO arfigyelo_rendeles_tetel "
+                + "(termek_id, webshop_id, mennyiseg, bolt_cikkszam, belso_id, termek_nev, bolt_nev, "
+                + "netto_ar, allapot, hiba, shop_sor_kulcs, frissitve) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW()) "
+                + "ON DUPLICATE KEY UPDATE mennyiseg=VALUES(mennyiseg), bolt_cikkszam=VALUES(bolt_cikkszam), "
+                + "belso_id=VALUES(belso_id), termek_nev=VALUES(termek_nev), bolt_nev=VALUES(bolt_nev), "
+                + "netto_ar=VALUES(netto_ar), allapot=VALUES(allapot), hiba=VALUES(hiba), "
+                + "shop_sor_kulcs=VALUES(shop_sor_kulcs), frissitve=NOW()";
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tetel.termekId);
+            ps.setInt(2, tetel.webshopId);
+            ps.setDouble(3, tetel.mennyiseg <= 0 ? 1 : tetel.mennyiseg);
+            ps.setString(4, uresNull(tetel.boltCikkszam));
+            ps.setString(5, uresNull(tetel.belsoId));
+            ps.setString(6, uresNull(tetel.termekNev));
+            ps.setString(7, uresNull(tetel.boltNev));
+            if (tetel.netto == null) {
+                ps.setNull(8, java.sql.Types.DECIMAL);
+            } else {
+                ps.setDouble(8, tetel.netto);
+            }
+            ps.setString(9, tetel.allapot == null || tetel.allapot.isBlank() ? "DRAFT" : tetel.allapot);
+            ps.setString(10, uresNull(tetel.hiba));
+            ps.setString(11, uresNull(tetel.shopSorKulcs));
+            ps.executeUpdate();
+        }
+    }
+
+    public void torolRendelesTetel(int termekId, int webshopId) throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM arfigyelo_rendeles_tetel WHERE termek_id=? AND webshop_id=?")) {
+            ps.setInt(1, termekId);
+            ps.setInt(2, webshopId);
+            ps.executeUpdate();
+        }
+    }
+
+    public void frissitRendelesAllapot(int termekId, int webshopId, String allapot, String hiba,
+            String shopSorKulcs) throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE arfigyelo_rendeles_tetel SET allapot=?, hiba=?, shop_sor_kulcs=?, frissitve=NOW() "
+                             + "WHERE termek_id=? AND webshop_id=?")) {
+            ps.setString(1, allapot);
+            ps.setString(2, uresNull(hiba));
+            ps.setString(3, uresNull(shopSorKulcs));
+            ps.setInt(4, termekId);
+            ps.setInt(5, webshopId);
+            ps.executeUpdate();
+        }
+    }
+
+    public void frissitRendelesMennyiseg(int termekId, int webshopId, double mennyiseg) throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE arfigyelo_rendeles_tetel SET mennyiseg=?, frissitve=NOW() "
+                             + "WHERE termek_id=? AND webshop_id=?")) {
+            ps.setDouble(1, mennyiseg <= 0 ? 1 : mennyiseg);
+            ps.setInt(2, termekId);
+            ps.setInt(3, webshopId);
+            ps.executeUpdate();
+        }
+    }
+
+    private static RendelesTetel olvasRendeles(ResultSet rs) throws SQLException {
+        RendelesTetel t = new RendelesTetel();
+        t.id = rs.getInt("id");
+        t.termekId = rs.getInt("termek_id");
+        t.webshopId = rs.getInt("webshop_id");
+        t.mennyiseg = rs.getDouble("mennyiseg");
+        t.boltCikkszam = rs.getString("bolt_cikkszam");
+        t.belsoId = rs.getString("belso_id");
+        String nevDb = rs.getString("termek_nev_db");
+        t.termekNev = nevDb != null && !nevDb.isBlank() ? nevDb : rs.getString("termek_nev");
+        String boltDb = rs.getString("bolt_nev_db");
+        t.boltNev = boltDb != null && !boltDb.isBlank() ? boltDb : rs.getString("bolt_nev");
+        double ar = rs.getDouble("netto_ar");
+        t.netto = rs.wasNull() ? null : ar;
+        t.allapot = rs.getString("allapot");
+        t.hiba = rs.getString("hiba");
+        t.shopSorKulcs = rs.getString("shop_sor_kulcs");
+        Timestamp fr = rs.getTimestamp("frissitve");
+        t.frissitve = fr == null ? null : fr.toLocalDateTime();
+        return t;
     }
 
     public static boolean pdfForras(Webshop shop) {
@@ -1324,5 +1450,21 @@ public final class ArfigyeloTarolo {
         public String allapot;
         public String hiba;
         public String lekerdezve;
+    }
+
+    public static final class RendelesTetel {
+        public int id;
+        public int termekId;
+        public int webshopId;
+        public double mennyiseg = 1;
+        public String boltCikkszam;
+        public String belsoId;
+        public String termekNev;
+        public String boltNev;
+        public Double netto;
+        public String allapot = "DRAFT";
+        public String hiba;
+        public String shopSorKulcs;
+        public LocalDateTime frissitve;
     }
 }

@@ -1,0 +1,63 @@
+package Arfigyelo;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import Arfigyelo.ArfigyeloTarolo.Webshop;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+public class VectorKosarKliensTest {
+
+    @Test
+    void balobauTamogatottNevVagyHostAlapjan() {
+        Webshop a = new Webshop();
+        a.nev = "BaloBau";
+        a.alapUrl = "https://example.com/";
+        assertTrue(VectorKosarKliens.tamogatott(a));
+
+        Webshop b = new Webshop();
+        b.nev = "Más bolt";
+        b.alapUrl = "https://shop.balobau.hu/";
+        assertTrue(VectorKosarKliens.tamogatott(b));
+
+        Webshop c = new Webshop();
+        c.nev = "Koelner";
+        c.alapUrl = "https://webshop.koelner.hu/";
+        assertFalse(VectorKosarKliens.tamogatott(c));
+    }
+
+    @Test
+    void kosarHtmlDeleteitemSorok() {
+        String html = """
+                <div class="cart-products">
+                <a class="deleteitem" rid="55421" cikkszam="111-12VP300" keszletkod="" netto="123,50" mennyiseg="2">x</a>
+                <a class="btn deleteitem clear" rid="" cikkszam="" mennyiseg="0">clear</a>
+                <a class='deleteitem' rid='9' cikkszam='ABC' keszletkod='K1' netto='10' mennyiseg='1.5'>x</a>
+                </div>
+                """;
+        List<VectorKosarKliens.KosarTetel> lista = VectorKosarKliens.parseKosarHtml(html);
+        assertEquals(2, lista.size());
+        assertEquals("55421", lista.get(0).id);
+        assertEquals("111-12VP300", lista.get(0).cikkszam);
+        assertEquals(2.0, lista.get(0).mennyiseg, 0.001);
+        assertEquals(123.5, lista.get(0).netto, 0.001);
+        assertEquals("9", lista.get(1).id);
+        assertEquals("ABC", lista.get(1).cikkszam);
+        assertEquals("K1", lista.get(1).keszletkod);
+    }
+
+    @Test
+    void addToCartSikerEsHibaJson() {
+        VectorKosarKliens.MuveletEredmeny ok = VectorKosarKliens.vectorValasz(
+                "{\"Success\":true,\"Data\":{\"MESSAGE\":\"Rendben\"}}", "alap");
+        assertTrue(ok.ok);
+        assertEquals("Rendben", ok.uzenet);
+
+        VectorKosarKliens.MuveletEredmeny hiba = VectorKosarKliens.vectorValasz(
+                "{\"Success\":false,\"Data\":{\"MESSAGE\":\"Nincs készlet\"}}", "alap");
+        assertFalse(hiba.ok);
+        assertEquals("Nincs készlet", hiba.uzenet);
+    }
+}

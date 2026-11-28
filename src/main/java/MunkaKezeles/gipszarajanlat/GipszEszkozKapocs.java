@@ -166,8 +166,10 @@ final class GipszEszkozKapocs {
     }
 
     /**
-     * A kötött eszköz listája a mérvadó. Ugyanaz a termék egyszer marad, az eszköz mennyisége nyer.
-     * A csak a normán lévő termék átkerül az eszközre, a tükör pedig cserélődik, nem fűződik hozzá.
+     * A kötött eszköz anyaglistája a mérvadó (üres lista is): mennyiség és egység innen jön,
+     * a normáról hiányzó termékeket nem másoljuk vissza az eszközre. A tükör cserélődik.
+     * Termék nélküli (csak szerepes) norma-sorok megmaradnak, ha nincs ütköző szerep.
+     * Az első feltöltést a {@link #anyagotMasol} / {@link #szinkron} végzi.
      */
     private static void egyeztetAnyagok(Connection conn, GipszNorma norma,
             LinkedHashMap<Integer, EszkozAnyagSor> eszkozSorok) throws SQLException {
@@ -189,45 +191,21 @@ final class GipszEszkozKapocs {
         }
         List<GipszNormaAnyag> uj = new ArrayList<>();
         Set<String> szerepek = new HashSet<>();
-        if (eszkozSorok.isEmpty()) {
-            for (GipszNormaAnyag anyag : normaSzerint.values()) {
-                anyag.normaId = norma.id;
-                uj.add(anyag);
-                if (!uresSzerep(anyag)) {
-                    szerepek.add(anyag.szerep.trim().toUpperCase(Locale.ROOT));
-                }
-                eszkozreMasol(conn, norma.eszkozId, anyag);
+        for (EszkozAnyagSor sor : eszkozSorok.values()) {
+            GipszNormaAnyag ki = normaSzerint.get(sor.termekId);
+            if (ki == null) {
+                ki = new GipszNormaAnyag();
+                ki.egyseg = "db";
             }
-        } else {
-            for (EszkozAnyagSor sor : eszkozSorok.values()) {
-                GipszNormaAnyag ki = normaSzerint.get(sor.termekId);
-                if (ki == null) {
-                    ki = new GipszNormaAnyag();
-                    ki.egyseg = "db";
-                }
-                ki.normaId = norma.id;
-                ki.termekId = sor.termekId;
-                ki.mennyisegPerEgyseg = sor.mennyiseg;
-                if (sor.egyseg != null && !sor.egyseg.isBlank()) {
-                    ki.arEgyseg = sor.egyseg.trim();
-                }
-                uj.add(ki);
-                if (!uresSzerep(ki)) {
-                    szerepek.add(ki.szerep.trim().toUpperCase(Locale.ROOT));
-                }
+            ki.normaId = norma.id;
+            ki.termekId = sor.termekId;
+            ki.mennyisegPerEgyseg = sor.mennyiseg;
+            if (sor.egyseg != null && !sor.egyseg.isBlank()) {
+                ki.arEgyseg = sor.egyseg.trim();
             }
-            for (GipszNormaAnyag anyag : normaSzerint.values()) {
-                if (eszkozSorok.containsKey(anyag.termekId)) {
-                    continue;
-                }
-                anyag.normaId = norma.id;
-                uj.add(anyag);
-                if (!uresSzerep(anyag)) {
-                    szerepek.add(anyag.szerep.trim().toUpperCase(Locale.ROOT));
-                }
-                eszkozreMasol(conn, norma.eszkozId, anyag);
-                eszkozSorok.put(anyag.termekId, new EszkozAnyagSor(
-                        anyag.termekId, anyag.mennyisegPerEgyseg, anyag.arEgyseg));
+            uj.add(ki);
+            if (!uresSzerep(ki)) {
+                szerepek.add(ki.szerep.trim().toUpperCase(Locale.ROOT));
             }
         }
         for (GipszNormaAnyag anyag : termekNelkul) {
@@ -264,28 +242,6 @@ final class GipszEszkozKapocs {
                     .append(anyag.mennyisegPerEgyseg).append('|').append(egyseg).append(';');
         }
         return sb.toString();
-    }
-
-    private static void eszkozreMasol(Connection conn, int eszkozId, GipszNormaAnyag anyag) throws SQLException {
-        if (eszkozId <= 0 || anyag == null || anyag.termekId == null || anyag.termekId <= 0) {
-            return;
-        }
-        String sql = "INSERT INTO eszkoz_termekek(eszkoz_id, termek_id, mennyiseg, egyseg) "
-                + "SELECT ?, ?, ?, ? FROM DUAL WHERE NOT EXISTS ("
-                + "SELECT 1 FROM eszkoz_termekek WHERE eszkoz_id=? AND termek_id=?)";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, eszkozId);
-            ps.setInt(2, anyag.termekId);
-            ps.setString(3, dupla(anyag.mennyisegPerEgyseg));
-            if (anyag.arEgyseg == null || anyag.arEgyseg.isBlank()) {
-                ps.setNull(4, Types.VARCHAR);
-            } else {
-                ps.setString(4, anyag.arEgyseg.trim());
-            }
-            ps.setInt(5, eszkozId);
-            ps.setInt(6, anyag.termekId);
-            ps.executeUpdate();
-        }
     }
 
     private static void tukorCsere(Connection conn, int normaId, List<GipszNormaAnyag> anyagok) throws SQLException {

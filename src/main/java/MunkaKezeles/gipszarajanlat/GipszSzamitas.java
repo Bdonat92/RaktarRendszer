@@ -95,7 +95,9 @@ public final class GipszSzamitas {
         GipszSorEredmeny sor = new GipszSorEredmeny();
         sor.helyiseg = helyiseg.nev == null ? "" : helyiseg.nev;
         sor.megnevezes = megnevezes(felulet, norma, egyedi);
-        sor.vevoiMegnevezes = vevoiMegnevezes(norma, sor.megnevezes);
+        sor.vevoiMegnevezes = egyedi
+                ? vevoiMegnevezesEgyedi(felulet, sor.megnevezes)
+                : vevoiMegnevezes(norma, sor.megnevezes);
         sor.egyseg = egyedi ? egyediEgyseg(felulet) : (norma == null || norma.egyseg == null ? "" : norma.egyseg);
         sor.mennyiseg = egyedi ? egyediMennyiseg(felulet) : mennyiseg(felulet, norma);
         sor.keziMennyiseg = felulet.mennyisegKezi != null;
@@ -172,6 +174,17 @@ public final class GipszSzamitas {
         return rovid == null ? "" : rovid;
     }
 
+    /** Egyedi tétel vevői neve: megjelenítendő szöveg, ha van; különben a rövid név. */
+    private static String vevoiMegnevezesEgyedi(GipszFelulet felulet, String rovid) {
+        if (felulet != null && felulet.ajanlatNev != null) {
+            String ajanlat = felulet.ajanlatNev.trim();
+            if (!ajanlat.isEmpty()) {
+                return ajanlat;
+            }
+        }
+        return rovid == null ? "" : rovid;
+    }
+
     /** Kézi mennyiség. Üres kézi: méretekből — m2 mindkettő → szorzat, csak Méret 1 → az; fm/db → Méret 1. */
     private static double egyediMennyiseg(GipszFelulet felulet) {
         if (felulet.mennyisegKezi != null) {
@@ -193,8 +206,41 @@ public final class GipszSzamitas {
 
     private static List<GipszAnyagSor> egyediAnyag(GipszFelulet felulet, double mennyiseg, String egyseg) {
         List<GipszAnyagSor> sorok = new ArrayList<>();
-        sorok.add(anyagSor("Anyag", egyseg, mennyiseg, felulet.egyediAnyagAr));
+        if (felulet != null && felulet.egyediAnyagTetelek != null && !felulet.egyediAnyagTetelek.isEmpty()) {
+            for (GipszEgyediAnyagTetel tetel : felulet.egyediAnyagTetelek) {
+                if (tetel == null) {
+                    continue;
+                }
+                String nev = tetel.megnevezes == null || tetel.megnevezes.isBlank()
+                        ? "Anyag" : tetel.megnevezes.trim();
+                String tetelEgyseg = tetel.egyseg == null || tetel.egyseg.isBlank() ? "db" : tetel.egyseg.trim();
+                double tetelMenny = mennyiseg * tetel.mennyisegPerEgyseg;
+                sorok.add(anyagSor(nev, tetelEgyseg, tetelMenny, tetel.egysegar));
+            }
+            if (!sorok.isEmpty()) {
+                return sorok;
+            }
+        }
+        double ar = felulet == null ? 0 : felulet.egyediAnyagAr;
+        if (felulet != null && felulet.anyagEgysegKezi != null) {
+            ar = felulet.anyagEgysegKezi;
+        }
+        sorok.add(anyagSor("Anyag", egyseg, mennyiseg, ar));
         return sorok;
+    }
+
+    /** Egyedi anyagkalkuláció sorainak összege 1 tétel-egységre (Ft). */
+    public static double egyediAnyagEgysegOsszeg(GipszFelulet felulet) {
+        if (felulet == null || felulet.egyediAnyagTetelek == null) {
+            return 0;
+        }
+        double osszeg = 0;
+        for (GipszEgyediAnyagTetel tetel : felulet.egyediAnyagTetelek) {
+            if (tetel != null) {
+                osszeg += tetel.sorOsszeg();
+            }
+        }
+        return osszeg;
     }
 
     private static double mennyiseg(GipszFelulet felulet, GipszNorma norma) {
@@ -752,8 +798,14 @@ public final class GipszSzamitas {
             if (sor.anyagEgysegKezi != null) {
                 double ar = sor.anyagEgysegKezi * (1d + hulladek) * szorzo;
                 sor.anyag = kerekFt(sor.mennyiseg * ar);
-                sor.anyagSorok = new ArrayList<>();
-                sor.anyagSorok.add(anyagSor("Anyag", egyseg, sor.mennyiseg, ar));
+                if (reszletesAnyagbontas(sor)) {
+                    // Belső kalkuláció: megőrzi a bontást, hulladék+haszon szorzóval.
+                    szorozAnyag(sor, (1d + hulladek) * szorzo);
+                    sor.anyag = kerekFt(sor.mennyiseg * ar);
+                } else {
+                    sor.anyagSorok = new ArrayList<>();
+                    sor.anyagSorok.add(anyagSor("Anyag", egyseg, sor.mennyiseg, ar));
+                }
             } else if (!sor.hulladekAMennyisegben) {
                 szorozAnyag(sor, (1d + hulladek) * szorzo);
             } else if (szorzo != 1d) {
@@ -782,6 +834,25 @@ public final class GipszSzamitas {
             }
             sor.keplet = keplet.toString();
         }
+    }
+
+    /** Igaz, ha a sor több anyagtételt vagy elnevezett bontást tartalmaz (ne íródjon felül egy „Anyag” sorral). */
+    private static boolean reszletesAnyagbontas(GipszSorEredmeny sor) {
+        if (sor == null || sor.anyagSorok == null || sor.anyagSorok.isEmpty()) {
+            return false;
+        }
+        int darab = 0;
+        for (GipszAnyagSor anyag : sor.anyagSorok) {
+            if (anyag == null) {
+                continue;
+            }
+            darab++;
+            String nev = anyag.nev == null ? "" : anyag.nev.trim();
+            if (!nev.isEmpty() && !"Anyag".equalsIgnoreCase(nev)) {
+                return true;
+            }
+        }
+        return darab > 1;
     }
 
     private static void szorozAnyag(GipszSorEredmeny sor, double szorzo) {

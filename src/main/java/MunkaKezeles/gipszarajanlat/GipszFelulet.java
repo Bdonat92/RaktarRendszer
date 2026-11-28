@@ -17,6 +17,15 @@ public class GipszFelulet {
     public String egyediEgyseg = "";
     public double egyediOra;
     public double egyediAnyagAr;
+    /**
+     * Vevői PDF/Excel megjelenő szöveg (mint {@code ajanlat_nev}). Üres: a rövid {@link #nev}.
+     */
+    public String ajanlatNev = "";
+    /**
+     * Egyszeri anyagkalkuláció sorai (csak az ajánlaton). Üres lista = nincs bontás.
+     * Összegük az {@link #egyediAnyagAr} / {@link #anyagEgysegKezi} forrása lehet.
+     */
+    public List<GipszEgyediAnyagTetel> egyediAnyagTetelek = new ArrayList<>();
     /** null = a norma egysége szerint számított mennyiség. */
     public Double mennyisegKezi;
     /**

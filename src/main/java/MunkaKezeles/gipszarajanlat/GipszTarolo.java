@@ -1,6 +1,8 @@
 package MunkaKezeles.gipszarajanlat;
 
 import FoSzal.Mysql;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -26,6 +28,9 @@ import java.util.Set;
 public class GipszTarolo {
 
     private static final Logger NAPLO = Logger.getLogger(GipszTarolo.class.getName());
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final TypeReference<List<GipszEgyediAnyagTetel>> EGYEDI_ANYAG_TIPUS
+            = new TypeReference<List<GipszEgyediAnyagTetel>>() { };
 
     private static final String KATEGORIA_RENDEZES
             = "CASE kategoria "
@@ -745,6 +750,8 @@ public class GipszTarolo {
             + "egyedi_egyseg VARCHAR(16) NOT NULL DEFAULT '', "
             + "egyedi_ora DOUBLE NOT NULL DEFAULT 0, "
             + "egyedi_anyag_ar DOUBLE NOT NULL DEFAULT 0, "
+            + "ajanlat_nev TEXT NULL, "
+            + "egyedi_anyag_json MEDIUMTEXT NULL, "
             + "munkadij_egyseg_kezi DOUBLE NULL, "
             + "anyag_egyseg_kezi DOUBLE NULL, "
             + "hulladek DOUBLE NOT NULL DEFAULT 0.05, "
@@ -774,6 +781,8 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_egyseg", "VARCHAR(16) NOT NULL DEFAULT ''");
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_ora", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_anyag_ar", "DOUBLE NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "ajanlat_nev", "TEXT NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "egyedi_anyag_json", "MEDIUMTEXT NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "munkadij_egyseg_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "anyag_egyseg_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "letszam", "INT NOT NULL DEFAULT 2");
@@ -1200,9 +1209,9 @@ public class GipszTarolo {
                 + "VALUES (?,?,?,?,?)";
         String felSql = "INSERT INTO gipsz_felulet (helyiseg_id, norma_id, nev, hossz_m, magassag_m, "
                 + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
-                + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, munkadij_egyseg_kezi, anyag_egyseg_kezi, "
-                + "hulladek, munkamagassag_kezi) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, ajanlat_nev, egyedi_anyag_json, "
+                + "munkadij_egyseg_kezi, anyag_egyseg_kezi, hulladek, munkamagassag_kezi) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         String nySql = "INSERT INTO gipsz_nyilas (felulet_id, nev, szelesseg_m, magassag_m, sorrend) "
                 + "VALUES (?,?,?,?,?)";
         for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -1240,10 +1249,17 @@ public class GipszTarolo {
                     ps.setString(12, ures(felulet.egyediEgyseg));
                     ps.setDouble(13, felulet.egyediOra);
                     ps.setDouble(14, felulet.egyediAnyagAr);
-                    setNullableDouble(ps, 15, felulet.munkadijEgysegKezi);
-                    setNullableDouble(ps, 16, felulet.anyagEgysegKezi);
-                    ps.setDouble(17, felulet.hulladek < 0 ? 0 : felulet.hulladek);
-                    ps.setBoolean(18, felulet.munkamagassagKezi);
+                    ps.setString(15, ures(felulet.ajanlatNev));
+                    String anyagJson = egyediAnyagJson(felulet);
+                    if (anyagJson == null || anyagJson.isBlank()) {
+                        ps.setNull(16, Types.LONGVARCHAR);
+                    } else {
+                        ps.setString(16, anyagJson);
+                    }
+                    setNullableDouble(ps, 17, felulet.munkadijEgysegKezi);
+                    setNullableDouble(ps, 18, felulet.anyagEgysegKezi);
+                    ps.setDouble(19, felulet.hulladek < 0 ? 0 : felulet.hulladek);
+                    ps.setBoolean(20, felulet.munkamagassagKezi);
                     ps.executeUpdate();
                     felulet.id = ujId(ps);
                 }
@@ -1346,6 +1362,7 @@ public class GipszTarolo {
         String sql = "SELECT f.id, f.helyiseg_id, f.norma_id, f.nev, f.hossz_m, f.magassag_m, f.mennyiseg_kezi, "
                 + "f.munkamagassag_m, f.hordasi_tavolsag_m, f.alak_szorzo, f.sorrend, "
                 + "f.egyedi, f.egyedi_egyseg, f.egyedi_ora, f.egyedi_anyag_ar, "
+                + "f.ajanlat_nev, f.egyedi_anyag_json, "
                 + "f.munkadij_egyseg_kezi, f.anyag_egyseg_kezi, f.hulladek, f.munkamagassag_kezi "
                 + "FROM gipsz_felulet f INNER JOIN gipsz_helyiseg h ON h.id = f.helyiseg_id "
                 + "WHERE h.arajanlat_id=? ORDER BY f.helyiseg_id, f.sorrend, f.id";
@@ -1370,6 +1387,8 @@ public class GipszTarolo {
                     felulet.egyediEgyseg = ures(rs.getString("egyedi_egyseg"));
                     felulet.egyediOra = rs.getDouble("egyedi_ora");
                     felulet.egyediAnyagAr = rs.getDouble("egyedi_anyag_ar");
+                    felulet.ajanlatNev = ures(rs.getString("ajanlat_nev"));
+                    felulet.egyediAnyagTetelek = egyediAnyagOlvas(rs.getString("egyedi_anyag_json"));
                     felulet.munkadijEgysegKezi = nullableDouble(rs, "munkadij_egyseg_kezi");
                     felulet.anyagEgysegKezi = nullableDouble(rs, "anyag_egyseg_kezi");
                     felulet.hulladek = rs.getDouble("hulladek");
@@ -1950,6 +1969,66 @@ public class GipszTarolo {
 
     private static String ures(String szoveg) {
         return szoveg == null ? "" : szoveg;
+    }
+
+    /** Egyedi tétel anyagbontása JSON-ként a gipsz_felulet.egyedi_anyag_json mezőbe. */
+    private static String egyediAnyagJson(GipszFelulet felulet) {
+        if (felulet == null || felulet.egyediAnyagTetelek == null || felulet.egyediAnyagTetelek.isEmpty()) {
+            return null;
+        }
+        List<GipszEgyediAnyagTetel> tiszta = new ArrayList<>();
+        for (GipszEgyediAnyagTetel tetel : felulet.egyediAnyagTetelek) {
+            if (tetel == null) {
+                continue;
+            }
+            String nev = tetel.megnevezes == null ? "" : tetel.megnevezes.trim();
+            if (nev.isEmpty() && tetel.mennyisegPerEgyseg == 0 && tetel.egysegar == 0) {
+                continue;
+            }
+            GipszEgyediAnyagTetel masolat = new GipszEgyediAnyagTetel();
+            masolat.megnevezes = nev;
+            masolat.egyseg = tetel.egyseg == null ? "" : tetel.egyseg.trim();
+            masolat.mennyisegPerEgyseg = tetel.mennyisegPerEgyseg;
+            masolat.egysegar = tetel.egysegar;
+            tiszta.add(masolat);
+        }
+        if (tiszta.isEmpty()) {
+            return null;
+        }
+        try {
+            return JSON.writeValueAsString(tiszta);
+        } catch (Exception ex) {
+            NAPLO.warning("Egyedi anyag JSON írás sikertelen: " + ex.getMessage());
+            return null;
+        }
+    }
+
+    private static List<GipszEgyediAnyagTetel> egyediAnyagOlvas(String json) {
+        List<GipszEgyediAnyagTetel> lista = new ArrayList<>();
+        if (json == null || json.isBlank()) {
+            return lista;
+        }
+        try {
+            List<GipszEgyediAnyagTetel> olvasott = JSON.readValue(json, EGYEDI_ANYAG_TIPUS);
+            if (olvasott == null) {
+                return lista;
+            }
+            for (GipszEgyediAnyagTetel tetel : olvasott) {
+                if (tetel == null) {
+                    continue;
+                }
+                if (tetel.megnevezes == null) {
+                    tetel.megnevezes = "";
+                }
+                if (tetel.egyseg == null) {
+                    tetel.egyseg = "";
+                }
+                lista.add(tetel);
+            }
+        } catch (Exception ex) {
+            NAPLO.warning("Egyedi anyag JSON olvasás sikertelen: " + ex.getMessage());
+        }
+        return lista;
     }
 
     private static double szamSzoveg(String ertek, double alap) {

@@ -1169,10 +1169,6 @@ public class GipszNormaAblak extends JInternalFrame {
     }
 
     private String mennyisegSzoveg(GipszNorma n, GipszNormaAnyag a) {
-        String szerep = szerep(a);
-        if ("TIPLI".equals(szerep)) {
-            return GipszArajanlatAblak.szam(a.mennyisegPerEgyseg) + " / fm vezető";
-        }
         Double menny = fixMennyiseg(n, a);
         if (menny == null) {
             return "kiosztás szerint";
@@ -1186,15 +1182,11 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private Double fixMennyiseg(GipszNorma n, GipszNormaAnyag a) {
         String szerep = szerep(a);
-        if (n != null && n.oszlopKiosztasM > 0 && ("OSZLOP".equals(szerep) || "VEZETO".equals(szerep))) {
-            return null;
-        }
-        if ("TIPLI".equals(szerep)) {
-            return null;
-        }
+        // Profil (CW/UW/CD/UD) és tipli: az eszközön mentett mennyiség a mérvadó
+        // (eszkoz_termekek → mennyisegPerEgyseg), nem a kiosztás / vezető szöveg.
         boolean koteselem = szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "FUGESZTO".equals(szerep)
                 || "FACSAVAR".equals(szerep) || "ACELEK".equals(szerep) || "GYORSFUGGESZTO".equals(szerep)
-                || "DIREKTFUGGESZTO".equals(szerep) || "PALCA".equals(szerep);
+                || "DIREKTFUGGESZTO".equals(szerep) || "PALCA".equals(szerep) || "TIPLI".equals(szerep);
         double szorzo = koteselem ? 1d : 1d + effektivHulladek(n);
         if (n != null && "LAP".equals(szerep) && n.lapOldal > 0 && n.lapReteg > 0) {
             return n.lapOldal * (double) n.lapReteg * szorzo;

@@ -297,12 +297,19 @@ public final class GipszSzamitas {
             kiadott.add("LAP");
         }
 
-        if (m2 && norma.oszlopKiosztasM > 0 && felulet.hosszM > 0) {
+        // Ha az eszköz anyagjegyzékén van konkrét profil mennyiség (fm/m²),
+        // azt használjuk 1 egységre — ne számoljunk újra kiosztásból.
+        GipszNormaAnyag oszlopAnyag = keresSzerep(norma, "OSZLOP");
+        GipszNormaAnyag vezetoAnyag = keresSzerep(norma, "VEZETO");
+        boolean profilAzEszkozbol = (oszlopAnyag != null && oszlopAnyag.mennyisegPerEgyseg > 0)
+                || (vezetoAnyag != null && vezetoAnyag.mennyisegPerEgyseg > 0);
+
+        if (m2 && norma.oszlopKiosztasM > 0 && felulet.hosszM > 0 && !profilAzEszkozbol) {
             double vazSzorzo = duplaVaz(norma) ? 2d : 1d;
             double oszlop = oszlopFm(felulet.hosszM, felulet.magassagM, norma.oszlopKiosztasM) * vazSzorzo;
             double vezeto = 2 * felulet.hosszM * vazSzorzo;
-            sorok.add(termekSor(keresSzerep(norma, "OSZLOP"), "fm", oszlop));
-            sorok.add(termekSor(keresSzerep(norma, "VEZETO"), "fm", vezeto));
+            sorok.add(termekSor(oszlopAnyag, "fm", oszlop));
+            sorok.add(termekSor(vezetoAnyag, "fm", vezeto));
             boolean sajatRogzites = keresSzerep(norma, "ACELEK") != null || keresSzerep(norma, "FACSAVAR") != null;
             if (!sajatRogzites) {
                 GipszNormaAnyag tipli = keresSzerep(norma, "TIPLI");

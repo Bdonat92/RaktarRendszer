@@ -6,33 +6,32 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.swing.JEditorPane;
 import javax.swing.text.Caret;
 import javax.swing.text.DefaultCaret;
-import org.fit.cssbox.swingbox.BrowserPane;
 import org.fit.cssbox.swingbox.SwingBoxEditorKit;
 import org.fit.net.DataURLHandler;
 
 /**
  * CSSBox/SwingBox alapú HTML előnézet emailhez.
- * A stock {@link BrowserPane#init()} Java 9+ alatt elhasal (elavult SSL provider),
- * ezért saját init + base64 data-URL betöltés.
+ * A stock SwingBox BrowserPane Java 9+ alatt elhasal (elavult SSL provider),
+ * ezért közvetlen JEditorPane + saját init + base64 data-URL betöltés.
  */
-final class EmailHtmlPreviewPane extends BrowserPane {
+final class EmailHtmlPreviewPane extends JEditorPane {
 
     private static final long serialVersionUID = 1L;
     private static final Logger logger = Logger.getLogger(EmailHtmlPreviewPane.class.getName());
 
     EmailHtmlPreviewPane() {
         super();
+        init();
     }
 
-    @Override
-    protected void init() {
-        // Ne hívjuk a szülő SSL/system-property hackjeit (Java 26-on ClassNotFound).
+    private void init() {
+        // Ne töltsük be a SwingBox BrowserPane SSL/system-property hackjeit.
         setEditable(false);
         setEditorKit(new SwingBoxEditorKit());
         setContentType("text/html");
-        activateTooltip(true);
         Caret caret = getCaret();
         if (caret instanceof DefaultCaret) {
             ((DefaultCaret) caret).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);

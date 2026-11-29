@@ -73,8 +73,9 @@ public final class VisimpexKosarKliens {
         if (mennyiseg <= 0) {
             return MuveletEredmeny.hiba("A mennyiség legyen nagyobb nullánál.");
         }
-        // Valódi SKU (001-003-…) → TeddKosarbaCikkszam (web UI: csak Cikkszam+Menny, NINCS Oldal).
-        // Különben CikkKereses-ből feloldott / pozitív CIKKID → TeddKosarba (Oldal=7).
+        // Elsődleges: SKU → CIKKID (CikkKereses) → /kosar/TeddKosarba (web UI _GetItems, Oldal=7);
+        // ez ad valódi sort nettó/bruttó összeggel. A TeddKosarbaCikkszam csak tartalék
+        // (display-only szellem-sort adhat, ezért ghost-gate + rollback + egyszeri újrapróba).
         String origin = munkamenet.shopEredet();
         boolean cikkszammal = visimpexValodiCikkszam(cikkszam);
         String cikkId = null;
@@ -84,18 +85,55 @@ public final class VisimpexKosarKliens {
         if (ures(cikkId)) {
             cikkId = ArKereso.pozitivCikkIdSzoveg(belsoId);
         }
+        List<String> vegpontok = new ArrayList<>();
+        if (!ures(cikkId)) {
+            vegpontok.add(VEGPONT_CIKKID);
+        }
+        if (cikkszammal) {
+            vegpontok.add(VEGPONT_CIKKSZAM);
+        }
+        if (vegpontok.isEmpty()) {
+            return MuveletEredmeny.hiba(
+                    "Érvénytelen Visimpex azonosító. Párosítsd a konkrét változat cikkszámát "
+                            + "(pl. 001-003-001-003), ne a család gk_… kódját.");
+        }
+        MuveletEredmeny utolso = null;
+        for (String vegpont : vegpontok) {
+            Kiserlet k = hozzaadVegponton(origin, vegpont, belsoId, cikkId, cikkszam, mennyiseg);
+            if (!k.ghost) {
+                return k.eredmeny;
+            }
+            utolso = k.eredmeny;
+        }
+        return utolso;
+    }
+
+    private static final String VEGPONT_CIKKID = "/kosar/TeddKosarba";
+    private static final String VEGPONT_CIKKSZAM = "/kosar/TeddKosarbaCikkszam";
+
+    private static final class Kiserlet {
+        final MuveletEredmeny eredmeny;
+        final boolean ghost;
+
+        Kiserlet(MuveletEredmeny eredmeny, boolean ghost) {
+            this.eredmeny = eredmeny;
+            this.ghost = ghost;
+        }
+    }
+
+    /** Egy hozzáadási próba; ghost esetén a sort visszagörgeti és ghost=true-t jelez. */
+    private Kiserlet hozzaadVegponton(String origin, String vegpont, String belsoId, String cikkId,
+            String cikkszam, double mennyiseg) throws IOException, InterruptedException {
         ObjectNode item = JSON.createObjectNode();
-        String vegpont;
         ObjectNode torzs = JSON.createObjectNode();
         ArrayNode items = JSON.createArrayNode();
-        if (cikkszammal) {
+        if (VEGPONT_CIKKSZAM.equals(vegpont)) {
             item.put("Cikkszam", cikkszam.trim());
             putMenny(item, mennyiseg);
             items.add(item);
             torzs.set("Items", items);
             // A web UI nem küld Oldal/PreventRedirect mezőket erre a végpontra.
-            vegpont = "/kosar/TeddKosarbaCikkszam";
-        } else if (!ures(cikkId)) {
+        } else {
             putCikkId(item, cikkId);
             putMenny(item, mennyiseg);
             item.putNull("KondicioId");
@@ -108,16 +146,11 @@ public final class VisimpexKosarKliens {
             torzs.put("CikkReszletesOldal", false);
             torzs.put("PreventRedirect", true);
             torzs.putNull("RedirectUrl");
-            vegpont = "/kosar/TeddKosarba";
-        } else {
-            return MuveletEredmeny.hiba(
-                    "Érvénytelen Visimpex azonosító. Párosítsd a konkrét változat cikkszámát "
-                            + "(pl. 001-003-001-003), ne a család gk_… kódját.");
         }
         String valasz = munkamenet.postJson(origin + vegpont, torzs.toString(), origin + "/");
         MuveletEredmeny eredmeny = parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
         if (!eredmeny.ok) {
-            return eredmeny;
+            return new Kiserlet(eredmeny, false);
         }
         // A válasz TetelLista cikkId-je a helyes változat (GetKosar POZITIV_CIKKID).
         String valaszCikkId = tetelCikkIdAValaszbol(valasz);
@@ -128,19 +161,13 @@ public final class VisimpexKosarKliens {
             talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
         }
         if (talalt.isEmpty()) {
-            return MuveletEredmeny.hiba(
-                    "A Visimpex nem tette a kosárba a tételt (GetKosar üres a CIKKID/cikkszámra).");
+            return new Kiserlet(MuveletEredmeny.hiba(
+                    "A Visimpex nem tette a kosárba a tételt (GetKosar üres a CIKKID/cikkszámra)."), true);
         }
         boolean vanTszam = false;
-        String tszam = null;
-        String torloId = elsoNemUres(valaszCikkId, cikkId);
         for (KosarTetel t : talalt) {
             if (!ures(t.kosarTszam)) {
                 vanTszam = true;
-                tszam = t.kosarTszam;
-                if (!ures(t.id)) {
-                    torloId = t.id;
-                }
                 break;
             }
         }
@@ -148,15 +175,19 @@ public final class VisimpexKosarKliens {
         // GetKosarSumma null = gyanús (nem „OK”); a Mini kosár 0 Ft-ja így jön létre.
         boolean ghost = !vanTszam || osszeg == null || osszeg <= 0.0001;
         if (ghost) {
-            try {
-                modosít(elsoNemUres(torloId, belsoId), cikkszam, tszam, 0);
-            } catch (Exception ignored) {
+            // Rollback: POZITIV_CIKKID (t.id) + TSZAM minden egyező sorra; a negatív oldal-id nem használható.
+            String tartalekId = elsoNemUres(valaszCikkId, cikkId);
+            for (KosarTetel t : talalt) {
+                try {
+                    modosít(elsoNemUres(t.id, tartalekId), elsoNemUres(t.cikkszam, cikkszam), t.kosarTszam, 0);
+                } catch (Exception ignored) {
+                }
             }
-            return MuveletEredmeny.hiba(
+            return new Kiserlet(MuveletEredmeny.hiba(
                     "A Visimpex szellem-sort adott (sor látszik, nettó/bruttó 0 Ft). "
-                            + "Párosítsd újra a konkrét változatot (001-… cikkszám), majd rakd be újra.");
+                            + "Párosítsd újra a konkrét változatot (001-… cikkszám), majd rakd be újra."), true);
         }
-        return eredmeny;
+        return new Kiserlet(eredmeny, false);
     }
 
     /** GET /kosar/GetKosarSumma — a lábléc nettója; null ha nem olvasható. */

@@ -182,11 +182,17 @@ public final class ArLekero {
         /** JSON body POST (Visimpex Vue/axios vsAjax). */
         public String postJson(String cim, String jsonTorzs, String referer)
                 throws IOException, InterruptedException {
-            return jsonKuldes(client, cim, jsonTorzs, referer, "POST");
+            return jsonKuldes(client, cim, jsonTorzs, referer, "POST", null);
+        }
+
+        /** JSON POST extra fejlécekkel (pl. Visimpex GetKosar {@code vars} sablonmezők). */
+        public String postJson(String cim, String jsonTorzs, String referer, Map<String, String> extraFejlecek)
+                throws IOException, InterruptedException {
+            return jsonKuldes(client, cim, jsonTorzs, referer, "POST", extraFejlecek);
         }
 
         public String getJson(String cim, String referer) throws IOException, InterruptedException {
-            return jsonKuldes(client, cim, null, referer, "GET");
+            return jsonKuldes(client, cim, null, referer, "GET", null);
         }
 
         public String urlapMezok(String... mezok) {
@@ -651,8 +657,8 @@ public final class ArLekero {
         return szoveg;
     }
 
-    private static String jsonKuldes(HttpClient client, String cim, String jsonTorzs, String referer, String method)
-            throws IOException, InterruptedException {
+    private static String jsonKuldes(HttpClient client, String cim, String jsonTorzs, String referer, String method,
+            Map<String, String> extraFejlecek) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(cim))
                 .timeout(Duration.ofSeconds(30))
                 .header("User-Agent", BONGESZO)
@@ -666,6 +672,13 @@ public final class ArLekero {
                 builder.header("Origin", eredet(cim));
             }
         } catch (Exception ignored) {
+        }
+        if (extraFejlecek != null) {
+            for (Map.Entry<String, String> e : extraFejlecek.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    builder.header(e.getKey(), e.getValue());
+                }
+            }
         }
         if ("GET".equalsIgnoreCase(method) || jsonTorzs == null) {
             builder.GET();

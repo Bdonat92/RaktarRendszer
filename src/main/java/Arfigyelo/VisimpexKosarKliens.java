@@ -14,8 +14,10 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Visimpex kosár: belépett munkamenettel Vue/axios végpontok
@@ -29,6 +31,17 @@ public final class VisimpexKosarKliens {
     /** Mini kosár frissítő gomb (KosarModositClick) Oldal értéke. */
     private static final int OLDAL_MINI_KOSAR = 100;
     private static final int OLDAL_KOSAR_TARTALOM = 101;
+    /**
+     * Web UI {@code GetKosar} {@code headers.vars} (TemplateVariables): enélkül a szerver
+     * csak csonka sort ad (nincs CIKKNEV / BRUTTONETTOERTEK / TOMEG) — a diag netto=null így keletkezett.
+     */
+    private static final String GET_KOSAR_VARS = String.join(";",
+            "ALAPME", "BERENDKOD", "BRUTTONETTOERTEK", "BRUTTONETTOERTEKNINCSDNEMstring",
+            "BRUTTONETTOERTEKstring", "BRUTTONETTOKEDVAR", "BRUTTONETTOKEDVARNINCSDNEMstring",
+            "CIKKID", "CIKKINDEXKEPURLORNOIMAGE", "CIKKLINK", "CIKKME", "CIKKNEV", "CIKKSZAM",
+            "DOBOZ", "ERTMENNY", "GYARTO", "HID", "HTML_CIKKNEV", "KONDICIOID", "KONDICIONEV",
+            "KOSARBARAKHATO", "MENNY", "NettoMeArDNEMnelkul", "POZITIV_CIKKID", "QTY",
+            "RENDELKEZESREALLAS", "TOMEG", "TSZAM", "WEBDNEM", "modosithato", "torolheto");
 
     private final Webshop shop;
     private ArLekero.Munkamenet munkamenet;
@@ -70,12 +83,17 @@ public final class VisimpexKosarKliens {
 
     public List<KosarTetel> kosarOlvas() throws IOException, InterruptedException {
         biztosKapcsolat();
-        String origin = munkamenet.shopEredet();
+        return parseGetKosar(getKosarNyers(munkamenet.shopEredet()));
+    }
+
+    /** GetKosar a web UI {@code vars} fejlécével — teljes sor (ár, név, tömeg). */
+    private String getKosarNyers(String origin) throws IOException, InterruptedException {
         ObjectNode torzs = JSON.createObjectNode();
         torzs.put("Oldal", OLDAL_KOSAR_TARTALOM);
-        String valasz = munkamenet.postJson(origin + "/kosar/GetKosar", torzs.toString(),
-                origin + "/rendeles/tartalom");
-        return parseGetKosar(valasz);
+        Map<String, String> fej = new LinkedHashMap<>();
+        fej.put("vars", GET_KOSAR_VARS);
+        return munkamenet.postJson(origin + "/kosar/GetKosar", torzs.toString(),
+                origin + "/rendeles/tartalom", fej);
     }
 
     public MuveletEredmeny hozzaad(String belsoId, String cikkszam, String megnevezes, double mennyiseg)
@@ -172,6 +190,9 @@ public final class VisimpexKosarKliens {
                 "Items: CikkId+Menny+null mezők, Oldal=7 (Cikklista); siker után VueKosarUpdate → GetKosarSumma");
         String valasz = munkamenet.postJson(origin + vegpont, torzs.toString(), origin + "/");
         diagPont(diag, "2", "Tedd válasz", rovidValaszDiag(valasz));
+        // KFoglalt=0 a Visimpexnél gyakran így jön (kézi és távoli); a web _MennyisegekEgyeznek ezt nézi.
+        diagPont(diag, "2b", "GetKosar vars fejléc",
+                "küldve (" + GET_KOSAR_VARS.split(";").length + " mező) — enélkül a sor ár/név/tömeg üres");
         MuveletEredmeny eredmeny = parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
         if (!eredmeny.ok) {
             mentDiag(diag, "FAIL Tedd");
@@ -266,10 +287,7 @@ public final class VisimpexKosarKliens {
      */
     private String kosarSorFrissitoGomb(String origin, String pozitivCikkId, String cikkszam)
             throws IOException, InterruptedException {
-        ObjectNode torzsGet = JSON.createObjectNode();
-        torzsGet.put("Oldal", OLDAL_KOSAR_TARTALOM);
-        String gk = munkamenet.postJson(origin + "/kosar/GetKosar", torzsGet.toString(),
-                origin + "/rendeles/tartalom");
+        String gk = getKosarNyers(origin);
         JsonNode root = JSON.readTree(gk == null ? "{}" : gk);
         JsonNode data = adatCsomo(root);
         String berendFej = elsoUresNull(data, "BerendKod", "BERENDKOD");
@@ -471,10 +489,7 @@ public final class VisimpexKosarKliens {
      */
     private ObjectNode modositoItemGetKosarbol(String origin, String belsoId, String cikkszam,
             String kosarTszam, double ujMenny) throws IOException, InterruptedException {
-        ObjectNode torzsGet = JSON.createObjectNode();
-        torzsGet.put("Oldal", OLDAL_KOSAR_TARTALOM);
-        String gk = munkamenet.postJson(origin + "/kosar/GetKosar", torzsGet.toString(),
-                origin + "/rendeles/tartalom");
+        String gk = getKosarNyers(origin);
         JsonNode data = adatCsomo(JSON.readTree(gk == null ? "{}" : gk));
         JsonNode rows = sorokNode(data);
         if (rows != null && rows.isArray()) {
@@ -634,10 +649,12 @@ public final class VisimpexKosarKliens {
         } catch (Exception ex) {
             t.mennyiseg = 1;
         }
-        String netto = elso(row, "NETTO", "KEDVARNETTO", "netto");
+        // vars fejléc nélkül ezek üresek; vele: BRUTTONETTOKEDVAR (dobozár), BRUTTONETTOERTEK (sorösszeg).
+        String netto = elso(row, "BRUTTONETTOKEDVAR", "KEDVARNETTO", "NETTO", "NettoMeArDNEMnelkul", "netto");
         try {
             if (!ures(netto)) {
-                t.netto = Double.parseDouble(netto.replace(',', '.').replace(" ", ""));
+                t.netto = Double.parseDouble(netto.replace(',', '.').replace(" ", "")
+                        .replace("\u00a0", "").replace("&nbsp;", ""));
             }
         } catch (Exception ignored) {
         }

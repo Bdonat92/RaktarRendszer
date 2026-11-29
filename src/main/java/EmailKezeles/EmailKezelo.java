@@ -104,6 +104,8 @@ import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
+import javax.swing.text.html.HTMLEditorKit;
+import java.awt.CardLayout;
 import ui.theme.AppTheme;
 import javax.mail.UIDFolder;
 
@@ -228,7 +230,14 @@ public class EmailKezelo extends JInternalFrame {
     private final JTextField metaFelado = new JTextField();
     private final JTextField metaDatum = new JTextField();
     private final JTextField metaTargy = new JTextField();
-    private final JEditorPane levelTorzs = new JEditorPane();
+    /** CSSBox/SwingBox előnézet; null, ha a konstruktor elhasalt. */
+    private final EmailHtmlPreviewPane levelTorzsCssbox = createCssboxPane();
+    /** Klasszikus JEditorPane fallback (üres / hibás CSSBox render esetén). */
+    private final JEditorPane levelTorzsFallback = new JEditorPane();
+    private final CardLayout levelTorzsKartya = new CardLayout();
+    private final JPanel levelTorzsPanel = new JPanel(levelTorzsKartya);
+    private static final String TORZS_CARD_CSSBOX = "cssbox";
+    private static final String TORZS_CARD_FALLBACK = "fallback";
     private final JPanel mellekletPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
     private final List<File> mellekletTempFajlok = new ArrayList<>();
     private final JLabel kivalasBtn = new JLabel();
@@ -416,24 +425,22 @@ public class EmailKezelo extends JInternalFrame {
                     BorderFactory.createEmptyBorder(4, 6, 4, 6)));
         }
 
-        levelTorzs.setEditable(false);
-        levelTorzs.setOpaque(false);
-        levelTorzs.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        levelTorzs.setFont(AppTheme.FONT_NORMAL);
-        levelTorzs.setContentType("text/html");
-        levelTorzs.setText(uresElonezetHtml());
-        levelTorzs.addHyperlinkListener(ev -> {
-            if (ev.getEventType() != HyperlinkEvent.EventType.ACTIVATED || ev.getURL() == null) {
-                return;
-            }
-            try {
-                if (Desktop.isDesktopSupported()) {
-                    Desktop.getDesktop().browse(ev.getURL().toURI());
-                }
-            } catch (Exception ex) {
-                logger.log(Level.FINE, "email link megnyitas", ex);
-            }
-        });
+        levelTorzsFallback.setEditable(false);
+        levelTorzsFallback.setOpaque(false);
+        levelTorzsFallback.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        levelTorzsFallback.setFont(AppTheme.FONT_NORMAL);
+        levelTorzsFallback.setEditorKit(new HTMLEditorKit());
+        levelTorzsFallback.setContentType("text/html");
+        levelTorzsFallback.addHyperlinkListener(this::kezelesHyperlink);
+        levelTorzsPanel.setOpaque(false);
+        if (levelTorzsCssbox != null) {
+            levelTorzsCssbox.setOpaque(true);
+            levelTorzsCssbox.setBackground(Color.WHITE);
+            levelTorzsCssbox.addHyperlinkListener(this::kezelesHyperlink);
+            levelTorzsPanel.add(levelTorzsCssbox, TORZS_CARD_CSSBOX);
+        }
+        levelTorzsPanel.add(levelTorzsFallback, TORZS_CARD_FALLBACK);
+        mutatLevelTorzsHtml(uresElonezetHtml());
 
         JPanel metaPanel = new JPanel(new GridBagLayout());
         metaPanel.setBackground(AppTheme.BG_CARD);
@@ -475,7 +482,7 @@ public class EmailKezelo extends JInternalFrame {
         JPanel torzsEsMelleklet = new JPanel(new BorderLayout(0, 0));
         torzsEsMelleklet.setBackground(AppTheme.BG_APP);
         torzsEsMelleklet.add(mellekletPanel, BorderLayout.NORTH);
-        JScrollPane spTorzs = new JScrollPane(levelTorzs);
+        JScrollPane spTorzs = new JScrollPane(levelTorzsPanel);
         spTorzs.setBorder(BorderFactory.createLineBorder(AppTheme.BORDER));
         spTorzs.getViewport().setBackground(Color.WHITE);
         torzsEsMelleklet.add(spTorzs, BorderLayout.CENTER);
@@ -1353,6 +1360,53 @@ public class EmailKezelo extends JInternalFrame {
                 + "</body></html>";
     }
 
+    private static EmailHtmlPreviewPane createCssboxPane() {
+        try {
+            return new EmailHtmlPreviewPane();
+        } catch (Throwable t) {
+            logger.log(Level.WARNING, "CSSBox/SwingBox nem indítható — JEditorPane fallback", t);
+            return null;
+        }
+    }
+
+    private void kezelesHyperlink(HyperlinkEvent ev) {
+        if (ev.getEventType() != HyperlinkEvent.EventType.ACTIVATED || ev.getURL() == null) {
+            return;
+        }
+        try {
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().browse(ev.getURL().toURI());
+            }
+        } catch (Exception ex) {
+            logger.log(Level.FINE, "email link megnyitas", ex);
+        }
+    }
+
+    /**
+     * HTML előnézet: először CSSBox/SwingBox, hiba vagy üres dokumentum esetén
+     * klasszikus JEditorPane — ne legyen fehér képernyő.
+     */
+    private void mutatLevelTorzsHtml(String html) {
+        String safe = MessageExtra.elokeszitBiztonsagosEmailHtml(html);
+        if (levelTorzsCssbox != null) {
+            try {
+                levelTorzsCssbox.setText(safe);
+                if (!levelTorzsCssbox.uresVagyHasznalhatatlan()) {
+                    levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_CSSBOX);
+                    levelTorzsCssbox.setCaretPosition(0);
+                    return;
+                }
+                logger.fine("CSSBox üres dokumentum — JEditorPane fallback");
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "CSSBox render sikertelen — JEditorPane fallback", ex);
+            }
+        }
+        levelTorzsFallback.setContentType("text/html");
+        levelTorzsFallback.setText(safe);
+        levelTorzsFallback.setCaretPosition(0);
+        levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_FALLBACK);
+    }
+
     private static String decodeHeader(String raw) {
         return MessageExtra.decodeRfc2047Header(raw);
     }
@@ -1376,7 +1430,7 @@ public class EmailKezelo extends JInternalFrame {
             metaFelado.setText("");
             metaDatum.setText("");
             metaTargy.setText("");
-            levelTorzs.setText(uresElonezetHtml());
+            mutatLevelTorzsHtml(uresElonezetHtml());
             torzsBetoltTorolMellekletekUi();
             return;
         }
@@ -1389,8 +1443,7 @@ public class EmailKezelo extends JInternalFrame {
 
         RowRef rr = sorok.get(r);
         torzsBetoltTorolMellekletekUi();
-        levelTorzs.setContentType("text/html");
-        levelTorzs.setText("<html><head><style>body{font-family:Segoe UI;color:#64748b;margin:16px;text-align:left}</style></head>"
+        mutatLevelTorzsHtml("<html><head><style>body{font-family:Segoe UI;color:#64748b;margin:16px;text-align:left}</style></head>"
                 + "<body>Betöltés…</body></html>");
 
         SwingWorker<MessageExtra.PreviewPackage, Void> w = new SwingWorker<MessageExtra.PreviewPackage, Void>() {
@@ -1445,8 +1498,7 @@ public class EmailKezelo extends JInternalFrame {
             protected void done() {
                 try {
                     MessageExtra.PreviewPackage pkg = get();
-                    levelTorzs.setText(pkg.html);
-                    levelTorzs.setCaretPosition(0);
+                    mutatLevelTorzsHtml(pkg.html);
 
                     JLabel fej = new JLabel("Mellékletek:");
                     fej.setFont(AppTheme.FONT_STRONG);
@@ -1474,7 +1526,7 @@ public class EmailKezelo extends JInternalFrame {
                 } catch (Exception ex) {
                     logger.log(Level.WARNING, "levél törzs", ex);
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;
-                    levelTorzs.setText("<html><body style='font-family:Segoe UI;padding:16px;color:#b91c1c'>"
+                    mutatLevelTorzsHtml("<html><body style='font-family:Segoe UI;padding:16px;color:#b91c1c'>"
                             + "Nem sikerült betölteni a levelet:<br><span style='font-size:12px'>"
                             + escapeHtml(t.getMessage()) + "</span></body></html>");
                 }
@@ -3845,6 +3897,47 @@ public class EmailKezelo extends JInternalFrame {
                     + ".plain{white-space:normal;word-wrap:break-word;text-align:left;}"
                     + "</style></head><body style=\"text-align:left\"><div class='plain'>"
                     + plain.replace("\n", "<br>") + "</div></body></html>";
+        }
+
+        /**
+         * Email HTML előkészítés rendererhez: charset/wrapper, script kikapcsolás,
+         * távoli kép/CSS erőforrások blokkolása (ne töltsön agresszívan).
+         */
+        static String elokeszitBiztonsagosEmailHtml(String html) {
+            if (html == null || html.isEmpty()) {
+                return "<html><head><meta charset=\"UTF-8\"/></head><body></body></html>";
+            }
+            String s = html;
+            s = s.replaceAll("(?is)<script[^>]*>.*?</script>", "");
+            s = s.replaceAll("(?is)<script[^>]*/?>", "");
+            s = s.replaceAll("(?is)<iframe[^>]*>.*?</iframe>", "");
+            s = s.replaceAll("(?is)<iframe[^>]*/?>", "");
+            s = s.replaceAll("(?is)<object[^>]*>.*?</object>", "");
+            s = s.replaceAll("(?is)<embed[^>]*/?>", "");
+            s = s.replaceAll("(?is)<link[^>]+rel\\s*=\\s*[\"']?stylesheet[^>]*>", "");
+            s = s.replaceAll("(?is)\\s+on[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", "");
+            s = s.replaceAll("(?is)javascript:", "");
+            // Távoli képek / háttér URL-ek — ne kérjen le hálózati erőforrást
+            s = s.replaceAll("(?is)(<img\\b[^>]*\\bsrc\\s*=\\s*)([\"'])https?://[^\"']*\\2", "$1$2$2");
+            s = s.replaceAll("(?is)(<img\\b[^>]*\\bsrc\\s*=\\s*)(https?://[^\\s>]+)", "$1\"\"");
+            s = s.replaceAll("(?is)url\\(\\s*['\"]?https?://[^)'\"]+['\"]?\\s*\\)", "url()");
+            s = s.replaceAll("(?is)@import\\s+[^;]+;", "");
+            String lower = s.toLowerCase(Locale.ROOT);
+            if (!lower.contains("<html")) {
+                s = "<html><head><meta charset=\"UTF-8\"/><style>"
+                        + "body{font-family:Segoe UI,Helvetica,sans-serif;font-size:14px;line-height:1.5;"
+                        + "margin:12px;color:#182029;text-align:left;}</style></head><body>"
+                        + s + "</body></html>";
+            } else if (!lower.contains("charset")) {
+                int head = lower.indexOf("<head");
+                if (head >= 0) {
+                    int gt = s.indexOf('>', head);
+                    if (gt > 0) {
+                        s = s.substring(0, gt + 1) + "<meta charset=\"UTF-8\"/>" + s.substring(gt + 1);
+                    }
+                }
+            }
+            return s;
         }
 
         static String normalizaltPlainMegjelenites(String text) {

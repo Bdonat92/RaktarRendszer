@@ -25,7 +25,40 @@ public class VectorKosarKliensTest {
         Webshop c = new Webshop();
         c.nev = "Koelner";
         c.alapUrl = "https://webshop.koelner.hu/";
-        assertFalse(VectorKosarKliens.tamogatott(c));
+        assertTrue(VectorKosarKliens.tamogatott(c));
+
+        Webshop d = new Webshop();
+        d.nev = "Más bolt";
+        d.alapUrl = "https://example.com/";
+        assertFalse(VectorKosarKliens.tamogatott(d));
+    }
+
+    @Test
+    void visimpexEsShopKosarTamogatott() {
+        Webshop v = new Webshop();
+        v.nev = "Visimpex";
+        v.alapUrl = "https://visimpex.hu/";
+        assertTrue(VisimpexKosarKliens.tamogatott(v));
+        assertTrue(ShopKosarKliens.tamogatott(v));
+        assertEquals("Visimpex", ShopKosarKliens.boltTipus(v));
+
+        Webshop k = new Webshop();
+        k.nev = "Koelner";
+        k.alapUrl = "https://webshop.koelner.hu/";
+        assertEquals("Koelner", ShopKosarKliens.boltTipus(k));
+    }
+
+    @Test
+    void visimpexTeddKosarbaValasz() {
+        VectorKosarKliens.MuveletEredmeny ok = VisimpexKosarKliens.parseMuvelet(
+                "{\"data\":{\"Success\":true,\"Messages\":[{\"Message\":\"OK\"}]}}", "alap");
+        assertTrue(ok.ok);
+        assertEquals("OK", ok.uzenet);
+
+        VectorKosarKliens.MuveletEredmeny hiba = VisimpexKosarKliens.parseMuvelet(
+                "{\"data\":{\"Success\":false,\"Messages\":[{\"Message\":\"Nincs\"}]}}", "alap");
+        assertFalse(hiba.ok);
+        assertEquals("Nincs", hiba.uzenet);
     }
 
     @Test

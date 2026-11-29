@@ -179,6 +179,16 @@ public final class ArLekero {
             return urlapKuldes(client, cim, torzs, referer, true);
         }
 
+        /** JSON body POST (Visimpex Vue/axios vsAjax). */
+        public String postJson(String cim, String jsonTorzs, String referer)
+                throws IOException, InterruptedException {
+            return jsonKuldes(client, cim, jsonTorzs, referer, "POST");
+        }
+
+        public String getJson(String cim, String referer) throws IOException, InterruptedException {
+            return jsonKuldes(client, cim, null, referer, "GET");
+        }
+
         public String urlapMezok(String... mezok) {
             return urlap(mezok);
         }
@@ -632,6 +642,36 @@ public final class ArLekero {
                 .POST(HttpRequest.BodyPublishers.ofString(torzs));
         if (!ures(origin)) {
             builder.header("Origin", origin);
+        }
+        HttpResponse<InputStream> valasz = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        String szoveg = szovegge(valasz);
+        if (valasz.statusCode() >= 400) {
+            throw new IOException("HTTP " + valasz.statusCode());
+        }
+        return szoveg;
+    }
+
+    private static String jsonKuldes(HttpClient client, String cim, String jsonTorzs, String referer, String method)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(cim))
+                .timeout(Duration.ofSeconds(30))
+                .header("User-Agent", BONGESZO)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("control_only", "1")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", referer == null ? cim : referer);
+        try {
+            URI uri = URI.create(cim);
+            if (uri.getScheme() != null && uri.getHost() != null) {
+                builder.header("Origin", eredet(cim));
+            }
+        } catch (Exception ignored) {
+        }
+        if ("GET".equalsIgnoreCase(method) || jsonTorzs == null) {
+            builder.GET();
+        } else {
+            builder.header("Content-Type", "application/json;charset=UTF-8");
+            builder.POST(HttpRequest.BodyPublishers.ofString(jsonTorzs));
         }
         HttpResponse<InputStream> valasz = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         String szoveg = szovegge(valasz);

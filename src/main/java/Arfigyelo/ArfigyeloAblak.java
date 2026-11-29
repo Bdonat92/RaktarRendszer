@@ -34,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EventObject;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -208,8 +209,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private JTabbedPane foFul;
     private Timer kosarPollOra;
     private boolean kosarMuvelesFut;
-    private VectorKosarKliens cacheKosarKliens;
-    private Integer cacheKosarShopId;
+    private final Map<Integer, ShopKosarKliens> cacheKosarKliensek = new HashMap<>();
     private List<RendelesTetel> rendelesSorok = new ArrayList<>();
     private final DefaultTableModel shopModel = new DefaultTableModel(new Object[]{"Név", "Belépés", "Aktív", "Webcím"}, 0) {
         @Override
@@ -375,7 +375,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         oldal.setBorder(new EmptyBorder(8, 8, 8, 8));
         JLabel leiras = new JLabel("<html>A Kosár gomb az összehasonlításban ide teszi a tételt (nem vált fület). "
                 + "Egység: <b>Darab</b> vagy <b>Doboz</b>. Mennyiség módosítás a shop kosarat is frissíti, ha már kosárban van. "
-                + "<b>Kosárba</b> küldi a kijelölteket a BaloBau-ra.</html>");
+                + "<b>Kosárba</b> küldi a kijelölteket a webshop kosárba (BaloBau / Koelner / Visimpex).</html>");
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton kosarba = new JButton("Kosárba");
         JButton torles = new JButton("Törlés");
@@ -449,9 +449,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (termek == null || shop == null) {
             return;
         }
-        if (!VectorKosarKliens.tamogatott(shop)) {
+        if (!ShopKosarKliens.tamogatott(shop)) {
             JOptionPane.showMessageDialog(this,
-                    "Egyelőre csak a BaloBau kosár / rendelés támogatott.",
+                    "Ehhez a bolthoz nincs kosár támogatás (BaloBau, Koelner, Visimpex).",
                     "Rendelés", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -463,7 +463,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
         if (ar == null || !ar.jovahagyva || ar.netto == null) {
             JOptionPane.showMessageDialog(this,
-                    "Előbb párosítsd és hagyd jóvá a BaloBau árat (dupla kattintás → Párosítás).",
+                    "Előbb párosítsd és hagyd jóvá az árat (dupla kattintás → Párosítás).",
                     "Rendelés", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -676,8 +676,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
             return;
         }
-        Webshop shop = balobauShop();
-        if (shop == null || tetel.webshopId != shop.id) {
+        Webshop shop = webshopById(tetel.webshopId);
+        if (shop == null || !ShopKosarKliens.tamogatott(shop)) {
             return;
         }
         kosarMuvelesFut = true;
@@ -687,7 +687,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
-                VectorKosarKliens kliens = kosarKliens(shop);
+                ShopKosarKliens kliens = kosarKliens(shop);
                 VectorKosarKliens.MuveletEredmeny eredmeny = kliens.mennyisegBeallit(
                         masolat.belsoId, masolat.boltCikkszam, masolat.termekNev, masolat.netto, q);
                 if (!eredmeny.ok) {
@@ -706,7 +706,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 try {
                     allapot.setText(get());
                 } catch (Exception ex) {
-                    cacheKosarTorles();
+                    cacheKosarTorles(shop.id);
                     allapot.setText("Kosár mennyiség frissítése megszakadt.");
                 }
                 rendelesTablaBetolt();
@@ -926,18 +926,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return lista;
     }
 
-    private Webshop balobauShop() {
+    private Webshop webshopById(int id) {
         for (Webshop shop : shopok) {
-            if (shop.aktiv && VectorKosarKliens.tamogatott(shop)) {
-                return shop;
-            }
-        }
-        for (Webshop shop : shopok) {
-            if (VectorKosarKliens.tamogatott(shop)) {
+            if (shop.id == id) {
                 return shop;
             }
         }
         return null;
+    }
+
+    private List<Webshop> kosarosShopok() {
+        List<Webshop> lista = new ArrayList<>();
+        for (Webshop shop : shopok) {
+            if (ShopKosarKliens.tamogatott(shop)) {
+                lista.add(shop);
+            }
+        }
+        return lista;
     }
 
     private void rendelesKosarba() {
@@ -950,39 +955,51 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     "Rendelés", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        Webshop shop = balobauShop();
-        if (shop == null) {
-            JOptionPane.showMessageDialog(this, "Nincs aktív BaloBau webshop.",
+        Map<Integer, List<RendelesTetel>> csoport = new LinkedHashMap<>();
+        for (RendelesTetel t : tetelek) {
+            Webshop shop = webshopById(t.webshopId);
+            if (shop == null || !ShopKosarKliens.tamogatott(shop)) {
+                continue;
+            }
+            csoport.computeIfAbsent(shop.id, k -> new ArrayList<>()).add(t);
+        }
+        if (csoport.isEmpty()) {
+            JOptionPane.showMessageDialog(this,
+                    "Nincs BaloBau / Koelner / Visimpex tétel a kijelölésben.",
                     "Rendelés", JOptionPane.WARNING_MESSAGE);
             return;
         }
         kosarMuvelesFut = true;
-        allapot.setText("BaloBau kosárba küldés…");
+        allapot.setText("Kosárba küldés…");
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
-                VectorKosarKliens kliens = kosarKliens(shop);
                 int ok = 0;
                 int hiba = 0;
-                for (RendelesTetel t : tetelek) {
-                    if (t.webshopId != shop.id) {
+                for (Map.Entry<Integer, List<RendelesTetel>> entry : csoport.entrySet()) {
+                    Webshop shop = webshopById(entry.getKey());
+                    if (shop == null) {
                         continue;
                     }
-                    VectorKosarKliens.MuveletEredmeny eredmeny;
-                    if ("KOSARBAN".equals(t.allapot)) {
-                        eredmeny = kliens.mennyisegBeallit(
-                                t.belsoId, t.boltCikkszam, t.termekNev, t.netto, t.mennyiseg);
-                    } else {
-                        eredmeny = kliens.hozzaad(
-                                t.belsoId, t.boltCikkszam, t.termekNev, t.mennyiseg);
-                    }
-                    if (eredmeny.ok) {
-                        ok++;
-                        tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
-                                szoveg(elsoNemUres(t.belsoId, t.boltCikkszam)));
-                    } else {
-                        hiba++;
-                        tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "HIBA", eredmeny.uzenet, null);
+                    ShopKosarKliens kliens = kosarKliens(shop);
+                    for (RendelesTetel t : entry.getValue()) {
+                        VectorKosarKliens.MuveletEredmeny eredmeny;
+                        if ("KOSARBAN".equals(t.allapot)) {
+                            eredmeny = kliens.mennyisegBeallit(
+                                    t.belsoId, t.boltCikkszam, t.termekNev, t.netto, t.mennyiseg);
+                        } else {
+                            eredmeny = kliens.hozzaad(
+                                    t.belsoId, t.boltCikkszam, t.termekNev, t.mennyiseg);
+                        }
+                        if (eredmeny.ok) {
+                            ok++;
+                            tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
+                                    szoveg(elsoNemUres(t.belsoId, t.boltCikkszam)));
+                        } else {
+                            hiba++;
+                            tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "HIBA",
+                                    eredmeny.uzenet, null);
+                        }
                     }
                 }
                 return ok + " tétel kosárba, " + hiba + " hiba.";
@@ -994,7 +1011,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 try {
                     allapot.setText(get());
                 } catch (Exception ex) {
-                    cacheKosarTorles();
+                    cacheKosarTorles(null);
                     allapot.setText("Kosárba küldés megszakadt.");
                     JOptionPane.showMessageDialog(ArfigyeloAblak.this,
                             ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage(),
@@ -1082,25 +1099,33 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         boolean voltKosarban = tetelek.stream().anyMatch(t -> "KOSARBAN".equals(t.allapot) || "HIBA".equals(t.allapot));
         int valasz = JOptionPane.showConfirmDialog(this,
                 tetelek.size() + " tétel törlése a listáról"
-                        + (voltKosarban ? " és a BaloBau kosárból is (azonnal)?" : "?"),
+                        + (voltKosarban ? " és a webshop kosárból is (azonnal)?" : "?"),
                 "Rendelés", JOptionPane.OK_CANCEL_OPTION);
         if (valasz != JOptionPane.OK_OPTION) {
             return;
         }
-        Webshop shop = balobauShop();
         kosarMuvelesFut = true;
         allapot.setText("Rendelés tételek törlése…");
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
-                VectorKosarKliens kliens = null;
+                Map<Integer, ShopKosarKliens> kliensek = new HashMap<>();
                 int shopTorolve = 0;
                 int shopHiba = 0;
                 for (RendelesTetel t : tetelek) {
-                    if (shop != null && t.webshopId == shop.id
+                    Webshop shop = webshopById(t.webshopId);
+                    if (shop != null && ShopKosarKliens.tamogatott(shop)
                             && ("KOSARBAN".equals(t.allapot) || "HIBA".equals(t.allapot))) {
+                        ShopKosarKliens kliens = kliensek.get(shop.id);
                         if (kliens == null) {
-                            kliens = kosarKliens(shop);
+                            try {
+                                kliens = kosarKliens(shop);
+                                kliensek.put(shop.id, kliens);
+                            } catch (Exception ex) {
+                                shopHiba++;
+                                tarolo.torolRendelesTetel(t.termekId, t.webshopId);
+                                continue;
+                            }
                         }
                         VectorKosarKliens.MuveletEredmeny eredmeny = kliens.torolMegbizhatoan(
                                 t.belsoId, t.boltCikkszam, null, t.netto, t.mennyiseg);
@@ -1130,7 +1155,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 try {
                     allapot.setText(get());
                 } catch (Exception ex) {
-                    cacheKosarTorles();
+                    cacheKosarTorles(null);
                     allapot.setText("Törlés megszakadt.");
                     JOptionPane.showMessageDialog(ArfigyeloAblak.this,
                             ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage(),
@@ -1145,37 +1170,44 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (kosarMuvelesFut) {
             return;
         }
-        Webshop shop = balobauShop();
-        if (shop == null) {
+        List<Webshop> shopokFrissit = new ArrayList<>();
+        for (Webshop shop : kosarosShopok()) {
+            if (uzenet || vanKosarbanRendeles(shop.id)) {
+                shopokFrissit.add(shop);
+            }
+        }
+        if (shopokFrissit.isEmpty()) {
             if (uzenet) {
-                JOptionPane.showMessageDialog(this, "Nincs aktív BaloBau webshop.",
+                JOptionPane.showMessageDialog(this,
+                        "Nincs BaloBau / Koelner / Visimpex webshop kosár állapottal.",
                         "Rendelés", JOptionPane.WARNING_MESSAGE);
             }
             return;
         }
-        if (!uzenet && !vanKosarbanRendeles(shop.id)) {
-            return;
-        }
         kosarMuvelesFut = true;
         if (uzenet) {
-            allapot.setText("BaloBau kosár frissítése…");
+            allapot.setText("Kosár frissítése…");
         }
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
-                VectorKosarKliens kliens = kosarKliens(shop);
-                List<VectorKosarKliens.KosarTetel> shopTetelek = kliens.kosarOlvas();
+                int osszShop = 0;
                 int eltunt = 0;
-                for (RendelesTetel helyi : tarolo.rendelesTetelek()) {
-                    if (helyi.webshopId != shop.id || !"KOSARBAN".equals(helyi.allapot)) {
-                        continue;
-                    }
-                    if (!kosarbanVan(shopTetelek, helyi)) {
-                        tarolo.torolRendelesTetel(helyi.termekId, helyi.webshopId);
-                        eltunt++;
+                for (Webshop shop : shopokFrissit) {
+                    ShopKosarKliens kliens = kosarKliens(shop);
+                    List<VectorKosarKliens.KosarTetel> shopTetelek = kliens.kosarOlvas();
+                    osszShop += shopTetelek.size();
+                    for (RendelesTetel helyi : tarolo.rendelesTetelek()) {
+                        if (helyi.webshopId != shop.id || !"KOSARBAN".equals(helyi.allapot)) {
+                            continue;
+                        }
+                        if (!kosarbanVan(shopTetelek, helyi)) {
+                            tarolo.torolRendelesTetel(helyi.termekId, helyi.webshopId);
+                            eltunt++;
+                        }
                     }
                 }
-                return "Kosár frissítve. " + shopTetelek.size() + " tétel a shopban"
+                return "Kosár frissítve. " + osszShop + " tétel a shop(ok)ban"
                         + (eltunt > 0 ? ", " + eltunt + " eltűnt helyi sor törölve." : ".");
             }
 
@@ -1193,7 +1225,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         rendelesTablaBetolt();
                     }
                 } catch (Exception ex) {
-                    cacheKosarTorles();
+                    cacheKosarTorles(null);
                     if (uzenet) {
                         allapot.setText("Kosár frissítés megszakadt.");
                         JOptionPane.showMessageDialog(ArfigyeloAblak.this,
@@ -1222,20 +1254,31 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return false;
     }
 
-    private VectorKosarKliens kosarKliens(Webshop shop) throws Exception {
-        if (cacheKosarKliens != null && cacheKosarShopId != null && cacheKosarShopId == shop.id) {
-            return cacheKosarKliens;
+    private boolean vanBarmelyKosarbanRendeles() {
+        for (Webshop shop : kosarosShopok()) {
+            if (vanKosarbanRendeles(shop.id)) {
+                return true;
+            }
         }
-        VectorKosarKliens kliens = new VectorKosarKliens(shop);
-        kliens.kapcsolodik();
-        cacheKosarKliens = kliens;
-        cacheKosarShopId = shop.id;
+        return false;
+    }
+
+    private ShopKosarKliens kosarKliens(Webshop shop) throws Exception {
+        ShopKosarKliens cache = cacheKosarKliensek.get(shop.id);
+        if (cache != null) {
+            return cache;
+        }
+        ShopKosarKliens kliens = ShopKosarKliens.letrehoz(shop);
+        cacheKosarKliensek.put(shop.id, kliens);
         return kliens;
     }
 
-    private void cacheKosarTorles() {
-        cacheKosarKliens = null;
-        cacheKosarShopId = null;
+    private void cacheKosarTorles(Integer shopId) {
+        if (shopId == null) {
+            cacheKosarKliensek.clear();
+        } else {
+            cacheKosarKliensek.remove(shopId);
+        }
     }
 
     private void kosarPollOraIndit() {
@@ -1247,8 +1290,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             if (kosarMuvelesFut) {
                 return;
             }
-            Webshop shop = balobauShop();
-            if (shop == null || !vanKosarbanRendeles(shop.id)) {
+            if (!vanBarmelyKosarbanRendeles()) {
                 return;
             }
             rendelesKosarFrissit(false);
@@ -1322,7 +1364,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
     private JLabel magyarazat() {
         JLabel szoveg = new JLabel("Kategória: ▶/▼.  Egység soronként állítható.  "
-                + "Bolti ár alatt mennyiség + Kosár → Rendelés (BaloBau).  "
+                + "Bolti ár alatt mennyiség + Kosár → Rendelés (BaloBau / Koelner / Visimpex).  "
                 + "Dupla katt / jobb klikk → Párosítás.");
         szoveg.setForeground(AppTheme.TEXT_SECONDARY);
         return szoveg;
@@ -1373,7 +1415,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         int sor = 0;
         sor = urlapSor(form, sor, "Bolt neve", shopNev);
         sor = urlapSor(form, sor, "Webcím", shopUrl);
-        shopUrl.setToolTipText("BaloBau: https://shop.balobau.hu/  ·  Koelner: https://webshop.koelner.hu/");
+        shopUrl.setToolTipText("BaloBau: https://shop.balobau.hu/  ·  Koelner: https://webshop.koelner.hu/  ·  Visimpex: https://www.visimpex.hu/");
         sor = urlapSor(form, sor, "Keresőcím", shopKereso);
         sor = urlapJelolo(form, sor, shopBelep);
         sor = urlapSor(form, sor, "Belépési cím", shopLogin);
@@ -3521,7 +3563,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         panel.add(arCimke, BorderLayout.NORTH);
 
         double q = ertek.shop == null ? 1 : mentettMennyiseg(ertek.termek.id, ertek.shop.id);
-        boolean balo = VectorKosarKliens.tamogatott(ertek.shop);
+        boolean balo = ShopKosarKliens.tamogatott(ertek.shop);
         boolean rendelesen = ertek.shop != null && rendelesTetel(ertek.termek.id, ertek.shop.id) != null;
         String kosarFelirat = rendelesen ? "Kosárban" : "Kosár";
 
@@ -3547,7 +3589,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     ? "Már a rendelésen van — új mennyiséggel frissíthető"
                     : (balo
                     ? "Rendeléshez (Doboz esetén a mennyiség darabra váltva megy a shopnak)"
-                    : "Egyelőre csak BaloBau"));
+                    : "Kosár: BaloBau / Koelner / Visimpex"));
 
             JPanel also = new JPanel(new FlowLayout(FlowLayout.CENTER, 4, 0));
             also.setName("also");

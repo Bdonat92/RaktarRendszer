@@ -11,8 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * BaloBau (Vector) kosár: belépés cookie-val, hozzáadás, törlés, kosár olvasás.
- * Első körben csak balobau.hu hoston engedélyezett.
+ * Vector webshop kosár (BaloBau, Koelner): belépés cookie-val, hozzáadás, törlés, kosár olvasás.
  */
 public final class VectorKosarKliens {
 
@@ -35,17 +34,21 @@ public final class VectorKosarKliens {
         if (shop == null) {
             return false;
         }
+        String nev = shop.nev == null ? "" : shop.nev.toLowerCase(Locale.ROOT);
         return hostVege(shop.alapUrl, "balobau.hu")
                 || hostVege(shop.loginUrl, "balobau.hu")
-                || (shop.nev != null && shop.nev.toLowerCase(Locale.ROOT).contains("balobau"));
+                || hostVege(shop.alapUrl, "koelner.hu")
+                || hostVege(shop.loginUrl, "koelner.hu")
+                || nev.contains("balobau")
+                || nev.contains("koelner");
     }
 
     public void kapcsolodik() throws IOException, InterruptedException {
         if (!tamogatott(shop)) {
-            throw new IOException("Egyelőre csak a BaloBau kosár támogatott.");
+            throw new IOException("Ez a bolt nem Vector (BaloBau/Koelner) kosár.");
         }
         if (!shop.bejelentkezes) {
-            throw new IOException("A BaloBau kosárhoz kapcsold be a belépést a Webshopok fülön.");
+            throw new IOException("A kosárhoz kapcsold be a belépést a Webshopok fülön.");
         }
         munkamenet = ArLekero.munkamenet(shop);
         String hiba = munkamenet.belepesHiba();

@@ -1,0 +1,101 @@
+package Arfigyelo;
+
+import Arfigyelo.ArfigyeloTarolo.Webshop;
+import Arfigyelo.VectorKosarKliens.KosarTetel;
+import Arfigyelo.VectorKosarKliens.MuveletEredmeny;
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * Egységes kosár API: Vector (BaloBau, Koelner) vagy Visimpex.
+ */
+public final class ShopKosarKliens {
+
+    private final Webshop shop;
+    private final VectorKosarKliens vector;
+    private final VisimpexKosarKliens visimpex;
+
+    private ShopKosarKliens(Webshop shop, VectorKosarKliens vector, VisimpexKosarKliens visimpex) {
+        this.shop = shop;
+        this.vector = vector;
+        this.visimpex = visimpex;
+    }
+
+    public static boolean tamogatott(Webshop shop) {
+        return VectorKosarKliens.tamogatott(shop) || VisimpexKosarKliens.tamogatott(shop);
+    }
+
+    public static String boltTipus(Webshop shop) {
+        if (VisimpexKosarKliens.tamogatott(shop)) {
+            return "Visimpex";
+        }
+        if (VectorKosarKliens.tamogatott(shop)) {
+            String nev = shop == null || shop.nev == null ? "" : shop.nev.toLowerCase();
+            if (nev.contains("koelner")
+                    || hostVege(shop.alapUrl, "koelner.hu")
+                    || hostVege(shop.loginUrl, "koelner.hu")) {
+                return "Koelner";
+            }
+            return "BaloBau";
+        }
+        return "webshop";
+    }
+
+    public static ShopKosarKliens letrehoz(Webshop shop) throws IOException, InterruptedException {
+        if (shop == null) {
+            throw new IOException("Nincs webshop.");
+        }
+        if (VisimpexKosarKliens.tamogatott(shop)) {
+            VisimpexKosarKliens v = new VisimpexKosarKliens(shop);
+            v.kapcsolodik();
+            return new ShopKosarKliens(shop, null, v);
+        }
+        if (VectorKosarKliens.tamogatott(shop)) {
+            VectorKosarKliens v = new VectorKosarKliens(shop);
+            v.kapcsolodik();
+            return new ShopKosarKliens(shop, v, null);
+        }
+        throw new IOException("Ehhez a bolthoz nincs kosár támogatás: " + shop.nev);
+    }
+
+    public Webshop shop() {
+        return shop;
+    }
+
+    public List<KosarTetel> kosarOlvas() throws IOException, InterruptedException {
+        return vector != null ? vector.kosarOlvas() : visimpex.kosarOlvas();
+    }
+
+    public MuveletEredmeny hozzaad(String belsoId, String cikkszam, String megnevezes, double mennyiseg)
+            throws IOException, InterruptedException {
+        return vector != null
+                ? vector.hozzaad(belsoId, cikkszam, megnevezes, mennyiseg)
+                : visimpex.hozzaad(belsoId, cikkszam, megnevezes, mennyiseg);
+    }
+
+    public MuveletEredmeny mennyisegBeallit(String belsoId, String cikkszam, String megnevezes,
+            Double netto, double ujMennyiseg) throws IOException, InterruptedException {
+        return vector != null
+                ? vector.mennyisegBeallit(belsoId, cikkszam, megnevezes, netto, ujMennyiseg)
+                : visimpex.mennyisegBeallit(belsoId, cikkszam, megnevezes, netto, ujMennyiseg);
+    }
+
+    public MuveletEredmeny torolMegbizhatoan(String belsoId, String cikkszam, String keszletkod,
+            Double netto, double mennyiseg) throws IOException, InterruptedException {
+        return vector != null
+                ? vector.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg)
+                : visimpex.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
+    }
+
+    private static boolean hostVege(String url, String vege) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        try {
+            String host = java.net.URI.create(url.trim()).getHost();
+            return host != null && host.toLowerCase().endsWith(vege);
+        } catch (Exception ex) {
+            return url.toLowerCase().contains(vege);
+        }
+    }
+}

@@ -8,6 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,9 +32,16 @@ public final class VisimpexKosarKliens {
 
     private final Webshop shop;
     private ArLekero.Munkamenet munkamenet;
+    /** Utolsó kosárba rakás / diag ellenőrzőpont-naplója (UI + fájl). */
+    private String utolsoDiagNaplo = "";
 
     public VisimpexKosarKliens(Webshop shop) {
         this.shop = shop;
+    }
+
+    /** Kézi vs távoli összehasonlító ellenőrzőpontok szövege. */
+    public String utolsoDiagNaplo() {
+        return utolsoDiagNaplo == null ? "" : utolsoDiagNaplo;
     }
 
     public static boolean tamogatott(Webshop shop) {
@@ -136,12 +148,16 @@ public final class VisimpexKosarKliens {
             torzs.set("Items", items);
             // A web UI nem küld Oldal/PreventRedirect mezőket erre a végpontra.
         } else {
+            // Web UI _GetItems: CikkId, Menny, KondicioId, GartipusId, FizmodId, CsomagFocikkId,
+            // KosarTszam, HasznaltCikkId (+ Vue item objektum — azt kihagyjuk).
             putCikkId(item, cikkId);
             putMenny(item, mennyiseg);
             item.putNull("KondicioId");
             item.putNull("GartipusId");
             item.putNull("FizmodId");
             item.putNull("CsomagFocikkId");
+            item.putNull("KosarTszam");
+            item.putNull("HasznaltCikkId");
             items.add(item);
             torzs.set("Items", items);
             torzs.put("Oldal", OLDAL_CIKKLISTA);
@@ -149,9 +165,16 @@ public final class VisimpexKosarKliens {
             torzs.put("PreventRedirect", true);
             torzs.putNull("RedirectUrl");
         }
+        StringBuilder diag = new StringBuilder();
+        diagPont(diag, "0", "Session", "origin=" + origin + " vegpont=" + vegpont);
+        diagPont(diag, "1", "Tedd kérés (távoli)", torzs.toString());
+        diagPont(diag, "1b", "Kézi webshop Tedd",
+                "Items: CikkId+Menny+null mezők, Oldal=7 (Cikklista); siker után VueKosarUpdate → GetKosarSumma");
         String valasz = munkamenet.postJson(origin + vegpont, torzs.toString(), origin + "/");
+        diagPont(diag, "2", "Tedd válasz", rovidValaszDiag(valasz));
         MuveletEredmeny eredmeny = parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
         if (!eredmeny.ok) {
+            mentDiag(diag, "FAIL Tedd");
             return new Kiserlet(eredmeny, false);
         }
         // A válasz TetelLista cikkId-je a helyes változat (GetKosar POZITIV_CIKKID).
@@ -162,7 +185,9 @@ public final class VisimpexKosarKliens {
         if (talalt.isEmpty() && !ures(belsoId)) {
             talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
         }
+        diagPont(diag, "3", "GetKosar egyező sorok", sorokDiag(talalt));
         if (talalt.isEmpty()) {
+            mentDiag(diag, "FAIL GetKosar üres");
             return new Kiserlet(MuveletEredmeny.hiba(
                     "A Visimpex nem tette a kosárba a tételt (GetKosar üres a CIKKID/cikkszámra)."), true);
         }
@@ -174,6 +199,8 @@ public final class VisimpexKosarKliens {
             }
         }
         Double osszeg = kosarSummaNetto();
+        diagPont(diag, "4", "GetKosarSumma Tedd után",
+                "netto=" + osszeg + " (kézi web: VueKosarUpdate ezt hívja; távoli: csak API)");
         // GetKosarSumma null = gyanús (nem „OK”); a Mini kosár 0 Ft-ja így jön létre.
         boolean ghost = !vanTszam || osszeg == null || osszeg <= 0.0001;
         if (ghost) {
@@ -185,42 +212,72 @@ public final class VisimpexKosarKliens {
                 } catch (Exception ignored) {
                 }
             }
+            mentDiag(diag, "FAIL ghost (TSZAM/summa)");
             return new Kiserlet(MuveletEredmeny.hiba(
                     "A Visimpex szellem-sort adott (sor látszik, nettó/bruttó 0 Ft). "
                             + "Párosítsd újra a konkrét változatot (001-… cikkszám), majd rakd be újra."), true);
         }
         // Háttérben ugyanaz, mint a doboz melletti frissítő ikon (KosarModositClick) — oldal nem nyílik.
         try {
-            kosarSorFrissitoGomb(origin, elsoNemUres(valaszCikkId, cikkId), cikkszam);
-        } catch (Exception ignored) {
+            String frissitoTorzs = kosarSorFrissitoGomb(origin, elsoNemUres(valaszCikkId, cikkId), cikkszam);
+            diagPont(diag, "5", "Frissítő gomb Modosit (háttér)",
+                    frissitoTorzs == null ? "(nincs sor)" : frissitoTorzs);
+        } catch (Exception ex) {
+            diagPont(diag, "5", "Frissítő gomb HIBA", String.valueOf(ex.getMessage()));
         }
         Double osszegUtan = kosarSummaNetto();
+        diagPont(diag, "6", "GetKosarSumma frissítő után", "netto=" + osszegUtan);
+        diagPont(diag, "7", "Kézi vs távoli eltérés",
+                "Kézi: Tedd Success → VueKosarUpdate → böngésző GetKosarSumma → fejléc/lábléc."
+                        + " Távoli: szerver Summa OK, de a nyitott Visimpex lap Vue-ja nem kap VueKosarUpdate-et"
+                        + " — ezért 0 Ft, amíg a doboz melletti frissítő / F5 le nem fut a böngészőben.");
         if (osszegUtan == null || osszegUtan <= 0.0001) {
+            mentDiag(diag, "FAIL summa 0 frissítő után");
             return new Kiserlet(MuveletEredmeny.hiba(
                     "A Visimpex kosárba került a tétel, de a nettó összeg 0 Ft maradt (frissítő után is)."),
                     true);
         }
+        mentDiag(diag, "OK szerver summa=" + osszegUtan);
         String nettoSzoveg = String.format(Locale.GERMAN, "%,.0f", osszegUtan).replace('\u00a0', ' ');
         return new Kiserlet(MuveletEredmeny.ok(
                 "A tétel bekerült a Visimpex kosárba (nettó " + nettoSzoveg + " Ft)."), false);
     }
 
     /**
+     * Lépésenkénti ellenőrzőpontok: ugyanazt csinálja, mint a kosárba rakás, és visszaadja
+     * a kézi webshop vs távoli API összehasonlító naplót (fájlba is írja).
+     */
+    public String diagnosztika(String belsoId, String cikkszam, double mennyiseg)
+            throws IOException, InterruptedException {
+        MuveletEredmeny r = hozzaad(belsoId, cikkszam, "diag", mennyiseg);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Eredmény: ").append(r.ok ? "OK" : "HIBA").append(" — ").append(r.uzenet).append('\n');
+        sb.append(utolsoDiagNaplo());
+        sb.append("\nNapló fájl: ").append(diagFajlUt());
+        return sb.toString();
+    }
+
+    /**
      * A kosár / Mini kosár során lévő frissítő ikon ({@code KosarModositClick}) szerverhívása
      * háttérben: {@code ModositKosar} a GetKosar nyers {@code CIKKID}-jével (gyakran negatív),
      * {@code KosarTszam}, {@code BerendKod}, {@code ErMenny}; Oldal=101 majd 100.
+     *
+     * @return az utolsó elküldött Modosit JSON (diag), vagy null
      */
-    private void kosarSorFrissitoGomb(String origin, String pozitivCikkId, String cikkszam)
+    private String kosarSorFrissitoGomb(String origin, String pozitivCikkId, String cikkszam)
             throws IOException, InterruptedException {
         ObjectNode torzsGet = JSON.createObjectNode();
         torzsGet.put("Oldal", OLDAL_KOSAR_TARTALOM);
         String gk = munkamenet.postJson(origin + "/kosar/GetKosar", torzsGet.toString(),
                 origin + "/rendeles/tartalom");
         JsonNode root = JSON.readTree(gk == null ? "{}" : gk);
-        JsonNode rows = sorokNode(adatCsomo(root));
+        JsonNode data = adatCsomo(root);
+        String berendFej = elsoUresNull(data, "BerendKod", "BERENDKOD");
+        JsonNode rows = sorokNode(data);
         if (rows == null || !rows.isArray()) {
-            return;
+            return null;
         }
+        String utolsoTorzs = null;
         for (JsonNode row : rows) {
             JsonNode inside = row.path("InsideRows");
             if (!inside.isArray()) {
@@ -235,6 +292,15 @@ public final class VisimpexKosarKliens {
                     continue;
                 }
                 ObjectNode item = frissitoItemASorbol(ir, poz, sku);
+                if (!item.has("BerendKod") || item.get("BerendKod").isNull()) {
+                    if (!ures(berendFej)) {
+                        try {
+                            item.put("BerendKod", Long.parseLong(berendFej.trim()));
+                        } catch (NumberFormatException ex) {
+                            item.put("BerendKod", berendFej.trim());
+                        }
+                    }
+                }
                 // Először kosár tartalom (101), aztán Mini kosár (100) — mindkét UI Oldal értéke.
                 for (int oldal : new int[] {OLDAL_KOSAR_TARTALOM, OLDAL_MINI_KOSAR}) {
                     ArrayNode items = JSON.createArrayNode();
@@ -242,11 +308,18 @@ public final class VisimpexKosarKliens {
                     ObjectNode torzs = JSON.createObjectNode();
                     torzs.set("Items", items);
                     torzs.put("Oldal", oldal);
-                    munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
+                    utolsoTorzs = torzs.toString();
+                    String modValasz = munkamenet.postJson(origin + "/kosar/ModositKosar", utolsoTorzs,
                             origin + "/rendeles/tartalom");
+                    // Diag: NeedReload/NeedRefresh csak a böngészőben hat (window.location.reload).
+                    JsonNode md = adatCsomo(JSON.readTree(modValasz == null ? "{}" : modValasz));
+                    utolsoTorzs = utolsoTorzs + " → Success=" + md.path("Success")
+                            + " NeedReload=" + md.path("NeedReload")
+                            + " NeedRefresh=" + md.path("NeedRefresh");
                 }
             }
         }
+        return utolsoTorzs;
     }
 
     /** KosarModositClick Items[] elem — megegyezik a web UI mezőivel. */
@@ -380,6 +453,55 @@ public final class VisimpexKosarKliens {
             return MuveletEredmeny.hiba("Hiányzik a Visimpex cikAzonosító / cikkszám.");
         }
         String origin = munkamenet.shopEredet();
+        // Web KosarModositClick: nyers CIKKID (negatív) + BerendKod + ErMenny + …
+        ObjectNode item = modositoItemGetKosarbol(origin, belsoId, cikkszam, kosarTszam, mennyiseg);
+        ArrayNode items = JSON.createArrayNode();
+        items.add(item);
+        ObjectNode torzs = JSON.createObjectNode();
+        torzs.set("Items", items);
+        torzs.put("Oldal", OLDAL_KOSAR_TARTALOM);
+        String valasz = munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
+                origin + "/rendeles/tartalom");
+        return parseMuvelet(valasz, mennyiseg <= 0 ? "Tétel törölve." : "Mennyiség módosítva.");
+    }
+
+    /**
+     * GetKosar sorból építi a web {@code KosarModositClick} Items elemét.
+     * Menny = új mennyiség (QTY); ErMenny = sor eredeti MENNY.
+     */
+    private ObjectNode modositoItemGetKosarbol(String origin, String belsoId, String cikkszam,
+            String kosarTszam, double ujMenny) throws IOException, InterruptedException {
+        ObjectNode torzsGet = JSON.createObjectNode();
+        torzsGet.put("Oldal", OLDAL_KOSAR_TARTALOM);
+        String gk = munkamenet.postJson(origin + "/kosar/GetKosar", torzsGet.toString(),
+                origin + "/rendeles/tartalom");
+        JsonNode data = adatCsomo(JSON.readTree(gk == null ? "{}" : gk));
+        JsonNode rows = sorokNode(data);
+        if (rows != null && rows.isArray()) {
+            for (JsonNode row : rows) {
+                JsonNode inside = row.path("InsideRows");
+                if (!inside.isArray()) {
+                    continue;
+                }
+                for (JsonNode ir : inside) {
+                    String poz = elsoUresNull(ir, "POZITIV_CIKKID", "Pozitiv_CikkId");
+                    String sku = elsoUresNull(ir, "CIKKSZAM", "Cikkszam", "cikkszam");
+                    String tszam = elsoUresNull(ir, "TSZAM", "Tszam", "KosarTszam");
+                    boolean idOk = !ures(belsoId) && (belsoId.equalsIgnoreCase(poz)
+                            || belsoId.equalsIgnoreCase(elsoUresNull(ir, "CIKKID", "CikkID", "CikkId")));
+                    boolean skuOk = !ures(cikkszam) && cikkszam.equalsIgnoreCase(sku);
+                    boolean tszOk = ures(kosarTszam) || kosarTszam.equals(tszam);
+                    if (!(idOk || skuOk) || !tszOk) {
+                        continue;
+                    }
+                    ObjectNode item = frissitoItemASorbol(ir, poz, sku);
+                    putMenny(item, ujMenny);
+                    // ErMenny marad a sor MENNY-je (frissitoItemASorbol már beírta).
+                    return item;
+                }
+            }
+        }
+        // Tartalék: pozitív id (régi út), ha GetKosar nem talál sort.
         ObjectNode item = JSON.createObjectNode();
         if (!ures(belsoId)) {
             putCikkId(item, belsoId);
@@ -394,15 +516,14 @@ public final class VisimpexKosarKliens {
                 item.put("KosarTszam", kosarTszam.trim());
             }
         }
-        putMenny(item, mennyiseg);
-        ArrayNode items = JSON.createArrayNode();
-        items.add(item);
-        ObjectNode torzs = JSON.createObjectNode();
-        torzs.set("Items", items);
-        torzs.put("Oldal", OLDAL_KOSAR_TARTALOM);
-        String valasz = munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
-                origin + "/rendeles/tartalom");
-        return parseMuvelet(valasz, mennyiseg <= 0 ? "Tétel törölve." : "Mennyiség módosítva.");
+        putMenny(item, ujMenny);
+        item.put("ErMenny", ujMenny);
+        item.putNull("BerendKod");
+        item.putNull("KosarDoboz");
+        item.putNull("FizmodId");
+        item.putNull("HasznaltCikkId");
+        item.putNull("Megj");
+        return item;
     }
 
     private void biztosKapcsolat() throws IOException, InterruptedException {
@@ -490,10 +611,11 @@ public final class VisimpexKosarKliens {
             return null;
         }
         // GetKosar InsideRows: CIKKID = negatív oldal-id (−343835); csak POZITIV_CIKKID a valódi cikk.
+        String nyers = elsoUresNull(row, "CIKKID", "CikkID", "CikkId", "cikkid", "id");
         String id = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid");
         if (ures(id)) {
             // Pozitív CIKKID vagy kis családfej (−N→+N); nagy oldal-id → null.
-            id = ArKereso.pozitivCikkIdSzoveg(elso(row, "CIKKID", "CikkID", "CikkId", "cikkid", "id"));
+            id = ArKereso.pozitivCikkIdSzoveg(nyers);
         }
         String cikk = elso(row, "CIKKSZAM", "Cikkszam", "cikkszam");
         if (ures(id) && ures(cikk)) {
@@ -501,6 +623,8 @@ public final class VisimpexKosarKliens {
         }
         KosarTetel t = new KosarTetel();
         t.id = ures(id) ? null : id;
+        t.nyersCikkId = nyers;
+        t.berendKod = elsoUresNull(row, "BERENDKOD", "BerendKod", "berendkod");
         t.cikkszam = ures(cikk) ? null : cikk;
         t.kosarTszam = elsoUresNull(row, "TSZAM", "Tszam", "KosarTszam", "kosarTszam");
         t.nev = elso(row, "CIKKNEV", "HTML_CIKKNEV", "nev", "Nev");
@@ -859,5 +983,67 @@ public final class VisimpexKosarKliens {
 
     private static boolean ures(String s) {
         return s == null || s.isBlank();
+    }
+
+    private static void diagPont(StringBuilder diag, String kod, String cim, String reszlet) {
+        diag.append("[CP").append(kod).append("] ").append(cim).append(": ").append(reszlet).append('\n');
+    }
+
+    private void mentDiag(StringBuilder diag, String vegallas) {
+        diag.append("[VÉG] ").append(vegallas).append('\n');
+        diag.append("Idő: ")
+                .append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+                .append('\n');
+        utolsoDiagNaplo = diag.toString();
+        try {
+            Files.writeString(diagFajlUt(), utolsoDiagNaplo, StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static Path diagFajlUt() {
+        return Path.of(System.getProperty("java.io.tmpdir"), "visimpex_kosar_diag.txt");
+    }
+
+    private static String sorokDiag(List<KosarTetel> talalt) {
+        if (talalt == null || talalt.isEmpty()) {
+            return "(üres)";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (KosarTetel t : talalt) {
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append("id=").append(t.id)
+                    .append(" nyersCIKKID=").append(t.nyersCikkId)
+                    .append(" sku=").append(t.cikkszam)
+                    .append(" tszam=").append(t.kosarTszam)
+                    .append(" berend=").append(t.berendKod)
+                    .append(" q=").append(t.mennyiseg)
+                    .append(" netto=").append(t.netto);
+        }
+        return sb.toString();
+    }
+
+    private static String rovidValaszDiag(String valasz) {
+        try {
+            JsonNode data = adatCsomo(JSON.readTree(valasz == null ? "{}" : valasz));
+            StringBuilder sb = new StringBuilder();
+            sb.append("Success=").append(data.path("Success"));
+            sb.append(" NeedReload=").append(data.path("NeedReload"));
+            sb.append(" NeedRefresh=").append(data.path("NeedRefresh"));
+            JsonNode lista = data.path("TetelLista");
+            if (lista.isArray() && lista.size() > 0) {
+                JsonNode t0 = lista.get(0);
+                sb.append(" TetelLista[0]={cikkId=").append(elso(t0, "cikkId", "CikkId"));
+                sb.append(" Tszam=").append(elso(t0, "Tszam", "TSZAM"));
+                sb.append(" KosarbaKerult=").append(elso(t0, "KosarbaKerult"));
+                sb.append(" KFoglalt=").append(elso(t0, "KFoglalt"));
+                sb.append('}');
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return valasz == null ? "(null)" : valasz.substring(0, Math.min(240, valasz.length()));
+        }
     }
 }

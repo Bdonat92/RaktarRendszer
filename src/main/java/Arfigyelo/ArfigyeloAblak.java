@@ -381,15 +381,20 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton torles = new JButton("Törlés");
         JButton frissit = new JButton("Kosár frissítése");
         JButton ajanlatPdf = new JButton("Ajánlat PDF");
+        JButton visimpexDiag = new JButton("Visimpex diag");
         ajanlatPdf.setToolTipText("Árajánlatkérő PDF a rendelés tételeiből (Borota fejléc).");
+        visimpexDiag.setToolTipText(
+                "Kézi webshop vs távoli kosárba rakás ellenőrzőpontjai (GetKosar / Summa / frissítő).");
         kosarba.addActionListener(e -> rendelesKosarba());
         torles.addActionListener(e -> rendelesTorles());
         frissit.addActionListener(e -> rendelesKosarFrissit(true));
         ajanlatPdf.addActionListener(e -> ajanlatPdfExport());
+        visimpexDiag.addActionListener(e -> visimpexKosarDiagnosztika());
         gombok.add(kosarba);
         gombok.add(torles);
         gombok.add(frissit);
         gombok.add(ajanlatPdf);
+        gombok.add(visimpexDiag);
         JPanel fej = new JPanel(new BorderLayout(0, 6));
         fej.add(leiras, BorderLayout.CENTER);
         fej.add(gombok, BorderLayout.SOUTH);
@@ -989,6 +994,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         kosarMuvelesFut = true;
         allapot.setText("Kosárba küldés…");
         new SwingWorker<String, Void>() {
+            private String visimpexDiag = "";
+
             @Override
             protected String doInBackground() throws Exception {
                 int ok = 0;
@@ -1009,6 +1016,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             eredmeny = kliens.hozzaad(
                                     t.belsoId, t.boltCikkszam, t.termekNev, kosarQ);
                         }
+                        if (VisimpexKosarKliens.tamogatott(shop)) {
+                            String naplo = kliens.utolsoVisimpexDiagNaplo();
+                            if (!ures(naplo)) {
+                                visimpexDiag = naplo;
+                            }
+                        }
                         if (eredmeny.ok) {
                             ok++;
                             tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
@@ -1020,7 +1033,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         }
                     }
                 }
-                return ok + " tétel kosárba, " + hiba + " hiba.";
+                String uzenet = ok + " tétel kosárba, " + hiba + " hiba.";
+                if (!ures(visimpexDiag)) {
+                    uzenet += " Diag: %TEMP%\\visimpex_kosar_diag.txt (Rendelés → Visimpex diag)";
+                }
+                return uzenet;
             }
 
             @Override
@@ -1038,6 +1055,68 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 rendelesTablaBetolt();
             }
         }.execute();
+    }
+
+    /** Visimpex: kijelölt rendelés tétel ellenőrzőpontos kosárba rakása + napló. */
+    private void visimpexKosarDiagnosztika() {
+        if (kosarMuvelesFut) {
+            return;
+        }
+        List<RendelesTetel> tetelek = kijeloltRendelesek();
+        RendelesTetel cel = null;
+        for (RendelesTetel t : tetelek) {
+            Webshop shop = webshopById(t.webshopId);
+            if (shop != null && VisimpexKosarKliens.tamogatott(shop)) {
+                cel = t;
+                break;
+            }
+        }
+        if (cel == null) {
+            JOptionPane.showMessageDialog(this,
+                    "Jelölj ki egy Visimpex tételt a rendelés listán a diagnosztikához.",
+                    "Visimpex diag", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        final RendelesTetel tetel = cel;
+        final Webshop shop = webshopById(tetel.webshopId);
+        kosarMuvelesFut = true;
+        allapot.setText("Visimpex kosár diagnosztika…");
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                ShopKosarKliens kliens = kosarKliens(shop);
+                double kosarQ = webshopKosarMennyiseg(shop, tetel);
+                return kliens.visimpexDiagnosztika(tetel.belsoId, tetel.boltCikkszam, kosarQ);
+            }
+
+            @Override
+            protected void done() {
+                kosarMuvelesFut = false;
+                try {
+                    String naplo = get();
+                    allapot.setText("Visimpex diag kész.");
+                    mutatVisimpexDiag(naplo);
+                    rendelesTablaBetolt();
+                } catch (Exception ex) {
+                    allapot.setText("Visimpex diag megszakadt.");
+                    JOptionPane.showMessageDialog(ArfigyeloAblak.this,
+                            ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage(),
+                            "Visimpex diag", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void mutatVisimpexDiag(String naplo) {
+        if (ures(naplo)) {
+            return;
+        }
+        javax.swing.JTextArea area = new javax.swing.JTextArea(naplo, 22, 72);
+        area.setEditable(false);
+        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        JOptionPane.showMessageDialog(this, new javax.swing.JScrollPane(area),
+                "Visimpex kosár ellenőrzőpontok (kézi vs távoli)",
+                JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void ajanlatPdfExport() {

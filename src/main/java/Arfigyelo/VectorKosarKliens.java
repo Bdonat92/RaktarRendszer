@@ -396,6 +396,13 @@ public final class VectorKosarKliens {
         public String keszletkod;
         /** Visimpex kosár tételszám (TSZAM / KosarTszam) — módosításhoz / törléshez. */
         public String kosarTszam;
+        /**
+         * Visimpex GetKosar nyers {@code CIKKID} (gyakran negatív oldal-id, pl. −343835).
+         * A web UI frissítő gomb ezt küldi ModositKosar-ba, nem a pozitív id-t.
+         */
+        public String nyersCikkId;
+        /** Visimpex {@code BERENDKOD} — a web KosarModositClick payload része. */
+        public String berendKod;
         public String nev;
         public Double netto;
         public double mennyiseg = 1;

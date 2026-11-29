@@ -108,6 +108,22 @@ public final class ShopKosarKliens {
                 : visimpex.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
     }
 
+    /** Visimpex kosárba rakás ellenőrzőpont-naplója (üres más boltnál). */
+    public String utolsoVisimpexDiagNaplo() {
+        return visimpex == null ? "" : visimpex.utolsoDiagNaplo();
+    }
+
+    /**
+     * Visimpex: kézi webshop vs távoli API összehasonlító diag (kosárba rak + napló).
+     */
+    public String visimpexDiagnosztika(String belsoId, String cikkszam, double mennyiseg)
+            throws IOException, InterruptedException {
+        if (visimpex == null) {
+            throw new IOException("Csak Visimpex boltnál van kosár diagnosztika.");
+        }
+        return visimpex.diagnosztika(belsoId, cikkszam, mennyiseg);
+    }
+
     private static boolean hostVege(String url, String vege) {
         if (url == null || url.isBlank()) {
             return false;

@@ -14,6 +14,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -3431,8 +3432,19 @@ public class EmailKezelo extends JInternalFrame {
             if (ct == null) {
                 return "";
             }
-            Matcher m = Pattern.compile("(?i)boundary\\s*=\\s*\"?([^\"\\s;]+)\"?").matcher(ct);
-            return m.find() ? m.group(1).trim() : "";
+            try {
+                String boundary = new ContentType(ct).getParameter("boundary");
+                if (boundary != null && !boundary.trim().isEmpty()) {
+                    return boundary.trim();
+                }
+            } catch (Exception ignored) {
+            }
+            Matcher m = Pattern.compile("(?is)boundary\\s*=\\s*(?:\"([^\"]+)\"|([^;\\r\\n\\s]+))").matcher(ct);
+            if (!m.find()) {
+                return "";
+            }
+            String boundary = m.group(1) != null ? m.group(1) : m.group(2);
+            return boundary != null ? boundary.trim() : "";
         }
 
         static Multipart asMultipart(Part p) throws Exception {
@@ -3501,7 +3513,8 @@ public class EmailKezelo extends JInternalFrame {
             if (headers == null || name == null) {
                 return null;
             }
-            Matcher m = Pattern.compile("(?im)^" + Pattern.quote(name) + "\\s*:\\s*(.+?)(?=\\r?\\n\\S|\\z)")
+            Matcher m = Pattern.compile("(?im)^" + Pattern.quote(name)
+                    + "\\s*:\\s*([^\\r\\n]*(?:\\r?\\n[ \\t]+[^\\r\\n]*)*)")
                     .matcher(headers);
             if (!m.find()) {
                 return null;
@@ -3524,89 +3537,166 @@ public class EmailKezelo extends JInternalFrame {
             }
         }
 
+        static final class ManualMimeStats {
+            int partCount;
+            boolean rawFallbackSikeres;
+            final Set<String> contentTypes = new LinkedHashSet<>();
+
+            String rovidLeiras() {
+                return "parts=" + partCount + ", contentTypes=" + contentTypes
+                        + ", rawFallbackSikeres=" + rawFallbackSikeres;
+            }
+        }
+
+        static int mimeHeaderVege(String raw) {
+            int crlf = raw.indexOf("\r\n\r\n");
+            int lf = raw.indexOf("\n\n");
+            if (crlf >= 0 && (lf < 0 || crlf <= lf)) {
+                return crlf + 4;
+            }
+            return lf >= 0 ? lf + 2 : -1;
+        }
+
+        static String mediaType(String contentType) {
+            if (contentType == null || contentType.isBlank()) {
+                return "text/plain";
+            }
+            try {
+                return new ContentType(contentType).getBaseType().toLowerCase(Locale.ROOT);
+            } catch (Exception ex) {
+                int semi = contentType.indexOf(';');
+                return (semi >= 0 ? contentType.substring(0, semi) : contentType)
+                        .trim().toLowerCase(Locale.ROOT);
+            }
+        }
+
+        static String trimMimePart(String part) {
+            int start = 0;
+            if (part.startsWith("\r\n")) {
+                start = 2;
+            } else if (part.startsWith("\n")) {
+                start = 1;
+            }
+            int end = part.length();
+            if (end >= start + 2 && part.substring(start, end).endsWith("\r\n")) {
+                end -= 2;
+            } else if (end > start && part.charAt(end - 1) == '\n') {
+                end--;
+            }
+            return part.substring(start, end);
+        }
+
         /**
-         * Manuális multipart bejárás (pl. boundary="=_…"), ha a JavaMail 0 részt ad.
-         * Csak text/plain és text/html (nested multipart is); attachment kihagyva.
+         * Nyers MIME-entitás rekurzív feldolgozása. A {@code =_} boundary nem speciális
+         * szintaxis, de több küldőnél a JavaMail lazy multipart parse 0 részt ad rá,
+         * ezért itt pontos, sor eleji delimiterként kezeljük.
          */
-        static void gyujtSzovegReszekManual(byte[] raw, String contentType,
-                List<String> plain, List<String> html) {
-            if (raw == null || raw.length == 0) {
+        static void gyujtSzovegReszekRawEntity(byte[] raw, String inheritedContentType,
+                List<String> plain, List<String> html, ManualMimeStats stats, int depth) {
+            if (raw == null || raw.length == 0 || depth > 30) {
                 return;
             }
-            String boundary = boundaryFromContentType(contentType);
-            if (boundary.isEmpty()) {
+            String entity = new String(raw, StandardCharsets.ISO_8859_1);
+            int headerEnd = mimeHeaderVege(entity);
+            String headers = "";
+            String body = entity;
+            if (headerEnd >= 0) {
+                String candidate = entity.substring(0, headerEnd);
+                if (Pattern.compile("(?im)^(?:content-type|content-transfer-encoding|content-disposition|mime-version)\\s*:")
+                        .matcher(candidate).find()) {
+                    headers = candidate;
+                    body = entity.substring(headerEnd);
+                }
+            }
+
+            String ownCt = mimeHeaderErtek(headers, "Content-Type");
+            String contentType = ownCt != null && !ownCt.isBlank() ? ownCt : inheritedContentType;
+            String type = mediaType(contentType);
+            String disposition = mimeHeaderErtek(headers, "Content-Disposition");
+            String encoding = mimeHeaderErtek(headers, "Content-Transfer-Encoding");
+            stats.partCount++;
+            stats.contentTypes.add(type);
+            if (disposition != null
+                    && disposition.toLowerCase(Locale.ROOT).contains("attachment")) {
                 return;
             }
-            String asLatin1 = new String(raw, StandardCharsets.ISO_8859_1);
-            String delim = "--" + boundary;
-            int from = asLatin1.indexOf(delim);
-            if (from < 0) {
-                return;
-            }
-            from += delim.length();
-            while (from < asLatin1.length()) {
-                if (asLatin1.startsWith("--", from)) {
-                    break;
+
+            byte[] bodyBytes = body.getBytes(StandardCharsets.ISO_8859_1);
+            if (type.startsWith("multipart/")) {
+                String boundary = boundaryFromContentType(contentType);
+                if (boundary.isEmpty()) {
+                    return;
                 }
-                if (asLatin1.startsWith("\r\n", from)) {
-                    from += 2;
-                } else if (asLatin1.startsWith("\n", from)) {
-                    from += 1;
-                }
-                int next = asLatin1.indexOf("\r\n" + delim, from);
-                int nextLf = asLatin1.indexOf("\n" + delim, from);
-                int end;
-                if (next >= 0 && (nextLf < 0 || next <= nextLf)) {
-                    end = next;
-                } else if (nextLf >= 0) {
-                    end = nextLf;
-                } else {
-                    end = asLatin1.length();
-                }
-                String chunk = asLatin1.substring(from, end);
-                int sep = chunk.indexOf("\r\n\r\n");
-                int sepLen = 4;
-                if (sep < 0) {
-                    sep = chunk.indexOf("\n\n");
-                    sepLen = 2;
-                }
-                if (sep >= 0) {
-                    String headers = chunk.substring(0, sep);
-                    String bodyLatin1 = chunk.substring(sep + sepLen);
-                    // záró CRLF a boundary előtt
-                    if (bodyLatin1.endsWith("\r\n")) {
-                        bodyLatin1 = bodyLatin1.substring(0, bodyLatin1.length() - 2);
-                    } else if (bodyLatin1.endsWith("\n")) {
-                        bodyLatin1 = bodyLatin1.substring(0, bodyLatin1.length() - 1);
-                    }
-                    String partCt = mimeHeaderErtek(headers, "Content-Type");
-                    String partDisp = mimeHeaderErtek(headers, "Content-Disposition");
-                    String partEnc = mimeHeaderErtek(headers, "Content-Transfer-Encoding");
-                    String dispLower = partDisp != null ? partDisp.toLowerCase(Locale.ROOT) : "";
-                    boolean attachment = dispLower.contains("attachment");
-                    String ctLower = partCt != null ? partCt.toLowerCase(Locale.ROOT) : "";
-                    byte[] bodyBytes = bodyLatin1.getBytes(StandardCharsets.ISO_8859_1);
-                    if (!attachment && ctLower.startsWith("multipart/")) {
-                        gyujtSzovegReszekManual(bodyBytes, partCt, plain, html);
-                    } else if (!attachment && ctLower.startsWith("text/")) {
-                        byte[] decoded = decodeTransferEncoding(bodyBytes, partEnc);
-                        Charset cs = charsetFromContentType(partCt);
-                        String text = new String(decoded, cs);
-                        if (!text.isEmpty()) {
-                            if (ctLower.startsWith("text/html")) {
-                                html.add(text);
-                            } else {
-                                plain.add(text);
-                            }
+                Pattern delimiter = Pattern.compile("(?m)^--" + Pattern.quote(boundary)
+                        + "(--)?[ \\t]*\\r?$");
+                Matcher matcher = delimiter.matcher(body);
+                int previousEnd = -1;
+                boolean previousClosing = false;
+                while (matcher.find()) {
+                    if (previousEnd >= 0 && !previousClosing) {
+                        String child = trimMimePart(body.substring(previousEnd, matcher.start()));
+                        if (!child.isEmpty()) {
+                            gyujtSzovegReszekRawEntity(
+                                    child.getBytes(StandardCharsets.ISO_8859_1), null,
+                                    plain, html, stats, depth + 1);
                         }
                     }
+                    previousEnd = matcher.end();
+                    previousClosing = matcher.group(1) != null;
+                    if (previousClosing) {
+                        break;
+                    }
                 }
-                from = end;
-                int after = asLatin1.indexOf(delim, from);
-                if (after < 0) {
-                    break;
+                // Hibás, záró "--" nélküli leveleknél az utolsó rész se vesszen el.
+                if (previousEnd >= 0 && !previousClosing && previousEnd < body.length()) {
+                    String child = trimMimePart(body.substring(previousEnd));
+                    if (!child.isEmpty()) {
+                        gyujtSzovegReszekRawEntity(
+                                child.getBytes(StandardCharsets.ISO_8859_1), null,
+                                plain, html, stats, depth + 1);
+                    }
                 }
-                from = after + delim.length();
+                return;
+            }
+
+            byte[] decoded = decodeTransferEncoding(bodyBytes, encoding);
+            if ("message/rfc822".equals(type)) {
+                gyujtSzovegReszekRawEntity(decoded, null, plain, html, stats, depth + 1);
+                return;
+            }
+            if (!type.startsWith("text/") || "text/calendar".equals(type)) {
+                return;
+            }
+            String text = new String(decoded, charsetFromContentType(contentType)).trim();
+            if (text.isEmpty()) {
+                return;
+            }
+            if ("text/html".equals(type)) {
+                html.add(text);
+            } else if ("text/plain".equals(type)) {
+                plain.add(text);
+            }
+        }
+
+        static void gyujtSzovegReszekManual(byte[] raw, String contentType,
+                List<String> plain, List<String> html, ManualMimeStats stats) {
+            int before = plain.size() + html.size();
+            gyujtSzovegReszekRawEntity(raw, contentType, plain, html, stats, 0);
+            stats.rawFallbackSikeres |= plain.size() + html.size() > before;
+        }
+
+        static byte[] teljesNyersMime(Part p) throws Exception {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (p instanceof MimeMessage) {
+                ((MimeMessage) p).writeTo(out);
+                return out.toByteArray();
+            }
+            if (p instanceof MimeBodyPart) {
+                ((MimeBodyPart) p).writeTo(out);
+                return out.toByteArray();
+            }
+            try (InputStream is = p.getInputStream()) {
+                return is != null ? is.readAllBytes() : new byte[0];
             }
         }
 
@@ -3710,7 +3800,8 @@ public class EmailKezelo extends JInternalFrame {
                         try (InputStream is = p.getInputStream()) {
                             raw = is != null ? is.readAllBytes() : new byte[0];
                         }
-                        gyujtSzovegReszekManual(raw, p.getContentType(), plain, html);
+                        gyujtSzovegReszekManual(raw, p.getContentType(), plain, html,
+                                new ManualMimeStats());
                     } catch (Exception ex) {
                         logger.log(Level.FINE, "manual multipart bejárás", ex);
                     }
@@ -3761,18 +3852,18 @@ public class EmailKezelo extends JInternalFrame {
             }
             List<String> plain = new ArrayList<>();
             List<String> html = new ArrayList<>();
+            ManualMimeStats rawStats = new ManualMimeStats();
             try {
                 gyujtSzovegReszek(p, plain, html);
             } catch (Exception ex) {
                 logger.log(Level.WARNING, "Levél törzs gyűjtés hiba; ctype=" + biztonsagosContentType(p), ex);
             }
-            if (plain.isEmpty() && html.isEmpty() && mimeJelleg(p, "multipart/*")) {
+            if (plain.isEmpty() && html.isEmpty()) {
                 try {
-                    byte[] raw;
-                    try (InputStream is = p.getInputStream()) {
-                        raw = is != null ? is.readAllBytes() : new byte[0];
-                    }
-                    gyujtSzovegReszekManual(raw, p.getContentType(), plain, html);
+                    // A teljes writeTo stream őrzi meg a gyökér fejléceket és az eredeti
+                    // base64/quoted-printable tartalmat; getInputStream ezt már dekódolhatja.
+                    byte[] raw = teljesNyersMime(p);
+                    gyujtSzovegReszekManual(raw, p.getContentType(), plain, html, rawStats);
                 } catch (Exception ex) {
                     logger.log(Level.FINE, "extractMailBody manual fallback", ex);
                 }
@@ -3810,7 +3901,7 @@ public class EmailKezelo extends JInternalFrame {
                 logger.log(Level.FINE, "extractMailBody közvetlen szöveg", ex);
             }
             logger.log(Level.INFO, "Üres levél törzs kinyerés után; Content-Type="
-                    + biztonsagosContentType(p));
+                    + biztonsagosContentType(p) + "; " + rawStats.rovidLeiras());
             return new ExtractResult(false, "");
         }
 

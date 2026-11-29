@@ -198,7 +198,11 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     /** Kibontott kategória-útvonalak (EszkozFaElem.kategoriaNev) mentése frissítés előtt. */
     private List<String> mentettKibontottUtvonalak() {
         Set<String> utvonalak = new LinkedHashSet<>();
-        if (KatFa == null || !(KatFa.getModel().getRoot() instanceof DefaultMutableTreeNode root)) {
+        // Első betöltéskor a JTree még null modellel jön létre (initComponents).
+        if (KatFa == null
+                || KatFa.getModel() == null
+                || KatFa.getModel().getRoot() == null
+                || !(KatFa.getModel().getRoot() instanceof DefaultMutableTreeNode root)) {
             return new ArrayList<>();
         }
         Enumeration<TreePath> kibontottak = KatFa.getExpandedDescendants(new TreePath(root.getPath()));
@@ -388,6 +392,11 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }
 
     private EszkozFaElem kivalasztottFaElem() {
+        if (KatFa == null
+                || KatFa.getModel() == null
+                || KatFa.getModel().getRoot() == null) {
+            return null;
+        }
         DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) KatFa.getLastSelectedPathComponent();
         if (selectedNode == null || !(selectedNode.getUserObject() instanceof EszkozFaElem)) {
             return null;

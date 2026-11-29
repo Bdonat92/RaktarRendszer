@@ -26,7 +26,6 @@ import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.io.File;
-import java.net.URI;
 import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -36,11 +35,9 @@ import java.util.ArrayList;
 import java.util.EventObject;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import javax.swing.AbstractCellEditor;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
@@ -992,8 +989,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         kosarMuvelesFut = true;
         allapot.setText("Kosárba küldés…");
         new SwingWorker<String, Void>() {
-            private final Set<String> visimpexKosarUrl = new LinkedHashSet<>();
-
             @Override
             protected String doInBackground() throws Exception {
                 int ok = 0;
@@ -1004,7 +999,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         continue;
                     }
                     ShopKosarKliens kliens = kosarKliens(shop);
-                    boolean visimpexOk = false;
                     for (RendelesTetel t : entry.getValue()) {
                         double kosarQ = webshopKosarMennyiseg(shop, t);
                         VectorKosarKliens.MuveletEredmeny eredmeny;
@@ -1017,9 +1011,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         }
                         if (eredmeny.ok) {
                             ok++;
-                            if (VisimpexKosarKliens.tamogatott(shop)) {
-                                visimpexOk = true;
-                            }
                             tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
                                     szoveg(elsoNemUres(t.belsoId, t.boltCikkszam)));
                         } else {
@@ -1028,18 +1019,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                                     eredmeny.uzenet, null);
                         }
                     }
-                    if (visimpexOk) {
-                        String url = visimpexKosarMegnyitasUrl(shop);
-                        if (url != null) {
-                            visimpexKosarUrl.add(url);
-                        }
-                    }
                 }
-                String uzenet = ok + " tétel kosárba, " + hiba + " hiba.";
-                if (!visimpexKosarUrl.isEmpty()) {
-                    uzenet += " Visimpex: ha a Mini kosár nettó/bruttó még 0, F5 vagy a sor frissítő ikonja.";
-                }
-                return uzenet;
+                return ok + " tétel kosárba, " + hiba + " hiba.";
             }
 
             @Override
@@ -1047,11 +1028,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 kosarMuvelesFut = false;
                 try {
                     allapot.setText(get());
-                    // A Visimpex Mini kosár Vue csak F5 / frissítő ikon / új kosároldal után
-                    // hív GetKosarSumma-t — Java Modosit önmagában nem frissíti a nyitott panelt.
-                    for (String url : visimpexKosarUrl) {
-                        megnyitBongeszoben(url);
-                    }
                 } catch (Exception ex) {
                     cacheKosarTorles(null);
                     allapot.setText("Kosárba küldés megszakadt.");
@@ -1062,37 +1038,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 rendelesTablaBetolt();
             }
         }.execute();
-    }
-
-    /** Visimpex teljes kosár oldal — itt a kosar-summa created() újra GetKosarSumma-t hív. */
-    private static String visimpexKosarMegnyitasUrl(Webshop shop) {
-        if (shop == null) {
-            return null;
-        }
-        String alap = elsoNemUres(shop.alapUrl, shop.loginUrl);
-        if (ures(alap)) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(alap.trim());
-            String origin = uri.getScheme() + "://" + uri.getAuthority();
-            return origin + "/rendeles/tartalom";
-        } catch (Exception ex) {
-            return null;
-        }
-    }
-
-    private static void megnyitBongeszoben(String url) {
-        if (ures(url) || !Desktop.isDesktopSupported()) {
-            return;
-        }
-        try {
-            Desktop desktop = Desktop.getDesktop();
-            if (desktop.isSupported(Desktop.Action.BROWSE)) {
-                desktop.browse(URI.create(url));
-            }
-        } catch (Exception ignored) {
-        }
     }
 
     private void ajanlatPdfExport() {

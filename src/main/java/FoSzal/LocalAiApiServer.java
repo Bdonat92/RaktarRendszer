@@ -1283,7 +1283,31 @@ public class LocalAiApiServer {
                 Original email body:
                 %s
                 """.formatted(replySubject, originalSubject, originalFrom, recipientName, senderName, companyName, jobName,
-                instruction, originalBody);
+                instruction,
+                originalBody.isEmpty()
+                        ? "(az eredeti levél törzse nem volt kinyerhető — írj rövid, udvarias általános választ a tárgy alapján)"
+                        : originalBody);
+    }
+
+    private String stripToJsonObject(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        if (s.startsWith("```")) {
+            s = s.replaceFirst("(?is)^```(?:json)?\\s*", "");
+            int fence = s.lastIndexOf("```");
+            if (fence >= 0) {
+                s = s.substring(0, fence);
+            }
+            s = s.trim();
+        }
+        int start = s.indexOf('{');
+        int end = s.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            return s.substring(start, end + 1);
+        }
+        return s;
     }
 
     @SuppressWarnings("unchecked")
@@ -1291,14 +1315,43 @@ public class LocalAiApiServer {
         if (jsonText == null || jsonText.trim().isEmpty()) {
             return new HashMap<>();
         }
+        String cleaned = stripToJsonObject(jsonText);
         try {
-            Map<String, Object> parsed = mapper.readValue(jsonText, Map.class);
-            if (!parsed.isEmpty()) {
-                parsed.put("ai_source", firstNonBlank(text(parsed.get("ai_source")), aiSource));
+            Map<String, Object> parsed = mapper.readValue(cleaned, Map.class);
+            if (parsed == null || parsed.isEmpty()) {
+                return new HashMap<>();
             }
-            return parsed;
+            String subject = firstNonBlank(
+                    text(parsed.get("subject")),
+                    text(parsed.get("targy")),
+                    text(parsed.get("reply_subject")),
+                    text(parsed.get("title")));
+            String body = firstNonBlank(
+                    text(parsed.get("body")),
+                    text(parsed.get("torzs")),
+                    text(parsed.get("message")),
+                    text(parsed.get("text")),
+                    text(parsed.get("content")),
+                    text(parsed.get("reply")));
+            Map<String, Object> out = new HashMap<>();
+            if (!subject.isEmpty()) {
+                out.put("subject", subject);
+            }
+            if (!body.isEmpty()) {
+                out.put("body", body);
+            }
+            if (out.isEmpty()) {
+                logger.log(Level.INFO, "AI email draft JSON-ben nincs subject/body; nyers="
+                        + (cleaned.length() > 240 ? cleaned.substring(0, 240) + "…" : cleaned));
+                return new HashMap<>();
+            }
+            out.put("tone", firstNonBlank(text(parsed.get("tone")), "udvarias"));
+            out.put("note", text(parsed.get("note")));
+            out.put("ai_source", firstNonBlank(text(parsed.get("ai_source")), aiSource));
+            return out;
         } catch (Exception ex) {
-            logger.log(Level.FINE, "Email draft JSON parse hiba", ex);
+            logger.log(Level.WARNING, "Email draft JSON parse hiba; nyers hossz="
+                    + cleaned.length(), ex);
             return new HashMap<>();
         }
     }
@@ -1346,7 +1399,7 @@ public class LocalAiApiServer {
             body.put("options", Map.of("temperature", 0.3));
 
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(Duration.ofSeconds(90))
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(
                             mapper.writeValueAsString(body), StandardCharsets.UTF_8))
@@ -1355,17 +1408,24 @@ public class LocalAiApiServer {
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null
                     || response.body().trim().isEmpty()) {
+                logger.log(Level.WARNING, "Ollama email draft HTTP " + response.statusCode());
                 return new HashMap<>();
             }
             JsonNode root = mapper.readTree(response.body());
             String content = root.path("response").asText("");
+            if (content.isBlank() && root.path("message").path("content").isTextual()) {
+                content = root.path("message").path("content").asText("");
+            }
             Map<String, Object> parsed = parseEmailDraftJson(content, "ollama:" + model);
             if (!parsed.isEmpty()) {
                 logger.info("AI email draft: Ollama model=" + model);
+            } else {
+                logger.log(Level.WARNING, "Ollama email draft üres parse; response hossz="
+                        + content.length());
             }
             return parsed;
         } catch (Exception ex) {
-            logger.log(Level.FINE, "Ollama email draft nem elerheto", ex);
+            logger.log(Level.WARNING, "Ollama email draft nem elerheto", ex);
             return new HashMap<>();
         }
     }
@@ -1434,9 +1494,14 @@ public class LocalAiApiServer {
     }
 
     public Map<String, Object> draftEmail(Map<String, Object> payload) {
+        if (text(payload.get("original_body")).isEmpty()) {
+            logger.log(Level.WARNING, "draftEmail: üres original_body; subject="
+                    + text(payload.get("original_subject")));
+        }
         Map<String, Object> fallback = fallbackEmailDraft(payload);
         Map<String, Object> external = tryLanguageModelEmailDraft(payload);
         if (external.isEmpty()) {
+            logger.info("AI email draft: fallback (külső modell nem adott használható választ)");
             return fallback;
         }
         Map<String, Object> merged = new HashMap<>(fallback);
@@ -1449,6 +1514,7 @@ public class LocalAiApiServer {
                 merged.put(entry.getKey(), entry.getValue());
             }
         }
+        // Ha a modell csak subject-et adott, a fallback body megmarad — ez OK.
         return merged;
     }
 

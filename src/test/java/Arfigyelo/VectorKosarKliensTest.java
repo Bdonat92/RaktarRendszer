@@ -109,7 +109,7 @@ public class VectorKosarKliensTest {
     }
 
     @Test
-    void csomagMennyisegVisimpexKoelner() {
+    void csomagMennyisegCsakVisimpex() {
         Webshop v = new Webshop();
         v.nev = "Visimpex";
         v.alapUrl = "https://visimpex.hu/";
@@ -119,8 +119,8 @@ public class VectorKosarKliensTest {
         Webshop k = new Webshop();
         k.nev = "Koelner";
         k.alapUrl = "https://webshop.koelner.hu/";
-        assertTrue(ShopKosarKliens.csomagMennyiseg(k));
-        assertEquals(2.0, ShopKosarKliens.kosarMennyiseg(k, 2000, 1000.0), 0.001);
+        assertFalse(ShopKosarKliens.csomagMennyiseg(k));
+        assertEquals(1000.0, ShopKosarKliens.kosarMennyiseg(k, 1000, 1000.0), 0.001);
 
         Webshop b = new Webshop();
         b.nev = "BaloBau";

@@ -19,7 +19,8 @@ import java.util.Locale;
 public final class VisimpexKosarKliens {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final int OLDAL_CIKKLISTA = 1;
+    /** enumOldalak: Cikklista=7 (1 = Cikkcsoport — az rossz Oldal ghost sort adhat). */
+    private static final int OLDAL_CIKKLISTA = 7;
     private static final int OLDAL_KOSAR_TARTALOM = 101;
 
     private final Webshop shop;
@@ -78,6 +79,11 @@ public final class VisimpexKosarKliens {
         if (!ures(belsoId)) {
             putCikkId(item, belsoId);
             putMenny(item, mennyiseg);
+            // Web UI KosarbaClick mezői — null is megy, nélküle ghost (0 Ft összeg) sor lehet.
+            item.putNull("KondicioId");
+            item.putNull("GartipusId");
+            item.putNull("FizmodId");
+            item.putNull("CsomagFocikkId");
             vegpont = "/kosar/TeddKosarba";
         } else {
             item.put("Cikkszam", cikkszam.trim());
@@ -89,9 +95,63 @@ public final class VisimpexKosarKliens {
         ObjectNode torzs = JSON.createObjectNode();
         torzs.set("Items", items);
         torzs.put("Oldal", OLDAL_CIKKLISTA);
+        torzs.put("CikkReszletesOldal", false);
         torzs.put("PreventRedirect", true);
+        torzs.putNull("RedirectUrl");
         String valasz = munkamenet.postJson(origin + vegpont, torzs.toString(), origin + "/");
-        return parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
+        MuveletEredmeny eredmeny = parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
+        if (!eredmeny.ok) {
+            return eredmeny;
+        }
+        // TetelLista TSZAM → Modosit aktiválja a sor árazását, ha a TeddKosarba csak „árnyék” sort adott.
+        String tszam = tetelTszamAValaszbol(valasz);
+        if (!ures(tszam)) {
+            MuveletEredmeny akt = modosít(
+                    ures(belsoId) ? null : belsoId.trim(),
+                    ures(cikkszam) ? null : cikkszam.trim(),
+                    tszam, mennyiseg);
+            if (!akt.ok) {
+                return MuveletEredmeny.hiba(akt.uzenet == null
+                        ? "A Visimpex tétel bekerült, de az árazás aktiválása sikertelen."
+                        : akt.uzenet);
+            }
+        }
+        List<KosarTetel> utan = kosarOlvas();
+        List<KosarTetel> talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
+        if (talalt.isEmpty()) {
+            return MuveletEredmeny.hiba(
+                    "A Visimpex nem tette a kosárba a tételt (GetKosar üres a CIKKID/cikkszámra).");
+        }
+        boolean vanTszam = false;
+        for (KosarTetel t : talalt) {
+            if (!ures(t.kosarTszam)) {
+                vanTszam = true;
+                break;
+            }
+        }
+        if (!vanTszam) {
+            return MuveletEredmeny.hiba(
+                    "A Visimpex szellem-sort adott (nincs TSZAM) — a nettó/bruttó ezért 0 Ft marad.");
+        }
+        Double osszeg = kosarSummaNetto();
+        if (osszeg != null && osszeg <= 0.0001) {
+            return MuveletEredmeny.hiba(
+                    "A Visimpex kosárban látszik a tétel, de a nettó összeg 0 Ft "
+                            + "(szellem-sor). Ellenőrizd a belépést / CIKKID párosítást.");
+        }
+        return eredmeny;
+    }
+
+    /** GET /kosar/GetKosarSumma — a lábléc nettója; null ha nem olvasható. */
+    Double kosarSummaNetto() {
+        try {
+            biztosKapcsolat();
+            String origin = munkamenet.shopEredet();
+            String valasz = munkamenet.getJson(origin + "/kosar/GetKosarSumma", origin + "/rendeles/tartalom");
+            return parseSummaNetto(valasz);
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     public MuveletEredmeny mennyisegBeallit(String belsoId, String cikkszam, String megnevezes,
@@ -290,29 +350,149 @@ public final class VisimpexKosarKliens {
         try {
             JsonNode root = JSON.readTree(json == null ? "" : json);
             JsonNode data = adatCsomo(root);
-            JsonNode success = data.has("Success") ? data.get("Success") : root.get("Success");
-            boolean ok = true;
+            JsonNode success = data.has("Success") ? data.get("Success")
+                    : (root.has("Success") ? root.get("Success") : null);
+            Boolean okFlag = null;
             if (success != null && !success.isNull()) {
                 if (success.isBoolean()) {
-                    ok = success.booleanValue();
+                    okFlag = success.booleanValue();
                 } else if (success.isNumber()) {
-                    ok = success.intValue() == 1;
+                    okFlag = success.intValue() == 1;
                 } else {
                     String sz = success.asText("");
-                    ok = "1".equals(sz) || "true".equalsIgnoreCase(sz);
+                    okFlag = "1".equals(sz) || "true".equalsIgnoreCase(sz);
                 }
             }
             String uzenet = uzenetAMessagesbol(data.path("Messages"));
             if (ures(uzenet)) {
+                uzenet = uzenetAMessagesbol(root.path("Messages"));
+            }
+            if (ures(uzenet)) {
                 uzenet = elso(data, "MESSAGE", "Message", "HIBA");
             }
-            if (!ok) {
+            if (vanHibaUzenet(data.path("Messages")) || vanHibaUzenet(root.path("Messages"))) {
                 return MuveletEredmeny.hiba(ures(uzenet) ? "A Visimpex kosárművelet sikertelen." : uzenet);
+            }
+            boolean vanTetel = tetelTszamAValaszbol(json) != null
+                    || (data.path("TetelLista").isArray() && data.path("TetelLista").size() > 0)
+                    || (root.path("TetelLista").isArray() && root.path("TetelLista").size() > 0);
+            if (okFlag != null && !okFlag) {
+                return MuveletEredmeny.hiba(ures(uzenet) ? "A Visimpex kosárművelet sikertelen." : uzenet);
+            }
+            // Success hiányzik: csak TetelLista esetén fogadjuk el (különben ghost / hamis OK).
+            if (okFlag == null && !vanTetel) {
+                return MuveletEredmeny.hiba(ures(uzenet)
+                        ? "A Visimpex nem igazolta a kosárműveletet (nincs Success)."
+                        : uzenet);
             }
             return MuveletEredmeny.ok(ures(uzenet) ? sikerAlap : uzenet);
         } catch (Exception ex) {
             return MuveletEredmeny.hiba("A Visimpex válasza nem értelmezhető.");
         }
+    }
+
+    static Double parseSummaNetto(String json) {
+        try {
+            JsonNode root = JSON.readTree(json == null ? "" : json);
+            JsonNode data = adatCsomo(root);
+            Double talalt = nettoMezo(data);
+            if (talalt != null) {
+                return talalt;
+            }
+            talalt = nettoMezo(root);
+            if (talalt != null) {
+                return talalt;
+            }
+            // Bármely mezőnévben NETTO / OSSZEG
+            var it = data.fields();
+            while (it.hasNext()) {
+                var e = it.next();
+                String nev = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
+                if (nev.contains("netto") || nev.contains("osszeg") || nev.contains("összeg")) {
+                    Double v = szamNode(e.getValue());
+                    if (v != null) {
+                        return v;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static Double nettoMezo(JsonNode data) {
+        if (data == null || !data.isObject()) {
+            return null;
+        }
+        for (String mezo : new String[]{
+            "NettoOsszeg", "NETTOOSSZEG", "OsszegNetto", "Netto", "NETTO",
+            "nettoOsszeg", "SumNetto", "Osszeg", "ERTEK", "Ertek", "NettoBrutto"
+        }) {
+            Double v = szamNode(data.get(mezo));
+            if (v != null) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    private static Double szamNode(JsonNode n) {
+        if (n == null || n.isNull()) {
+            return null;
+        }
+        try {
+            if (n.isNumber()) {
+                return n.asDouble();
+            }
+            String sz = n.asText("").trim()
+                    .replace('\u00a0', ' ')
+                    .replace(" ", "")
+                    .replace(',', '.');
+            if (sz.isEmpty()) {
+                return null;
+            }
+            return Double.parseDouble(sz.replaceAll("[^0-9.\\-]", ""));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static String tetelTszamAValaszbol(String json) {
+        try {
+            JsonNode root = JSON.readTree(json == null ? "" : json);
+            JsonNode data = adatCsomo(root);
+            JsonNode lista = data.path("TetelLista");
+            if (!lista.isArray() || lista.isEmpty()) {
+                lista = root.path("TetelLista");
+            }
+            if (!lista.isArray()) {
+                return null;
+            }
+            for (JsonNode t : lista) {
+                String tszam = elsoUresNull(t, "Tszam", "TSZAM", "KosarTszam", "tszam");
+                if (!ures(tszam)) {
+                    return tszam;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static boolean vanHibaUzenet(JsonNode messages) {
+        if (messages == null || !messages.isArray()) {
+            return false;
+        }
+        for (JsonNode m : messages) {
+            JsonNode tipus = m.get("Type");
+            if (tipus != null && tipus.isNumber() && tipus.intValue() == 2) {
+                return true;
+            }
+            if (tipus != null && "2".equals(tipus.asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static JsonNode adatCsomo(JsonNode root) {

@@ -42,12 +42,12 @@ public final class ShopKosarKliens {
     }
 
     /**
-     * Visimpex / Koelner a kosárban csomagolási egységet (doboz) vár;
-     * BaloBau darabot. A helyi DB továbbra is darabban tárol.
+     * Visimpex kosár: doboz (csomag). BaloBau / Koelner: darab
+     * (Koelner pl. 1000 db/doboz → 1000 a mennyiségmezőben).
+     * A helyi DB továbbra is darabban tárol.
      */
     public static boolean csomagMennyiseg(Webshop shop) {
-        String tipus = boltTipus(shop);
-        return "Visimpex".equals(tipus) || "Koelner".equals(tipus);
+        return "Visimpex".equals(boltTipus(shop));
     }
 
     /** Bolt darab → webshop kosár mennyiség (doboz vagy db). */

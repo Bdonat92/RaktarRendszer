@@ -155,9 +155,27 @@ public class VectorKosarKliensTest {
     }
 
     @Test
+    void visimpexGetKosarPozitivCikkId() throws Exception {
+        String json = """
+                {"data":{"Rows":[{"Tipus":0,"InsideRows":[
+                  {"CIKKID":-343835,"POZITIV_CIKKID":4624,"CIKKSZAM":"001-003-001-003","MENNY":1,"TSZAM":2}
+                ],"Fej":null}]}}
+                """;
+        List<VectorKosarKliens.KosarTetel> lista = VisimpexKosarKliens.parseGetKosar(json);
+        assertEquals(1, lista.size());
+        assertEquals("4624", lista.get(0).id);
+        assertEquals("001-003-001-003", lista.get(0).cikkszam);
+        assertEquals("2", lista.get(0).kosarTszam);
+        assertTrue(VisimpexKosarKliens.visimpexValodiCikkszam("001-003-001-003"));
+        assertFalse(VisimpexKosarKliens.visimpexValodiCikkszam("gk_fem_ph_pho"));
+    }
+
+    @Test
     void visimpexSummaNettoText() {
         assertEquals(2780.38, VisimpexKosarKliens.parseSummaNetto(
                 "{\"nettoTextDnemNelkul\":\"2 780,38\",\"Tetelszam\":\"1\"}"), 0.01);
+        assertEquals(2050.0, VisimpexKosarKliens.parseSummaNetto(
+                "{\"nettoTextDnemNelkul\":\"&nbsp;2&nbsp;050\",\"Tetelszam\":\"1\"}"), 0.01);
         assertEquals(0.0, VisimpexKosarKliens.parseSummaNetto(
                 "{\"nettoTextDnemNelkul\":\"0&nbsp;Ft\",\"Tetelszam\":\"0\"}"), 0.001);
     }

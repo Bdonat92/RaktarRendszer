@@ -73,12 +73,17 @@ public final class VisimpexKosarKliens {
         if (mennyiseg <= 0) {
             return MuveletEredmeny.hiba("A mennyiség legyen nagyobb nullánál.");
         }
-        // Családfej CIKKID (−N) → rendelhető +N; WebConfig.KosarMukodesKosarModositassal=0 → nincs post-add Modosit.
+        // Valódi bolti cikkszám (001-003-…) biztosabb, mint a család KA.CIKKID (gyakran rossz változat).
         String cikkId = ArKereso.pozitivCikkIdSzoveg(belsoId);
+        boolean cikkszammal = visimpexValodiCikkszam(cikkszam);
         String origin = munkamenet.shopEredet();
         ObjectNode item = JSON.createObjectNode();
         String vegpont;
-        if (!ures(cikkId)) {
+        if (cikkszammal) {
+            item.put("Cikkszam", cikkszam.trim());
+            putMenny(item, mennyiseg);
+            vegpont = "/kosar/TeddKosarbaCikkszam";
+        } else if (!ures(cikkId)) {
             putCikkId(item, cikkId);
             putMenny(item, mennyiseg);
             item.putNull("KondicioId");
@@ -106,9 +111,12 @@ public final class VisimpexKosarKliens {
         if (!eredmeny.ok) {
             return eredmeny;
         }
+        // A válasz TetelLista cikkId-je a helyes változat (GetKosar POZITIV_CIKKID).
+        String valaszCikkId = tetelCikkIdAValaszbol(valasz);
         List<KosarTetel> utan = kosarOlvas();
-        List<KosarTetel> talalt = VectorKosarKliens.egyezoTetelek(utan, cikkId, cikkszam);
-        if (talalt.isEmpty() && !ures(belsoId) && !belsoId.equals(cikkId)) {
+        List<KosarTetel> talalt = VectorKosarKliens.egyezoTetelek(utan,
+                elsoNemUres(valaszCikkId, cikkId), cikkszam);
+        if (talalt.isEmpty() && !ures(belsoId)) {
             talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
         }
         if (talalt.isEmpty()) {
@@ -317,7 +325,18 @@ public final class VisimpexKosarKliens {
         if (row == null || row.isMissingNode() || row.isNull()) {
             return null;
         }
-        String id = elso(row, "CIKKID", "CikkID", "CikkId", "cikkid", "id");
+        // GetKosar InsideRows: CIKKID gyakran negatív oldal-id; a kosárhoz POZITIV_CIKKID kell.
+        String id = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid",
+                "CIKKID", "CikkID", "CikkId", "cikkid", "id");
+        String pozitiv = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid");
+        if (!ures(pozitiv)) {
+            id = pozitiv;
+        } else {
+            String pozitivalt = ArKereso.pozitivCikkIdSzoveg(id);
+            if (!ures(pozitivalt)) {
+                id = pozitivalt;
+            }
+        }
         String cikk = elso(row, "CIKKSZAM", "Cikkszam", "cikkszam");
         if (ures(id) && ures(cikk)) {
             return null;
@@ -429,7 +448,8 @@ public final class VisimpexKosarKliens {
             return null;
         }
         for (String mezo : new String[]{
-            "nettoTextDnemNelkul", "nettoText", "NettoOsszeg", "NETTOOSSZEG", "OsszegNetto",
+            "nettoTextDnemNelkul", "nettoText", "FizetendoOsszegstringNettoDnemNelkul",
+            "NettoOsszeg", "NETTOOSSZEG", "OsszegNetto",
             "Netto", "NETTO", "nettoOsszeg", "SumNetto", "Osszeg", "ERTEK", "Ertek", "NettoBrutto"
         }) {
             Double v = szamNode(data.get(mezo));
@@ -491,6 +511,56 @@ public final class VisimpexKosarKliens {
                 }
             }
         } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static String tetelCikkIdAValaszbol(String json) {
+        try {
+            JsonNode root = JSON.readTree(json == null ? "" : json);
+            JsonNode data = adatCsomo(root);
+            JsonNode lista = data.path("TetelLista");
+            if (!lista.isArray() || lista.isEmpty()) {
+                lista = root.path("TetelLista");
+            }
+            if (!lista.isArray()) {
+                return null;
+            }
+            for (JsonNode t : lista) {
+                String id = elsoUresNull(t, "cikkId", "CikkId", "CIKKID");
+                String pozitiv = ArKereso.pozitivCikkIdSzoveg(id);
+                if (!ures(pozitiv)) {
+                    return pozitiv;
+                }
+                JsonNode kosarRow = t.get("KosarRow");
+                if (kosarRow != null && kosarRow.isObject()) {
+                    String cikk = elsoUresNull(kosarRow, "Cikkszam", "CIKKSZAM");
+                    // Cikkid a KosarRow-ban 0 lehet; a cikkId a TetelLista elemén a helyes.
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** 001-003-001-003 jellegű SKU — nem családkód (gk_…). */
+    static boolean visimpexValodiCikkszam(String cikkszam) {
+        if (ures(cikkszam)) {
+            return false;
+        }
+        String t = cikkszam.trim();
+        if (t.toLowerCase(Locale.ROOT).startsWith("gk_")) {
+            return false;
+        }
+        return t.chars().anyMatch(Character::isDigit);
+    }
+
+    private static String elsoNemUres(String a, String b) {
+        if (!ures(a)) {
+            return a;
+        }
+        if (!ures(b)) {
+            return b;
         }
         return null;
     }

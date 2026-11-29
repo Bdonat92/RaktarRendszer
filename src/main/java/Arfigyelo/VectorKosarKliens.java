@@ -214,7 +214,10 @@ public final class VectorKosarKliens {
         return talalat;
     }
 
-    /** Visimpex családfej (−N) és változat (+N) ugyanazt a kosársort jelenti. */
+    /**
+     * Visimpex családfej (−N) ≈ változat (+N), de a GetKosar negatív oldal-id-k
+     * (pl. −343835) ne egyezzenek véletlenül.
+     */
     private static boolean cikkIdEgyezik(String a, String b) {
         if (ures(a) || ures(b)) {
             return false;
@@ -222,7 +225,13 @@ public final class VectorKosarKliens {
         try {
             long x = Long.parseLong(a.trim());
             long y = Long.parseLong(b.trim());
-            return x != 0 && y != 0 && Math.abs(x) == Math.abs(y);
+            if (x == 0 || y == 0) {
+                return false;
+            }
+            long ax = Math.abs(x);
+            long ay = Math.abs(y);
+            // Család/változat tipikusan kis pozitív id; az oldal-CIKKID abszolút értéke nagy.
+            return ax == ay && ax < 1_000_000L;
         } catch (NumberFormatException ex) {
             return false;
         }

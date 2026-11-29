@@ -239,6 +239,8 @@ public class EmailKezelo extends JInternalFrame {
     private final JPanel levelTorzsPanel = new JPanel(levelTorzsKartya);
     private static final String TORZS_CARD_CSSBOX = "cssbox";
     private static final String TORZS_CARD_FALLBACK = "fallback";
+    /** Megakadályozza, hogy egy korábbi aszinkron CSSBox-betöltés felülírja az új előnézetet. */
+    private int levelTorzsRenderAzonosito;
     private final JPanel mellekletPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
     private final List<File> mellekletTempFajlok = new ArrayList<>();
     private final JLabel kivalasBtn = new JLabel();
@@ -1384,28 +1386,50 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     /**
-     * HTML előnézet: először CSSBox/SwingBox, hiba vagy üres dokumentum esetén
-     * klasszikus JEditorPane — ne legyen fehér képernyő.
+     * HTML előnézet: a biztosan szinkron JEditorPane fallback azonnal látható, a
+     * CSSBox csak a saját aszinkron dokumentumbetöltésének ellenőrzése után veszi át.
      */
     private void mutatLevelTorzsHtml(String html) {
+        mutatLevelTorzsHtml(html, html);
+    }
+
+    private void mutatLevelTorzsHtml(String html, String fallbackHtml) {
         String safe = MessageExtra.elokeszitBiztonsagosEmailHtml(html);
+        String fallbackSafe = MessageExtra.elokeszitBiztonsagosEmailHtml(fallbackHtml);
+        int renderAzonosito = ++levelTorzsRenderAzonosito;
+
+        // A SwingBox setPage aszinkron: az azonnali dokumentumellenőrzés még az előző
+        // levelet látta, majd egy későbbi sikertelen load fehér kártyát hagyhatott.
+        levelTorzsFallback.setContentType("text/html");
+        levelTorzsFallback.setText(fallbackSafe);
+        levelTorzsFallback.setCaretPosition(0);
+        levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_FALLBACK);
+
         if (levelTorzsCssbox != null) {
             try {
                 levelTorzsCssbox.setText(safe);
-                if (!levelTorzsCssbox.uresVagyHasznalhatatlan()) {
-                    levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_CSSBOX);
-                    levelTorzsCssbox.setCaretPosition(0);
-                    return;
-                }
-                logger.fine("CSSBox üres dokumentum — JEditorPane fallback");
+                final int[] probalkozas = {0};
+                Timer ellenorzes = new Timer(250, null);
+                ellenorzes.addActionListener(ev -> {
+                    if (renderAzonosito != levelTorzsRenderAzonosito) {
+                        ellenorzes.stop();
+                        return;
+                    }
+                    probalkozas[0]++;
+                    if (!levelTorzsCssbox.uresVagyHasznalhatatlan()) {
+                        levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_CSSBOX);
+                        levelTorzsCssbox.setCaretPosition(0);
+                        ellenorzes.stop();
+                    } else if (probalkozas[0] >= 4) {
+                        logger.info("CSSBox dokumentum betöltés után is üres — JEditorPane fallback marad");
+                        ellenorzes.stop();
+                    }
+                });
+                ellenorzes.start();
             } catch (Exception ex) {
                 logger.log(Level.FINE, "CSSBox render sikertelen — JEditorPane fallback", ex);
             }
         }
-        levelTorzsFallback.setContentType("text/html");
-        levelTorzsFallback.setText(safe);
-        levelTorzsFallback.setCaretPosition(0);
-        levelTorzsKartya.show(levelTorzsPanel, TORZS_CARD_FALLBACK);
     }
 
     private static String decodeHeader(String raw) {
@@ -1475,8 +1499,14 @@ public class EmailKezelo extends JInternalFrame {
                     logger.log(Level.INFO, "Üres levél törzs megjelenítéskor; folder="
                             + rr.folder + " uid=" + rr.uid + " ctype="
                             + MessageExtra.biztonsagosContentType(msg));
+                } else {
+                    logger.log(Level.INFO, "Levél törzs kinyerve; folder=" + rr.folder
+                            + " uid=" + rr.uid + " ctype=" + MessageExtra.biztonsagosContentType(msg)
+                            + " format=" + (body.html ? "html" : "plain")
+                            + " chars=" + body.text.length());
                 }
                 String html = MessageExtra.toDisplayHtml(body);
+                String fallbackHtml = MessageExtra.toFallbackDisplayHtml(body);
 
                 File tempDir = Files.createTempDirectory("borota_email_").toFile();
                 List<MessageExtra.CsomagoltMelleklet> mellek = MessageExtra.mellekletekIdeiglenes(msg, tempDir);
@@ -1492,14 +1522,14 @@ public class EmailKezelo extends JInternalFrame {
                     inbox.close(false);
                 }
                 store.close();
-                return new MessageExtra.PreviewPackage(html, mellek);
+                return new MessageExtra.PreviewPackage(html, fallbackHtml, mellek);
             }
 
             @Override
             protected void done() {
                 try {
                     MessageExtra.PreviewPackage pkg = get();
-                    mutatLevelTorzsHtml(pkg.html);
+                    mutatLevelTorzsHtml(pkg.html, pkg.fallbackHtml);
 
                     JLabel fej = new JLabel("Mellékletek:");
                     fej.setFont(AppTheme.FONT_STRONG);
@@ -3180,10 +3210,12 @@ public class EmailKezelo extends JInternalFrame {
 
         static final class PreviewPackage {
             final String html;
+            final String fallbackHtml;
             final List<CsomagoltMelleklet> mellekletek;
 
-            PreviewPackage(String html, List<CsomagoltMelleklet> mellekletek) {
+            PreviewPackage(String html, String fallbackHtml, List<CsomagoltMelleklet> mellekletek) {
                 this.html = html;
+                this.fallbackHtml = fallbackHtml;
                 this.mellekletek = mellekletek != null ? mellekletek : Collections.emptyList();
             }
         }
@@ -3988,6 +4020,18 @@ public class EmailKezelo extends JInternalFrame {
                     + ".plain{white-space:normal;word-wrap:break-word;text-align:left;}"
                     + "</style></head><body style=\"text-align:left\"><div class='plain'>"
                     + plain.replace("\n", "<br>") + "</div></body></html>";
+        }
+
+        /**
+         * Rendererhiba esetére egyszerű, saját stílusú változat. HTML levélnél is
+         * szöveggé alakít, ezért küldői CSS nem tudja fehérre vagy rejtettre tenni.
+         */
+        static String toFallbackDisplayHtml(ExtractResult body) {
+            if (body == null || body.text == null || body.text.trim().isEmpty()) {
+                return toDisplayHtml(body);
+            }
+            String plain = body.html ? aiPlainText(body) : body.text;
+            return toDisplayHtml(new ExtractResult(false, plain));
         }
 
         /**

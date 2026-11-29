@@ -44,6 +44,9 @@ final class EmailHtmlPreviewPane extends JEditorPane {
             t = "";
         }
         try {
+            // A setPage aszinkron lehet; ne maradjon közben az előző levél nem üres
+            // dokumentuma, mert azt a hívó tévesen sikeres új rendernek látná.
+            setDocument(getEditorKit().createDefaultDocument());
             String b64 = Base64.getEncoder().encodeToString(t.getBytes(StandardCharsets.UTF_8));
             URL url = DataURLHandler.createURL(null, "data:text/html;charset=utf-8;base64," + b64);
             setPage(url);

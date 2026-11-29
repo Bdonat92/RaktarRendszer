@@ -21,6 +21,8 @@ public final class VisimpexKosarKliens {
     private static final ObjectMapper JSON = new ObjectMapper();
     /** enumOldalak: Cikklista=7 (1 = Cikkcsoport — az rossz Oldal ghost sort adhat). */
     private static final int OLDAL_CIKKLISTA = 7;
+    /** Mini kosár frissítő gomb (KosarModositClick) Oldal értéke. */
+    private static final int OLDAL_MINI_KOSAR = 100;
     private static final int OLDAL_KOSAR_TARTALOM = 101;
 
     private final Webshop shop;
@@ -187,7 +189,101 @@ public final class VisimpexKosarKliens {
                     "A Visimpex szellem-sort adott (sor látszik, nettó/bruttó 0 Ft). "
                             + "Párosítsd újra a konkrét változatot (001-… cikkszám), majd rakd be újra."), true);
         }
-        return new Kiserlet(eredmeny, false);
+        // A Mini kosár „frissítő” gombja: ModositKosar Oldal=100 — enélkül a fejléc/nettó/bruttó 0 marad
+        // a böngészőben, amíg kézzel meg nem nyomják (KosarMukodesKosarModositassal=0).
+        try {
+            miniKosarFrissitoGomb(origin, elsoNemUres(valaszCikkId, cikkId), cikkszam);
+        } catch (Exception ignored) {
+        }
+        Double osszegUtan = kosarSummaNetto();
+        if (osszegUtan == null || osszegUtan <= 0.0001) {
+            return new Kiserlet(MuveletEredmeny.hiba(
+                    "A Visimpex kosárba került a tétel, de a nettó összeg 0 Ft maradt (frissítő gomb után is)."),
+                    true);
+        }
+        // A böngésző Mini kosár lábléce/fejléc csak VueKosarUpdate után frissül (frissítő ikon / F5).
+        String nettoSzoveg = String.format(Locale.GERMAN, "%,.0f", osszegUtan).replace('\u00a0', ' ');
+        return new Kiserlet(MuveletEredmeny.ok(
+                "A tétel bekerült a Visimpex kosárba (nettó " + nettoSzoveg + " Ft). "
+                        + "Ha a Mini kosárban még 0 Ft látszik: F5, vagy a sor frissítő ikonja."),
+                false);
+    }
+
+    /**
+     * Ugyanaz, mint a Mini kosár során lévő frissítő ikon ({@code KosarModositClick}):
+     * {@code CikkId}=GetKosar CIKKID (gyakran negatív oldal-id), {@code KosarTszam}, {@code BerendKod},
+     * {@code ErMenny}, {@code Oldal}=100.
+     */
+    private void miniKosarFrissitoGomb(String origin, String pozitivCikkId, String cikkszam)
+            throws IOException, InterruptedException {
+        ObjectNode torzsGet = JSON.createObjectNode();
+        torzsGet.put("Oldal", OLDAL_KOSAR_TARTALOM);
+        String gk = munkamenet.postJson(origin + "/kosar/GetKosar", torzsGet.toString(),
+                origin + "/rendeles/tartalom");
+        JsonNode root = JSON.readTree(gk == null ? "{}" : gk);
+        JsonNode rows = sorokNode(adatCsomo(root));
+        if (rows == null || !rows.isArray()) {
+            return;
+        }
+        for (JsonNode row : rows) {
+            JsonNode inside = row.path("InsideRows");
+            if (!inside.isArray()) {
+                continue;
+            }
+            for (JsonNode ir : inside) {
+                String poz = elsoUresNull(ir, "POZITIV_CIKKID", "Pozitiv_CikkId");
+                String sku = elsoUresNull(ir, "CIKKSZAM", "Cikkszam", "cikkszam");
+                boolean egyezik = (!ures(pozitivCikkId) && pozitivCikkId.equalsIgnoreCase(poz))
+                        || (!ures(cikkszam) && cikkszam.equalsIgnoreCase(sku));
+                if (!egyezik) {
+                    continue;
+                }
+                ObjectNode item = JSON.createObjectNode();
+                // A web UI a GetKosar CIKKID-t küldi (pl. −343835), nem a POZITIV-ot.
+                String nyersCikkId = elsoUresNull(ir, "CIKKID", "CikkID", "CikkId");
+                if (!ures(nyersCikkId)) {
+                    putCikkId(item, nyersCikkId);
+                } else if (!ures(poz)) {
+                    putCikkId(item, poz);
+                }
+                if (!ures(sku)) {
+                    item.put("Cikkszam", sku);
+                }
+                String tszam = elsoUresNull(ir, "TSZAM", "Tszam", "KosarTszam");
+                if (!ures(tszam)) {
+                    try {
+                        item.put("KosarTszam", Long.parseLong(tszam.trim()));
+                    } catch (NumberFormatException ex) {
+                        item.put("KosarTszam", tszam.trim());
+                    }
+                }
+                String berend = elsoUresNull(ir, "BERENDKOD", "BerendKod", "berendkod");
+                if (!ures(berend)) {
+                    try {
+                        item.put("BerendKod", Long.parseLong(berend.trim()));
+                    } catch (NumberFormatException ex) {
+                        item.put("BerendKod", berend.trim());
+                    }
+                }
+                String menny = elsoUresNull(ir, "MENNY", "Menny", "QTY");
+                double q = 1;
+                try {
+                    if (!ures(menny)) {
+                        q = Double.parseDouble(menny.replace(',', '.'));
+                    }
+                } catch (Exception ignored) {
+                }
+                putMenny(item, q);
+                item.put("ErMenny", q);
+                ArrayNode items = JSON.createArrayNode();
+                items.add(item);
+                ObjectNode torzs = JSON.createObjectNode();
+                torzs.set("Items", items);
+                torzs.put("Oldal", OLDAL_MINI_KOSAR);
+                munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
+                        origin + "/rendeles/tartalom");
+            }
+        }
     }
 
     /** GET /kosar/GetKosarSumma — a lábléc nettója; null ha nem olvasható. */

@@ -242,6 +242,8 @@ class ArKeresoTest {
         assertEquals("4622", ArKereso.pozitivCikkIdSzoveg("-4622"));
         assertEquals("4622", ArKereso.pozitivCikkIdSzoveg("4622"));
         assertNull(ArKereso.pozitivCikkIdSzoveg("0"));
+        // GetKosar oldal-CIKKID — ne legyen abs(−343835)=343835.
+        assertNull(ArKereso.pozitivCikkIdSzoveg("-343835"));
     }
 
     @Test

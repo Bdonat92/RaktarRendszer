@@ -73,15 +73,27 @@ public final class VisimpexKosarKliens {
         if (mennyiseg <= 0) {
             return MuveletEredmeny.hiba("A mennyiség legyen nagyobb nullánál.");
         }
-        // Valódi bolti cikkszám (001-003-…) biztosabb, mint a család KA.CIKKID (gyakran rossz változat).
-        String cikkId = ArKereso.pozitivCikkIdSzoveg(belsoId);
-        boolean cikkszammal = visimpexValodiCikkszam(cikkszam);
+        // Valódi SKU (001-003-…) → TeddKosarbaCikkszam (web UI: csak Cikkszam+Menny, NINCS Oldal).
+        // Különben CikkKereses-ből feloldott / pozitív CIKKID → TeddKosarba (Oldal=7).
         String origin = munkamenet.shopEredet();
+        boolean cikkszammal = visimpexValodiCikkszam(cikkszam);
+        String cikkId = null;
+        if (cikkszammal) {
+            cikkId = cikkIdCikkszambol(origin, cikkszam);
+        }
+        if (ures(cikkId)) {
+            cikkId = ArKereso.pozitivCikkIdSzoveg(belsoId);
+        }
         ObjectNode item = JSON.createObjectNode();
         String vegpont;
+        ObjectNode torzs = JSON.createObjectNode();
+        ArrayNode items = JSON.createArrayNode();
         if (cikkszammal) {
             item.put("Cikkszam", cikkszam.trim());
             putMenny(item, mennyiseg);
+            items.add(item);
+            torzs.set("Items", items);
+            // A web UI nem küld Oldal/PreventRedirect mezőket erre a végpontra.
             vegpont = "/kosar/TeddKosarbaCikkszam";
         } else if (!ures(cikkId)) {
             putCikkId(item, cikkId);
@@ -90,22 +102,18 @@ public final class VisimpexKosarKliens {
             item.putNull("GartipusId");
             item.putNull("FizmodId");
             item.putNull("CsomagFocikkId");
+            items.add(item);
+            torzs.set("Items", items);
+            torzs.put("Oldal", OLDAL_CIKKLISTA);
+            torzs.put("CikkReszletesOldal", false);
+            torzs.put("PreventRedirect", true);
+            torzs.putNull("RedirectUrl");
             vegpont = "/kosar/TeddKosarba";
-        } else if (!ures(cikkszam)) {
-            item.put("Cikkszam", cikkszam.trim());
-            putMenny(item, mennyiseg);
-            vegpont = "/kosar/TeddKosarbaCikkszam";
         } else {
-            return MuveletEredmeny.hiba("Érvénytelen Visimpex CIKKID (családfej / 0) és nincs cikkszám sem.");
+            return MuveletEredmeny.hiba(
+                    "Érvénytelen Visimpex azonosító. Párosítsd a konkrét változat cikkszámát "
+                            + "(pl. 001-003-001-003), ne a család gk_… kódját.");
         }
-        ArrayNode items = JSON.createArrayNode();
-        items.add(item);
-        ObjectNode torzs = JSON.createObjectNode();
-        torzs.set("Items", items);
-        torzs.put("Oldal", OLDAL_CIKKLISTA);
-        torzs.put("CikkReszletesOldal", false);
-        torzs.put("PreventRedirect", true);
-        torzs.putNull("RedirectUrl");
         String valasz = munkamenet.postJson(origin + vegpont, torzs.toString(), origin + "/");
         MuveletEredmeny eredmeny = parseMuvelet(valasz, "A tétel bekerült a Visimpex kosárba.");
         if (!eredmeny.ok) {
@@ -125,24 +133,28 @@ public final class VisimpexKosarKliens {
         }
         boolean vanTszam = false;
         String tszam = null;
+        String torloId = elsoNemUres(valaszCikkId, cikkId);
         for (KosarTetel t : talalt) {
             if (!ures(t.kosarTszam)) {
                 vanTszam = true;
                 tszam = t.kosarTszam;
+                if (!ures(t.id)) {
+                    torloId = t.id;
+                }
                 break;
             }
         }
         Double osszeg = kosarSummaNetto();
-        boolean ghost = !vanTszam || (osszeg != null && osszeg <= 0.0001);
+        // GetKosarSumma null = gyanús (nem „OK”); a Mini kosár 0 Ft-ja így jön létre.
+        boolean ghost = !vanTszam || osszeg == null || osszeg <= 0.0001;
         if (ghost) {
-            // Szellem-sor visszavonása, ne maradjon 0 Ft-os Mini kosár.
             try {
-                modosít(cikkId != null ? cikkId : belsoId, cikkszam, tszam, 0);
+                modosít(elsoNemUres(torloId, belsoId), cikkszam, tszam, 0);
             } catch (Exception ignored) {
             }
             return MuveletEredmeny.hiba(
                     "A Visimpex szellem-sort adott (sor látszik, nettó/bruttó 0 Ft). "
-                            + "Párosítsd újra a terméket (pozitív CIKKID / cikkszám), majd rakd be újra.");
+                            + "Párosítsd újra a konkrét változatot (001-… cikkszám), majd rakd be újra.");
         }
         return eredmeny;
     }
@@ -298,9 +310,10 @@ public final class VisimpexKosarKliens {
                     lista.add(fej);
                 }
             }
-            // Csomagfej maga is lehet tétel azonosítókkal.
+            // Tipus/Fej csomagsor: csak ha van TSZAM / pozitív id — különben false-positive KOSARBAN.
             KosarTetel csomag = sorTetel(row);
-            if (csomag != null && (csomag.id != null || csomag.cikkszam != null)) {
+            if (csomag != null && !ures(csomag.kosarTszam)
+                    && (csomag.id != null || csomag.cikkszam != null)) {
                 boolean van = false;
                 for (KosarTetel m : lista) {
                     if ((csomag.id != null && csomag.id.equalsIgnoreCase(m.id))
@@ -325,17 +338,11 @@ public final class VisimpexKosarKliens {
         if (row == null || row.isMissingNode() || row.isNull()) {
             return null;
         }
-        // GetKosar InsideRows: CIKKID gyakran negatív oldal-id; a kosárhoz POZITIV_CIKKID kell.
-        String id = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid",
-                "CIKKID", "CikkID", "CikkId", "cikkid", "id");
-        String pozitiv = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid");
-        if (!ures(pozitiv)) {
-            id = pozitiv;
-        } else {
-            String pozitivalt = ArKereso.pozitivCikkIdSzoveg(id);
-            if (!ures(pozitivalt)) {
-                id = pozitivalt;
-            }
+        // GetKosar InsideRows: CIKKID = negatív oldal-id (−343835); csak POZITIV_CIKKID a valódi cikk.
+        String id = elso(row, "POZITIV_CIKKID", "Pozitiv_CikkId", "pozitiv_cikkid");
+        if (ures(id)) {
+            // Pozitív CIKKID vagy kis családfej (−N→+N); nagy oldal-id → null.
+            id = ArKereso.pozitivCikkIdSzoveg(elso(row, "CIKKID", "CikkID", "CikkId", "cikkid", "id"));
         }
         String cikk = elso(row, "CIKKSZAM", "Cikkszam", "cikkszam");
         if (ures(id) && ures(cikk)) {
@@ -543,6 +550,31 @@ public final class VisimpexKosarKliens {
         return null;
     }
 
+    /**
+     * CikkKereses: a SKU-hoz tartozó Table/KosarbaAdatok CIKKID (változat),
+     * ne a család KA első sora vakon.
+     */
+    private String cikkIdCikkszambol(String origin, String cikkszam) {
+        if (ures(cikkszam) || !visimpexValodiCikkszam(cikkszam)) {
+            return null;
+        }
+        try {
+            String json = munkamenet.postAjax(origin + "/cikk/lista/CikkKereses",
+                    munkamenet.urlapMezok("q", cikkszam.trim(), "csoport", "1", "limit", "8",
+                            "focsoportra", "0", "kiftt", "0", "csoport_hossz", "6"),
+                    origin + "/");
+            List<ArKereso.Talalat> talalatok = ArKereso.visimpexKereses(json, origin);
+            String keresett = cikkszam.trim();
+            for (ArKereso.Talalat t : talalatok) {
+                if (t != null && keresett.equalsIgnoreCase(t.sku) && !ures(t.belsoId)) {
+                    return ArKereso.pozitivCikkIdSzoveg(t.belsoId);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     /** 001-003-001-003 jellegű SKU — nem családkód (gk_…). */
     static boolean visimpexValodiCikkszam(String cikkszam) {
         if (ures(cikkszam)) {
@@ -552,7 +584,8 @@ public final class VisimpexKosarKliens {
         if (t.toLowerCase(Locale.ROOT).startsWith("gk_")) {
             return false;
         }
-        return t.chars().anyMatch(Character::isDigit);
+        // Család / belső kódok gyakran betűsek; a bolti SKU számot tartalmaz.
+        return t.chars().anyMatch(Character::isDigit) && (t.contains("-") || t.chars().filter(Character::isDigit).count() >= 3);
     }
 
     private static String elsoNemUres(String a, String b) {

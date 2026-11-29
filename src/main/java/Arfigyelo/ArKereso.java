@@ -1507,7 +1507,11 @@ public final class ArKereso {
         return null;
     }
 
-    /** Üres / 0 / negatív → null; pozitív szám vagy nem-numerikus azonosító megmarad. */
+    /**
+     * Üres / 0 → null. Pozitív megmarad.
+     * Családfej (−N, tipikusan kis |N|) → +N.
+     * GetKosar oldal-CIKKID (pl. −343835) NEM fordítható abszolútra — az nem eladható cikk.
+     */
     static String pozitivCikkIdSzoveg(String nyers) {
         if (ures(nyers)) {
             return null;
@@ -1518,8 +1522,9 @@ public final class ArKereso {
             if (v > 0) {
                 return Long.toString(v);
             }
-            // Családfej (−N): a rendelhető változat gyakran +N.
-            if (v < 0) {
+            // Családfej (−N): a rendelhető változat gyakran +N, de csak „kis” id-knél.
+            // Nagy abszolút érték = termékoldal / CSALADID, nem KA.CIKKID.
+            if (v < 0 && -v < 100_000L) {
                 return Long.toString(-v);
             }
             return null;

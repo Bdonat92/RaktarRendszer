@@ -168,6 +168,21 @@ public class VectorKosarKliensTest {
         assertEquals("2", lista.get(0).kosarTszam);
         assertTrue(VisimpexKosarKliens.visimpexValodiCikkszam("001-003-001-003"));
         assertFalse(VisimpexKosarKliens.visimpexValodiCikkszam("gk_fem_ph_pho"));
+        assertFalse(VisimpexKosarKliens.visimpexValodiCikkszam("abc"));
+    }
+
+    @Test
+    void visimpexGetKosarNegativOldalIdNemAbszolut() throws Exception {
+        String json = """
+                {"data":{"Rows":[{"Tipus":0,"InsideRows":[
+                  {"CIKKID":-343835,"CIKKSZAM":"001-003-001-003","MENNY":1,"TSZAM":2}
+                ],"Fej":null}]}}
+                """;
+        List<VectorKosarKliens.KosarTetel> lista = VisimpexKosarKliens.parseGetKosar(json);
+        assertEquals(1, lista.size());
+        // POZITIV nélkül ne legyen 343835 — csak cikkszám alapján egyezhet.
+        assertTrue(lista.get(0).id == null || !"343835".equals(lista.get(0).id));
+        assertEquals("001-003-001-003", lista.get(0).cikkszam);
     }
 
     @Test

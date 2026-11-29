@@ -230,8 +230,8 @@ public final class VectorKosarKliens {
             }
             long ax = Math.abs(x);
             long ay = Math.abs(y);
-            // Család/változat tipikusan kis pozitív id; az oldal-CIKKID abszolút értéke nagy.
-            return ax == ay && ax < 1_000_000L;
+            // Család/változat tipikusan kis id (<100k); oldal-CIKKID pl. 343835 ne egyezzen.
+            return ax == ay && ax < 100_000L;
         } catch (NumberFormatException ex) {
             return false;
         }

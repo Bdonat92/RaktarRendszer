@@ -443,14 +443,27 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     private void addArfigyeloMenu() {
-        javax.swing.JMenuItem item = new javax.swing.JMenuItem("Árfigyelő");
-        item.setFont(jMenu4.getFont());
-        item.setForeground(jMenu4.getForeground());
-        java.net.URL ikon = getClass().getResource("/Kepek/Menu/zone_money.png");
-        if (ikon != null) {
-            item.setIcon(new javax.swing.ImageIcon(ikon));
-        }
-        item.addActionListener(evt -> ArfigyeloAblak.megnyit(this));
+        javax.swing.JMenu menu = new javax.swing.JMenu("Árfigyelő");
+        menu.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 12));
+        menu.setForeground(new java.awt.Color(83, 73, 67));
+        menu.addMenuListener(new javax.swing.event.MenuListener() {
+            @Override
+            public void menuSelected(javax.swing.event.MenuEvent e) {
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    menu.setPopupMenuVisible(false);
+                    menu.setSelected(false);
+                    ArfigyeloAblak.megnyit(KezeloFelulet.this);
+                });
+            }
+
+            @Override
+            public void menuDeselected(javax.swing.event.MenuEvent e) {
+            }
+
+            @Override
+            public void menuCanceled(javax.swing.event.MenuEvent e) {
+            }
+        });
         int idx = -1;
         for (int i = 0; i < MenuSav.getComponentCount(); i++) {
             if (MenuSav.getComponent(i) == jMenu4) {
@@ -459,9 +472,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
         }
         if (idx < 0) {
-            MenuSav.add(item);
+            MenuSav.add(menu);
         } else {
-            MenuSav.add(item, idx + 1);
+            MenuSav.add(menu, idx + 1);
         }
     }
 

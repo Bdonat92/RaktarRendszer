@@ -16,8 +16,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Enumeration;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Vector;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -139,7 +142,10 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     public void AblakFrissit(int Tipus) {
         frissit = 1;
         EszkozFaBetolt();
-        leirasPanel.setVisible(false);
+        EszkozFaElem elem = kivalasztottFaElem();
+        if (elem == null || elem.tipus != EszkozFaElem.ESZKOZ) {
+            leirasPanel.setVisible(false);
+        }
     }
 
     public void AblakFrissit() {
@@ -147,6 +153,19 @@ public class EszkozLista extends javax.swing.JInternalFrame {
     }
 
     private void EszkozFaBetolt() {
+        List<String> kibontottUtvonalak = mentettKibontottUtvonalak();
+        String kivalasztottId = null;
+        String kivalasztottNev = null;
+        String kivalasztottKat = null;
+        int kivalasztottTipus = -1;
+        EszkozFaElem kivalasztott = kivalasztottFaElem();
+        if (kivalasztott != null) {
+            kivalasztottId = kivalasztott.id;
+            kivalasztottNev = kivalasztott.nev;
+            kivalasztottKat = kivalasztott.kategoriaNev;
+            kivalasztottTipus = kivalasztott.tipus;
+        }
+
         DefaultMutableTreeNode root = new DefaultMutableTreeNode(new EszkozFaElem(EszkozFaElem.ROOT, "0", "Eszközök", ""));
         java.util.Map<String, DefaultMutableTreeNode> mappak = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> kategoriak = FoAblak.mysql.lekerAdatok(
@@ -171,6 +190,172 @@ public class EszkozLista extends javax.swing.JInternalFrame {
         }
         defaultTreeModel = new DefaultTreeModel(root);
         KatFa.setModel(defaultTreeModel);
+
+        kibontottUtvonalakVissza(root, kibontottUtvonalak);
+        kijelolesVissza(root, kivalasztottId, kivalasztottNev, kivalasztottKat, kivalasztottTipus);
+    }
+
+    /** Kibontott kategória-útvonalak (EszkozFaElem.kategoriaNev) mentése frissítés előtt. */
+    private List<String> mentettKibontottUtvonalak() {
+        Set<String> utvonalak = new LinkedHashSet<>();
+        if (KatFa == null || !(KatFa.getModel().getRoot() instanceof DefaultMutableTreeNode root)) {
+            return new ArrayList<>();
+        }
+        Enumeration<TreePath> kibontottak = KatFa.getExpandedDescendants(new TreePath(root.getPath()));
+        if (kibontottak == null) {
+            return new ArrayList<>();
+        }
+        while (kibontottak.hasMoreElements()) {
+            TreePath path = kibontottak.nextElement();
+            Object last = path.getLastPathComponent();
+            if (!(last instanceof DefaultMutableTreeNode node)
+                    || !(node.getUserObject() instanceof EszkozFaElem elem)) {
+                continue;
+            }
+            if (elem.tipus == EszkozFaElem.KATEGORIA
+                    && elem.kategoriaNev != null
+                    && !elem.kategoriaNev.isBlank()) {
+                utvonalak.add(elem.kategoriaNev);
+            }
+        }
+        return new ArrayList<>(utvonalak);
+    }
+
+    private void kibontottUtvonalakVissza(DefaultMutableTreeNode root, List<String> utvonalak) {
+        KatFa.expandPath(new TreePath(root.getPath()));
+        if (utvonalak == null) {
+            return;
+        }
+        for (String ut : utvonalak) {
+            DefaultMutableTreeNode node = keresKategoriaUtvonal(root, ut);
+            if (node != null) {
+                KatFa.expandPath(new TreePath(node.getPath()));
+            } else {
+                // Átnevezett / részben törölt útvonal: a még létező szülő prefixeket nyitjuk.
+                kibontPrefixek(root, ut);
+            }
+        }
+    }
+
+    private void kibontPrefixek(DefaultMutableTreeNode root, String utvonal) {
+        if (utvonal == null || utvonal.isBlank()) {
+            return;
+        }
+        String[] reszek = utvonal.split(" / ");
+        StringBuilder ut = new StringBuilder();
+        for (String resz : reszek) {
+            String cim = resz == null ? "" : resz.trim();
+            if (cim.isEmpty()) {
+                continue;
+            }
+            if (ut.length() > 0) {
+                ut.append(" / ");
+            }
+            ut.append(cim);
+            DefaultMutableTreeNode node = keresKategoriaUtvonal(root, ut.toString());
+            if (node != null) {
+                KatFa.expandPath(new TreePath(node.getPath()));
+            }
+        }
+    }
+
+    private void kijelolesVissza(DefaultMutableTreeNode root, String id, String nev,
+            String kategoriaNev, int tipus) {
+        if (tipus < 0) {
+            return;
+        }
+        DefaultMutableTreeNode talalat = null;
+        if (tipus == EszkozFaElem.ROOT) {
+            talalat = root;
+        } else if (tipus == EszkozFaElem.KATEGORIA) {
+            String ut = (kategoriaNev != null && !kategoriaNev.isBlank()) ? kategoriaNev : nev;
+            talalat = keresKategoriaUtvonal(root, ut);
+            if (talalat == null && id != null && !"0".equals(id)) {
+                talalat = keresKategoriaId(root, id);
+            }
+        } else if (tipus == EszkozFaElem.ESZKOZ) {
+            talalat = keresEszkoz(root, id, nev, kategoriaNev);
+            if (talalat == null) {
+                // Törölt / áthelyezett elem: a szülő kategória maradjon nyitva.
+                DefaultMutableTreeNode szulo = keresKategoriaUtvonal(root, kategoriaNev);
+                if (szulo != null) {
+                    KatFa.expandPath(new TreePath(szulo.getPath()));
+                }
+                return;
+            }
+        }
+        if (talalat == null) {
+            return;
+        }
+        TreePath path = new TreePath(talalat.getPath());
+        TreePath parent = path.getParentPath();
+        if (parent != null) {
+            KatFa.expandPath(parent);
+        }
+        KatFa.setSelectionPath(path);
+        KatFa.scrollPathToVisible(path);
+    }
+
+    private DefaultMutableTreeNode keresKategoriaUtvonal(DefaultMutableTreeNode node, String utvonal) {
+        if (utvonal == null || utvonal.isBlank() || node == null) {
+            return null;
+        }
+        if (node.getUserObject() instanceof EszkozFaElem elem
+                && elem.tipus == EszkozFaElem.KATEGORIA
+                && utvonal.equals(elem.kategoriaNev)) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat =
+                    keresKategoriaUtvonal((DefaultMutableTreeNode) node.getChildAt(i), utvonal);
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
+    }
+
+    private DefaultMutableTreeNode keresKategoriaId(DefaultMutableTreeNode node, String id) {
+        if (id == null || node == null) {
+            return null;
+        }
+        if (node.getUserObject() instanceof EszkozFaElem elem
+                && elem.tipus == EszkozFaElem.KATEGORIA
+                && id.equals(elem.id)) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat =
+                    keresKategoriaId((DefaultMutableTreeNode) node.getChildAt(i), id);
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
+    }
+
+    private DefaultMutableTreeNode keresEszkoz(DefaultMutableTreeNode node, String id,
+            String nev, String kategoriaNev) {
+        if (node == null) {
+            return null;
+        }
+        if (node.getUserObject() instanceof EszkozFaElem elem && elem.tipus == EszkozFaElem.ESZKOZ) {
+            if (id != null && !id.isBlank() && id.equals(elem.id)) {
+                return node;
+            }
+            if (nev != null && nev.equals(elem.nev)
+                    && (kategoriaNev == null || kategoriaNev.equals(elem.kategoriaNev))) {
+                return node;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat =
+                    keresEszkoz((DefaultMutableTreeNode) node.getChildAt(i), id, nev, kategoriaNev);
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
     }
 
     /** A „ / ” útvonal mappa, a levél a teljes kategórianév. */

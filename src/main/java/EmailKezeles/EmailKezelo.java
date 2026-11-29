@@ -1830,8 +1830,13 @@ public class EmailKezelo extends JInternalFrame {
         String groqKeySaved = getBeallitas("email_ai_groq_key");
         JPasswordField geminiKey = new JPasswordField(28);
         geminiKey.setText(geminiKeySaved);
-        JTextField geminiModel = new JTextField(
-                getBeallitas("email_ai_gemini_model").isEmpty() ? "gemini-3.8-flash" : getBeallitas("email_ai_gemini_model"), 28);
+        String geminiModelSaved = getBeallitas("email_ai_gemini_model");
+        String geminiModelResolved = LocalAiApiServer.resolveValidGeminiEmailModel(geminiModelSaved);
+        if (!geminiModelSaved.isEmpty()
+                && !geminiModelSaved.trim().equalsIgnoreCase(geminiModelResolved)) {
+            putBeallitas("email_ai_gemini_model", geminiModelResolved);
+        }
+        JTextField geminiModel = new JTextField(geminiModelResolved, 28);
         JPasswordField groqKey = new JPasswordField(28);
         groqKey.setText(groqKeySaved);
 
@@ -1876,7 +1881,8 @@ public class EmailKezelo extends JInternalFrame {
             putBeallitas("email_sender_display_name", senderNev.getText().trim());
             putBeallitas("email_imap_sent_folder", sentMappa.getText().trim());
             putBeallitas("email_ai_gemini_key", new String(geminiKey.getPassword()).trim());
-            putBeallitas("email_ai_gemini_model", geminiModel.getText().trim());
+            putBeallitas("email_ai_gemini_model",
+                    LocalAiApiServer.resolveValidGeminiEmailModel(geminiModel.getText()));
             putBeallitas("email_ai_groq_key", new String(groqKey.getPassword()).trim());
             mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Levelezés", "A beállítások elmentve.");
         }

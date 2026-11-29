@@ -1637,6 +1637,16 @@ public class LocalAiApiServer {
         return tryOpenAiCompatibleEmailDraft(payload, baseUrl, model, apiKey, "groq");
     }
 
+    /** Email AI alapértelmezett Gemini modell (gyors, aktuális free API). */
+    public static final String DEFAULT_GEMINI_EMAIL_MODEL = "gemini-3.5-flash-lite";
+
+    /** Próbálkozási sorrend: lite előbb (gyors), majd 3.8. Elavult 2.0/1.5 nincs a listán. */
+    private static final List<String> GEMINI_EMAIL_MODEL_FALLBACKS = List.of(
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash");
+
+    private static final int GEMINI_HTTP_TIMEOUT_SECONDS = 90;
+
     /** Google API path: {@code models/NAME} → {@code NAME} (a URL már tartalmazza a models/ előtagot). */
     private static String normalizeGeminiModelId(String model) {
         if (model == null) {
@@ -1647,6 +1657,31 @@ public class LocalAiApiServer {
             m = m.substring(7).trim();
         }
         return m;
+    }
+
+    /**
+     * Elavult / visszavont Gemini modellek (2.0, 1.5), amelyek 404-et adnak a free API-n.
+     */
+    public static boolean isObsoleteGeminiModel(String model) {
+        String id = normalizeGeminiModelId(model).toLowerCase(Locale.ROOT);
+        if (id.isEmpty()) {
+            return false;
+        }
+        return id.startsWith("gemini-1.5")
+                || id.startsWith("gemini-2.0")
+                || id.equals("gemini-pro")
+                || id.equals("gemini-pro-vision");
+    }
+
+    /**
+     * Mentett / UI érték → érvényes modell. Üres vagy elavult → {@link #DEFAULT_GEMINI_EMAIL_MODEL}.
+     */
+    public static String resolveValidGeminiEmailModel(String model) {
+        String id = normalizeGeminiModelId(model);
+        if (id.isEmpty() || isObsoleteGeminiModel(id)) {
+            return DEFAULT_GEMINI_EMAIL_MODEL;
+        }
+        return id;
     }
 
     private Map<String, Object> callGeminiGenerate(String apiKey, String model, String promptText) {
@@ -1669,7 +1704,7 @@ public class LocalAiApiServer {
                     "responseMimeType", "application/json"
             ));
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(60))
+                    .timeout(Duration.ofSeconds(GEMINI_HTTP_TIMEOUT_SECONDS))
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .header("x-goog-api-key", apiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(
@@ -1706,24 +1741,22 @@ public class LocalAiApiServer {
             logger.info("AI email draft: nincs Gemini kulcs — " + EMAIL_AI_KEY_HINT_HU);
             return new HashMap<>();
         }
-        String preferred = normalizeGeminiModelId(firstNonBlank(
+        String rawPreferred = firstNonBlank(
                 beallitas("email_ai_gemini_model"),
                 config("email.ai.gemini.model", "EMAIL_AI_GEMINI_MODEL"),
-                "gemini-3.8-flash"));
+                DEFAULT_GEMINI_EMAIL_MODEL);
+        String preferred = resolveValidGeminiEmailModel(rawPreferred);
+        if (!normalizeGeminiModelId(rawPreferred).equalsIgnoreCase(preferred)) {
+            logger.info("AI email draft: elavult Gemini modell átírva: "
+                    + normalizeGeminiModelId(rawPreferred) + " → " + preferred);
+        }
         List<String> models = new ArrayList<>();
         if (!preferred.isEmpty()) {
             models.add(preferred);
         }
-        // Aktuális: 3.8 / 3.5-lite; elavult 2.0/1.5 csak utolsó esélynek.
-        for (String alt : List.of(
-                "gemini-3.8-flash",
-                "gemini-3.5-flash-lite",
-                "gemini-2.0-flash",
-                "gemini-2.0-flash-lite",
-                "gemini-1.5-flash",
-                "gemini-1.5-flash-8b")) {
+        for (String alt : GEMINI_EMAIL_MODEL_FALLBACKS) {
             String id = normalizeGeminiModelId(alt);
-            if (!id.isEmpty() && !models.contains(id)) {
+            if (!id.isEmpty() && !isObsoleteGeminiModel(id) && !models.contains(id)) {
                 models.add(id);
             }
         }

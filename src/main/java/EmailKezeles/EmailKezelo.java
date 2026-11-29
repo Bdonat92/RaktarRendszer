@@ -1804,6 +1804,10 @@ public class EmailKezelo extends JInternalFrame {
                 getBeallitas("email_smtp_password").isEmpty() ? getBeallitas("email_imap_password") : getBeallitas("email_smtp_password"), 28);
         JTextField senderNev = new JTextField(getEmailSenderDisplayName(), 28);
         JTextField sentMappa = new JTextField(getBeallitas("email_imap_sent_folder"), 28);
+        JPasswordField geminiKey = new JPasswordField(getBeallitas("email_ai_gemini_key"), 28);
+        JTextField geminiModel = new JTextField(
+                getBeallitas("email_ai_gemini_model").isEmpty() ? "gemini-2.0-flash" : getBeallitas("email_ai_gemini_model"), 28);
+        JPasswordField groqKey = new JPasswordField(getBeallitas("email_ai_groq_key"), 28);
 
         JPanel p = new JPanel(new java.awt.GridLayout(0, 2, 6, 6));
         p.add(new JLabel("IMAP kiszolgáló:"));
@@ -1826,6 +1830,12 @@ public class EmailKezelo extends JInternalFrame {
         p.add(senderNev);
         p.add(new JLabel("IMAP elküldött mappa (üres = automatikus):"));
         p.add(sentMappa);
+        p.add(new JLabel("Gemini API kulcs (ingyenes AI válasz):"));
+        p.add(geminiKey);
+        p.add(new JLabel("Gemini modell:"));
+        p.add(geminiModel);
+        p.add(new JLabel("Groq API kulcs (opcionális):"));
+        p.add(groqKey);
 
         int ok = JOptionPane.showConfirmDialog(this, p, "Mentés", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok == JOptionPane.OK_OPTION) {
@@ -1839,6 +1849,9 @@ public class EmailKezelo extends JInternalFrame {
             putBeallitas("email_smtp_password", new String(smtpPass.getPassword()));
             putBeallitas("email_sender_display_name", senderNev.getText().trim());
             putBeallitas("email_imap_sent_folder", sentMappa.getText().trim());
+            putBeallitas("email_ai_gemini_key", new String(geminiKey.getPassword()).trim());
+            putBeallitas("email_ai_gemini_model", geminiModel.getText().trim());
+            putBeallitas("email_ai_groq_key", new String(groqKey.getPassword()).trim());
             mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Levelezés", "A beállítások elmentve.");
         }
     }
@@ -2555,9 +2568,12 @@ public class EmailKezelo extends JInternalFrame {
                     Map<String, Object> draft = get();
                     String ujTargy = text(draft.get("subject"));
                     String ujTorzs = text(draft.get("body"));
+                    String aiSource = text(draft.get("ai_source"));
+                    String note = text(draft.get("note"));
                     if (ujTargy.isEmpty() && ujTorzs.isEmpty()) {
                         mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "AI vázlat",
-                                "Nem érkezett használható választervezet.");
+                                "Nem érkezett használható választervezet.",
+                                note.isEmpty() ? LocalAiApiServer.EMAIL_AI_KEY_HINT_HU : note, 8000);
                         return;
                     }
                     if (!ujTargy.isEmpty()) {
@@ -2567,8 +2583,14 @@ public class EmailKezelo extends JInternalFrame {
                         taSzoveg.setText(ujTorzs);
                         taSzoveg.setCaretPosition(0);
                     }
-                    mutatEmailErtesites(EmailErtesitesTipus.SIKER, "AI vázlat",
-                            "A választervezet elkészült.", text(draft.get("ai_source")), 4200);
+                    if ("fallback-email".equals(aiSource)) {
+                        mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "AI vázlat",
+                                "Sablon válasz készült (felhős AI nélkül).",
+                                note.isEmpty() ? LocalAiApiServer.EMAIL_AI_KEY_HINT_HU : note, 9000);
+                    } else {
+                        mutatEmailErtesites(EmailErtesitesTipus.SIKER, "AI vázlat",
+                                "A választervezet elkészült.", aiSource, 4200);
+                    }
                 } catch (Exception ex) {
                     logger.log(Level.WARNING, "AI email vázlat", ex);
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;

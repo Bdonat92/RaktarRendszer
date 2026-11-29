@@ -73,12 +73,15 @@ import javax.swing.JEditorPane;
 import javax.swing.ImageIcon;
 import javax.swing.JInternalFrame;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.table.TableColumn;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JList;
@@ -268,6 +271,7 @@ public class EmailKezelo extends JInternalFrame {
         JButton btnFrissit = new JButton("Szinkron");
         JButton btnOlvasott = new JButton("Olvasott");
         JButton btnOlvasatlan = new JButton("Olvasatlan");
+        JButton btnOsszesOlvasott = new JButton("Összes olvasott");
         JButton btnMunka = new JButton("Munkához rendelés…");
         JButton btnMelleklet = new JButton("Mellékletek…");
         JButton btnValasz = new JButton("Válasz…");
@@ -277,6 +281,7 @@ public class EmailKezelo extends JInternalFrame {
         btnFrissit.addActionListener(e -> imapSzinkron(true));
         btnOlvasott.addActionListener(e -> emailAllapotJeloles(true));
         btnOlvasatlan.addActionListener(e -> emailAllapotJeloles(false));
+        btnOsszesOlvasott.addActionListener(e -> osszesOlvasottJeloles());
         btnMunka.addActionListener(e -> munkahozRendeles());
         btnMelleklet.addActionListener(e -> mellekletekMentese());
         btnValasz.addActionListener(e -> valaszAblak());
@@ -286,6 +291,7 @@ public class EmailKezelo extends JInternalFrame {
         beallitToolbarIkon(btnFrissit, "/Kepek/Database.png", "IMAP szinkron indítása");
         beallitToolbarIkon(btnOlvasott, "/Kepek/Clipboard.png", "A kijelölt levél olvasottnak jelölése");
         beallitToolbarIkon(btnOlvasatlan, "/Kepek/find.png", "A kijelölt levél olvasatlannak jelölése");
+        beallitToolbarIkon(btnOsszesOlvasott, "/Kepek/Clipboard.png", "Az összes bejövő levél olvasottnak jelölése");
         beallitToolbarIkon(btnMunka, "/Kepek/munkak.png", "Kijelölt levél munkához rendelése");
         beallitToolbarIkon(btnMelleklet, "/Kepek/Menu/page_2_copy.png", "Mellékletek mentése");
         beallitToolbarIkon(btnValasz, "/Kepek/Modify.png", "Válasz írása");
@@ -302,6 +308,7 @@ public class EmailKezelo extends JInternalFrame {
         tb.addSeparator();
         tb.add(btnOlvasott);
         tb.add(btnOlvasatlan);
+        tb.add(btnOsszesOlvasott);
         tb.addSeparator();
         tb.add(btnMunka);
         tb.add(btnMelleklet);
@@ -339,8 +346,9 @@ public class EmailKezelo extends JInternalFrame {
         tb.add(kivalasBtn);
         tb.add(bezarBtn);
 
-        tabla.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+        tabla.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
         tabla.setRowHeight(26);
+        telepitListaPopupMenu();
         tabla.setFillsViewportHeight(true);
         tabla.setShowHorizontalLines(true);
         tabla.setGridColor(AppTheme.BORDER);
@@ -607,6 +615,27 @@ public class EmailKezelo extends JInternalFrame {
             ps.executeUpdate();
         } catch (Exception ex) {
             logger.log(Level.FINE, "email olvasottsag mentese", ex);
+        }
+    }
+
+    /** Az összes bejövő, még olvasatlan levél olvasottnak jelölése az aktuális felhasználónál. */
+    private static int jelolOsszesOlvasottnak(KezeloFelulet fo) {
+        String userName = aktualisFelhasznaloNev(fo);
+        if (userName.isEmpty()) {
+            return 0;
+        }
+        String sql = "INSERT INTO email_user_seen(email_id, user_name, seen_at) "
+                + "SELECT e.id, ?, NOW() FROM email_cache e "
+                + "LEFT JOIN email_user_seen eus ON eus.email_id = e.id AND eus.user_name = ? "
+                + "WHERE eus.email_id IS NULL AND COALESCE(e.is_outbound,0) = 0";
+        try (Connection c = fo.mysql.getConnection();
+                PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userName);
+            ps.setString(2, userName);
+            return ps.executeUpdate();
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "osszes email olvasottsag mentese", ex);
+            return 0;
         }
     }
 
@@ -1099,15 +1128,7 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     private static String decodeHeader(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return "";
-        }
-        String t = raw.trim();
-        try {
-            return MimeUtility.decodeText(t);
-        } catch (Exception ex) {
-            return raw;
-        }
+        return MessageExtra.decodeRfc2047Header(raw);
     }
 
     private void torzsBetoltTorolMellekletekUi() {
@@ -1271,6 +1292,51 @@ public class EmailKezelo extends JInternalFrame {
         fo.frissitEmailMenuJelzes();
     }
 
+    private void telepitListaPopupMenu() {
+        JPopupMenu popup = new JPopupMenu();
+        JMenuItem miOlvasott = new JMenuItem("Kijelölt olvasottnak");
+        JMenuItem miOlvasatlan = new JMenuItem("Kijelölt olvasatlannak");
+        JMenuItem miOsszes = new JMenuItem("Összes olvasottnak jelölése");
+        miOlvasott.addActionListener(e -> emailAllapotJeloles(true));
+        miOlvasatlan.addActionListener(e -> emailAllapotJeloles(false));
+        miOsszes.addActionListener(e -> osszesOlvasottJeloles());
+        popup.add(miOlvasott);
+        popup.add(miOlvasatlan);
+        popup.addSeparator();
+        popup.add(miOsszes);
+        tabla.setComponentPopupMenu(popup);
+    }
+
+    private void osszesOlvasottJeloles() {
+        int olvasatlan = 0;
+        for (RowRef rr : sorok) {
+            if (!rr.seen) {
+                olvasatlan++;
+            }
+        }
+        if (olvasatlan == 0 && lekerOlvasatlanEmailDarab(fo) == 0) {
+            mutatEmailErtesites(EmailErtesitesTipus.INFO, "Levelezés", "Nincs olvasatlan bejövő levél.");
+            return;
+        }
+        int valasz = JOptionPane.showConfirmDialog(this,
+                "Az összes bejövő levelet olvasottnak jelöli?\n"
+                        + "(A kijelölt levél egyenkénti jelölése változatlanul működik.)",
+                "Összes olvasott",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (valasz != JOptionPane.YES_OPTION) {
+            return;
+        }
+        int db = jelolOsszesOlvasottnak(fo);
+        for (RowRef rr : sorok) {
+            rr.seen = true;
+        }
+        tabla.repaint();
+        fo.frissitEmailMenuJelzes();
+        mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Levelezés",
+                db > 0 ? (db + " levél olvasottnak jelölve.") : "Az összes bejövő levél már olvasott volt.");
+    }
+
     private static String escapeHtml(String s) {
         if (s == null) {
             return "";
@@ -1279,11 +1345,34 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     private void tablahozAllit() {
-        if (tabla.getColumnModel().getColumnCount() > 0) {
-            tabla.getColumnModel().getColumn(0).setMinWidth(0);
-            tabla.getColumnModel().getColumn(0).setMaxWidth(0);
-            tabla.getColumnModel().getColumn(0).setWidth(0);
+        if (tabla.getColumnModel().getColumnCount() < 5) {
+            return;
         }
+        TableColumn idCol = tabla.getColumnModel().getColumn(0);
+        idCol.setMinWidth(0);
+        idCol.setMaxWidth(0);
+        idCol.setPreferredWidth(0);
+        idCol.setWidth(0);
+
+        // Dátum: fixebb, Feladó / Tárgy / Munka arányosan osztozik
+        TableColumn datumCol = tabla.getColumnModel().getColumn(1);
+        datumCol.setMinWidth(110);
+        datumCol.setMaxWidth(160);
+        datumCol.setPreferredWidth(130);
+
+        TableColumn feladoCol = tabla.getColumnModel().getColumn(2);
+        feladoCol.setMinWidth(120);
+        feladoCol.setPreferredWidth(220);
+
+        TableColumn targyCol = tabla.getColumnModel().getColumn(3);
+        targyCol.setMinWidth(180);
+        targyCol.setPreferredWidth(420);
+
+        TableColumn munkaCol = tabla.getColumnModel().getColumn(4);
+        munkaCol.setMinWidth(100);
+        munkaCol.setPreferredWidth(180);
+
+        tabla.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
     }
 
     public void Kivalas() {
@@ -1365,11 +1454,7 @@ public class EmailKezelo extends JInternalFrame {
             }
             String personal = ia.getPersonal();
             if (personal != null && !personal.trim().isEmpty()) {
-                try {
-                    return MimeUtility.decodeText(personal).trim();
-                } catch (Exception ex) {
-                    return personal.trim();
-                }
+                return MessageExtra.decodeRfc2047Header(personal).trim();
             }
         }
         return "";
@@ -2666,11 +2751,7 @@ public class EmailKezelo extends JInternalFrame {
         if (subj == null || subj.trim().isEmpty()) {
             return "Re: ";
         }
-        String s = subj.trim();
-        try {
-            s = MimeUtility.decodeText(s);
-        } catch (Exception ignored) {
-        }
+        String s = MessageExtra.decodeRfc2047Header(subj.trim());
         if (s.regionMatches(true, 0, "re:", 0, 3)) {
             return s;
         }
@@ -2772,12 +2853,74 @@ public class EmailKezelo extends JInternalFrame {
             }
         }
 
+        /** RFC 2047 encoded-word: {@code =?charset?[BbQq]?…?=}, B és Q encoding. */
+        private static final Pattern RFC2047_ENCODED_WORD = Pattern.compile(
+                "=\\?([^?\\s]+)\\?([bBqQ])\\?([^?]*)\\?=");
+
+        /**
+         * Fejléc (tárgy, feladó) RFC 2047 dekódolása — működik ragasztott encoded-wordnél is
+         * (pl. {@code El=?UTF-8?B?w6lyaGV0…?=}).
+         */
+        static String decodeRfc2047Header(String raw) {
+            if (raw == null || raw.isEmpty()) {
+                return "";
+            }
+            String cur = raw.trim();
+            // Szomszédos encoded-wordök közötti whitespace összevonása (RFC 2047)
+            cur = cur.replaceAll("(\\?=)\\s+(=\\?)", "$1$2");
+            for (int pass = 0; pass < 8; pass++) {
+                Matcher m = RFC2047_ENCODED_WORD.matcher(cur);
+                if (!m.find()) {
+                    break;
+                }
+                StringBuffer sb = new StringBuffer();
+                m.reset();
+                boolean any = false;
+                while (m.find()) {
+                    String word = m.group(0);
+                    String decoded = word;
+                    try {
+                        decoded = MimeUtility.decodeWord(word);
+                    } catch (Exception ex1) {
+                        try {
+                            decoded = MimeUtility.decodeText(word);
+                        } catch (Exception ex2) {
+                            decoded = word;
+                        }
+                    }
+                    if (!decoded.equals(word)) {
+                        any = true;
+                    }
+                    m.appendReplacement(sb, Matcher.quoteReplacement(decoded));
+                }
+                m.appendTail(sb);
+                String next = sb.toString();
+                if (!any || next.equals(cur)) {
+                    cur = next;
+                    break;
+                }
+                cur = next;
+            }
+            try {
+                String viaMime = MimeUtility.decodeText(cur);
+                if (viaMime != null && !viaMime.isEmpty()) {
+                    cur = viaMime;
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                cur = dekodoltEncodedWordLanc(cur);
+            } catch (Exception ignored) {
+            }
+            return cur;
+        }
+
         static String targy(Message m) throws Exception {
             String s = m.getSubject();
             if (s == null) {
                 return "";
             }
-            return MimeUtility.decodeText(s);
+            return decodeRfc2047Header(s);
         }
 
         static String felado(Message m) throws Exception {
@@ -2790,19 +2933,12 @@ public class EmailKezelo extends JInternalFrame {
                 String personal = ia.getPersonal();
                 String addr = ia.getAddress();
                 if (personal != null && !personal.isEmpty()) {
-                    try {
-                        personal = MimeUtility.decodeText(personal);
-                    } catch (Exception ignored) {
-                    }
+                    personal = decodeRfc2047Header(personal);
                     return personal + " <" + (addr != null ? addr : "") + ">";
                 }
                 return addr != null ? addr : ia.toString();
             }
-            try {
-                return MimeUtility.decodeText(a[0].toString());
-            } catch (Exception e) {
-                return a[0].toString();
-            }
+            return decodeRfc2047Header(a[0].toString());
         }
 
         /** Outlook / Word HTML gyakran üresen jelenik meg JEditorPane-ben; ha van plain alternatíva, azt olvassuk. */
@@ -3014,6 +3150,33 @@ public class EmailKezelo extends JInternalFrame {
                     + "</body></html>";
         }
 
+        /**
+         * Avast sig-email / „Vírusmentes.www.avast.com” és Microsoft/clid
+         * {@code <#m_…DAB4FAD8-…>} szemét eltávolítása a megjelenítendő törzsből.
+         */
+        static String tisztitLevelSzemet(String text) {
+            if (text == null || text.isEmpty()) {
+                return text == null ? "" : text;
+            }
+            String s = text;
+            // HTML komment / bare Microsoft Outlook / clid jelölők
+            s = s.replaceAll("(?is)<!--\\s*#?m_[^>]*DAB4FAD8[^>]*-->", " ");
+            s = s.replaceAll("(?is)<#m_[^>\\s]*DAB4FAD8[^>]*>", " ");
+            s = s.replaceAll("(?is)<#m_[0-9A-Fa-f\\-]{16,}[^>]*>", " ");
+            s = s.replaceAll("(?is)\\{#m_[^}]*DAB4FAD8[^}]*\\}", " ");
+            // Avast aláírás-linkek és szöveg
+            s = s.replaceAll("(?is)<a\\b[^>]*avast\\.com/sig-email[^>]*>.*?</a>", " ");
+            s = s.replaceAll("(?is)<[^>]+avast\\.com/sig-email[^>]*>", " ");
+            s = s.replaceAll("(?is)https?://[^\\s\"'<>]*avast\\.com/sig-email[^\\s\"'<>]*", " ");
+            s = s.replaceAll("(?is)\\b(?:Virus[- ]?free|V[ií]rusmentes)\\.?\\s*www\\.avast\\.com\\b[^\\s<>]*", " ");
+            s = s.replaceAll("(?is)\\bV[ií]rusmentes\\.www\\.avast\\.com\\b[^\\s<>]*", " ");
+            s = s.replaceAll("(?is)www\\.avast\\.com/sig-email[^\\s\"'<>]*", " ");
+            // Maradék üres sorok
+            s = s.replaceAll("[ \\t]+\\r?\\n", "\n");
+            s = s.replaceAll("\\n{3,}", "\n\n");
+            return s.trim();
+        }
+
         static String toDisplayHtml(ExtractResult body) {
             if (body == null || body.text.isEmpty()) {
                 return "<html><head><style>body{font-family:Segoe UI;padding:20px;color:#64748b;text-align:left;}"
@@ -3021,7 +3184,7 @@ public class EmailKezelo extends JInternalFrame {
                         + "<body style=\"text-align:left\">(Nincs szöveges törzs.)</body></html>";
             }
             if (body.html) {
-                String t = body.text.trim();
+                String t = tisztitLevelSzemet(body.text.trim());
                 if (t.toLowerCase().contains("<html")) {
                     return balraIgazitottTeljesHtml(t);
                 }
@@ -3045,7 +3208,7 @@ public class EmailKezelo extends JInternalFrame {
             if (text == null || text.trim().isEmpty()) {
                 return "";
             }
-            String s = text.replace('\u00A0', ' ')
+            String s = tisztitLevelSzemet(text).replace('\u00A0', ' ')
                     .replace("\r\n", "\n")
                     .replace('\r', '\n')
                     .replaceAll("[ \t]+\n", "\n")
@@ -3076,7 +3239,7 @@ public class EmailKezelo extends JInternalFrame {
             if (body == null || body.text == null || body.text.trim().isEmpty()) {
                 return "";
             }
-            String s = body.text;
+            String s = tisztitLevelSzemet(body.text);
             if (body.html) {
                 s = s.replaceAll("(?is)<(script|style)[^>]*>.*?</\\1>", " ");
                 s = s.replaceAll("(?i)<br\\s*/?>", "\n");
@@ -3137,7 +3300,15 @@ public class EmailKezelo extends JInternalFrame {
             if (er.text.isEmpty()) {
                 return "";
             }
-            String s = er.text.replace("\r", " ").replace("\n", " ").trim();
+            String s = tisztitLevelSzemet(er.text);
+            if (er.html) {
+                s = s.replaceAll("(?is)<(script|style)[^>]*>.*?</\\1>", " ");
+                s = s.replaceAll("(?s)<[^>]+>", " ");
+                s = s.replace("&nbsp;", " ").replace("&amp;", "&")
+                        .replace("&lt;", "<").replace("&gt;", ">")
+                        .replace("&quot;", "\"");
+            }
+            s = decodeRfc2047Header(s.replace("\r", " ").replace("\n", " ").replaceAll("\\s+", " ").trim());
             return rovid(s, 600);
         }
 

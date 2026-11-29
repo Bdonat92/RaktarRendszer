@@ -1637,10 +1637,28 @@ public class LocalAiApiServer {
         return tryOpenAiCompatibleEmailDraft(payload, baseUrl, model, apiKey, "groq");
     }
 
+    /** Google API path: {@code models/NAME} → {@code NAME} (a URL már tartalmazza a models/ előtagot). */
+    private static String normalizeGeminiModelId(String model) {
+        if (model == null) {
+            return "";
+        }
+        String m = model.trim();
+        if (m.regionMatches(true, 0, "models/", 0, 7)) {
+            m = m.substring(7).trim();
+        }
+        return m;
+    }
+
     private Map<String, Object> callGeminiGenerate(String apiKey, String model, String promptText) {
+        String modelId = normalizeGeminiModelId(model);
+        if (modelId.isEmpty()) {
+            Map<String, Object> meta = new HashMap<>();
+            meta.put("_error", "üres Gemini modell");
+            return meta;
+        }
         // Kulcs headerben (ne query-ben), hogy exception/log ne tartalmazza a teljes kulcsot
         String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + model + ":generateContent";
+                + modelId + ":generateContent";
         try {
             Map<String, Object> body = new HashMap<>();
             body.put("contents", List.of(Map.of(
@@ -1688,15 +1706,25 @@ public class LocalAiApiServer {
             logger.info("AI email draft: nincs Gemini kulcs — " + EMAIL_AI_KEY_HINT_HU);
             return new HashMap<>();
         }
-        String preferred = firstNonBlank(
+        String preferred = normalizeGeminiModelId(firstNonBlank(
                 beallitas("email_ai_gemini_model"),
                 config("email.ai.gemini.model", "EMAIL_AI_GEMINI_MODEL"),
-                "gemini-2.0-flash");
+                "gemini-3.8-flash"));
         List<String> models = new ArrayList<>();
-        models.add(preferred);
-        for (String alt : List.of("gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-flash-8b")) {
-            if (!models.contains(alt)) {
-                models.add(alt);
+        if (!preferred.isEmpty()) {
+            models.add(preferred);
+        }
+        // Aktuális: 3.8 / 3.5-lite; elavult 2.0/1.5 csak utolsó esélynek.
+        for (String alt : List.of(
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-2.0-flash",
+                "gemini-2.0-flash-lite",
+                "gemini-1.5-flash",
+                "gemini-1.5-flash-8b")) {
+            String id = normalizeGeminiModelId(alt);
+            if (!id.isEmpty() && !models.contains(id)) {
+                models.add(id);
             }
         }
         String promptText = emailDraftPrompt(payload);

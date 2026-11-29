@@ -626,6 +626,10 @@ public class LocalAiApiServer {
 
     private String logSnippet(String text) {
         String value = firstNonBlank(text, "").replaceAll("\\s+", " ").trim();
+        // Ne kerüljön teljes API kulcs a logba (query param / hibaüzenet)
+        value = value.replaceAll("(?i)([?&]key=)[^&\\s]+", "$1***");
+        value = value.replaceAll("(?i)(AIza[0-9A-Za-z_-]{10,})", "AIza***");
+        value = value.replaceAll("(?i)(Bearer )\\S+", "$1***");
         if (value.length() <= 220) {
             return value;
         }
@@ -1634,8 +1638,9 @@ public class LocalAiApiServer {
     }
 
     private Map<String, Object> callGeminiGenerate(String apiKey, String model, String promptText) {
+        // Kulcs headerben (ne query-ben), hogy exception/log ne tartalmazza a teljes kulcsot
         String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + model + ":generateContent?key=" + apiKey;
+                + model + ":generateContent";
         try {
             Map<String, Object> body = new HashMap<>();
             body.put("contents", List.of(Map.of(
@@ -1648,6 +1653,7 @@ public class LocalAiApiServer {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json; charset=UTF-8")
+                    .header("x-goog-api-key", apiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(
                             mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
@@ -1667,7 +1673,7 @@ public class LocalAiApiServer {
             return meta;
         } catch (Exception ex) {
             Map<String, Object> meta = new HashMap<>();
-            meta.put("_error", ex.getMessage());
+            meta.put("_error", logSnippet(ex.getMessage()));
             return meta;
         }
     }

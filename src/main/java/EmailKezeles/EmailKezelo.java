@@ -993,7 +993,8 @@ public class EmailKezelo extends JInternalFrame {
 
     private static String getBeallitas(KezeloFelulet fo, String kulcs) {
         String esc = kulcs.replace("'", "''");
-        return fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'");
+        String v = fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'");
+        return v == null ? "" : v.trim();
     }
 
     private static void szinkronizalMappaStatikusan(KezeloFelulet fo, Store store, String folderName, boolean kimen,
@@ -1651,7 +1652,8 @@ public class EmailKezelo extends JInternalFrame {
 
     private String getBeallitas(String kulcs) {
         String esc = kulcs.replace("'", "''");
-        return fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'");
+        // Leker NULL esetén null-t adhat — UI mezőknek mindig String kell
+        return text(fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'"));
     }
 
     /** SMTP „From” személyes része — ha üres a tábla, Borota KFT. */
@@ -1691,21 +1693,41 @@ public class EmailKezelo extends JInternalFrame {
         return "";
     }
 
+    /**
+     * Mentés a {@code beallitasok} táblába. Fontos: a sor létezését COUNT-tal nézzük,
+     * nem az érték ürességével — különben üres {@code ertek} után az új érték INSERT-je
+     * (pl. Gemini API kulcs) UNIQUE hibán elbukik, és a mező soha nem frissül.
+     */
     private void putBeallitas(String kulcs, String ertek) {
-        String esc = kulcs.replace("'", "''");
-        String jelen = fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'");
-        if (jelen == null || jelen.isEmpty()) {
-            try (Connection c = fo.mysql.getConnection();
-                    PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO beallitasok(megnevezes, ertek) VALUES(?,?)")) {
-                ps.setString(1, kulcs);
-                ps.setString(2, ertek == null ? "" : ertek);
-                ps.executeUpdate();
-            } catch (Exception ex) {
-                logger.log(Level.WARNING, "putBeallitas insert", ex);
+        if (kulcs == null || kulcs.isBlank()) {
+            return;
+        }
+        String safe = ertek == null ? "" : ertek;
+        try (Connection c = fo.mysql.getConnection()) {
+            try (PreparedStatement upd = c.prepareStatement(
+                    "UPDATE beallitasok SET ertek=? WHERE megnevezes=?")) {
+                upd.setString(1, safe);
+                upd.setString(2, kulcs);
+                if (upd.executeUpdate() > 0) {
+                    return;
+                }
             }
-        } else {
-            fo.mysql.AdatAtir("beallitasok", "ertek", ertek == null ? "" : ertek, "WHERE megnevezes='" + esc + "'");
+            try (PreparedStatement ins = c.prepareStatement(
+                    "INSERT INTO beallitasok(megnevezes, ertek) VALUES(?,?)")) {
+                ins.setString(1, kulcs);
+                ins.setString(2, safe);
+                ins.executeUpdate();
+            } catch (Exception insertEx) {
+                // Párhuzamos insert / UNIQUE ütközés: frissítsünk újra
+                try (PreparedStatement upd2 = c.prepareStatement(
+                        "UPDATE beallitasok SET ertek=? WHERE megnevezes=?")) {
+                    upd2.setString(1, safe);
+                    upd2.setString(2, kulcs);
+                    upd2.executeUpdate();
+                }
+            }
+        } catch (Exception ex) {
+            logger.log(Level.WARNING, "putBeallitas hiba kulcs=" + kulcs, ex);
         }
     }
 
@@ -1804,10 +1826,14 @@ public class EmailKezelo extends JInternalFrame {
                 getBeallitas("email_smtp_password").isEmpty() ? getBeallitas("email_imap_password") : getBeallitas("email_smtp_password"), 28);
         JTextField senderNev = new JTextField(getEmailSenderDisplayName(), 28);
         JTextField sentMappa = new JTextField(getBeallitas("email_imap_sent_folder"), 28);
-        JPasswordField geminiKey = new JPasswordField(getBeallitas("email_ai_gemini_key"), 28);
+        String geminiKeySaved = getBeallitas("email_ai_gemini_key");
+        String groqKeySaved = getBeallitas("email_ai_groq_key");
+        JPasswordField geminiKey = new JPasswordField(28);
+        geminiKey.setText(geminiKeySaved);
         JTextField geminiModel = new JTextField(
                 getBeallitas("email_ai_gemini_model").isEmpty() ? "gemini-2.0-flash" : getBeallitas("email_ai_gemini_model"), 28);
-        JPasswordField groqKey = new JPasswordField(getBeallitas("email_ai_groq_key"), 28);
+        JPasswordField groqKey = new JPasswordField(28);
+        groqKey.setText(groqKeySaved);
 
         JPanel p = new JPanel(new java.awt.GridLayout(0, 2, 6, 6));
         p.add(new JLabel("IMAP kiszolgáló:"));

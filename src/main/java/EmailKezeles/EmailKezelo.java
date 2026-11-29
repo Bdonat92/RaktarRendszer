@@ -41,12 +41,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.activation.DataHandler;
 import javax.mail.Address;
 import javax.mail.Authenticator;
 import javax.mail.BodyPart;
 import javax.mail.FetchProfile;
 import javax.mail.Flags;
 import javax.mail.Folder;
+import javax.mail.FolderClosedException;
 import javax.mail.MessagingException;
 import javax.mail.Message;
 import javax.mail.Multipart;
@@ -54,7 +56,9 @@ import javax.mail.Part;
 import javax.mail.PasswordAuthentication;
 import javax.mail.Session;
 import javax.mail.Store;
+import javax.mail.StoreClosedException;
 import javax.mail.Transport;
+import javax.mail.util.ByteArrayDataSource;
 import javax.mail.event.MessageCountAdapter;
 import javax.mail.event.MessageCountEvent;
 import javax.mail.internet.ContentType;
@@ -111,6 +115,13 @@ public class EmailKezelo extends JInternalFrame {
 
     private static final Logger logger = Logger.getLogger(EmailKezelo.class.getName());
     private static final int EMAIL_SYNC_WINDOW = 800;
+    /** Egy IMAP FETCH-csomag mérete hosszú szinkronnál (idle timeout ellen). */
+    private static final int IMAP_SYNC_BATCH = 75;
+    /** Mappa-szintű újrapróbálások száma kapcsolat megszakadásakor. */
+    private static final int IMAP_SYNC_MAX_RETRY = 2;
+    private static final long IMAP_SYNC_RETRY_SLEEP_MS = 1400L;
+    /** Ennyi batch után NOOP keepalive. */
+    private static final int IMAP_NOOP_EVERY_BATCHES = 2;
 
     public static final class IdleWatchHandle {
         private volatile boolean running = true;
@@ -677,10 +688,7 @@ public class EmailKezelo extends JInternalFrame {
             Store store = null;
             Folder inbox = null;
             try {
-                Properties props = new Properties();
-                props.put("mail.store.protocol", "imaps");
-                props.put("mail.imaps.ssl.enable", "true");
-                Session session = Session.getInstance(props);
+                Session session = Session.getInstance(imapKapcsolatProps());
                 String portStr = getBeallitas(fo, "email_imap_port");
                 int port = portStr.isEmpty() ? 993 : Integer.parseInt(portStr);
                 store = session.getStore("imaps");
@@ -757,6 +765,133 @@ public class EmailKezelo extends JInternalFrame {
         }
     }
 
+    private static Properties imapKapcsolatProps() {
+        Properties props = new Properties();
+        props.put("mail.store.protocol", "imaps");
+        props.put("mail.imaps.ssl.enable", "true");
+        props.put("mail.imaps.partialfetch", "false");
+        props.put("mail.imaps.fetchsize", "1048576");
+        props.put("mail.imaps.connectiontimeout", "30000");
+        props.put("mail.imaps.timeout", "120000");
+        props.put("mail.imaps.writetimeout", "60000");
+        props.put("mail.mime.base64.ignoreerrors", "true");
+        return props;
+    }
+
+    private static boolean imapKapcsolatMegszakadt(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof FolderClosedException || cur instanceof StoreClosedException) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String m = msg.toLowerCase(Locale.ROOT);
+                if (m.contains("connection dropped")
+                        || m.contains("folder is not open")
+                        || m.contains("lost connection")
+                        || m.contains("bye javamail")
+                        || m.contains("* bye")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static String imapHibaFelhasznaloi(Throwable ex) {
+        Throwable r = ex;
+        while (r.getCause() != null) {
+            r = r.getCause();
+        }
+        if (imapKapcsolatMegszakadt(ex)) {
+            return "Az IMAP kapcsolat megszakadt. A többi mappa szinkronja folytatódik; próbálja újra később.";
+        }
+        String msg = r.getMessage();
+        return (msg == null || msg.isBlank()) ? r.getClass().getSimpleName() : msg;
+    }
+
+    private static void csendbenBezarFolder(Folder folder) {
+        if (folder == null) {
+            return;
+        }
+        try {
+            if (folder.isOpen()) {
+                folder.close(false);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void csendbenBezarStore(Store store) {
+        if (store == null) {
+            return;
+        }
+        try {
+            if (store.isConnected()) {
+                store.close();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void imapNoop(Folder folder) {
+        if (!(folder instanceof IMAPFolder) || !folder.isOpen()) {
+            return;
+        }
+        try {
+            ((IMAPFolder) folder).doCommand(protocol -> {
+                protocol.simpleCommand("NOOP", null);
+                return null;
+            });
+        } catch (Exception ex) {
+            logger.log(Level.FINE, "IMAP NOOP", ex);
+        }
+    }
+
+    private static Store imapUjraKapcsolodik(Session session, Store regi, String host, int port,
+            String user, String pass) throws MessagingException {
+        csendbenBezarStore(regi);
+        Store store = session.getStore("imaps");
+        store.connect(host, port, user, pass);
+        return store;
+    }
+
+    /**
+     * Mappa szinkron újrapróbálással; kapcsolatvesztéskor store újracsatlakozás.
+     * Nem dob kivételt a hívónak — a hibát {@code hibak}-ba írja.
+     */
+    private static Store szinkronizalMappaBiztosan(KezeloFelulet fo, Session session, Store store,
+            String host, int port, String user, String pass, String folderName, boolean kimen,
+            List<String> hibak) {
+        Exception last = null;
+        for (int attempt = 1; attempt <= IMAP_SYNC_MAX_RETRY + 1; attempt++) {
+            try {
+                if (store == null || !store.isConnected()) {
+                    store = imapUjraKapcsolodik(session, store, host, port, user, pass);
+                }
+                szinkronizalMappaStatikusan(fo, store, folderName, kimen);
+                return store;
+            } catch (Exception ex) {
+                last = ex;
+                boolean kapcsolat = imapKapcsolatMegszakadt(ex);
+                logger.log(kapcsolat ? Level.WARNING : Level.SEVERE,
+                        "IMAP szinkron hiba (" + folderName + "), próba " + attempt, ex);
+                if (!kapcsolat || attempt > IMAP_SYNC_MAX_RETRY) {
+                    break;
+                }
+                csendbenBezarStore(store);
+                store = null;
+                alvas(IMAP_SYNC_RETRY_SLEEP_MS * attempt);
+            }
+        }
+        if (last != null && hibak != null) {
+            hibak.add(folderName + ": " + imapHibaFelhasznaloi(last));
+        }
+        return store;
+    }
+
     public static void inditHatterEmailSzinkron(KezeloFelulet fo, Runnable keszCallback) {
         String host = getBeallitas(fo, "email_imap_host");
         String user = getBeallitas(fo, "email_imap_user");
@@ -769,24 +904,39 @@ public class EmailKezelo extends JInternalFrame {
         }
         SwingWorker<Void, Void> w = new SwingWorker<Void, Void>() {
             @Override
-            protected Void doInBackground() throws Exception {
-                Properties props = new Properties();
-                props.put("mail.store.protocol", "imaps");
-                props.put("mail.imaps.ssl.enable", "true");
-                Session session = Session.getInstance(props);
+            protected Void doInBackground() {
+                Session session = Session.getInstance(imapKapcsolatProps());
                 String portStr = getBeallitas(fo, "email_imap_port");
                 int port = portStr.isEmpty() ? 993 : Integer.parseInt(portStr);
-                try (Store store = session.getStore("imaps")) {
+                Store store = null;
+                List<String> hibak = new ArrayList<>();
+                try {
+                    store = session.getStore("imaps");
                     store.connect(host, port, user, pass);
-                    szinkronizalMappaStatikusan(fo, store, "INBOX", false);
-                    String sentNev = felderitElkuldottMappaStatikusan(fo, store);
-                    if (sentNev != null) {
-                        szinkronizalMappaStatikusan(fo, store, sentNev, true);
+                    store = szinkronizalMappaBiztosan(fo, session, store, host, port, user, pass,
+                            "INBOX", false, hibak);
+                    String sentNev = null;
+                    try {
+                        if (store != null && store.isConnected()) {
+                            sentNev = felderitElkuldottMappaStatikusan(fo, store);
+                        }
+                    } catch (Exception ex) {
+                        logger.log(Level.WARNING, "Elküldött mappa felderítés", ex);
                     }
-                    store.close();
+                    if (sentNev != null) {
+                        store = szinkronizalMappaBiztosan(fo, session, store, host, port, user, pass,
+                                sentNev, true, hibak);
+                    }
+                    try (Connection c = fo.mysql.getConnection()) {
+                        propagalMunkaKapcsolatokStatikusan(c);
+                    }
+                } catch (Exception ex) {
+                    logger.log(Level.FINE, "Hatter email szinkron", ex);
+                } finally {
+                    csendbenBezarStore(store);
                 }
-                try (Connection c = fo.mysql.getConnection()) {
-                    propagalMunkaKapcsolatokStatikusan(c);
+                if (!hibak.isEmpty()) {
+                    logger.log(Level.WARNING, "Hatter IMAP részleges hiba: " + String.join(" | ", hibak));
                 }
                 return null;
             }
@@ -814,49 +964,72 @@ public class EmailKezelo extends JInternalFrame {
 
     private static void szinkronizalMappaStatikusan(KezeloFelulet fo, Store store, String folderName, boolean kimen)
             throws Exception {
-        Folder folder = store.getFolder(folderName);
-        if (!folder.exists()) {
-            return;
+        if (store == null || !store.isConnected()) {
+            throw new StoreClosedException(store, "IMAP store nincs kapcsolódva");
         }
-        folder.open(Folder.READ_ONLY);
-        UIDFolder uf = (UIDFolder) folder;
-        int total = folder.getMessageCount();
-        if (total < 1) {
-            torolHianyzokCachebolStatikusan(fo, folderName, kimen, Collections.emptySet(), 0L, true);
-            folder.close(false);
-            return;
-        }
-        int fromMsg = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
-        Message[] messages = folder.getMessages(fromMsg, total);
-        FetchProfile fp = new FetchProfile();
-        fp.add(FetchProfile.Item.ENVELOPE);
-        fp.add(FetchProfile.Item.FLAGS);
-        fp.add("Message-ID");
-        fp.add("In-Reply-To");
-        fp.add("References");
-        folder.fetch(messages, fp);
-        Set<String> szerverUidok = new LinkedHashSet<>();
-        long minUid = Long.MAX_VALUE;
-        for (Message m : messages) {
-            long uid = uf.getUID(m);
-            String uidStr = Long.toString(uid);
-            szerverUidok.add(uidStr);
-            if (uid > 0 && uid < minUid) {
-                minUid = uid;
+        Folder folder = null;
+        try {
+            folder = store.getFolder(folderName);
+            if (!folder.exists()) {
+                return;
             }
-            String subj = MessageExtra.targy(m);
-            String fromA = MessageExtra.felado(m);
-            Date sent = m.getSentDate() != null ? m.getSentDate() : m.getReceivedDate();
-            String prv = MessageExtra.preview(m);
-            boolean seen = m.isSet(Flags.Flag.SEEN);
-            String midN = MessageExtra.normalizaltMessageId(MessageExtra.fejlecElső(m, "Message-ID"));
-            String irtN = MessageExtra.elsoInReplyToNormalizalt(m);
-            String refS = MessageExtra.referencesSor(m);
-            upsertCacheStatikusan(fo, folderName, uidStr, subj, fromA, sent, prv, seen, midN, irtN, refS, kimen);
+            folder.open(Folder.READ_ONLY);
+            UIDFolder uf = (UIDFolder) folder;
+            int total = folder.getMessageCount();
+            if (total < 1) {
+                torolHianyzokCachebolStatikusan(fo, folderName, kimen, Collections.emptySet(), 0L, true);
+                return;
+            }
+            int fromMsg = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
+            FetchProfile fp = new FetchProfile();
+            fp.add(FetchProfile.Item.ENVELOPE);
+            fp.add(FetchProfile.Item.FLAGS);
+            fp.add(UIDFolder.FetchProfileItem.UID);
+            fp.add("Message-ID");
+            fp.add("In-Reply-To");
+            fp.add("References");
+            Set<String> szerverUidok = new LinkedHashSet<>();
+            long minUid = Long.MAX_VALUE;
+            int batchIndex = 0;
+            for (int start = fromMsg; start <= total; start += IMAP_SYNC_BATCH) {
+                if (!folder.isOpen() || !store.isConnected()) {
+                    throw new FolderClosedException(folder, "IMAP folder/store bezárult batch közben");
+                }
+                int end = Math.min(total, start + IMAP_SYNC_BATCH - 1);
+                Message[] messages = folder.getMessages(start, end);
+                folder.fetch(messages, fp);
+                for (Message m : messages) {
+                    long uid = uf.getUID(m);
+                    String uidStr = Long.toString(uid);
+                    szerverUidok.add(uidStr);
+                    if (uid > 0 && uid < minUid) {
+                        minUid = uid;
+                    }
+                    String subj = MessageExtra.targy(m);
+                    String fromA = MessageExtra.felado(m);
+                    Date sent = m.getSentDate() != null ? m.getSentDate() : m.getReceivedDate();
+                    String prv = "";
+                    try {
+                        prv = MessageExtra.preview(m);
+                    } catch (Exception previewEx) {
+                        logger.log(Level.FINE, "IMAP preview kihagyva uid=" + uidStr, previewEx);
+                    }
+                    boolean seen = m.isSet(Flags.Flag.SEEN);
+                    String midN = MessageExtra.normalizaltMessageId(MessageExtra.fejlecElső(m, "Message-ID"));
+                    String irtN = MessageExtra.elsoInReplyToNormalizalt(m);
+                    String refS = MessageExtra.referencesSor(m);
+                    upsertCacheStatikusan(fo, folderName, uidStr, subj, fromA, sent, prv, seen, midN, irtN, refS, kimen);
+                }
+                batchIndex++;
+                if (batchIndex % IMAP_NOOP_EVERY_BATCHES == 0) {
+                    imapNoop(folder);
+                }
+            }
+            torolHianyzokCachebolStatikusan(fo, folderName, kimen, szerverUidok,
+                    minUid == Long.MAX_VALUE ? 0L : minUid, total <= EMAIL_SYNC_WINDOW);
+        } finally {
+            csendbenBezarFolder(folder);
         }
-        torolHianyzokCachebolStatikusan(fo, folderName, kimen, szerverUidok,
-                minUid == Long.MAX_VALUE ? 0L : minUid, total <= EMAIL_SYNC_WINDOW);
-        folder.close(false);
     }
 
     private static void torolHianyzokCachebolStatikusan(KezeloFelulet fo, String folderName, boolean kimen,
@@ -1189,7 +1362,13 @@ public class EmailKezelo extends JInternalFrame {
                 if (msg == null) {
                     throw new MessagingException("A kiválasztott levél nem található az IMAP mappában.");
                 }
+                MessageExtra.elokeszitTeljesUzenet(msg);
                 MessageExtra.ExtractResult body = MessageExtra.extractMailBody(msg);
+                if (body == null || body.text == null || body.text.trim().isEmpty()) {
+                    logger.log(Level.INFO, "Üres levél törzs megjelenítéskor; folder="
+                            + rr.folder + " uid=" + rr.uid + " ctype="
+                            + MessageExtra.biztonsagosContentType(msg));
+                }
                 String html = MessageExtra.toDisplayHtml(body);
 
                 File tempDir = Files.createTempDirectory("borota_email_").toFile();
@@ -1672,27 +1851,48 @@ public class EmailKezelo extends JInternalFrame {
             kivalasztottMappa = null;
         }
 
+        final List<String> syncHibak = new ArrayList<>();
         SwingWorker<Void, Void> w = new SwingWorker<Void, Void>() {
             @Override
-            protected Void doInBackground() throws Exception {
-                Properties props = new Properties();
-                props.put("mail.store.protocol", "imaps");
-                props.put("mail.imaps.ssl.enable", "true");
-                Session session = Session.getInstance(props);
+            protected Void doInBackground() {
+                Session session = Session.getInstance(imapKapcsolatProps());
                 String portStr = getBeallitas("email_imap_port");
                 int port = portStr.isEmpty() ? 993 : Integer.parseInt(portStr);
-                try (Store store = session.getStore("imaps")) {
+                Store store = null;
+                try {
+                    store = session.getStore("imaps");
                     store.connect(host, port, user, pass);
-                    szinkronizalMappa(store, "INBOX", false);
-                    String sentNev = felderitElkuldottMappa(store);
+                    store = szinkronizalMappaBiztosan(fo, session, store, host, port, user, pass,
+                            "INBOX", false, syncHibak);
+                    String sentNev = null;
+                    try {
+                        if (store != null && store.isConnected()) {
+                            sentNev = felderitElkuldottMappa(store);
+                        }
+                    } catch (Exception ex) {
+                        logger.log(Level.WARNING, "Elküldött mappa felderítés", ex);
+                        if (imapKapcsolatMegszakadt(ex)) {
+                            try {
+                                store = imapUjraKapcsolodik(session, store, host, port, user, pass);
+                                sentNev = felderitElkuldottMappa(store);
+                            } catch (Exception ex2) {
+                                logger.log(Level.WARNING, "Elküldött mappa felderítés újra", ex2);
+                            }
+                        }
+                    }
                     elkuldottMappaMegvan[0] = sentNev != null;
                     if (sentNev != null) {
-                        szinkronizalMappa(store, sentNev, true);
+                        store = szinkronizalMappaBiztosan(fo, session, store, host, port, user, pass,
+                                sentNev, true, syncHibak);
                     }
-                    store.close();
-                }
-                try (Connection c = fo.mysql.getConnection()) {
-                    propagalMunkaKapcsolatok(c);
+                    try (Connection c = fo.mysql.getConnection()) {
+                        propagalMunkaKapcsolatok(c);
+                    }
+                } catch (Exception ex) {
+                    logger.log(Level.SEVERE, "IMAP", ex);
+                    syncHibak.add(imapHibaFelhasznaloi(ex));
+                } finally {
+                    csendbenBezarStore(store);
                 }
                 return null;
             }
@@ -1701,45 +1901,54 @@ public class EmailKezelo extends JInternalFrame {
             protected void done() {
                 try {
                     get();
-                    tablaAdatokBetoltese();
-                    fo.frissitEmailMenuJelzes();
-                    boolean visszaallitasSikerult = false;
-                    if (kivalasztottUid != null) {
-                        for (int i = 0; i < sorok.size(); i++) {
-                            RowRef rr = sorok.get(i);
-                            boolean mappaOk = kivalasztottMappa == null
-                                    || kivalasztottMappa.equals(rr.folder);
-                            if (mappaOk && kivalasztottUid.equals(rr.uid)) {
-                                tabla.setRowSelectionInterval(i, i);
-                                tabla.scrollRectToVisible(tabla.getCellRect(i, 1, true));
-                                visszaallitasSikerult = true;
-                                break;
-                            }
-                        }
-                        if (!visszaallitasSikerult) {
-                            tabla.clearSelection();
-                            torzsBetoltKivalasztott();
-                        }
-                    }
-                    int ujDb = szamolUjLevelek(maxIdElotte);
-                    if (ujDb > 0) {
-                        mutatUjLevelekToast(ujDb);
-                    }
-                    if (hangosUzenet) {
-                        mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Szinkronizálás", "A levelek szinkronizálva lettek.");
-                        if (!elkuldottMappaMegvan[0]) {
-                            mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "Elküldött levelek",
-                                    "Nem található elküldött mappa az IMAP-on.",
-                                    "Adja meg kézzel a „IMAP elküldött mappa” mezőt a Beállításokban (pl. Sent, [Gmail]/Sent Mail).",
-                                    9000);
-                        }
-                    }
                 } catch (Exception ex) {
                     logger.log(Level.SEVERE, "IMAP", ex);
-                    Throwable r = ex.getCause() != null ? ex.getCause() : ex;
                     if (hangosUzenet) {
-                        mutatEmailErtesites(EmailErtesitesTipus.HIBA, "IMAP", r.getMessage());
+                        mutatEmailErtesites(EmailErtesitesTipus.HIBA, "IMAP", imapHibaFelhasznaloi(ex));
                     }
+                    return;
+                }
+                tablaAdatokBetoltese();
+                fo.frissitEmailMenuJelzes();
+                boolean visszaallitasSikerult = false;
+                if (kivalasztottUid != null) {
+                    for (int i = 0; i < sorok.size(); i++) {
+                        RowRef rr = sorok.get(i);
+                        boolean mappaOk = kivalasztottMappa == null
+                                || kivalasztottMappa.equals(rr.folder);
+                        if (mappaOk && kivalasztottUid.equals(rr.uid)) {
+                            tabla.setRowSelectionInterval(i, i);
+                            tabla.scrollRectToVisible(tabla.getCellRect(i, 1, true));
+                            visszaallitasSikerult = true;
+                            break;
+                        }
+                    }
+                    if (!visszaallitasSikerult) {
+                        tabla.clearSelection();
+                        torzsBetoltKivalasztott();
+                    }
+                }
+                int ujDb = szamolUjLevelek(maxIdElotte);
+                if (ujDb > 0) {
+                    mutatUjLevelekToast(ujDb);
+                }
+                if (hangosUzenet) {
+                    if (syncHibak.isEmpty()) {
+                        mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Szinkronizálás",
+                                "A levelek szinkronizálva lettek.");
+                    } else {
+                        mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "Szinkronizálás",
+                                "A szinkron részben sikerült.",
+                                String.join("\n", syncHibak), 9000);
+                    }
+                    if (!elkuldottMappaMegvan[0]) {
+                        mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "Elküldött levelek",
+                                "Nem található elküldött mappa az IMAP-on.",
+                                "Adja meg kézzel a „IMAP elküldött mappa” mezőt a Beállításokban (pl. Sent, [Gmail]/Sent Mail).",
+                                9000);
+                    }
+                } else if (!syncHibak.isEmpty()) {
+                    logger.log(Level.WARNING, "IMAP csendes szinkron hibák: " + String.join(" | ", syncHibak));
                 }
             }
         };
@@ -1846,49 +2055,7 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     private void szinkronizalMappa(Store store, String folderName, boolean kimen) throws Exception {
-        Folder folder = store.getFolder(folderName);
-        if (!folder.exists()) {
-            return;
-        }
-        folder.open(Folder.READ_ONLY);
-        UIDFolder uf = (UIDFolder) folder;
-        int total = folder.getMessageCount();
-        if (total < 1) {
-            torolHianyzokCachebolStatikusan(fo, folderName, kimen, Collections.emptySet(), 0L, true);
-            folder.close(false);
-            return;
-        }
-        int fromMsg = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
-        Message[] messages = folder.getMessages(fromMsg, total);
-        FetchProfile fp = new FetchProfile();
-        fp.add(FetchProfile.Item.ENVELOPE);
-        fp.add(FetchProfile.Item.FLAGS);
-        fp.add("Message-ID");
-        fp.add("In-Reply-To");
-        fp.add("References");
-        folder.fetch(messages, fp);
-        Set<String> szerverUidok = new LinkedHashSet<>();
-        long minUid = Long.MAX_VALUE;
-        for (Message m : messages) {
-            long uid = uf.getUID(m);
-            String uidStr = Long.toString(uid);
-            szerverUidok.add(uidStr);
-            if (uid > 0 && uid < minUid) {
-                minUid = uid;
-            }
-            String subj = MessageExtra.targy(m);
-            String fromA = MessageExtra.felado(m);
-            Date sent = m.getSentDate() != null ? m.getSentDate() : m.getReceivedDate();
-            String prv = MessageExtra.preview(m);
-            boolean seen = m.isSet(Flags.Flag.SEEN);
-            String midN = MessageExtra.normalizaltMessageId(MessageExtra.fejlecElső(m, "Message-ID"));
-            String irtN = MessageExtra.elsoInReplyToNormalizalt(m);
-            String refS = MessageExtra.referencesSor(m);
-            upsertCache(folderName, uidStr, subj, fromA, sent, prv, seen, midN, irtN, refS, kimen);
-        }
-        torolHianyzokCachebolStatikusan(fo, folderName, kimen, szerverUidok,
-                minUid == Long.MAX_VALUE ? 0L : minUid, total <= EMAIL_SYNC_WINDOW);
-        folder.close(false);
+        szinkronizalMappaStatikusan(fo, store, folderName, kimen);
     }
 
     /**
@@ -2217,10 +2384,7 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     private Session imapSessionOlvas() {
-        Properties props = new Properties();
-        props.put("mail.store.protocol", "imaps");
-        props.put("mail.imaps.ssl.enable", "true");
-        return Session.getInstance(props);
+        return Session.getInstance(imapKapcsolatProps());
     }
 
     private void valaszAblak() {
@@ -2234,10 +2398,7 @@ public class EmailKezelo extends JInternalFrame {
         SwingWorker<PrepReply, Void> prep = new SwingWorker<PrepReply, Void>() {
             @Override
             protected PrepReply doInBackground() throws Exception {
-                Properties iprops = new Properties();
-                iprops.put("mail.store.protocol", "imaps");
-                iprops.put("mail.imaps.ssl.enable", "true");
-                Session is = Session.getInstance(iprops);
+                Session is = imapSessionOlvas();
                 Store store = is.getStore("imaps");
                 String host = getBeallitas("email_imap_host");
                 String user = getBeallitas("email_imap_user");
@@ -2245,33 +2406,43 @@ public class EmailKezelo extends JInternalFrame {
                 String portStr = getBeallitas("email_imap_port");
                 int port = portStr.isEmpty() ? 993 : Integer.parseInt(portStr);
                 store.connect(host, port, user, pass);
-                Folder inbox = store.getFolder(rr.folder != null ? rr.folder : "INBOX");
-                inbox.open(Folder.READ_ONLY);
-                UIDFolder uf = (UIDFolder) inbox;
-                MimeMessage orig = (MimeMessage) uf.getMessageByUID(Long.parseLong(rr.uid));
-                if (orig == null) {
-                    throw new MessagingException("A kiválasztott levél nem található az IMAP mappában.");
-                }
+                Folder inbox = null;
+                try {
+                    inbox = store.getFolder(rr.folder != null ? rr.folder : "INBOX");
+                    inbox.open(Folder.READ_ONLY);
+                    UIDFolder uf = (UIDFolder) inbox;
+                    MimeMessage orig = (MimeMessage) uf.getMessageByUID(Long.parseLong(rr.uid));
+                    if (orig == null) {
+                        throw new MessagingException("A kiválasztott levél nem található az IMAP mappában.");
+                    }
+                    MessageExtra.elokeszitTeljesUzenet(orig);
 
-                Address[] replyTo = orig.getReplyTo();
-                if (replyTo == null || replyTo.length == 0) {
-                    replyTo = orig.getFrom();
+                    Address[] replyTo = orig.getReplyTo();
+                    if (replyTo == null || replyTo.length == 0) {
+                        replyTo = orig.getFrom();
+                    }
+                    InternetAddress[] cim = new InternetAddress[replyTo.length];
+                    for (int i = 0; i < replyTo.length; i++) {
+                        cim[i] = new InternetAddress(replyTo[i].toString());
+                    }
+                    String eredetiFelado = MessageExtra.felado(orig);
+                    String eredetiTargy = MessageExtra.targy(orig);
+                    MessageExtra.ExtractResult eredetiBody = MessageExtra.extractMailBody(orig);
+                    String eredetiTorzs = MessageExtra.rovid(MessageExtra.aiPlainText(eredetiBody), 4000);
+                    if (eredetiTorzs.isEmpty()) {
+                        logger.log(Level.INFO, "Üres eredeti törzs AI/válasz előkészítéskor; folder="
+                                + rr.folder + " uid=" + rr.uid + " ctype="
+                                + MessageExtra.biztonsagosContentType(orig));
+                    }
+                    String ujTargy = EmailKezelo.reTargy(eredetiTargy);
+                    String midFej = MessageExtra.fejlecElső(orig, "Message-ID");
+                    String refFej = MessageExtra.referencesSor(orig);
+                    return new PrepReply(cim, ujTargy, rr.munkaId, midFej, refFej,
+                            eredetiFelado, eredetiTargy, eredetiTorzs);
+                } finally {
+                    csendbenBezarFolder(inbox);
+                    csendbenBezarStore(store);
                 }
-                InternetAddress[] cim = new InternetAddress[replyTo.length];
-                for (int i = 0; i < replyTo.length; i++) {
-                    cim[i] = new InternetAddress(replyTo[i].toString());
-                }
-                String eredetiFelado = MessageExtra.felado(orig);
-                String eredetiTargy = MessageExtra.targy(orig);
-                MessageExtra.ExtractResult eredetiBody = MessageExtra.extractMailBody(orig);
-                String eredetiTorzs = MessageExtra.rovid(MessageExtra.aiPlainText(eredetiBody), 4000);
-                String ujTargy = EmailKezelo.reTargy(eredetiTargy);
-                String midFej = MessageExtra.fejlecElső(orig, "Message-ID");
-                String refFej = MessageExtra.referencesSor(orig);
-                inbox.close(false);
-                store.close();
-                return new PrepReply(cim, ujTargy, rr.munkaId, midFej, refFej,
-                        eredetiFelado, eredetiTargy, eredetiTorzs);
             }
 
             @Override
@@ -2310,7 +2481,12 @@ public class EmailKezelo extends JInternalFrame {
                 payload.put("reply_subject", tfTargy.getText().trim());
                 payload.put("original_subject", pr.eredetiTargy);
                 payload.put("original_from", pr.eredetiFelado);
-                payload.put("original_body", pr.eredetiTorzs);
+                String eredetiTorzs = pr.eredetiTorzs != null ? pr.eredetiTorzs.trim() : "";
+                if (eredetiTorzs.isEmpty()) {
+                    logger.log(Level.WARNING, "AI vázlat üres original_body-val indul; subject="
+                            + pr.eredetiTargy);
+                }
+                payload.put("original_body", eredetiTorzs);
                 payload.put("recipient_name", elsoCimzettNev(pr.cimzettek));
                 payload.put("sender_name", getEmailSenderDisplayName());
                 payload.put("company_name", "Borota KFT");
@@ -3019,22 +3195,151 @@ public class EmailKezelo extends JInternalFrame {
             }
         }
 
-        /** Szöveg/rész stream charset szerint — nem csak JavaMail String cast. */
-        static String readPartAsString(Part p) throws Exception {
-            Object c = p.getContent();
-            if (c instanceof String) {
-                return (String) c;
+        static String biztonsagosContentType(Part p) {
+            try {
+                String ct = p != null ? p.getContentType() : null;
+                return ct != null ? ct : "(null)";
+            } catch (Exception ex) {
+                return "(hiba: " + ex.getMessage() + ")";
             }
-            Charset cs = charsetFromContentType(p.getContentType());
-            if (c instanceof InputStream) {
-                try (InputStream is = (InputStream) c) {
-                    return new String(is.readAllBytes(), cs);
+        }
+
+        /** IMAP partial fetch / lazy load elkerülése megjelenítés és AI előtt. */
+        static void elokeszitTeljesUzenet(Message msg) {
+            if (msg == null) {
+                return;
+            }
+            try {
+                if (msg instanceof com.sun.mail.imap.IMAPMessage) {
+                    ((com.sun.mail.imap.IMAPMessage) msg).setPeek(true);
+                }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "IMAP peek", ex);
+            }
+            try {
+                // Fejléc + méret kényszerítése; a tartalmat a későbbi extract tölti.
+                msg.getContentType();
+                msg.getSize();
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "üzenet előkészítés", ex);
+            }
+        }
+
+        static boolean mimeJelleg(Part p, String tipus) {
+            try {
+                if (p.isMimeType(tipus)) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                String ct = p.getContentType();
+                if (ct == null) {
+                    return false;
+                }
+                String lower = ct.toLowerCase(Locale.ROOT);
+                String elvart = tipus.toLowerCase(Locale.ROOT);
+                if (elvart.endsWith("/*")) {
+                    return lower.startsWith(elvart.substring(0, elvart.length() - 1));
+                }
+                return lower.startsWith(elvart);
+            } catch (Exception ex) {
+                return false;
+            }
+        }
+
+        static Multipart asMultipart(Part p) throws Exception {
+            try {
+                Object c = p.getContent();
+                if (c instanceof Multipart) {
+                    return (Multipart) c;
+                }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "multipart getContent sikertelen, DataSource fallback", ex);
+            }
+            DataHandler dh = p.getDataHandler();
+            if (dh != null && dh.getDataSource() != null) {
+                try {
+                    return new MimeMultipart(dh.getDataSource());
+                } catch (Exception ex) {
+                    logger.log(Level.FINE, "MimeMultipart(DataSource) sikertelen", ex);
                 }
             }
-            if (c instanceof byte[]) {
-                return new String((byte[]) c, cs);
+            byte[] bytes;
+            try (InputStream is = p.getInputStream()) {
+                bytes = is != null ? is.readAllBytes() : new byte[0];
             }
-            return c != null ? c.toString() : "";
+            String ct = p.getContentType();
+            return new MimeMultipart(new ByteArrayDataSource(bytes,
+                    ct != null && !ct.isBlank() ? ct : "multipart/mixed"));
+        }
+
+        /** Szöveg/rész stream charset szerint — getContent üres/null esetén InputStream fallback. */
+        static String readPartAsString(Part p) throws Exception {
+            if (p == null) {
+                return "";
+            }
+            Charset cs = charsetFromContentType(p.getContentType());
+            try {
+                Object c = p.getContent();
+                if (c instanceof String) {
+                    String s = (String) c;
+                    if (s != null && !s.isEmpty()) {
+                        return s;
+                    }
+                } else if (c instanceof InputStream) {
+                    try (InputStream is = (InputStream) c) {
+                        String s = new String(is.readAllBytes(), cs);
+                        if (!s.isEmpty()) {
+                            return s;
+                        }
+                    }
+                } else if (c instanceof byte[]) {
+                    String s = new String((byte[]) c, cs);
+                    if (!s.isEmpty()) {
+                        return s;
+                    }
+                } else if (c != null && !(c instanceof Multipart) && !(c instanceof Part)) {
+                    String s = c.toString();
+                    if (s != null && !s.isEmpty()) {
+                        return s;
+                    }
+                }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "getContent szöveg olvasás", ex);
+            }
+            try (InputStream is = p.getInputStream()) {
+                if (is != null) {
+                    String s = new String(is.readAllBytes(), cs);
+                    if (!s.isEmpty()) {
+                        return s;
+                    }
+                }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "getInputStream szöveg olvasás", ex);
+            }
+            try {
+                InputStream raw = null;
+                String enc = null;
+                if (p instanceof MimeBodyPart) {
+                    MimeBodyPart mbp = (MimeBodyPart) p;
+                    raw = mbp.getRawInputStream();
+                    enc = mbp.getEncoding();
+                } else if (p instanceof MimeMessage) {
+                    MimeMessage mm = (MimeMessage) p;
+                    raw = mm.getRawInputStream();
+                    enc = mm.getEncoding();
+                }
+                if (raw != null) {
+                    try (InputStream decoded = (enc != null && !enc.isBlank())
+                            ? MimeUtility.decode(raw, enc) : raw) {
+                        return new String(decoded.readAllBytes(), cs);
+                    }
+                }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "raw stream szöveg olvasás", ex);
+            }
+            return "";
         }
 
         /**
@@ -3044,15 +3349,19 @@ public class EmailKezelo extends JInternalFrame {
             if (p == null) {
                 return;
             }
-            if (p.isMimeType("text/calendar")) {
+            if (mimeJelleg(p, "text/calendar")) {
                 return;
             }
-            String disp = p.getDisposition();
-            if (disp != null && disp.equalsIgnoreCase(Part.ATTACHMENT) && !p.isMimeType("text/*")) {
+            String disp = null;
+            try {
+                disp = p.getDisposition();
+            } catch (Exception ignored) {
+            }
+            if (disp != null && disp.equalsIgnoreCase(Part.ATTACHMENT) && !mimeJelleg(p, "text/*")) {
                 return;
             }
-            if (p.isMimeType("multipart/*")) {
-                Multipart mp = (Multipart) p.getContent();
+            if (mimeJelleg(p, "multipart/*")) {
+                Multipart mp = asMultipart(p);
                 for (int i = 0; i < mp.getCount(); i++) {
                     try {
                         gyujtSzovegReszek(mp.getBodyPart(i), plain, html);
@@ -3062,24 +3371,37 @@ public class EmailKezelo extends JInternalFrame {
                 }
                 return;
             }
-            if (p.isMimeType("message/rfc822")) {
-                Object inner = p.getContent();
-                if (inner instanceof Part) {
-                    gyujtSzovegReszek((Part) inner, plain, html);
+            if (mimeJelleg(p, "message/rfc822")) {
+                try {
+                    Object inner = p.getContent();
+                    if (inner instanceof Part) {
+                        gyujtSzovegReszek((Part) inner, plain, html);
+                    } else if (inner instanceof InputStream) {
+                        try (InputStream is = (InputStream) inner) {
+                            MimeMessage nested = new MimeMessage(Session.getDefaultInstance(new Properties()), is);
+                            gyujtSzovegReszek(nested, plain, html);
+                        }
+                    }
+                } catch (Exception ex) {
+                    logger.log(Level.FINE, "message/rfc822 kibontás", ex);
                 }
                 return;
             }
-            if (p.isMimeType("text/html")) {
+            if (mimeJelleg(p, "text/html")) {
                 String s = readPartAsString(p);
                 if (!s.isEmpty()) {
                     html.add(s);
                 }
                 return;
             }
-            if (p.isMimeType("text/plain")) {
+            if (mimeJelleg(p, "text/plain") || mimeJelleg(p, "text/*")) {
                 String s = readPartAsString(p);
                 if (!s.isEmpty()) {
-                    plain.add(s);
+                    if (mimeJelleg(p, "text/html")) {
+                        html.add(s);
+                    } else {
+                        plain.add(s);
+                    }
                 }
             }
         }
@@ -3090,32 +3412,45 @@ public class EmailKezelo extends JInternalFrame {
             }
             List<String> plain = new ArrayList<>();
             List<String> html = new ArrayList<>();
-            gyujtSzovegReszek(p, plain, html);
-            if (!html.isEmpty()) {
-                String htmlSzoveg = html.get(html.size() - 1);
-                if (!plain.isEmpty()) {
-                    String plainSzoveg = String.join("\n\n", plain);
-                    if (outlookHtmlInkabbPlainnel(htmlSzoveg) || templateHtmlInkabbPlainnel(htmlSzoveg, plainSzoveg)) {
-                        return new ExtractResult(false, plainSzoveg);
-                    }
+            try {
+                gyujtSzovegReszek(p, plain, html);
+            } catch (Exception ex) {
+                logger.log(Level.WARNING, "Levél törzs gyűjtés hiba; ctype=" + biztonsagosContentType(p), ex);
+            }
+            String plainSzoveg = plain.isEmpty() ? "" : String.join("\n\n", plain).trim();
+            String htmlSzoveg = html.isEmpty() ? "" : html.get(html.size() - 1);
+            // Plain preferált (megjelenítés + AI). HTML csak ha a plain üres / használhatatlan.
+            if (!plainSzoveg.isEmpty()) {
+                boolean plainTulRovid = plainSzoveg.length() < 40;
+                boolean htmlErdemes = !htmlSzoveg.isEmpty() && htmlSzoveg.length() > 200
+                        && !outlookHtmlInkabbPlainnel(htmlSzoveg)
+                        && !templateHtmlInkabbPlainnel(htmlSzoveg, plainSzoveg);
+                if (plainTulRovid && htmlErdemes) {
+                    return new ExtractResult(true, htmlSzoveg);
                 }
+                return new ExtractResult(false, plainSzoveg);
+            }
+            if (!htmlSzoveg.isEmpty()) {
                 return new ExtractResult(true, htmlSzoveg);
             }
-            if (!plain.isEmpty()) {
-                return new ExtractResult(false, String.join("\n\n", plain));
-            }
-            if (p.isMimeType("text/html")) {
-                String s = readPartAsString(p);
-                if (!s.isEmpty()) {
-                    return new ExtractResult(true, s);
+            try {
+                if (mimeJelleg(p, "text/html")) {
+                    String s = readPartAsString(p);
+                    if (!s.isEmpty()) {
+                        return new ExtractResult(true, s);
+                    }
                 }
-            }
-            if (p.isMimeType("text/plain")) {
-                String s = readPartAsString(p);
-                if (!s.isEmpty()) {
-                    return new ExtractResult(false, s);
+                if (mimeJelleg(p, "text/plain") || mimeJelleg(p, "text/*")) {
+                    String s = readPartAsString(p);
+                    if (!s.isEmpty()) {
+                        return new ExtractResult(false, s);
+                    }
                 }
+            } catch (Exception ex) {
+                logger.log(Level.FINE, "extractMailBody közvetlen szöveg", ex);
             }
+            logger.log(Level.INFO, "Üres levél törzs kinyerés után; Content-Type="
+                    + biztonsagosContentType(p));
             return new ExtractResult(false, "");
         }
 

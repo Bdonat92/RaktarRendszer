@@ -115,13 +115,23 @@ public class EmailKezelo extends JInternalFrame {
 
     private static final Logger logger = Logger.getLogger(EmailKezelo.class.getName());
     private static final int EMAIL_SYNC_WINDOW = 800;
-    /** Egy IMAP FETCH-csomag mérete hosszú szinkronnál (idle timeout ellen). */
-    private static final int IMAP_SYNC_BATCH = 75;
+    /** Egy IMAP FETCH-csomag mérete — kisebb batch kevesebb Lost folder-t okoz. */
+    private static final int IMAP_SYNC_BATCH = 25;
     /** Mappa-szintű újrapróbálások száma kapcsolat megszakadásakor. */
-    private static final int IMAP_SYNC_MAX_RETRY = 2;
-    private static final long IMAP_SYNC_RETRY_SLEEP_MS = 1400L;
-    /** Ennyi batch után NOOP keepalive. */
-    private static final int IMAP_NOOP_EVERY_BATCHES = 2;
+    private static final int IMAP_SYNC_MAX_RETRY = 5;
+    private static final long IMAP_SYNC_RETRY_SLEEP_MS = 900L;
+    /** Ennyi batch után NOOP keepalive (1 = minden batch után). */
+    private static final int IMAP_NOOP_EVERY_BATCHES = 1;
+
+    /** Folytatható IMAP mappa-szinkron állapot (újracsatlakozás után resume). */
+    private static final class ImapSyncProgress {
+        final Set<String> szerverUidok = new LinkedHashSet<>();
+        long minUid = Long.MAX_VALUE;
+        int total = -1;
+        int fromMsg = 1;
+        int nextStart = -1;
+        boolean finished;
+    }
 
     public static final class IdleWatchHandle {
         private volatile boolean running = true;
@@ -770,10 +780,11 @@ public class EmailKezelo extends JInternalFrame {
         props.put("mail.store.protocol", "imaps");
         props.put("mail.imaps.ssl.enable", "true");
         props.put("mail.imaps.partialfetch", "false");
-        props.put("mail.imaps.fetchsize", "1048576");
-        props.put("mail.imaps.connectiontimeout", "30000");
-        props.put("mail.imaps.timeout", "120000");
-        props.put("mail.imaps.writetimeout", "60000");
+        props.put("mail.imaps.fetchsize", "262144");
+        props.put("mail.imaps.connectiontimeout", "25000");
+        props.put("mail.imaps.timeout", "90000");
+        props.put("mail.imaps.writetimeout", "45000");
+        props.put("mail.imaps.connectionpoolsize", "1");
         props.put("mail.mime.base64.ignoreerrors", "true");
         return props;
     }
@@ -859,31 +870,54 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     /**
-     * Mappa szinkron újrapróbálással; kapcsolatvesztéskor store újracsatlakozás.
+     * Mappa szinkron újrapróbálással; kapcsolatvesztéskor store újracsatlakozás
+     * és a megszakadt batch pozíciótól folytatás (ne essen szét teljesen).
      * Nem dob kivételt a hívónak — a hibát {@code hibak}-ba írja.
      */
     private static Store szinkronizalMappaBiztosan(KezeloFelulet fo, Session session, Store store,
             String host, int port, String user, String pass, String folderName, boolean kimen,
             List<String> hibak) {
         Exception last = null;
+        ImapSyncProgress progress = new ImapSyncProgress();
         for (int attempt = 1; attempt <= IMAP_SYNC_MAX_RETRY + 1; attempt++) {
             try {
                 if (store == null || !store.isConnected()) {
                     store = imapUjraKapcsolodik(session, store, host, port, user, pass);
                 }
-                szinkronizalMappaStatikusan(fo, store, folderName, kimen);
+                szinkronizalMappaStatikusan(fo, store, folderName, kimen, progress);
                 return store;
             } catch (Exception ex) {
                 last = ex;
                 boolean kapcsolat = imapKapcsolatMegszakadt(ex);
-                logger.log(kapcsolat ? Level.WARNING : Level.SEVERE,
-                        "IMAP szinkron hiba (" + folderName + "), próba " + attempt, ex);
+                String shortMsg = ex.getClass().getSimpleName()
+                        + (ex.getMessage() == null || ex.getMessage().isBlank() ? "" : ": " + ex.getMessage());
+                if (kapcsolat) {
+                    // Ne spam-eljük a stack trace-t Lost folder esetén.
+                    logger.warning("IMAP szinkron hiba (" + folderName + "), próba " + attempt
+                            + "/" + (IMAP_SYNC_MAX_RETRY + 1) + " — " + shortMsg
+                            + (progress.nextStart > 0
+                                    ? "; folytatás msg#" + progress.nextStart + "-tól újracsatlakozás után"
+                                    : ""));
+                } else {
+                    logger.log(Level.SEVERE, "IMAP szinkron hiba (" + folderName + "), próba " + attempt
+                            + " — " + shortMsg, ex);
+                }
                 if (!kapcsolat || attempt > IMAP_SYNC_MAX_RETRY) {
                     break;
                 }
                 csendbenBezarStore(store);
                 store = null;
                 alvas(IMAP_SYNC_RETRY_SLEEP_MS * attempt);
+            }
+        }
+        // Részleges progress mentése: ha voltak UID-k, legalább a cache törlés ne legyen teljes.
+        if (!progress.finished && !progress.szerverUidok.isEmpty()) {
+            try {
+                torolHianyzokCachebolStatikusan(fo, folderName, kimen, progress.szerverUidok,
+                        progress.minUid == Long.MAX_VALUE ? 0L : progress.minUid,
+                        progress.total > 0 && progress.total <= EMAIL_SYNC_WINDOW);
+            } catch (Exception cleanupEx) {
+                logger.log(Level.FINE, "IMAP részleges cache cleanup", cleanupEx);
             }
         }
         if (last != null && hibak != null) {
@@ -962,8 +996,8 @@ public class EmailKezelo extends JInternalFrame {
         return fo.mysql.Leker("beallitasok", "ertek", "WHERE megnevezes='" + esc + "'");
     }
 
-    private static void szinkronizalMappaStatikusan(KezeloFelulet fo, Store store, String folderName, boolean kimen)
-            throws Exception {
+    private static void szinkronizalMappaStatikusan(KezeloFelulet fo, Store store, String folderName, boolean kimen,
+            ImapSyncProgress progress) throws Exception {
         if (store == null || !store.isConnected()) {
             throw new StoreClosedException(store, "IMAP store nincs kapcsolódva");
         }
@@ -971,16 +1005,31 @@ public class EmailKezelo extends JInternalFrame {
         try {
             folder = store.getFolder(folderName);
             if (!folder.exists()) {
+                progress.finished = true;
                 return;
             }
             folder.open(Folder.READ_ONLY);
+            imapNoop(folder);
             UIDFolder uf = (UIDFolder) folder;
             int total = folder.getMessageCount();
             if (total < 1) {
                 torolHianyzokCachebolStatikusan(fo, folderName, kimen, Collections.emptySet(), 0L, true);
+                progress.finished = true;
                 return;
             }
-            int fromMsg = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
+            if (progress.total < 0) {
+                progress.total = total;
+                progress.fromMsg = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
+                progress.nextStart = progress.fromMsg;
+            } else if (total != progress.total) {
+                // Mappa mérete változott — biztonságosabb az ablak újraszámolása, de a már begyűjtött UID-k megmaradnak.
+                progress.total = total;
+                int newFrom = Math.max(1, total - EMAIL_SYNC_WINDOW + 1);
+                if (progress.nextStart < newFrom) {
+                    progress.nextStart = newFrom;
+                }
+                progress.fromMsg = newFrom;
+            }
             FetchProfile fp = new FetchProfile();
             fp.add(FetchProfile.Item.ENVELOPE);
             fp.add(FetchProfile.Item.FLAGS);
@@ -988,22 +1037,21 @@ public class EmailKezelo extends JInternalFrame {
             fp.add("Message-ID");
             fp.add("In-Reply-To");
             fp.add("References");
-            Set<String> szerverUidok = new LinkedHashSet<>();
-            long minUid = Long.MAX_VALUE;
             int batchIndex = 0;
-            for (int start = fromMsg; start <= total; start += IMAP_SYNC_BATCH) {
+            for (int start = Math.max(progress.fromMsg, progress.nextStart); start <= progress.total; start += IMAP_SYNC_BATCH) {
+                progress.nextStart = start;
                 if (!folder.isOpen() || !store.isConnected()) {
-                    throw new FolderClosedException(folder, "IMAP folder/store bezárult batch közben");
+                    throw new FolderClosedException(folder, "Lost folder connection");
                 }
-                int end = Math.min(total, start + IMAP_SYNC_BATCH - 1);
+                int end = Math.min(progress.total, start + IMAP_SYNC_BATCH - 1);
                 Message[] messages = folder.getMessages(start, end);
                 folder.fetch(messages, fp);
                 for (Message m : messages) {
                     long uid = uf.getUID(m);
                     String uidStr = Long.toString(uid);
-                    szerverUidok.add(uidStr);
-                    if (uid > 0 && uid < minUid) {
-                        minUid = uid;
+                    progress.szerverUidok.add(uidStr);
+                    if (uid > 0 && uid < progress.minUid) {
+                        progress.minUid = uid;
                     }
                     String subj = MessageExtra.targy(m);
                     String fromA = MessageExtra.felado(m);
@@ -1020,13 +1068,17 @@ public class EmailKezelo extends JInternalFrame {
                     String refS = MessageExtra.referencesSor(m);
                     upsertCacheStatikusan(fo, folderName, uidStr, subj, fromA, sent, prv, seen, midN, irtN, refS, kimen);
                 }
+                // Sikeres batch után a következő start-ra léptetünk (reconnect innen folytat).
+                progress.nextStart = end + 1;
                 batchIndex++;
                 if (batchIndex % IMAP_NOOP_EVERY_BATCHES == 0) {
                     imapNoop(folder);
                 }
             }
-            torolHianyzokCachebolStatikusan(fo, folderName, kimen, szerverUidok,
-                    minUid == Long.MAX_VALUE ? 0L : minUid, total <= EMAIL_SYNC_WINDOW);
+            torolHianyzokCachebolStatikusan(fo, folderName, kimen, progress.szerverUidok,
+                    progress.minUid == Long.MAX_VALUE ? 0L : progress.minUid,
+                    progress.total <= EMAIL_SYNC_WINDOW);
+            progress.finished = true;
         } finally {
             csendbenBezarFolder(folder);
         }
@@ -2055,7 +2107,7 @@ public class EmailKezelo extends JInternalFrame {
     }
 
     private void szinkronizalMappa(Store store, String folderName, boolean kimen) throws Exception {
-        szinkronizalMappaStatikusan(fo, store, folderName, kimen);
+        szinkronizalMappaStatikusan(fo, store, folderName, kimen, new ImapSyncProgress());
     }
 
     /**

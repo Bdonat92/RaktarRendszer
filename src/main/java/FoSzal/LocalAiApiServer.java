@@ -571,32 +571,57 @@ public class LocalAiApiServer {
         if (installed.isEmpty()) {
             return "";
         }
+        // Magyarul jól bíró, asztali gépen reálisan futtatható modellek (preferált sorrend).
         List<String> preferred = List.of(
-                "qwen3:8b",
-                "qwen3:4b",
-                "qwen3:1.7b",
-                "qwen3:0.6b",
                 "qwen2.5:7b-instruct",
                 "qwen2.5:7b",
                 "qwen2.5:3b-instruct",
                 "qwen2.5:3b",
                 "qwen2.5:1.5b",
+                "qwen3:8b",
+                "qwen3:4b",
+                "qwen3:1.7b",
+                "gemma2:9b",
+                "gemma2:2b",
                 "llama3.2:3b",
-                "llama3.2:1b");
+                "llama3.2:1b",
+                "llama3.2");
         for (String candidate : preferred) {
             for (String installedModel : installed) {
-                if (candidate.equalsIgnoreCase(installedModel)) {
+                if (candidate.equalsIgnoreCase(installedModel)
+                        || installedModel.toLowerCase(Locale.ROOT).startsWith(candidate.toLowerCase(Locale.ROOT) + ":")
+                        || installedModel.equalsIgnoreCase(candidate + "-instruct")) {
                     return installedModel;
                 }
             }
         }
         for (String installedModel : installed) {
             String normalized = installedModel.toLowerCase(Locale.ROOT);
-            if (normalized.contains("qwen3") || normalized.contains("qwen2.5") || normalized.contains("llama3.2")) {
+            if (normalized.contains("qwen2.5") || normalized.contains("qwen3")
+                    || normalized.contains("gemma2") || normalized.contains("llama3.2")) {
                 return installedModel;
             }
         }
         return installed.get(0);
+    }
+
+    /** true, ha az Ollama HTTP API elérhető a baseUrl-en. */
+    private boolean ollamaReachable(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) {
+            return false;
+        }
+        String url = baseUrl.endsWith("/") ? baseUrl + "api/tags" : baseUrl + "/api/tags";
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET()
+                    .build();
+            HttpResponse<String> response = httpClient.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return response.statusCode() >= 200 && response.statusCode() < 300;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private String logSnippet(String text) {
@@ -1246,31 +1271,30 @@ public class LocalAiApiServer {
         String companyName = firstNonBlank(text(payload.get("company_name")), senderName, "Borota KFT");
         String jobName = text(payload.get("job_name"));
 
+        // Magyar üzleti válasz — közös prompt Ollama / Gemini / Groq / OpenAI-compatible felé.
         return """
-                You write concise Hungarian business email replies.
-                Return ONLY valid JSON.
-                Do not add markdown, explanation or code fences.
+                Írj rövid, udvarias magyar üzleti email választ.
+                CSAK érvényes JSON-t adj vissza. Ne írj magyarázatot, markdownot vagy kódfence-et.
 
-                Expected JSON shape:
+                Elvárt JSON:
                 {
-                  "subject": "Re: eredeti targy",
-                  "body": "Jó napot kívánok!\\n\\n...\\n\\nÜdvözlettel,\\nBorota KFT",
+                  "subject": "Re: eredeti tárgy",
+                  "body": "Kedves ...!\\n\\n...\\n\\nÜdvözlettel,\\nBorota KFT",
                   "tone": "udvarias",
                   "note": ""
                 }
 
-                Rules:
-                - output JSON only
-                - body must be plain text, not HTML
-                - write in Hungarian
-                - keep it professional, short and usable
-                - do not invent prices, dates, deadlines, promises or technical facts
-                - if the instruction is vague, write a safe acknowledgement / follow-up style reply
-                - subject should usually stay close to the reply subject hint
-                - use a greeting and a polite closing
-                - signer should be based on sender_name or company_name
+                Szabályok:
+                - csak JSON
+                - a body sima szöveg (nem HTML)
+                - magyar nyelv, udvarias, professzionális, rövid
+                - ne találj ki árat, határidőt, ígéretet vagy technikai tényt
+                - ha az utasítás homályos: köszönő / visszaigazoló / utánkövető válasz
+                - a tárgy maradjon közel a reply_subject javaslathoz
+                - legyen köszönés és udvarias zárás
+                - aláírás: sender_name / company_name alapján
 
-                Context:
+                Kontextus:
                 reply_subject=%s
                 original_subject=%s
                 original_from=%s
@@ -1280,7 +1304,7 @@ public class LocalAiApiServer {
                 job_name=%s
                 instruction=%s
 
-                Original email body:
+                Bejövő levél törzse:
                 %s
                 """.formatted(replySubject, originalSubject, originalFrom, recipientName, senderName, companyName, jobName,
                 instruction,
@@ -1310,16 +1334,32 @@ public class LocalAiApiServer {
         return s;
     }
 
+    private boolean looksLikeEmailBody(String raw) {
+        String s = text(raw);
+        if (s.length() < 20) {
+            return false;
+        }
+        String lower = s.toLowerCase(Locale.ROOT);
+        return lower.contains("üdvözlettel")
+                || lower.contains("udvozlettel")
+                || lower.contains("kedves ")
+                || lower.contains("jó napot")
+                || lower.contains("jo napot")
+                || lower.contains("tisztelettel")
+                || (s.contains("\n") && s.length() > 40);
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> parseEmailDraftJson(String jsonText, String aiSource) {
         if (jsonText == null || jsonText.trim().isEmpty()) {
+            logger.info("AI email draft parse: üres modellválasz (" + aiSource + ")");
             return new HashMap<>();
         }
         String cleaned = stripToJsonObject(jsonText);
         try {
             Map<String, Object> parsed = mapper.readValue(cleaned, Map.class);
             if (parsed == null || parsed.isEmpty()) {
-                return new HashMap<>();
+                return plainTextEmailDraft(jsonText, aiSource);
             }
             String subject = firstNonBlank(
                     text(parsed.get("subject")),
@@ -1341,19 +1381,32 @@ public class LocalAiApiServer {
                 out.put("body", body);
             }
             if (out.isEmpty()) {
-                logger.log(Level.INFO, "AI email draft JSON-ben nincs subject/body; nyers="
-                        + (cleaned.length() > 240 ? cleaned.substring(0, 240) + "…" : cleaned));
-                return new HashMap<>();
+                logger.info("AI email draft JSON-ben nincs subject/body; forrás=" + aiSource
+                        + ", nyers=" + logSnippet(cleaned));
+                return plainTextEmailDraft(jsonText, aiSource);
             }
             out.put("tone", firstNonBlank(text(parsed.get("tone")), "udvarias"));
             out.put("note", text(parsed.get("note")));
             out.put("ai_source", firstNonBlank(text(parsed.get("ai_source")), aiSource));
             return out;
         } catch (Exception ex) {
-            logger.log(Level.WARNING, "Email draft JSON parse hiba; nyers hossz="
-                    + cleaned.length(), ex);
+            logger.info("AI email draft JSON parse hiba (" + aiSource + "): " + ex.getMessage()
+                    + "; próbálok sima szövegként. nyers=" + logSnippet(cleaned));
+            return plainTextEmailDraft(jsonText, aiSource);
+        }
+    }
+
+    private Map<String, Object> plainTextEmailDraft(String raw, String aiSource) {
+        String body = text(raw).replace("```json", "").replace("```", "").trim();
+        if (!looksLikeEmailBody(body)) {
             return new HashMap<>();
         }
+        Map<String, Object> out = new HashMap<>();
+        out.put("body", body);
+        out.put("tone", "udvarias");
+        out.put("note", "plain-text parse");
+        out.put("ai_source", aiSource);
+        return out;
     }
 
     private Map<String, Object> fallbackEmailDraft(Map<String, Object> payload) {
@@ -1367,30 +1420,44 @@ public class LocalAiApiServer {
                 + "\n\nKöszönjük az üzenetét. Megkaptuk, és hamarosan visszajelzünk a részletekkel."
                 + "\n\nÜdvözlettel,\n" + senderName);
         result.put("tone", "udvarias");
-        result.put("note", "Fallback email draft");
+        result.put("note", "Fallback email draft — nincs elérhető helyi/felhő modell");
         result.put("ai_source", "fallback-email");
         return result;
     }
 
+    /**
+     * Alap útvonal: helyi Ollama (ingyenes). Config / env:
+     * email.ai.ollama.* / EMAIL_AI_OLLAMA_* (vagy voice.ai.ollama.*).
+     * Preferált modellek: qwen2.5, gemma2, llama3.2 — magyarul jól bírják.
+     */
     private Map<String, Object> tryOllamaEmailDraft(Map<String, Object> payload) {
         String enabled = firstNonBlank(
                 config("email.ai.ollama.enabled", "EMAIL_AI_OLLAMA_ENABLED"),
                 config("voice.ai.ollama.enabled", "VOICE_AI_OLLAMA_ENABLED"));
+        if ("false".equalsIgnoreCase(enabled)) {
+            logger.info("AI email draft: Ollama letiltva (EMAIL_AI_OLLAMA_ENABLED/VOICE_AI_OLLAMA_ENABLED=false)");
+            return new HashMap<>();
+        }
         String baseUrl = firstNonBlank(
                 config("email.ai.ollama.url", "EMAIL_AI_OLLAMA_URL"),
                 config("voice.ai.ollama.url", "VOICE_AI_OLLAMA_URL"),
                 "http://127.0.0.1:11434");
+        if (!ollamaReachable(baseUrl)) {
+            logger.info("AI email draft: Ollama nem elérhető (" + baseUrl
+                    + "). Telepítsd az Ollamát, indítsd el, majd: ollama pull qwen2.5:7b-instruct");
+            return new HashMap<>();
+        }
         String model = resolveOllamaModel(firstNonBlank(
                 config("email.ai.ollama.model", "EMAIL_AI_OLLAMA_MODEL"),
                 config("voice.ai.ollama.model", "VOICE_AI_OLLAMA_MODEL")), baseUrl);
-        if (model.isEmpty() && !"true".equalsIgnoreCase(enabled)) {
+        if (model.isEmpty()) {
+            logger.info("AI email draft: Ollama fut, de nincs telepített modell. Futtasd: ollama pull qwen2.5:7b-instruct");
             return new HashMap<>();
         }
-        if (model.isEmpty()) {
-            model = "qwen2.5:7b-instruct";
-        }
         String url = baseUrl.endsWith("/") ? baseUrl + "api/generate" : baseUrl + "/api/generate";
+        long startedAt = System.nanoTime();
         try {
+            logger.info("AI email draft: Ollama hívás indul. model=" + model);
             Map<String, Object> body = new HashMap<>();
             body.put("model", model);
             body.put("prompt", emailDraftPrompt(payload));
@@ -1399,16 +1466,18 @@ public class LocalAiApiServer {
             body.put("options", Map.of("temperature", 0.3));
 
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(90))
+                    .timeout(Duration.ofSeconds(120))
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(
                             mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
             if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null
                     || response.body().trim().isEmpty()) {
-                logger.log(Level.WARNING, "Ollama email draft HTTP " + response.statusCode());
+                logger.warning("AI email draft: Ollama üres/hibás válasz. HTTP="
+                        + response.statusCode() + ", elapsedMs=" + elapsedMs);
                 return new HashMap<>();
             }
             JsonNode root = mapper.readTree(response.body());
@@ -1416,33 +1485,32 @@ public class LocalAiApiServer {
             if (content.isBlank() && root.path("message").path("content").isTextual()) {
                 content = root.path("message").path("content").asText("");
             }
+            if (content.isBlank()) {
+                logger.warning("AI email draft: Ollama response mező üres. elapsedMs=" + elapsedMs
+                        + ", nyers=" + logSnippet(response.body()));
+                return new HashMap<>();
+            }
             Map<String, Object> parsed = parseEmailDraftJson(content, "ollama:" + model);
             if (!parsed.isEmpty()) {
-                logger.info("AI email draft: Ollama model=" + model);
+                logger.info("AI email draft: Ollama sikeres. model=" + model + ", elapsedMs=" + elapsedMs);
             } else {
-                logger.log(Level.WARNING, "Ollama email draft üres parse; response hossz="
-                        + content.length());
+                logger.warning("AI email draft: Ollama parse sikertelen. model=" + model
+                        + ", elapsedMs=" + elapsedMs + ", tartalom=" + logSnippet(content));
             }
             return parsed;
         } catch (Exception ex) {
-            logger.log(Level.WARNING, "Ollama email draft nem elerheto", ex);
+            long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+            logger.warning("AI email draft: Ollama hívás sikertelen. model=" + model
+                    + ", elapsedMs=" + elapsedMs + ", ok=" + ex.getMessage());
             return new HashMap<>();
         }
     }
 
-    private Map<String, Object> tryOpenAiCompatibleEmailDraft(Map<String, Object> payload) {
-        String baseUrl = firstNonBlank(
-                config("email.ai.openai.url", "EMAIL_AI_OPENAI_URL"),
-                config("voice.ai.openai.url", "VOICE_AI_OPENAI_URL"));
-        String model = firstNonBlank(
-                config("email.ai.openai.model", "EMAIL_AI_OPENAI_MODEL"),
-                config("voice.ai.openai.model", "VOICE_AI_OPENAI_MODEL"));
+    private Map<String, Object> tryOpenAiCompatibleEmailDraft(Map<String, Object> payload,
+            String baseUrl, String model, String apiKey, String sourceLabel) {
         if (baseUrl.isEmpty() || model.isEmpty()) {
             return new HashMap<>();
         }
-        String apiKey = firstNonBlank(
-                config("email.ai.openai.key", "EMAIL_AI_OPENAI_KEY"),
-                config("voice.ai.openai.key", "VOICE_AI_OPENAI_KEY"));
         String endpoint = baseUrl.endsWith("/chat/completions")
                 ? baseUrl
                 : (baseUrl.endsWith("/") ? baseUrl + "chat/completions" : baseUrl + "/chat/completions");
@@ -1450,14 +1518,15 @@ public class LocalAiApiServer {
             Map<String, Object> body = new HashMap<>();
             body.put("model", model);
             body.put("temperature", 0.3);
-            body.put("response_format", Map.of("type", "json_object"));
             body.put("messages", List.of(
-                    Map.of("role", "system", "content", "You write short Hungarian business email drafts. Return JSON only."),
+                    Map.of("role", "system", "content",
+                            "Rövid magyar üzleti email választ írsz. Csak JSON-t adj vissza subject/body mezőkkel."),
                     Map.of("role", "user", "content", emailDraftPrompt(payload))
             ));
+            // response_format szándékosan nincs: sok free OpenAI-compatible endpoint elutasítja.
 
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(Duration.ofSeconds(60))
                     .header("Content-Type", "application/json; charset=UTF-8");
             if (!apiKey.isEmpty()) {
                 requestBuilder.header("Authorization", "Bearer " + apiKey);
@@ -1470,38 +1539,157 @@ public class LocalAiApiServer {
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null
                     || response.body().trim().isEmpty()) {
+                logger.info("AI email draft: " + sourceLabel + " HTTP " + response.statusCode()
+                        + ", body=" + logSnippet(response.body() == null ? "" : response.body()));
                 return new HashMap<>();
             }
             JsonNode root = mapper.readTree(response.body());
             String content = root.path("choices").path(0).path("message").path("content").asText("");
-            Map<String, Object> parsed = parseEmailDraftJson(content, "openai-compatible:" + model);
+            if (content.isBlank()) {
+                logger.info("AI email draft: " + sourceLabel + " üres content. nyers="
+                        + logSnippet(response.body()));
+                return new HashMap<>();
+            }
+            Map<String, Object> parsed = parseEmailDraftJson(content, sourceLabel + ":" + model);
             if (!parsed.isEmpty()) {
-                logger.info("AI email draft: OpenAI-compatible model=" + model);
+                logger.info("AI email draft: " + sourceLabel + " sikeres. model=" + model);
+            } else {
+                logger.info("AI email draft: " + sourceLabel + " parse sikertelen. tartalom="
+                        + logSnippet(content));
             }
             return parsed;
         } catch (Exception ex) {
-            logger.log(Level.FINE, "OpenAI-compatible email draft nem elerheto", ex);
+            logger.info("AI email draft: " + sourceLabel + " nem elérhető: " + ex.getMessage());
             return new HashMap<>();
         }
     }
 
+    private Map<String, Object> tryConfiguredOpenAiEmailDraft(Map<String, Object> payload) {
+        String baseUrl = firstNonBlank(
+                config("email.ai.openai.url", "EMAIL_AI_OPENAI_URL"),
+                config("voice.ai.openai.url", "VOICE_AI_OPENAI_URL"),
+                config("voice.ai.cloud.url", "VOICE_AI_CLOUD_URL"));
+        String model = firstNonBlank(
+                config("email.ai.openai.model", "EMAIL_AI_OPENAI_MODEL"),
+                config("voice.ai.openai.model", "VOICE_AI_OPENAI_MODEL"),
+                config("voice.ai.cloud.model", "VOICE_AI_CLOUD_MODEL"));
+        if (baseUrl.isEmpty() || model.isEmpty()) {
+            return new HashMap<>();
+        }
+        String apiKey = firstNonBlank(
+                config("email.ai.openai.key", "EMAIL_AI_OPENAI_KEY"),
+                config("voice.ai.openai.key", "VOICE_AI_OPENAI_KEY"),
+                config("voice.ai.cloud.key", "VOICE_AI_CLOUD_KEY"));
+        return tryOpenAiCompatibleEmailDraft(payload, baseUrl, model, apiKey, "openai-compatible");
+    }
+
+    /** Ingyenes Groq (OpenAI-compatible), ha GROQ_API_KEY / EMAIL_AI_GROQ_KEY be van állítva. */
+    private Map<String, Object> tryGroqEmailDraft(Map<String, Object> payload) {
+        String apiKey = firstNonBlank(
+                config("email.ai.groq.key", "EMAIL_AI_GROQ_KEY"),
+                System.getenv("GROQ_API_KEY"));
+        if (apiKey.isEmpty()) {
+            return new HashMap<>();
+        }
+        String model = firstNonBlank(
+                config("email.ai.groq.model", "EMAIL_AI_GROQ_MODEL"),
+                "llama-3.1-8b-instant");
+        String baseUrl = firstNonBlank(
+                config("email.ai.groq.url", "EMAIL_AI_GROQ_URL"),
+                "https://api.groq.com/openai/v1");
+        return tryOpenAiCompatibleEmailDraft(payload, baseUrl, model, apiKey, "groq");
+    }
+
+    /** Ingyenes Gemini (API key env), ha GEMINI_API_KEY / GOOGLE_API_KEY van. */
+    private Map<String, Object> tryGeminiEmailDraft(Map<String, Object> payload) {
+        String apiKey = firstNonBlank(
+                config("email.ai.gemini.key", "EMAIL_AI_GEMINI_KEY"),
+                System.getenv("GEMINI_API_KEY"),
+                System.getenv("GOOGLE_API_KEY"));
+        if (apiKey.isEmpty()) {
+            return new HashMap<>();
+        }
+        String model = firstNonBlank(
+                config("email.ai.gemini.model", "EMAIL_AI_GEMINI_MODEL"),
+                "gemini-2.0-flash");
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/"
+                + model + ":generateContent?key=" + apiKey;
+        try {
+            Map<String, Object> body = new HashMap<>();
+            body.put("contents", List.of(Map.of(
+                    "parts", List.of(Map.of("text", emailDraftPrompt(payload)))
+            )));
+            body.put("generationConfig", Map.of(
+                    "temperature", 0.3,
+                    "responseMimeType", "application/json"
+            ));
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(60))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            mapper.writeValueAsString(body), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response = httpClient.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null
+                    || response.body().trim().isEmpty()) {
+                logger.info("AI email draft: Gemini HTTP " + response.statusCode()
+                        + ", body=" + logSnippet(response.body() == null ? "" : response.body()));
+                return new HashMap<>();
+            }
+            JsonNode root = mapper.readTree(response.body());
+            String content = root.path("candidates").path(0).path("content")
+                    .path("parts").path(0).path("text").asText("");
+            if (content.isBlank()) {
+                logger.info("AI email draft: Gemini üres text. nyers=" + logSnippet(response.body()));
+                return new HashMap<>();
+            }
+            Map<String, Object> parsed = parseEmailDraftJson(content, "gemini:" + model);
+            if (!parsed.isEmpty()) {
+                logger.info("AI email draft: Gemini sikeres. model=" + model);
+            } else {
+                logger.info("AI email draft: Gemini parse sikertelen. tartalom=" + logSnippet(content));
+            }
+            return parsed;
+        } catch (Exception ex) {
+            logger.info("AI email draft: Gemini nem elérhető: " + ex.getMessage());
+            return new HashMap<>();
+        }
+    }
+
+    /**
+     * Lánc (ingyenes előnyben): Ollama → konfigurált OpenAI-compatible → Groq → Gemini.
+     * Kulcsok csak env / system property-ből; soha nincs hardcode-olt titok.
+     */
     private Map<String, Object> tryLanguageModelEmailDraft(Map<String, Object> payload) {
         Map<String, Object> ollama = tryOllamaEmailDraft(payload);
         if (!ollama.isEmpty()) {
             return ollama;
         }
-        return tryOpenAiCompatibleEmailDraft(payload);
+        Map<String, Object> openAi = tryConfiguredOpenAiEmailDraft(payload);
+        if (!openAi.isEmpty()) {
+            return openAi;
+        }
+        Map<String, Object> groq = tryGroqEmailDraft(payload);
+        if (!groq.isEmpty()) {
+            return groq;
+        }
+        return tryGeminiEmailDraft(payload);
     }
 
     public Map<String, Object> draftEmail(Map<String, Object> payload) {
+        if (payload == null) {
+            payload = new HashMap<>();
+        }
         if (text(payload.get("original_body")).isEmpty()) {
-            logger.log(Level.WARNING, "draftEmail: üres original_body; subject="
+            logger.warning("draftEmail: üres original_body; subject="
                     + text(payload.get("original_subject")));
         }
         Map<String, Object> fallback = fallbackEmailDraft(payload);
         Map<String, Object> external = tryLanguageModelEmailDraft(payload);
         if (external.isEmpty()) {
-            logger.info("AI email draft: fallback (külső modell nem adott használható választ)");
+            logger.info("AI email draft: fallback — nincs használható Ollama / OpenAI / Groq / Gemini válasz"
+                    + " (lásd fenti okokat: nincs Ollama, üres válasz, parse hiba, hiányzó API key)");
             return fallback;
         }
         Map<String, Object> merged = new HashMap<>(fallback);

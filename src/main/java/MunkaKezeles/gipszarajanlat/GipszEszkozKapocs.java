@@ -41,7 +41,17 @@ final class GipszEszkozKapocs {
         }
     }
 
+    /** Eszköz-kapcsolás; anyagot a régi gipsz_norma_anyagból soha nem másol vissza. */
     static void szinkron(Connection conn) throws SQLException {
+        szinkron(conn, false);
+    }
+
+    /**
+     * @param egyszeriAnyagMasolas csak az üres katalógus első feltöltésénél true:
+     *        akkor tölti az üres eszkoz_termekeket a seed gipsz_norma_anyagból.
+     *        Mentéskor / indításkor false — az eszköz a mérvadó, a norma nem tölt vissza.
+     */
+    static void szinkron(Connection conn, boolean egyszeriAnyagMasolas) throws SQLException {
         if (kesz(conn)) {
             return;
         }
@@ -60,7 +70,8 @@ final class GipszEszkozKapocs {
             }
         }
         List<GipszNorma> normak = olvasNormak(conn);
-        Map<Integer, List<GipszNormaAnyag>> anyagok = olvasAnyagok(conn);
+        Map<Integer, List<GipszNormaAnyag>> anyagok = egyszeriAnyagMasolas
+                ? olvasAnyagok(conn) : Map.of();
         Set<Integer> foglalt = new HashSet<>();
         for (GipszNorma norma : normak) {
             if (norma.eszkozId != null && norma.eszkozId > 0) {
@@ -106,6 +117,9 @@ final class GipszEszkozKapocs {
                     ps.setInt(2, norma.id);
                     ps.executeUpdate();
                 }
+            }
+            if (!egyszeriAnyagMasolas) {
+                continue;
             }
             // Rendszerminősített (RM-*): az anyaglista az eszkoz_termekeken van;
             // üres gipsz_norma_anyagból ne írjon vissza régi / seed párosítást.

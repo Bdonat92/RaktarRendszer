@@ -124,7 +124,8 @@ public class GipszTarolo {
                     rendezKatalogus(conn);
                     GipszTermekParosito.szigetelesRendez(conn);
                     GipszTermekParosito.parosit(conn);
-                    GipszEszkozKapocs.szinkron(conn);
+                    // Üres katalógus: egyszeri seed → eszköz anyaglista feltöltés.
+                    GipszEszkozKapocs.szinkron(conn, true);
                 } else {
                     // A kész (nem üres) katalógust indításkor csak olvassuk:
                     // nincs hiányzó-kód beszúrás, nincs anyag-/eszköz-felülírás.
@@ -240,8 +241,16 @@ public class GipszTarolo {
         }
     }
 
-    /** Új norma, ha az id 0, különben frissítés. Az anyagokat az eszköz listájára írja. */
+    /** Új norma / frissítés; az anyaglistát is az eszközre írja. */
     public void mentesNorma(GipszNorma norma) {
+        mentesNorma(norma, true);
+    }
+
+    /**
+     * @param anyagokatIs ha false, csak a norma fej + eszköz-kapcsolat + ajánlati név mentődik;
+     *        az eszkoz_termekek érintetlen marad (az eszköz a mérvadó).
+     */
+    public void mentesNorma(GipszNorma norma, boolean anyagokatIs) {
         if (norma == null) {
             throw new IllegalArgumentException("A norma hiányzik.");
         }
@@ -251,9 +260,12 @@ public class GipszTarolo {
             conn.setAutoCommit(false);
             try {
                 mentesNormaBelso(conn, norma);
-                GipszEszkozKapocs.szinkron(conn);
+                // Mentéskor soha nem másol vissza a régi gipsz_norma_anyagból.
+                GipszEszkozKapocs.szinkron(conn, false);
                 GipszEszkozKapocs.frissitEszkozId(conn, norma);
-                GipszEszkozKapocs.mentesAnyagok(conn, norma);
+                if (anyagokatIs) {
+                    GipszEszkozKapocs.mentesAnyagok(conn, norma);
+                }
                 GipszEszkozKapocs.mentesAjanlatNev(conn, norma);
                 conn.commit();
             } catch (SQLException ex) {
@@ -267,6 +279,12 @@ public class GipszTarolo {
         }
         normakCache = lekerNormak();
         GipszSzamitas.frissitNormak(normakCache);
+    }
+
+    /** A cache elavult, ha az eszközt máshol (UjEszkoz) módosították. */
+    public void cacheErvenytelenit() {
+        normakCache = null;
+        biztositva = false;
     }
 
     /**

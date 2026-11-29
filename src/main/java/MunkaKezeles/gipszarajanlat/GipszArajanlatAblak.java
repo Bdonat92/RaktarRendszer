@@ -2422,7 +2422,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             n.anyagok = new ArrayList<>();
         }
         try {
-            tarolo.mentesNorma(n);
+            // Csak fej mezők: az eszköz anyaglistáját ne írja felül elavult cache-ből.
+            tarolo.mentesNorma(n, false);
         } catch (Exception ex) {
             hiba(ex);
             return;

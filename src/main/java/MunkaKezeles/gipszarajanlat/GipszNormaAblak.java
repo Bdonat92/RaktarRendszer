@@ -82,6 +82,8 @@ public class GipszNormaAblak extends JInternalFrame {
     private GipszBeallitas beallitas;
     private final List<GipszNorma> normak = new ArrayList<>();
     private final List<GipszNorma> modositott = new ArrayList<>();
+    /** Csak ezeknél írjuk vissza az anyaglistát az eszközre Mentéskor. */
+    private final List<GipszNorma> anyagModositott = new ArrayList<>();
     private GipszNorma kijelolt;
     private boolean faTolt;
     private boolean tetelCsend;
@@ -438,9 +440,19 @@ public class GipszNormaAblak extends JInternalFrame {
                 if (sorrend >= 0) {
                     n.sorrend = sorrend + 1;
                 }
-                tarolo.mentesNorma(n);
+                // Fej mezők mentése mindig; anyaglista csak ha a normaablakban változott —
+                // különben az UjEszkozban mentett lista ne töltődjön vissza a régi memóriából.
+                boolean anyagIs = false;
+                for (GipszNorma a : anyagModositott) {
+                    if (a == n) {
+                        anyagIs = true;
+                        break;
+                    }
+                }
+                tarolo.mentesNorma(n, anyagIs);
             }
             modositott.clear();
+            anyagModositott.clear();
             List<GipszNorma> mind = tarolo.mindenNorma();
             normak.clear();
             if (mind != null) {
@@ -486,6 +498,9 @@ public class GipszNormaAblak extends JInternalFrame {
             hiba("A főablak nem elérhető.");
             return;
         }
+        // Az eszköz szerkesztő a mérvadó anyagforrás; Mentés ne írjon vissza régi listát.
+        anyagModositott.remove(n);
+        tarolo.cacheErvenytelenit();
         UjEszkoz uj = new UjEszkoz(foAblak, String.valueOf(n.eszkozId));
         uj.show();
     }
@@ -512,6 +527,19 @@ public class GipszNormaAblak extends JInternalFrame {
             }
         }
         modositott.add(n);
+    }
+
+    private void jelolAnyag(GipszNorma n) {
+        jelol(n);
+        if (n == null) {
+            return;
+        }
+        for (GipszNorma x : anyagModositott) {
+            if (x == n) {
+                return;
+            }
+        }
+        anyagModositott.add(n);
     }
 
     private void szerkesztesLezar() {
@@ -1000,7 +1028,7 @@ public class GipszNormaAblak extends JInternalFrame {
             if (columnIndex == 1) {
                 if (!szoveg.isEmpty()) {
                     a.arEgyseg = szoveg;
-                    jelol(kijeloltNorma());
+                    jelolAnyag(kijeloltNorma());
                     fireTableRowsUpdated(rowIndex, rowIndex);
                 }
                 return;
@@ -1022,7 +1050,7 @@ public class GipszNormaAblak extends JInternalFrame {
                     }
                 }
             }
-            jelol(kijeloltNorma());
+            jelolAnyag(kijeloltNorma());
         }
     }
 
@@ -1219,13 +1247,14 @@ public class GipszNormaAblak extends JInternalFrame {
             n.anyagok = new ArrayList<>();
         }
         n.anyagok.add(anyag);
-        jelol(n);
+        jelolAnyag(n);
         try {
-            tarolo.mentesNorma(n);
+            tarolo.mentesNorma(n, true);
         } catch (RuntimeException ex) {
             hiba(ex);
             return;
         }
+        anyagModositott.remove(n);
         if (mentve != null) {
             mentve.run();
         }
@@ -1323,13 +1352,14 @@ public class GipszNormaAblak extends JInternalFrame {
             return;
         }
         n.anyagok.remove(row);
-        jelol(n);
+        jelolAnyag(n);
         try {
-            tarolo.mentesNorma(n);
+            tarolo.mentesNorma(n, true);
         } catch (RuntimeException ex) {
             hiba(ex);
             return;
         }
+        anyagModositott.remove(n);
         if (mentve != null) {
             mentve.run();
         }

@@ -371,6 +371,8 @@ public final class VectorKosarKliens {
         public String id;
         public String cikkszam;
         public String keszletkod;
+        /** Visimpex kosár tételszám (TSZAM / KosarTszam) — módosításhoz / törléshez. */
+        public String kosarTszam;
         public String nev;
         public Double netto;
         public double mennyiseg = 1;

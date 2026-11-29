@@ -107,4 +107,41 @@ public class VectorKosarKliensTest {
         assertFalse(hiba.ok);
         assertEquals("Nincs készlet", hiba.uzenet);
     }
+
+    @Test
+    void csomagMennyisegVisimpexKoelner() {
+        Webshop v = new Webshop();
+        v.nev = "Visimpex";
+        v.alapUrl = "https://visimpex.hu/";
+        assertTrue(ShopKosarKliens.csomagMennyiseg(v));
+        assertEquals(1.0, ShopKosarKliens.kosarMennyiseg(v, 1000, 1000.0), 0.001);
+
+        Webshop k = new Webshop();
+        k.nev = "Koelner";
+        k.alapUrl = "https://webshop.koelner.hu/";
+        assertTrue(ShopKosarKliens.csomagMennyiseg(k));
+        assertEquals(2.0, ShopKosarKliens.kosarMennyiseg(k, 2000, 1000.0), 0.001);
+
+        Webshop b = new Webshop();
+        b.nev = "BaloBau";
+        b.alapUrl = "https://shop.balobau.hu/";
+        assertFalse(ShopKosarKliens.csomagMennyiseg(b));
+        assertEquals(1000.0, ShopKosarKliens.kosarMennyiseg(b, 1000, 1000.0), 0.001);
+    }
+
+    @Test
+    void visimpexGetKosarParse() throws Exception {
+        String json = """
+                {"data":{"Rows":[
+                  {"CIKKID":8243,"CIKKSZAM":"001-003","MENNY":1,"TSZAM":55,"CIKKNEV":"csavar"},
+                  {"Fej":{"CIKKID":9},"InsideRows":[{"CikkID":10,"cikkszam":"ABC","Menny":2,"KosarTszam":7}]}
+                ]}}
+                """;
+        List<VectorKosarKliens.KosarTetel> lista = VisimpexKosarKliens.parseGetKosar(json);
+        assertEquals(3, lista.size());
+        assertEquals("8243", lista.get(0).id);
+        assertEquals("55", lista.get(0).kosarTszam);
+        assertEquals("10", lista.get(1).id);
+        assertEquals("7", lista.get(1).kosarTszam);
+    }
 }

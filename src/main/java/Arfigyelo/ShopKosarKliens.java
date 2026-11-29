@@ -41,6 +41,27 @@ public final class ShopKosarKliens {
         return "webshop";
     }
 
+    /**
+     * Visimpex / Koelner a kosárban csomagolási egységet (doboz) vár;
+     * BaloBau darabot. A helyi DB továbbra is darabban tárol.
+     */
+    public static boolean csomagMennyiseg(Webshop shop) {
+        String tipus = boltTipus(shop);
+        return "Visimpex".equals(tipus) || "Koelner".equals(tipus);
+    }
+
+    /** Bolt darab → webshop kosár mennyiség (doboz vagy db). */
+    public static double kosarMennyiseg(Webshop shop, double boltDarab, Double csomagFaktor) {
+        double q = boltDarab > 0 ? boltDarab : 1;
+        if (!csomagMennyiseg(shop)) {
+            return q;
+        }
+        if (csomagFaktor != null && csomagFaktor > 1.0001) {
+            return q / csomagFaktor;
+        }
+        return q;
+    }
+
     public static ShopKosarKliens letrehoz(Webshop shop) throws IOException, InterruptedException {
         if (shop == null) {
             throw new IOException("Nincs webshop.");

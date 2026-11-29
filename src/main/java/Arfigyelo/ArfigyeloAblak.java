@@ -477,7 +477,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         double megjelenitett = mennyiseg > 0 ? mennyiseg : 1;
         EgysegMegjelenites mod = rendelesModTermekhez(termek, shop.id);
-        // A webshop darabra vár: Doboz esetén × átváltó (pl. 1000 doboz → 1000×db/doboz).
+        // Helyi DB darabban tárol; Visimpex/Koelner kosárba csomag (doboz) megy.
         double boltDarab = boltMennyisegDarabban(termek, megjelenitett, mod);
         String kulcs = mennyisegKulcs(termek.id, shop.id);
         try {
@@ -504,7 +504,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
                 allapot.setText(uzenet);
                 if ("KOSARBAN".equals(meglevo.allapot)) {
-                    kosarMennyisegSzinkron(meglevo, boltDarab);
+                    kosarMennyisegSzinkron(meglevo);
                 }
                 return;
             }
@@ -662,14 +662,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     + (Math.abs(boltDarab - megjelenitett) > 0.0001
                     ? " (= " + formatMennyiseg(boltDarab) + " db)" : ""));
             if ("KOSARBAN".equals(meglevo.allapot)) {
-                kosarMennyisegSzinkron(meglevo, boltDarab);
+                kosarMennyisegSzinkron(meglevo);
             }
         } catch (SQLException ex) {
             allapot.setText("Mennyiség mentése nem sikerült: " + ex.getMessage());
         }
     }
 
-    private void kosarMennyisegSzinkron(RendelesTetel tetel, double boltDarab) {
+    private void kosarMennyisegSzinkron(RendelesTetel tetel) {
         if (tetel == null || kosarMuvelesFut) {
             if (kosarMuvelesFut) {
                 allapot.setText("Kosár foglalt – a helyi mennyiség mentve.");
@@ -683,7 +683,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         kosarMuvelesFut = true;
         allapot.setText("Kosár mennyiség frissítése…");
         final RendelesTetel masolat = tetel;
-        final double q = boltDarab;
+        final double q = webshopKosarMennyiseg(shop, tetel);
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws Exception {
@@ -697,7 +697,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
                 tarolo.frissitRendelesAllapot(masolat.termekId, masolat.webshopId, "KOSARBAN", null,
                         szoveg(elsoNemUres(masolat.belsoId, masolat.boltCikkszam)));
-                return "Kosár mennyiség frissítve: " + formatMennyiseg(q) + " db";
+                String egyseg = ShopKosarKliens.csomagMennyiseg(shop) ? "doboz" : "db";
+                return "Kosár mennyiség frissítve: " + formatMennyiseg(q) + " " + egyseg;
             }
 
             @Override
@@ -903,11 +904,27 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     + (Math.abs(boltDarab - megjelenitett) > 0.0001
                     ? " (= " + formatMennyiseg(boltDarab) + " db)" : ""));
             if ("KOSARBAN".equals(t.allapot)) {
-                kosarMennyisegSzinkron(t, boltDarab);
+                kosarMennyisegSzinkron(t);
             }
         } catch (SQLException ex) {
             allapot.setText("Mennyiség mentése nem sikerült: " + ex.getMessage());
         }
+    }
+
+    /** A webshop kosárba küldendő mennyiség (BaloBau: db, Visimpex/Koelner: doboz). */
+    private double webshopKosarMennyiseg(Webshop shop, RendelesTetel tetel) {
+        if (tetel == null) {
+            return 1;
+        }
+        TermekSor termek = termekById(tetel.termekId);
+        Double faktor = null;
+        if (termek != null) {
+            faktor = atvaltoFaktor(termek, shop == null ? aktivShopok() : List.of(shop));
+            if (faktor == null) {
+                faktor = atvaltoFaktor(termek, aktivShopok());
+            }
+        }
+        return ShopKosarKliens.kosarMennyiseg(shop, tetel.mennyiseg, faktor);
     }
 
     private List<RendelesTetel> kijeloltRendelesek() {
@@ -983,13 +1000,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     }
                     ShopKosarKliens kliens = kosarKliens(shop);
                     for (RendelesTetel t : entry.getValue()) {
+                        double kosarQ = webshopKosarMennyiseg(shop, t);
                         VectorKosarKliens.MuveletEredmeny eredmeny;
                         if ("KOSARBAN".equals(t.allapot)) {
                             eredmeny = kliens.mennyisegBeallit(
-                                    t.belsoId, t.boltCikkszam, t.termekNev, t.netto, t.mennyiseg);
+                                    t.belsoId, t.boltCikkszam, t.termekNev, t.netto, kosarQ);
                         } else {
                             eredmeny = kliens.hozzaad(
-                                    t.belsoId, t.boltCikkszam, t.termekNev, t.mennyiseg);
+                                    t.belsoId, t.boltCikkszam, t.termekNev, kosarQ);
                         }
                         if (eredmeny.ok) {
                             ok++;
@@ -1226,10 +1244,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     }
                 } catch (Exception ex) {
                     cacheKosarTorles(null);
+                    String hiba = ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage();
+                    // Pollnál is jelezzük — különben a Visimpex törlés „nem reagál”.
+                    allapot.setText("Kosár frissítés megszakadt"
+                            + (hiba == null || hiba.isBlank() ? "." : ": " + hiba));
                     if (uzenet) {
-                        allapot.setText("Kosár frissítés megszakadt.");
-                        JOptionPane.showMessageDialog(ArfigyeloAblak.this,
-                                ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage(),
+                        JOptionPane.showMessageDialog(ArfigyeloAblak.this, hiba,
                                 "Rendelés", JOptionPane.WARNING_MESSAGE);
                     }
                 }

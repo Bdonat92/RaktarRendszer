@@ -1401,31 +1401,131 @@ public final class ArKereso {
                 if (lista.size() >= LISTA_LIMIT) {
                     break;
                 }
-                String nev = jsonSzoveg(row.get("CIKKNEV"));
-                String sku = jsonSzoveg(row.get("CIKKSZAM"));
-                if (ures(nev) && ures(sku)) {
+                // Családfej (CIKKID < 0): a rendelhető változatok Table / KosarbaAdatok.Table alatt vannak.
+                JsonNode valtozatok = visimpexValtozatSorok(row);
+                if (valtozatok != null && valtozatok.isArray() && valtozatok.size() > 0) {
+                    for (JsonNode valtozat : valtozatok) {
+                        if (lista.size() >= LISTA_LIMIT) {
+                            break;
+                        }
+                        Talalat t = visimpexTalalat(valtozat, row, alapUrl);
+                        if (t != null) {
+                            lista.add(t);
+                        }
+                    }
                     continue;
                 }
-                Double ar = jsonArTobb(row, "KEDVARNETTO", "ar_kedvar", "LISTAARNETTO");
-                String url = abszolut(alapUrl, jsonSzoveg(row.get("URL")));
-                String belso = elsoNemUres(jsonSzoveg(row.get("CIKKID")),
-                        elsoNemUres(jsonSzoveg(row.get("CikkID")), jsonSzoveg(row.get("cikkid"))));
-                String egyszeru = jsonSzoveg(row.get("ar_me"));
-                String kiszer = ures(egyszeru) ? null : egyszeru;
-                String atmero = null;
-                String hossz = null;
-                Matcher par = MERET_PAR.matcher(nev);
-                if (par.find()) {
-                    atmero = par.group(1);
-                    hossz = par.group(2);
+                Talalat t = visimpexTalalat(row, null, alapUrl);
+                if (t != null) {
+                    lista.add(t);
                 }
-                lista.add(new Talalat(ures(nev) ? sku : nev, url, ures(sku) ? null : sku, atmero, hossz,
-                        kiszer, ures(belso) ? null : belso, ar, 0));
             }
         } catch (Exception ex) {
             return lista;
         }
         return lista;
+    }
+
+    /** Table, vagy KosarbaAdatok.Table — a pozitív CIKKID-s eladható sorok. */
+    private static JsonNode visimpexValtozatSorok(JsonNode row) {
+        if (row == null) {
+            return null;
+        }
+        JsonNode table = row.get("Table");
+        if (table != null && table.isArray() && table.size() > 0) {
+            return table;
+        }
+        JsonNode ka = row.get("KosarbaAdatok");
+        if (ka != null && ka.isObject()) {
+            table = ka.get("Table");
+            if (table != null && table.isArray() && table.size() > 0) {
+                return table;
+            }
+        }
+        return null;
+    }
+
+    private static Talalat visimpexTalalat(JsonNode forras, JsonNode szulo, String alapUrl) {
+        if (forras == null || forras.isNull()) {
+            return null;
+        }
+        String nev = elsoNemUres(jsonSzoveg(forras.get("CIKKNEV")),
+                szulo == null ? "" : jsonSzoveg(szulo.get("CIKKNEV")));
+        String sku = elsoNemUres(jsonSzoveg(forras.get("CIKKSZAM")),
+                szulo == null ? "" : jsonSzoveg(szulo.get("CIKKSZAM")));
+        if (ures(nev) && ures(sku)) {
+            return null;
+        }
+        Double ar = jsonArTobb(forras, "KEDVARNETTO", "ar_kedvar", "LISTAARNETTO", "KEDVAR");
+        if (ar == null && szulo != null) {
+            ar = jsonArTobb(szulo, "KEDVARNETTO", "ar_kedvar", "LISTAARNETTO", "KEDVAR");
+        }
+        String urlNyers = elsoNemUres(jsonSzoveg(forras.get("URL")),
+                szulo == null ? "" : jsonSzoveg(szulo.get("URL")));
+        String url = abszolut(alapUrl, urlNyers);
+        String belso = visimpexPozitivCikkId(forras);
+        if (ures(belso) && szulo != null) {
+            belso = visimpexPozitivCikkId(szulo);
+        }
+        String me = elsoNemUres(jsonSzoveg(forras.get("ME")), jsonSzoveg(forras.get("ar_me")));
+        if (ures(me) && szulo != null) {
+            me = elsoNemUres(jsonSzoveg(szulo.get("ME")), jsonSzoveg(szulo.get("ar_me")));
+        }
+        String kiszer = ures(me) ? null : me;
+        String atmero = null;
+        String hossz = null;
+        Matcher par = MERET_PAR.matcher(ures(nev) ? "" : nev);
+        if (par.find()) {
+            atmero = par.group(1);
+            hossz = par.group(2);
+        }
+        return new Talalat(ures(nev) ? sku : nev, url, ures(sku) ? null : sku, atmero, hossz,
+                kiszer, ures(belso) ? null : belso, ar, 0);
+    }
+
+    /**
+     * Visimpex: a családfej CIKKID negatív (pl. -4622), a kosárba a pozitív változat kell
+     * (KosarbaAdatok.CIKKID / Table.CIKKID, pl. 4622).
+     */
+    static String visimpexPozitivCikkId(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        JsonNode ka = node.get("KosarbaAdatok");
+        if (ka != null && ka.isObject()) {
+            String kaId = pozitivCikkIdSzoveg(jsonSzoveg(ka.get("CIKKID")));
+            if (!ures(kaId)) {
+                return kaId;
+            }
+        }
+        for (String mezo : new String[]{"CIKKID", "CikkID", "CikkId", "cikkid"}) {
+            String id = pozitivCikkIdSzoveg(jsonSzoveg(node.get(mezo)));
+            if (!ures(id)) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    /** Üres / 0 / negatív → null; pozitív szám vagy nem-numerikus azonosító megmarad. */
+    static String pozitivCikkIdSzoveg(String nyers) {
+        if (ures(nyers)) {
+            return null;
+        }
+        String t = nyers.trim();
+        try {
+            long v = Long.parseLong(t);
+            if (v > 0) {
+                return Long.toString(v);
+            }
+            // Családfej (−N): a rendelhető változat gyakran +N.
+            if (v < 0) {
+                return Long.toString(-v);
+            }
+            return null;
+        } catch (NumberFormatException ex) {
+            return "0".equals(t) ? null : t;
+        }
     }
 
     /**

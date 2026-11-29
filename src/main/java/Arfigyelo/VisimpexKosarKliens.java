@@ -73,22 +73,25 @@ public final class VisimpexKosarKliens {
         if (mennyiseg <= 0) {
             return MuveletEredmeny.hiba("A mennyiség legyen nagyobb nullánál.");
         }
+        // Családfej CIKKID (−N) → rendelhető +N; WebConfig.KosarMukodesKosarModositassal=0 → nincs post-add Modosit.
+        String cikkId = ArKereso.pozitivCikkIdSzoveg(belsoId);
         String origin = munkamenet.shopEredet();
         ObjectNode item = JSON.createObjectNode();
         String vegpont;
-        if (!ures(belsoId)) {
-            putCikkId(item, belsoId);
+        if (!ures(cikkId)) {
+            putCikkId(item, cikkId);
             putMenny(item, mennyiseg);
-            // Web UI KosarbaClick mezői — null is megy, nélküle ghost (0 Ft összeg) sor lehet.
             item.putNull("KondicioId");
             item.putNull("GartipusId");
             item.putNull("FizmodId");
             item.putNull("CsomagFocikkId");
             vegpont = "/kosar/TeddKosarba";
-        } else {
+        } else if (!ures(cikkszam)) {
             item.put("Cikkszam", cikkszam.trim());
             putMenny(item, mennyiseg);
             vegpont = "/kosar/TeddKosarbaCikkszam";
+        } else {
+            return MuveletEredmeny.hiba("Érvénytelen Visimpex CIKKID (családfej / 0) és nincs cikkszám sem.");
         }
         ArrayNode items = JSON.createArrayNode();
         items.add(item);
@@ -103,41 +106,35 @@ public final class VisimpexKosarKliens {
         if (!eredmeny.ok) {
             return eredmeny;
         }
-        // TetelLista TSZAM → Modosit aktiválja a sor árazását, ha a TeddKosarba csak „árnyék” sort adott.
-        String tszam = tetelTszamAValaszbol(valasz);
-        if (!ures(tszam)) {
-            MuveletEredmeny akt = modosít(
-                    ures(belsoId) ? null : belsoId.trim(),
-                    ures(cikkszam) ? null : cikkszam.trim(),
-                    tszam, mennyiseg);
-            if (!akt.ok) {
-                return MuveletEredmeny.hiba(akt.uzenet == null
-                        ? "A Visimpex tétel bekerült, de az árazás aktiválása sikertelen."
-                        : akt.uzenet);
-            }
-        }
         List<KosarTetel> utan = kosarOlvas();
-        List<KosarTetel> talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
+        List<KosarTetel> talalt = VectorKosarKliens.egyezoTetelek(utan, cikkId, cikkszam);
+        if (talalt.isEmpty() && !ures(belsoId) && !belsoId.equals(cikkId)) {
+            talalt = VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam);
+        }
         if (talalt.isEmpty()) {
             return MuveletEredmeny.hiba(
                     "A Visimpex nem tette a kosárba a tételt (GetKosar üres a CIKKID/cikkszámra).");
         }
         boolean vanTszam = false;
+        String tszam = null;
         for (KosarTetel t : talalt) {
             if (!ures(t.kosarTszam)) {
                 vanTszam = true;
+                tszam = t.kosarTszam;
                 break;
             }
         }
-        if (!vanTszam) {
-            return MuveletEredmeny.hiba(
-                    "A Visimpex szellem-sort adott (nincs TSZAM) — a nettó/bruttó ezért 0 Ft marad.");
-        }
         Double osszeg = kosarSummaNetto();
-        if (osszeg != null && osszeg <= 0.0001) {
+        boolean ghost = !vanTszam || (osszeg != null && osszeg <= 0.0001);
+        if (ghost) {
+            // Szellem-sor visszavonása, ne maradjon 0 Ft-os Mini kosár.
+            try {
+                modosít(cikkId != null ? cikkId : belsoId, cikkszam, tszam, 0);
+            } catch (Exception ignored) {
+            }
             return MuveletEredmeny.hiba(
-                    "A Visimpex kosárban látszik a tétel, de a nettó összeg 0 Ft "
-                            + "(szellem-sor). Ellenőrizd a belépést / CIKKID párosítást.");
+                    "A Visimpex szellem-sort adott (sor látszik, nettó/bruttó 0 Ft). "
+                            + "Párosítsd újra a terméket (pozitív CIKKID / cikkszám), majd rakd be újra.");
         }
         return eredmeny;
     }
@@ -350,6 +347,13 @@ public final class VisimpexKosarKliens {
         try {
             JsonNode root = JSON.readTree(json == null ? "" : json);
             JsonNode data = adatCsomo(root);
+            String redirect = elso(data, "Redirect");
+            if (ures(redirect)) {
+                redirect = elso(root, "Redirect");
+            }
+            if (!ures(redirect) && redirect.toLowerCase(Locale.ROOT).contains("login")) {
+                return MuveletEredmeny.hiba("A Visimpex session lejárt — jelentkezz be újra a Webshopok fülön.");
+            }
             JsonNode success = data.has("Success") ? data.get("Success")
                     : (root.has("Success") ? root.get("Success") : null);
             Boolean okFlag = null;
@@ -425,12 +429,20 @@ public final class VisimpexKosarKliens {
             return null;
         }
         for (String mezo : new String[]{
-            "NettoOsszeg", "NETTOOSSZEG", "OsszegNetto", "Netto", "NETTO",
-            "nettoOsszeg", "SumNetto", "Osszeg", "ERTEK", "Ertek", "NettoBrutto"
+            "nettoTextDnemNelkul", "nettoText", "NettoOsszeg", "NETTOOSSZEG", "OsszegNetto",
+            "Netto", "NETTO", "nettoOsszeg", "SumNetto", "Osszeg", "ERTEK", "Ertek", "NettoBrutto"
         }) {
             Double v = szamNode(data.get(mezo));
             if (v != null) {
                 return v;
+            }
+        }
+        // Tetelszam=0 egyértelműen üres összeg.
+        JsonNode tetelSzam = data.get("Tetelszam");
+        if (tetelSzam != null && !tetelSzam.isNull()) {
+            Double n = szamNode(tetelSzam);
+            if (n != null && n <= 0.0001) {
+                return 0.0;
             }
         }
         return null;
@@ -444,8 +456,12 @@ public final class VisimpexKosarKliens {
             if (n.isNumber()) {
                 return n.asDouble();
             }
-            String sz = n.asText("").trim()
+            String sz = n.asText("")
+                    .replace("&nbsp;", " ")
                     .replace('\u00a0', ' ')
+                    .replace("Ft", "")
+                    .replace("ft", "")
+                    .trim()
                     .replace(" ", "")
                     .replace(',', '.');
             if (sz.isEmpty()) {

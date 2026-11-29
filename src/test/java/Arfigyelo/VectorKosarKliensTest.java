@@ -130,6 +130,15 @@ public class VectorKosarKliensTest {
     }
 
     @Test
+    void egyezoTetelekVisimpexCsaladfejAbs() {
+        VectorKosarKliens.KosarTetel t = new VectorKosarKliens.KosarTetel();
+        t.id = "4622";
+        t.cikkszam = "001-003-001-001";
+        assertEquals(1, VectorKosarKliens.egyezoTetelek(List.of(t), "-4622", null).size());
+        assertEquals(1, VectorKosarKliens.egyezoTetelek(List.of(t), "4622", null).size());
+    }
+
+    @Test
     void visimpexGetKosarParse() throws Exception {
         String json = """
                 {"data":{"Rows":[
@@ -143,5 +152,13 @@ public class VectorKosarKliensTest {
         assertEquals("55", lista.get(0).kosarTszam);
         assertEquals("10", lista.get(1).id);
         assertEquals("7", lista.get(1).kosarTszam);
+    }
+
+    @Test
+    void visimpexSummaNettoText() {
+        assertEquals(2780.38, VisimpexKosarKliens.parseSummaNetto(
+                "{\"nettoTextDnemNelkul\":\"2 780,38\",\"Tetelszam\":\"1\"}"), 0.01);
+        assertEquals(0.0, VisimpexKosarKliens.parseSummaNetto(
+                "{\"nettoTextDnemNelkul\":\"0&nbsp;Ft\",\"Tetelszam\":\"0\"}"), 0.001);
     }
 }

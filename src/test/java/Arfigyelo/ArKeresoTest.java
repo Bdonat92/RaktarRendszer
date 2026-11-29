@@ -226,6 +226,25 @@ class ArKeresoTest {
     }
 
     @Test
+    void visimpexKeresesCsaladfejbolPozitivValtozatotAd() {
+        String json = "{\"Rows\":[{"
+                + "\"CIKKID\":-4622,\"CIKKNEV\":\"Gipszkarton csavar család\",\"CIKKSZAM\":\"gk_fem\","
+                + "\"KOSARBARAKHATO\":false,\"URL\":\"/csalad.html\","
+                + "\"KosarbaAdatok\":{\"CIKKID\":4622,\"Table\":["
+                + "{\"CIKKID\":4622,\"CIKKNEV\":\"Gipszkarton cs. 3,5x25\",\"CIKKSZAM\":\"001-003-001-001\","
+                + "\"KEDVARNETTO\":\"2,78\",\"ME\":\"doboz\"}"
+                + "]}}]}";
+        List<ArKereso.Talalat> talalatok = ArKereso.visimpexKereses(json, "https://visimpex.hu/");
+        assertEquals(1, talalatok.size());
+        assertEquals("4622", talalatok.get(0).belsoId);
+        assertEquals("001-003-001-001", talalatok.get(0).sku);
+        assertEquals(2.78, talalatok.get(0).ar, 0.001);
+        assertEquals("4622", ArKereso.pozitivCikkIdSzoveg("-4622"));
+        assertEquals("4622", ArKereso.pozitivCikkIdSzoveg("4622"));
+        assertNull(ArKereso.pozitivCikkIdSzoveg("0"));
+    }
+
+    @Test
     void beirtCikkszamotABoltiCikkszamTartalmazza() {
         assertTrue(ArKereso.cikkszamBenneVan(
                 "KO FS-3525 ....Gipszkarton csavar (fémhez) 3,5x25 mm", "01821", "KO FS"));

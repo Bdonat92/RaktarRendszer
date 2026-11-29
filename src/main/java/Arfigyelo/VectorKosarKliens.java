@@ -205,13 +205,27 @@ public final class VectorKosarKliens {
             if (t == null) {
                 continue;
             }
-            boolean idOk = !ures(belsoId) && belsoId.equalsIgnoreCase(t.id);
+            boolean idOk = !ures(belsoId) && (belsoId.equalsIgnoreCase(t.id) || cikkIdEgyezik(belsoId, t.id));
             boolean cikkOk = !ures(cikkszam) && cikkszam.equalsIgnoreCase(t.cikkszam);
             if (idOk || cikkOk) {
                 talalat.add(t);
             }
         }
         return talalat;
+    }
+
+    /** Visimpex családfej (−N) és változat (+N) ugyanazt a kosársort jelenti. */
+    private static boolean cikkIdEgyezik(String a, String b) {
+        if (ures(a) || ures(b)) {
+            return false;
+        }
+        try {
+            long x = Long.parseLong(a.trim());
+            long y = Long.parseLong(b.trim());
+            return x != 0 && y != 0 && Math.abs(x) == Math.abs(y);
+        } catch (NumberFormatException ex) {
+            return false;
+        }
     }
 
     static List<KosarTetel> parseKosarHtml(String html) {

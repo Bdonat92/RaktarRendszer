@@ -446,24 +446,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         javax.swing.JMenu menu = new javax.swing.JMenu("Árfigyelő");
         menu.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 12));
         menu.setForeground(new java.awt.Color(83, 73, 67));
-        menu.addMenuListener(new javax.swing.event.MenuListener() {
-            @Override
-            public void menuSelected(javax.swing.event.MenuEvent e) {
-                javax.swing.SwingUtilities.invokeLater(() -> {
-                    menu.setPopupMenuVisible(false);
-                    menu.setSelected(false);
-                    ArfigyeloAblak.megnyit(KezeloFelulet.this);
-                });
-            }
-
-            @Override
-            public void menuDeselected(javax.swing.event.MenuEvent e) {
-            }
-
-            @Override
-            public void menuCanceled(javax.swing.event.MenuEvent e) {
-            }
-        });
+        javax.swing.JMenuItem megnyitas = new javax.swing.JMenuItem("Megnyitás");
+        megnyitas.addActionListener(evt -> ArfigyeloAblak.megnyit(KezeloFelulet.this));
+        menu.add(megnyitas);
         int idx = -1;
         for (int i = 0; i < MenuSav.getComponentCount(); i++) {
             if (MenuSav.getComponent(i) == jMenu4) {

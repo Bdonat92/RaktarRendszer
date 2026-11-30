@@ -156,7 +156,8 @@ public class GipszNormaAblak extends JInternalFrame {
                     if (adat instanceof GipszNorma) {
                         GipszNorma n = (GipszNorma) adat;
                         setText(ures(n.kod) + "  " + ures(n.nev) + "  " + ures(n.egyseg) + "  "
-                                + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra");
+                                + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra  "
+                                + GipszArajanlatAblak.ft(n.oraPerEgyseg * alapOradijMost()) + " munkadíj");
                     }
                 }
                 return this;
@@ -953,6 +954,10 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private double alapHulladekMost() {
         return beallitas == null || beallitas.hulladek < 0 ? 0.05 : beallitas.hulladek;
+    }
+
+    private double alapOradijMost() {
+        return beallitas == null ? 0 : beallitas.oradij;
     }
 
     private final class AnyagModell extends AbstractTableModel {

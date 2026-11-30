@@ -97,6 +97,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private final JComboBox<EgysegMegjelenites> egysegValaszto = new JComboBox<>(EgysegMegjelenites.values());
     private final JLabel osszegzes = new JLabel(" ");
     private final JLabel allapot = new JLabel(" ");
+    /** Visimpex szerver kosárösszeg (GetKosarSumma) — a web Mini kosár Vue-jától független. */
+    private final JLabel visimpexKosarOsszeg = new JLabel(" ");
     private final JLabel automataIdozito = new JLabel(" ");
     private final JButton lekerGomb = new JButton("Árak lekérése");
     private final JButton ellenorzesGomb = new JButton("Ellenőrzés");
@@ -395,9 +397,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         gombok.add(frissit);
         gombok.add(ajanlatPdf);
         gombok.add(visimpexDiag);
+        visimpexKosarOsszeg.setFont(visimpexKosarOsszeg.getFont().deriveFont(Font.BOLD, 13f));
+        visimpexKosarOsszeg.setBorder(new EmptyBorder(4, 2, 0, 2));
+        visimpexKosarOsszeg.setText("Visimpex kosár: — (Kosárba / Kosár frissítése után jelenik meg a nettó–bruttó)");
+        JPanel fejGombok = new JPanel(new BorderLayout(0, 2));
+        fejGombok.add(gombok, BorderLayout.NORTH);
+        fejGombok.add(visimpexKosarOsszeg, BorderLayout.SOUTH);
         JPanel fej = new JPanel(new BorderLayout(0, 6));
         fej.add(leiras, BorderLayout.CENTER);
-        fej.add(gombok, BorderLayout.SOUTH);
+        fej.add(fejGombok, BorderLayout.SOUTH);
         rendelesTabla.setRowHeight(26);
         rendelesTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         JComboBox<EgysegMegjelenites> egysegSzerkeszto = new JComboBox<>(new EgysegMegjelenites[]{
@@ -993,13 +1001,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         kosarMuvelesFut = true;
         allapot.setText("Kosárba küldés…");
-        new SwingWorker<String, Void>() {
-            private String visimpexDiag = "";
-
+        new SwingWorker<Object[], Void>() {
             @Override
-            protected String doInBackground() throws Exception {
+            protected Object[] doInBackground() throws Exception {
                 int ok = 0;
                 int hiba = 0;
+                VisimpexKosarKliens.KosarSumma visimpexSumma = null;
                 for (Map.Entry<Integer, List<RendelesTetel>> entry : csoport.entrySet()) {
                     Webshop shop = webshopById(entry.getKey());
                     if (shop == null) {
@@ -1016,12 +1023,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             eredmeny = kliens.hozzaad(
                                     t.belsoId, t.boltCikkszam, t.termekNev, kosarQ);
                         }
-                        if (VisimpexKosarKliens.tamogatott(shop)) {
-                            String naplo = kliens.utolsoVisimpexDiagNaplo();
-                            if (!ures(naplo)) {
-                                visimpexDiag = naplo;
-                            }
-                        }
                         if (eredmeny.ok) {
                             ok++;
                             tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "KOSARBAN", null,
@@ -1032,19 +1033,35 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                                     eredmeny.uzenet, null);
                         }
                     }
+                    if (VisimpexKosarKliens.tamogatott(shop)) {
+                        visimpexSumma = kliens.visimpexKosarSumma();
+                    }
                 }
-                String uzenet = ok + " tétel kosárba, " + hiba + " hiba.";
-                if (!ures(visimpexDiag)) {
-                    uzenet += " Diag: %TEMP%\\visimpex_kosar_diag.txt (Rendelés → Visimpex diag)";
-                }
-                return uzenet;
+                return new Object[] {ok + " tétel kosárba, " + hiba + " hiba.", visimpexSumma};
             }
 
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
                 try {
-                    allapot.setText(get());
+                    Object[] r = get();
+                    String uzenet = (String) r[0];
+                    VisimpexKosarKliens.KosarSumma summa = (VisimpexKosarKliens.KosarSumma) r[1];
+                    frissitVisimpexKosarOsszegCimke(summa);
+                    if (summa != null && summa.netto != null && summa.netto > 0.0001) {
+                        uzenet += " | Visimpex: " + summa.rovidSor();
+                        allapot.setText(uzenet);
+                        JOptionPane.showMessageDialog(ArfigyeloAblak.this,
+                                "A Visimpex kosár a szerveren rendben van:\n\n"
+                                        + summa.rovidSor() + "\n\n"
+                                        + "A visimpex.hu Mini kosár / kosár oldal Vue-ja ezt "
+                                        + "csak a doboz melletti frissítő ikonnal vagy F5-tel rajzolja újra.\n"
+                                        + "A program a nettó–bruttót innen (GetKosarSumma) olvassa — "
+                                        + "ezzel lehet továbblépni.",
+                                "Visimpex kosárösszeg", JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        allapot.setText(uzenet);
+                    }
                 } catch (Exception ex) {
                     cacheKosarTorles(null);
                     allapot.setText("Kosárba küldés megszakadt.");
@@ -1055,6 +1072,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 rendelesTablaBetolt();
             }
         }.execute();
+    }
+
+    private void frissitVisimpexKosarOsszegCimke(VisimpexKosarKliens.KosarSumma summa) {
+        if (summa == null) {
+            visimpexKosarOsszeg.setText("Visimpex kosár: —");
+            return;
+        }
+        String sor = summa.rovidSor();
+        visimpexKosarOsszeg.setText(ures(sor) ? "Visimpex kosár: üres / nem olvasható"
+                : "Visimpex kosár (szerver): " + sor);
     }
 
     /** Visimpex: kijelölt rendelés tétel ellenőrzőpontos kosárba rakása + napló. */
@@ -1285,11 +1312,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (uzenet) {
             allapot.setText("Kosár frissítése…");
         }
-        new SwingWorker<String, Void>() {
+        new SwingWorker<Object[], Void>() {
             @Override
-            protected String doInBackground() throws Exception {
+            protected Object[] doInBackground() throws Exception {
                 int osszShop = 0;
                 int eltunt = 0;
+                VisimpexKosarKliens.KosarSumma visimpexSumma = null;
                 for (Webshop shop : shopokFrissit) {
                     ShopKosarKliens kliens = kosarKliens(shop);
                     List<VectorKosarKliens.KosarTetel> shopTetelek = kliens.kosarOlvas();
@@ -1303,16 +1331,25 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             eltunt++;
                         }
                     }
+                    if (VisimpexKosarKliens.tamogatott(shop)) {
+                        visimpexSumma = kliens.visimpexKosarSumma();
+                    }
                 }
-                return "Kosár frissítve. " + osszShop + " tétel a shop(ok)ban"
+                String u = "Kosár frissítve. " + osszShop + " tétel a shop(ok)ban"
                         + (eltunt > 0 ? ", " + eltunt + " eltűnt helyi sor törölve." : ".");
+                if (visimpexSumma != null && !ures(visimpexSumma.rovidSor())) {
+                    u += " | Visimpex: " + visimpexSumma.rovidSor();
+                }
+                return new Object[] {u, visimpexSumma};
             }
 
             @Override
             protected void done() {
                 kosarMuvelesFut = false;
                 try {
-                    String u = get();
+                    Object[] r = get();
+                    String u = (String) r[0];
+                    frissitVisimpexKosarOsszegCimke((VisimpexKosarKliens.KosarSumma) r[1]);
                     if (uzenet || u.contains("eltűnt")) {
                         allapot.setText(u);
                     }

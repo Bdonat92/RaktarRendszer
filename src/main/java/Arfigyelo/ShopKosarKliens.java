@@ -113,6 +113,11 @@ public final class ShopKosarKliens {
         return visimpex == null ? "" : visimpex.utolsoDiagNaplo();
     }
 
+    /** Visimpex GetKosarSumma (nettó/bruttó/tömeg); más boltnál null. */
+    public VisimpexKosarKliens.KosarSumma visimpexKosarSumma() {
+        return visimpex == null ? null : visimpex.kosarSumma();
+    }
+
     /**
      * Visimpex: kézi webshop vs távoli API összehasonlító diag (kosárba rak + napló).
      */

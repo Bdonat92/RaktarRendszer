@@ -403,13 +403,61 @@ public final class VisimpexKosarKliens {
 
     /** GET /kosar/GetKosarSumma — a lábléc nettója; null ha nem olvasható. */
     Double kosarSummaNetto() {
+        KosarSumma s = kosarSumma();
+        return s == null ? null : s.netto;
+    }
+
+    /** Teljes Visimpex kosárösszeg (nettó / bruttó / tömeg / tételszám) — ugyanez a Mini kosár lábléce. */
+    public KosarSumma kosarSumma() {
         try {
             biztosKapcsolat();
             String origin = munkamenet.shopEredet();
             String valasz = munkamenet.getJson(origin + "/kosar/GetKosarSumma", origin + "/rendeles/tartalom");
-            return parseSummaNetto(valasz);
+            return parseSumma(valasz);
         } catch (Exception ex) {
             return null;
+        }
+    }
+
+    /** Visimpex GetKosarSumma mezői (web Mini kosár Össztömeg / Nettó / Bruttó). */
+    public static final class KosarSumma {
+        public Double netto;
+        public Double brutto;
+        public Double tomegKg;
+        public Integer tetelszam;
+        public String nettoSzoveg;
+        public String bruttoSzoveg;
+        public String tomegSzoveg;
+
+        public String rovidSor() {
+            StringBuilder sb = new StringBuilder();
+            if (tetelszam != null) {
+                sb.append(tetelszam).append(" tétel");
+            }
+            if (netto != null) {
+                if (sb.length() > 0) {
+                    sb.append(" · ");
+                }
+                sb.append("Nettó ").append(formatFt(netto)).append(" Ft");
+            }
+            if (brutto != null) {
+                if (sb.length() > 0) {
+                    sb.append(" · ");
+                }
+                sb.append("Bruttó ").append(formatFt(brutto)).append(" Ft");
+            }
+            if (tomegKg != null) {
+                if (sb.length() > 0) {
+                    sb.append(" · ");
+                }
+                sb.append(String.format(Locale.GERMAN, "%.2f", tomegKg).replace('\u00a0', ' '))
+                        .append(" kg");
+            }
+            return sb.toString();
+        }
+
+        private static String formatFt(double v) {
+            return String.format(Locale.GERMAN, "%,.0f", v).replace('\u00a0', ' ');
         }
     }
 
@@ -714,30 +762,51 @@ public final class VisimpexKosarKliens {
     }
 
     static Double parseSummaNetto(String json) {
+        KosarSumma s = parseSumma(json);
+        return s == null ? null : s.netto;
+    }
+
+    static KosarSumma parseSumma(String json) {
         try {
             JsonNode root = JSON.readTree(json == null ? "" : json);
             JsonNode data = adatCsomo(root);
-            Double talalt = nettoMezo(data);
-            if (talalt != null) {
-                return talalt;
+            KosarSumma s = new KosarSumma();
+            s.netto = elsoSzam(data, "nettoTextDnemNelkul", "nettoText", "NettoOsszeg", "NETTOOSSZEG",
+                    "OsszegNetto", "Netto", "NETTO");
+            if (s.netto == null) {
+                s.netto = nettoMezo(data);
             }
-            talalt = nettoMezo(root);
-            if (talalt != null) {
-                return talalt;
+            if (s.netto == null) {
+                s.netto = nettoMezo(root);
             }
-            // Bármely mezőnévben NETTO / OSSZEG
-            var it = data.fields();
-            while (it.hasNext()) {
-                var e = it.next();
-                String nev = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
-                if (nev.contains("netto") || nev.contains("osszeg") || nev.contains("összeg")) {
-                    Double v = szamNode(e.getValue());
-                    if (v != null) {
-                        return v;
-                    }
-                }
+            s.brutto = elsoSzam(data, "bruttoTextDnemNelkul", "bruttoText", "BruttoOsszeg", "BRUTTOOSSZEG",
+                    "OsszegBrutto", "Brutto", "BRUTTO");
+            s.tomegKg = elsoSzam(data, "tomegTextMeNelkul", "tomegText", "Tomeg", "TOMEG");
+            Double tetel = elsoSzam(data, "Tetelszam", "TETELSZAM", "tetelszam");
+            if (tetel != null) {
+                s.tetelszam = (int) Math.round(tetel);
             }
+            s.nettoSzoveg = elsoUresNull(data, "nettoTextDnemNelkul", "nettoText");
+            s.bruttoSzoveg = elsoUresNull(data, "bruttoTextDnemNelkul", "bruttoText");
+            s.tomegSzoveg = elsoUresNull(data, "tomegTextMeNelkul", "tomegText");
+            if (s.netto == null && s.brutto == null && (s.tetelszam == null || s.tetelszam == 0)) {
+                return s.tetelszam != null && s.tetelszam == 0 ? s : null;
+            }
+            return s;
         } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static Double elsoSzam(JsonNode data, String... mezok) {
+        if (data == null) {
+            return null;
+        }
+        for (String m : mezok) {
+            Double v = szamNode(data.get(m));
+            if (v != null) {
+                return v;
+            }
         }
         return null;
     }

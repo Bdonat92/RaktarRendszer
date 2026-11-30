@@ -1067,17 +1067,12 @@ public class EmailKezelo extends JInternalFrame {
                     String subj = MessageExtra.targy(m);
                     String fromA = MessageExtra.felado(m);
                     Date sent = m.getSentDate() != null ? m.getSentDate() : m.getReceivedDate();
-                    String prv = "";
-                    try {
-                        prv = MessageExtra.preview(m);
-                    } catch (Exception previewEx) {
-                        logger.log(Level.FINE, "IMAP preview kihagyva uid=" + uidStr, previewEx);
-                    }
                     boolean seen = m.isSet(Flags.Flag.SEEN);
                     String midN = MessageExtra.normalizaltMessageId(MessageExtra.fejlecElső(m, "Message-ID"));
                     String irtN = MessageExtra.elsoInReplyToNormalizalt(m);
                     String refS = MessageExtra.referencesSor(m);
-                    upsertCacheStatikusan(fo, folderName, uidStr, subj, fromA, sent, prv, seen, midN, irtN, refS, kimen);
+                    upsertCacheStatikusan(fo, folderName, uidStr, subj, fromA, sent, "",
+                            seen, midN, irtN, refS, kimen);
                 }
                 // Sikeres batch után a következő start-ra léptetünk (reconnect innen folytat).
                 progress.nextStart = end + 1;
@@ -1367,7 +1362,7 @@ public class EmailKezelo extends JInternalFrame {
         try {
             return new EmailHtmlPreviewPane();
         } catch (Throwable t) {
-            logger.log(Level.WARNING, "CSSBox/SwingBox nem indítható — JEditorPane fallback", t);
+            logger.log(Level.FINE, "CSSBox/SwingBox nem indítható — JEditorPane fallback", t);
             return null;
         }
     }
@@ -1421,7 +1416,6 @@ public class EmailKezelo extends JInternalFrame {
                         levelTorzsCssbox.setCaretPosition(0);
                         ellenorzes.stop();
                     } else if (probalkozas[0] >= 4) {
-                        logger.info("CSSBox dokumentum betöltés után is üres — JEditorPane fallback marad");
                         ellenorzes.stop();
                     }
                 });
@@ -1495,16 +1489,6 @@ public class EmailKezelo extends JInternalFrame {
                 }
                 MessageExtra.elokeszitTeljesUzenet(msg);
                 MessageExtra.ExtractResult body = MessageExtra.extractMailBody(msg);
-                if (body == null || body.text == null || body.text.trim().isEmpty()) {
-                    logger.log(Level.INFO, "Üres levél törzs megjelenítéskor; folder="
-                            + rr.folder + " uid=" + rr.uid + " ctype="
-                            + MessageExtra.biztonsagosContentType(msg));
-                } else {
-                    logger.log(Level.INFO, "Levél törzs kinyerve; folder=" + rr.folder
-                            + " uid=" + rr.uid + " ctype=" + MessageExtra.biztonsagosContentType(msg)
-                            + " format=" + (body.html ? "html" : "plain")
-                            + " chars=" + body.text.length());
-                }
                 String html = MessageExtra.toDisplayHtml(body);
                 String fallbackHtml = MessageExtra.toFallbackDisplayHtml(body);
 
@@ -2609,11 +2593,6 @@ public class EmailKezelo extends JInternalFrame {
                     String eredetiTargy = MessageExtra.targy(orig);
                     MessageExtra.ExtractResult eredetiBody = MessageExtra.extractMailBody(orig);
                     String eredetiTorzs = MessageExtra.rovid(MessageExtra.aiPlainText(eredetiBody), 4000);
-                    if (eredetiTorzs.isEmpty()) {
-                        logger.log(Level.INFO, "Üres eredeti törzs AI/válasz előkészítéskor; folder="
-                                + rr.folder + " uid=" + rr.uid + " ctype="
-                                + MessageExtra.biztonsagosContentType(orig));
-                    }
                     String ujTargy = EmailKezelo.reTargy(eredetiTargy);
                     String midFej = MessageExtra.fejlecElső(orig, "Message-ID");
                     String refFej = MessageExtra.referencesSor(orig);
@@ -2662,10 +2641,6 @@ public class EmailKezelo extends JInternalFrame {
                 payload.put("original_subject", pr.eredetiTargy);
                 payload.put("original_from", pr.eredetiFelado);
                 String eredetiTorzs = pr.eredetiTorzs != null ? pr.eredetiTorzs.trim() : "";
-                if (eredetiTorzs.isEmpty()) {
-                    logger.log(Level.WARNING, "AI vázlat üres original_body-val indul; subject="
-                            + pr.eredetiTargy);
-                }
                 payload.put("original_body", eredetiTorzs);
                 payload.put("recipient_name", elsoCimzettNev(pr.cimzettek));
                 payload.put("sender_name", getEmailSenderDisplayName());
@@ -3932,8 +3907,6 @@ public class EmailKezelo extends JInternalFrame {
             } catch (Exception ex) {
                 logger.log(Level.FINE, "extractMailBody közvetlen szöveg", ex);
             }
-            logger.log(Level.INFO, "Üres levél törzs kinyerés után; Content-Type="
-                    + biztonsagosContentType(p) + "; " + rawStats.rovidLeiras());
             return new ExtractResult(false, "");
         }
 

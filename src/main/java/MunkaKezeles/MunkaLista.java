@@ -91,23 +91,7 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         TavolsagTxt.setText(Munkaadatok.get("munkatav").toString());
         MunkaIdTxt.setText(munkaId);
         int allapotK = Funkciok.SzovegSzamma(Munkaadatok.get("allapot").toString());
-        String allapot = "Árajánlatra vár";
-        if(allapotK == 1) {
-            allapot = "Árajánlat elküldve";
-        }
-        else if(allapotK == 2)
-        {
-            allapot = "Folyamatban";
-        }
-        else if(allapotK == 3)
-        {
-            allapot = "Befejezve, kifizetetlen";
-        }
-        else if(allapotK == 4)
-        {
-            allapot = "Befejezve, kifizetett";
-        }
-        MunkaFazisaTxt.setText(allapot);
+        MunkaFazisaTxt.setText(Funkciok.munkaAllapotNev(allapotK));
         
         NapokTxt.setText(Munkaadatok.get("napok").toString());
         if(Munkaadatok.get("elkezdve") == null) {
@@ -231,6 +215,9 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         int allapotIndex = MunkaFazis.getSelectedIndex() - 1;
         if (allapotIndex >= 0) {
             feltetelek.add("allapot = '" + allapotIndex + "'");
+        } else {
+            // A „Mind” és minden más nézet elrejti az archív munkákat. Azok csak az Archív fázisnál látszanak.
+            feltetelek.add(Funkciok.munkaNemArchivFeltetel());
         }
 
         return String.join(" AND ", feltetelek);
@@ -438,7 +425,7 @@ public class MunkaLista extends javax.swing.JInternalFrame {
             }
         });
 
-        MunkaFazis.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Mind", "Árajánlatra vár", "Árajánlat elküldve", "Folyamatban", "Befejezve, kifizetetlen", "Befejezve, kifizetett" }));
+        MunkaFazis.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Mind", "Árajánlatra vár", "Árajánlat elküldve", "Folyamatban", "Befejezve, kifizetetlen", "Befejezve, kifizetett", "Archív" }));
         MunkaFazis.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 MunkaFazisActionPerformed(evt);

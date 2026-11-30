@@ -84,8 +84,20 @@ public class Mysql {
             config.setIdleTimeout(300000);
             config.setMaxLifetime(1800000);
             dataSource = new HikariDataSource(config);
+            ensureMunkaArchivOszlop();
         } catch (Exception ex) {
             logger.log(Level.SEVERE, "Hiba a connection pool inicializálása során", ex);
+        }
+    }
+
+    /**
+     * A visszaállításhoz megjegyzi a fázist, ami az archiválás előtt volt.
+     * Üresen marad, ha a munka még nem volt archív, vagy a tömeges archiválás előtt nem volt állapota.
+     */
+    public void ensureMunkaArchivOszlop() {
+        try (Connection conn = getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("ALTER TABLE munkak ADD COLUMN fazis_archivalas_elott VARCHAR(8) NULL");
+        } catch (SQLException ignore) {
         }
     }
 
@@ -2143,7 +2155,7 @@ public class Mysql {
         if (munkaId == null || munkaId <= 0) {
             return row;
         }
-        String sql = "SELECT id, munkanev, munkacime FROM munkak WHERE id=?";
+        String sql = "SELECT id, munkanev, munkacime FROM munkak WHERE id=? AND IFNULL(allapot,'') <> '5'";
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, munkaId);

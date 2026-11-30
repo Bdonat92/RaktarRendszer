@@ -1,5 +1,6 @@
 package MunkaKezeles.gipszarajanlat;
 
+import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import RajzKezeles.Tervezo;
 import java.awt.BorderLayout;
@@ -1192,9 +1193,24 @@ public class GipszArajanlatAblak extends JInternalFrame {
             allapotok.put(allapot, new ArrayList<>());
         }
         List<GipszTarolo.MunkaSor> egyeb = new ArrayList<>();
+        List<GipszArajanlat> archivAjanlatok = new ArrayList<>();
         if (munkak != null) {
             for (GipszTarolo.MunkaSor sor : munkak) {
-                if (sor == null || !munkaLatszik(sor, szerint.get(sor.id), q)) {
+                if (sor == null) {
+                    continue;
+                }
+                if (sor.allapot == Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+                    List<GipszArajanlat> ajanlatok = szerint.get(sor.id);
+                    if (ajanlatok != null) {
+                        for (GipszArajanlat fej : ajanlatok) {
+                            if (q.isEmpty() || fejIllik(fej, sor, q)) {
+                                archivAjanlatok.add(fej);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (!munkaLatszik(sor, szerint.get(sor.id), q)) {
                     continue;
                 }
                 if (sor.allapot >= 0 && sor.allapot < ALLAPOT_NEVEK.length) {
@@ -1208,7 +1224,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 .comparing((GipszTarolo.MunkaSor s) -> s.nev == null ? "" : s.nev, String.CASE_INSENSITIVE_ORDER)
                 .thenComparingInt(s -> s.id);
         DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Munkák");
-        nincsMunkaCsoport(gyoker, nincsMunka, q);
+        nincsMunkaCsoport(gyoker, "Munkához nem rendelt", nincsMunka, q);
+        nincsMunkaCsoport(gyoker, "Ajánlatok archív munkán", archivAjanlatok, "");
         for (Map.Entry<Integer, List<GipszTarolo.MunkaSor>> bejegyzes : allapotok.entrySet()) {
             ajanlatAllapot(gyoker, ALLAPOT_NEVEK[bejegyzes.getKey()], bejegyzes.getValue(), rendezo, szerint, q);
         }
@@ -1269,11 +1286,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
     }
 
-    private void nincsMunkaCsoport(DefaultMutableTreeNode gyoker, List<GipszArajanlat> lista, String q) {
+    private void nincsMunkaCsoport(DefaultMutableTreeNode gyoker, String cim, List<GipszArajanlat> lista, String q) {
         if (lista == null || lista.isEmpty()) {
             return;
         }
-        DefaultMutableTreeNode csoport = new DefaultMutableTreeNode("Munkához nem rendelt");
+        DefaultMutableTreeNode csoport = new DefaultMutableTreeNode(cim);
         String szuro = q == null ? "" : q;
         for (GipszArajanlat fej : lista) {
             if (szuro.isEmpty() || fejFelirat(fej).toLowerCase(HU).contains(szuro)) {
@@ -3240,12 +3257,19 @@ public class GipszArajanlatAblak extends JInternalFrame {
             csoportok.put(allapot, new ArrayList<>());
         }
         List<GipszTarolo.MunkaSor> egyeb = new ArrayList<>();
+        List<GipszTarolo.MunkaSor> kapcsoltArchiv = new ArrayList<>();
         for (GipszTarolo.MunkaSor sor : munkak) {
             if (sor == null) {
                 continue;
             }
             if (id != null && sor.id == id) {
                 kapcsoltMunka = sor;
+            }
+            if (sor.allapot == Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+                if (id != null && sor.id == id) {
+                    kapcsoltArchiv.add(sor);
+                }
+                continue;
             }
             if (sor.allapot >= 0 && sor.allapot < ALLAPOT_NEVEK.length) {
                 csoportok.get(sor.allapot).add(sor);
@@ -3260,6 +3284,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         for (Map.Entry<Integer, List<GipszTarolo.MunkaSor>> bejegyzes : csoportok.entrySet()) {
             munkaCsoport(gyoker, ALLAPOT_NEVEK[bejegyzes.getKey()], bejegyzes.getValue(), rendezo);
         }
+        munkaCsoport(gyoker, "Archív", kapcsoltArchiv, rendezo);
         munkaCsoport(gyoker, "Egyéb állapot", egyeb, rendezo);
         munkaFaTolt = true;
         try {

@@ -528,6 +528,17 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     
     public void AllapotMent() {
         String id = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'");
+        if (id == null || id.isEmpty()) {
+            id = MunkaId;
+        }
+        int ujIndex = allapot.getSelectedIndex();
+        int regi = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "allapot", "WHERE id='"+id+"'"));
+        FoAblak.mysql.ensureMunkaArchivOszlop();
+        if (ujIndex == Funkciok.MUNKA_ALLAPOT_ARCHIV && regi != Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+            FoAblak.mysql.AdatAtir("munkak", "fazis_archivalas_elott", Integer.toString(regi), "WHERE id='"+id+"'");
+        } else if (ujIndex != Funkciok.MUNKA_ALLAPOT_ARCHIV && regi == Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+            FoAblak.mysql.AdatAtir("munkak", "fazis_archivalas_elott", null, "WHERE id='"+id+"'");
+        }
         if(allapot.getSelectedIndex() == 3 && FoAblak.mysql.LekerSzam("napok", "WHERE helyszinid='"+FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'") +"'") > 0) {
             FoAblak.mysql.AdatAtir("munkak", "befejezve", FoAblak.mysql.Leker("napok", "datum", "WHERE helyszinid='"+FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'") +"' ORDER by datum DESC limit 0,1"), "WHERE id='"+id+"'");
             Befejezes.setText(FoAblak.mysql.Leker("munkak", "befejezve", "WHERE munkanev='"+Nev.getText()+"' AND munkacime='"+Cim.getText()+"'"));
@@ -762,12 +773,56 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     }
     
     public void AllapotGombok() {
-        if(allapot.getSelectedIndex() == 2) {
+        if(allapot.getSelectedIndex() == Funkciok.MUNKA_ALLAPOT_FOLYAMATBAN) {
             gomb2.setVisible(true);
         }
         else {
             gomb2.setVisible(false);
         }
+        if (aktivraVissza != null) {
+            aktivraVissza.setVisible(allapot.getSelectedIndex() == Funkciok.MUNKA_ALLAPOT_ARCHIV);
+        }
+    }
+
+    /** Az archív munkát a mentett korábbi fázisra, annak híján Folyamatban állapotra teszi vissza. */
+    private void aktivraVisszaallit() {
+        if (MunkaId == null || MunkaId.isEmpty()) {
+            return;
+        }
+        int jelenlegi = Funkciok.SzovegSzamma(FoAblak.mysql.Leker("munkak", "allapot", "WHERE id='" + MunkaId + "'"));
+        if (jelenlegi != Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+            return;
+        }
+        int cel = fazisArchivalasElott();
+        FoAblak.mysql.ensureMunkaArchivOszlop();
+        FoAblak.mysql.AdatAtir("munkak", "allapot", Integer.toString(cel), "WHERE id='" + MunkaId + "'");
+        FoAblak.mysql.AdatAtir("munkak", "fazis_archivalas_elott", null, "WHERE id='" + MunkaId + "'");
+        AllapotM = 1;
+        allapot.setSelectedIndex(cel);
+        AllapotGombok();
+        FoAblak.AblakFrissit("RaktarUjAnyagKi", 1);
+        FoAblak.AblakFrissit("UjNapiBejegyzes", 1);
+        FoAblak.AblakFrissit("MunkaLista");
+    }
+
+    private int fazisArchivalasElott() {
+        String nyers = FoAblak.mysql.Leker("munkak", "fazis_archivalas_elott", "WHERE id='" + MunkaId + "'");
+        if (nyers == null) {
+            return Funkciok.MUNKA_ALLAPOT_FOLYAMATBAN;
+        }
+        String szoveg = nyers.trim();
+        if (szoveg.isEmpty() || "null".equalsIgnoreCase(szoveg)) {
+            return Funkciok.MUNKA_ALLAPOT_FOLYAMATBAN;
+        }
+        try {
+            int szam = Integer.parseInt(szoveg);
+            if (szam >= 0 && szam < Funkciok.MUNKA_ALLAPOT_ARCHIV) {
+                return szam;
+            }
+        } catch (NumberFormatException ex) {
+            logger.log(Level.FINE, "fazis_archivalas_elott nem szám", ex);
+        }
+        return Funkciok.MUNKA_ALLAPOT_FOLYAMATBAN;
     }
 
     public double HosszSzamolo(int x1, int x2, int y1, int y2) {
@@ -1212,6 +1267,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         Profit = new javax.swing.JLabel();
         TablazatTart = new javax.swing.JComboBox();
         gomb2 = new javax.swing.JButton();
+        aktivraVissza = new javax.swing.JButton();
         DokScroll = new javax.swing.JScrollPane();
         DokTabla = new javax.swing.JTable();
         AnyagScroll = new javax.swing.JScrollPane();
@@ -1268,7 +1324,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
 
         jLabel14.setText("Munka fázisa:");
 
-        allapot.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Árajánlatra vár", "Árajánlat elküldve", "Folyamatban", "Befejezve, kifizetetlen", "Befejezve, kifizetett" }));
+        allapot.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Árajánlatra vár", "Árajánlat elküldve", "Folyamatban", "Befejezve, kifizetetlen", "Befejezve, kifizetett", "Archív" }));
         allapot.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 allapotActionPerformed(evt);
@@ -1335,7 +1391,10 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(tavolsag)
-                    .addComponent(allapot, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addComponent(allapot, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(aktivraVissza))
                     .addComponent(Nev)
                     .addComponent(Cim))
                 .addGap(18, 18, 18)
@@ -1448,6 +1507,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addComponent(allapot)
+                            .addComponent(aktivraVissza)
                             .addComponent(jLabel14, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                         .addContainerGap(23, Short.MAX_VALUE))))
         );
@@ -1460,6 +1520,14 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         });
         tablazatNezetValaszto = new MunkaAdatlapNezetValaszto(TablazatTart);
         TablazatTart.setVisible(false);
+
+        aktivraVissza.setText("Aktívra visszaállítás");
+        aktivraVissza.setVisible(false);
+        aktivraVissza.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                aktivraVisszaallit();
+            }
+        });
 
         gomb2.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/03.png"))); // NOI18N
         gomb2.setText("Új nap");
@@ -1979,6 +2047,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     private MunkaAdatlapNezetValaszto tablazatNezetValaszto;
     public javax.swing.JLabel Uzemanyag;
     public javax.swing.JComboBox allapot;
+    private javax.swing.JButton aktivraVissza;
     private javax.swing.JButton gomb2;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel11;

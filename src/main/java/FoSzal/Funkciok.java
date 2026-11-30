@@ -825,6 +825,11 @@ public class Funkciok {
 
     
     static public void MunkaListaLeker(KezeloFelulet FoAblak, JTree KatFa, String feltetel) {
+        // A raktári és egyéb választók nem listáznak archív munkát. Az archív csak a munka lista „Archív” szűrőjében jelenik meg.
+        if (feltetel == null || !feltetel.contains("'" + MUNKA_ALLAPOT_ARCHIV + "'")) {
+            String rejtett = munkaNemArchivFeltetel();
+            feltetel = (feltetel == null || feltetel.isBlank()) ? rejtett : "(" + feltetel + ") AND " + rejtett;
+        }
         // Fa alapcsomópontok létrehozása
         DefaultMutableTreeNode rootNode = new DefaultMutableTreeNode("Munkák");
         DefaultMutableTreeNode generalGroup = new DefaultMutableTreeNode("Generál kivitelezők");
@@ -933,14 +938,34 @@ public class Funkciok {
         KatFa.setModel(new DefaultTreeModel(rootNode));
     }
 
-    /** Állapotnevek, ugyanabban a sorrendben, mint az árajánlatadás munka-fájában. */
-    private static final String[] MUNKA_ALLAPOT_NEVEK = {
+    /** Árajánlatra vár. A combo és a munkak.allapot oszlop ugyanezt a sorszámot használja. */
+    public static final int MUNKA_ALLAPOT_ARAJANLATRA_VAR = 0;
+    /** Folyamatban: ide áll vissza az archív munka, ha nincs elmentett korábbi fázis. */
+    public static final int MUNKA_ALLAPOT_FOLYAMATBAN = 2;
+    /** Archív. Csak a munka lista „Archív” fázisszűrőjében látszik. */
+    public static final int MUNKA_ALLAPOT_ARCHIV = 5;
+
+    /** Állapotnevek, ugyanabban a sorrendben, mint a munkak.allapot szám. */
+    public static final String[] MUNKA_ALLAPOT_NEVEK = {
         "Árajánlatra vár",
         "Árajánlat elküldve",
         "Folyamatban",
         "Befejezve, kifizetetlen",
-        "Befejezve, kifizetett"
+        "Befejezve, kifizetett",
+        "Archív"
     };
+
+    public static String munkaAllapotNev(int allapot) {
+        if (allapot >= 0 && allapot < MUNKA_ALLAPOT_NEVEK.length) {
+            return MUNKA_ALLAPOT_NEVEK[allapot];
+        }
+        return MUNKA_ALLAPOT_NEVEK[MUNKA_ALLAPOT_ARAJANLATRA_VAR];
+    }
+
+    /** SQL-részlet: minden lista elrejti az archív munkát, kivéve ha a hívó kifejezetten az 5-ös fázist kéri. */
+    public static String munkaNemArchivFeltetel() {
+        return "IFNULL(allapot,'') <> '" + MUNKA_ALLAPOT_ARCHIV + "'";
+    }
     private static final String SAJAT_GENERAL_CSOPORT = "Saját generálkivitelezés";
 
     /**

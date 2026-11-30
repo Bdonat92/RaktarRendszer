@@ -247,6 +247,62 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }.execute();
     }
 
+    /** Mentett árajánlat vagy felmérési napló megnyitása a kalkulációkészítőben. */
+    public static void megnyitMentett(KezeloFelulet foAblak, int ajanlatId) {
+        if (foAblak == null || ajanlatId <= 0) {
+            return;
+        }
+        foAblak.MutatBetoltesUzenet("Ajánlat betöltése...");
+        new SwingWorker<Betoltott, Void>() {
+            @Override
+            protected Betoltott doInBackground() {
+                GipszTarolo betoltott = new GipszTarolo(foAblak.mysql);
+                betoltott.biztositTablakEsAlapadatok();
+                GipszArajanlat kesz = betoltott.betolt(ajanlatId);
+                if (kesz == null) {
+                    throw new IllegalStateException("Az ajánlat nem található.");
+                }
+                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNorma(), kesz);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    GipszArajanlatAblak ablak = new GipszArajanlatAblak(foAblak, get());
+                    ablak.beill();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(foAblak,
+                            "Nem sikerült megnyitni az ajánlatot: " + ex.getMessage(),
+                            "Hiba", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    foAblak.ElrejtBetoltesUzenet();
+                }
+            }
+        }.execute();
+    }
+
+    /** A törölt rekordot a nyitott kalkulációkészítőkben elengedi, hogy a mentés ne a régi azonosítóra írjon. */
+    public static void jelolTorolt(KezeloFelulet foAblak, int id) {
+        if (id <= 0) {
+            return;
+        }
+        if (KezeloFelulet.ValtoAblak != null) {
+            for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+                Component comp = KezeloFelulet.ValtoAblak.getComponentAt(i);
+                if (comp instanceof GipszArajanlatAblak) {
+                    ((GipszArajanlatAblak) comp).ajanlatTorolve(id);
+                }
+            }
+        }
+        if (foAblak != null && foAblak.TartalomTerulet != null) {
+            for (JInternalFrame frame : foAblak.TartalomTerulet.getAllFrames()) {
+                if (frame instanceof GipszArajanlatAblak) {
+                    ((GipszArajanlatAblak) frame).ajanlatTorolve(id);
+                }
+            }
+        }
+    }
+
     public static void megnyit(KezeloFelulet foAblak) {
         if (foAblak == null) {
             return;
@@ -354,6 +410,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.putClientProperty("borotaEszkoz", Boolean.TRUE);
         sav.add(gomb("Új", this::ujAjanlatKerdes));
         sav.add(gomb("Megnyitás", this::megnyitas));
+        sav.add(gomb("Törlés", this::torles));
         sav.add(gomb("Mentés", () -> mentes()));
         sav.add(gomb("Mentés másként", this::mentesMaskent));
         sav.add(gomb("Normák", this::normakMegnyit));
@@ -944,8 +1001,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
             fulCim.setText(getTitle());
         }
         if (nyitoAjanlat != null) {
-            elokeszitettAjanlat(nyitoAjanlat);
+            GipszArajanlat kesz = nyitoAjanlat;
             nyitoAjanlat = null;
+            if (kesz.id > 0) {
+                ajanlat = kesz;
+                faPotlas(ajanlat);
+                urlapToltes();
+            } else {
+                elokeszitettAjanlat(kesz);
+            }
         } else {
             ujAjanlat();
         }
@@ -1134,9 +1198,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 szur();
             }
         });
+        JButton torol = new JButton("Törlés");
+        torol.addActionListener(e -> ajanlatTorlesListabol(dialog, fa, keres, munkak, fejek));
         JButton megse = new JButton("Mégse");
         megse.addActionListener(e -> dialog.dispose());
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        gombok.add(torol);
         gombok.add(megse);
         gombok.add(ok);
         JPanel kozep = new JPanel(new BorderLayout(0, 6));
@@ -1151,16 +1218,95 @@ public class GipszArajanlatAblak extends JInternalFrame {
         return valasztott[0];
     }
 
-    private static Integer faAjanlatId(JTree fa) {
+    private void ajanlatTorlesListabol(JDialog dialog, JTree fa, JTextField keres,
+            List<GipszTarolo.MunkaSor> munkak, List<GipszArajanlat> fejek) {
+        GipszArajanlat fej = faAjanlat(fa);
+        if (fej == null || fej.id <= 0) {
+            JOptionPane.showMessageDialog(dialog, "Válasszon egy mentett ajánlatot.",
+                    "Törlés", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (!torlesKerdes(dialog, "Törli ezt az ajánlatot?\n" + fejFelirat(fej))) {
+            return;
+        }
+        try {
+            tarolo.torolArajanlat(fej.id);
+        } catch (Exception ex) {
+            hiba(ex);
+            return;
+        }
+        int torolt = fej.id;
+        if (fejek != null) {
+            fejek.removeIf(a -> a != null && a.id == torolt);
+        }
+        jelolTorolt(foAblak, torolt);
+        String q = keres.getText() == null ? "" : keres.getText().trim().toLowerCase(HU);
+        ((DefaultTreeModel) fa.getModel()).setRoot(ajanlatFa(munkak, fejek, q));
+        if (!q.isEmpty()) {
+            Object gyoker = fa.getModel().getRoot();
+            if (gyoker instanceof DefaultMutableTreeNode) {
+                agatNyit((DefaultMutableTreeNode) gyoker, fa);
+            }
+        }
+        if (foAblak != null) {
+            foAblak.AblakFrissit("MunkaAdatlap");
+        }
+    }
+
+    private void torles() {
+        if (tarolo == null) {
+            hiba("Az adattár nem elérhető.");
+            return;
+        }
+        if (ajanlat == null || ajanlat.id <= 0) {
+            info("Ez az ajánlat még nincs elmentve.");
+            return;
+        }
+        if (!torlesKerdes(this, "Törli ezt az ajánlatot?\n" + fejFelirat(ajanlat))) {
+            return;
+        }
+        try {
+            int id = ajanlat.id;
+            tarolo.torolArajanlat(id);
+            jelolTorolt(foAblak, id);
+            info("Az ajánlat törölve. A képernyőn lévő adat nincs elmentve.");
+            if (foAblak != null) {
+                foAblak.AblakFrissit("MunkaAdatlap");
+            }
+        } catch (Exception ex) {
+            hiba(ex);
+        }
+    }
+
+    /** Ha a törölt rekord éppen meg van nyitva, a következő mentés új ajánlatot hoz létre. */
+    public void ajanlatTorolve(int id) {
+        if (ajanlat != null && ajanlat.id == id) {
+            ajanlat.id = 0;
+        }
+    }
+
+    private boolean torlesKerdes(Component szulo, String kerdes) {
+        int valasz = JOptionPane.showOptionDialog(szulo, kerdes, "Törlés",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                new Object[]{"Igen", "Nem"}, "Nem");
+        return valasz == JOptionPane.YES_OPTION;
+    }
+
+    private static GipszArajanlat faAjanlat(JTree fa) {
         Object utolso = fa.getLastSelectedPathComponent();
         if (!(utolso instanceof DefaultMutableTreeNode)) {
             return null;
         }
         Object adat = ((DefaultMutableTreeNode) utolso).getUserObject();
         if (adat instanceof GipszArajanlat && ((GipszArajanlat) adat).id > 0) {
-            return ((GipszArajanlat) adat).id;
+            return (GipszArajanlat) adat;
         }
         return null;
+    }
+
+    private static Integer faAjanlatId(JTree fa) {
+        GipszArajanlat fej = faAjanlat(fa);
+        return fej == null ? null : fej.id;
     }
 
     private static void agatNyit(DefaultMutableTreeNode csomo, JTree fa) {
@@ -1447,8 +1593,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         info(uzenet);
     }
 
-    private boolean pdfKerdes() {
-        int valasz = JOptionPane.showOptionDialog(this, "Mentsük az ajánlatot?", "PDF",
+    private boolean mentesKerdes(String cim) {
+        int valasz = JOptionPane.showOptionDialog(this, "Mentsük az ajánlatot?", cim,
                 JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, null,
                 new Object[]{"Igen", "Nem", "Mégse"}, "Igen");
         if (valasz == JOptionPane.YES_OPTION) {
@@ -1531,14 +1677,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void pdf() {
-        if (!pdfKerdes()) {
+        if (!mentesKerdes("PDF")) {
             return;
         }
         export("pdf");
     }
 
     private void belsoPdf() {
-        if (!pdfKerdes()) {
+        if (!mentesKerdes("Belső kalkuláció")) {
             return;
         }
         szerkesztesLezar();
@@ -1572,6 +1718,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void excel() {
+        if (!mentesKerdes("Excel")) {
+            return;
+        }
         export("xlsx");
     }
 

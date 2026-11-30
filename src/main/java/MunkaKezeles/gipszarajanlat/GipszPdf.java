@@ -47,7 +47,12 @@ public final class GipszPdf {
     private static final BaseColor HAJSZAL = new BaseColor(228, 228, 228);
     private static final BaseColor VILAGOS_SZURKE = new BaseColor(247, 247, 247);
 
-    private static final float[] OSZLOP = {3.1f, 0.85f, 0.7f, 1.15f, 1.25f, 1.15f};
+    /** A4, 16 pt oldalsó margó mellett az oszlopnevek egy sorban férnek el. */
+    private static final float[] OSZLOP = {210f, 64f, 50f, 90f, 104f, 58f};
+    private static final float MARGO_BAL = 16f;
+    private static final float MARGO_JOBB = 16f;
+    private static final float MARGO_FELSO = 28f;
+    private static final float MARGO_ALSO = 50f;
 
     private GipszPdf() {
     }
@@ -63,7 +68,7 @@ public final class GipszPdf {
         Adat adat = new Adat(eredmeny, beallitas);
         Betuk betuk = Betuk.betolt();
         byte[] logo = logoBajtok();
-        Document doc = new Document(PageSize.A4, 40f, 40f, 34f, 52f);
+        Document doc = new Document(PageSize.A4, MARGO_BAL, MARGO_JOBB, MARGO_FELSO, MARGO_ALSO);
         try (FileOutputStream out = new FileOutputStream(file)) {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(new Lablec(betuk));
@@ -91,7 +96,7 @@ public final class GipszPdf {
         Adat adat = new Adat(eredmeny, beallitas);
         Betuk betuk = Betuk.betolt();
         byte[] logo = logoBajtok();
-        Document doc = new Document(PageSize.A4, 40f, 40f, 34f, 52f);
+        Document doc = new Document(PageSize.A4, MARGO_BAL, MARGO_JOBB, MARGO_FELSO, MARGO_ALSO);
         try (FileOutputStream out = new FileOutputStream(file)) {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(new Lablec(betuk));
@@ -109,8 +114,7 @@ public final class GipszPdf {
     private static void vevoi(Document doc, Betuk betuk, byte[] logo, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
         String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
         String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
-        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
-        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        String erv = felmeresiNaplo(ajanlat) ? "" : ervenyessegSzoveg(ajanlat);
         String cim = ajanlat == null ? "Árajánlat" : ajanlat.dokumentumCim();
         fejlec(doc, betuk, logo, 28f, cim, nev, datum, erv);
         adatBlokk(doc, betuk,
@@ -124,8 +128,7 @@ public final class GipszPdf {
     private static void belso(Document doc, Betuk betuk, byte[] logo, GipszArajanlat ajanlat, Adat adat) throws DocumentException {
         String nev = ajanlat == null || ajanlat.nev == null ? "" : ajanlat.nev.trim();
         String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
-        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
-        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        String erv = felmeresiNaplo(ajanlat) ? "" : ervenyessegSzoveg(ajanlat);
         fejlec(doc, betuk, logo, 18f, "Belső kalkuláció", nev, datum, erv);
 
         boolean voltTetel = false;
@@ -186,7 +189,7 @@ public final class GipszPdf {
         Image kep = logoKep(logo, logoMm);
         float teljes = doc.getPageSize().getWidth() - doc.leftMargin() - doc.rightMargin();
         float logoOszlop = kep == null ? 1f : logoMm * 72f / 25.4f + 10f;
-        float jobbOszlop = 188f;
+        float jobbOszlop = erv == null || erv.isBlank() ? 118f : 188f;
         float kozep = Math.max(80f, teljes - logoOszlop - jobbOszlop);
         PdfPTable tabla = new PdfPTable(new float[]{logoOszlop, kozep, jobbOszlop});
         tabla.setTotalWidth(teljes);
@@ -250,8 +253,10 @@ public final class GipszPdf {
         belso.setWidthPercentage(100);
         belso.addCell(jobbSor(betuk, "Dátum", betuk.metaCimke));
         belso.addCell(jobbSor(betuk, uresVonal(datum), betuk.metaErtek));
-        belso.addCell(jobbSor(betuk, "Érvényesség", betuk.metaCimke));
-        belso.addCell(jobbSor(betuk, uresVonal(erv), betuk.metaErtek));
+        if (erv != null && !erv.isBlank()) {
+            belso.addCell(jobbSor(betuk, "Érvényesség", betuk.metaCimke));
+            belso.addCell(jobbSor(betuk, uresVonal(erv), betuk.metaErtek));
+        }
         PdfPCell cella = new PdfPCell(belso);
         cella.setBorder(Rectangle.NO_BORDER);
         cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
@@ -539,11 +544,12 @@ public final class GipszPdf {
         cella.setVerticalAlignment(Element.ALIGN_MIDDLE);
         cella.setBackgroundColor(NARANCS);
         cella.setBorder(Rectangle.NO_BORDER);
-        cella.setPaddingTop(6f);
-        cella.setPaddingBottom(6f);
-        cella.setPaddingLeft(6f);
-        cella.setPaddingRight(6f);
-        cella.setMinimumHeight(20f);
+        cella.setPaddingTop(5f);
+        cella.setPaddingBottom(5f);
+        cella.setPaddingLeft(3f);
+        cella.setPaddingRight(3f);
+        cella.setNoWrap(true);
+        cella.setMinimumHeight(18f);
         cella.setUseAscender(true);
         cella.setUseDescender(true);
         return cella;
@@ -753,6 +759,15 @@ public final class GipszPdf {
             return datum == null ? "" : datum.toString().trim();
         }
         return String.format("%04d.%02d.%02d", nap[0], nap[1], nap[2]);
+    }
+
+    private static boolean felmeresiNaplo(GipszArajanlat ajanlat) {
+        return ajanlat != null && "Felmérési napló".equals(ajanlat.dokumentumCim());
+    }
+
+    private static String ervenyessegSzoveg(GipszArajanlat ajanlat) {
+        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
+        return ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
     }
 
     private static String ervenyesseg(Object datum, int nap) {

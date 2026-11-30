@@ -625,8 +625,9 @@ public final class GipszExcel {
 
     private static String fejlecJobb(GipszArajanlat ajanlat) {
         String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
-        int nap = ajanlat == null ? 0 : ajanlat.ervenyesNap;
-        String erv = ervenyesseg(ajanlat == null ? null : ajanlat.datum, nap);
+        boolean felmeresi = ajanlat != null && "Felmérési napló".equals(ajanlat.dokumentumCim());
+        String erv = felmeresi ? "" : ervenyesseg(ajanlat == null ? null : ajanlat.datum,
+                ajanlat == null ? 0 : ajanlat.ervenyesNap);
         StringBuilder sb = new StringBuilder();
         if (!datum.isEmpty()) {
             sb.append("Dátum: ").append(datum);

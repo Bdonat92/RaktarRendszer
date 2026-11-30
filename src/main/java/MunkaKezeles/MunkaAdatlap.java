@@ -17,9 +17,14 @@ import RakarKezeles.AnyagVisszaPDF;
 import java.util.logging.FileHandler;
 import java.util.logging.SimpleFormatter;
 
+import MunkaKezeles.gipszarajanlat.GipszArajanlat;
+import MunkaKezeles.gipszarajanlat.GipszArajanlatAblak;
+import MunkaKezeles.gipszarajanlat.GipszTarolo;
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Desktop;
+import java.awt.FlowLayout;
 import java.awt.image.BufferedImage;
 import java.beans.PropertyVetoException;
 import java.io.File;
@@ -43,8 +48,13 @@ import java.util.logging.Logger;
 import javax.imageio.ImageIO;
 import javax.swing.DefaultCellEditor;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import javax.swing.border.Border;
 import javax.swing.event.TableModelEvent;
@@ -85,11 +95,24 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     Border EredetiBorder = null;
     String MunkaId = "";
     int fajlok_szama = 0;
+    private final JPanel ajanlatPanel = new JPanel(new BorderLayout(0, 4));
+    private final DefaultTableModel ajanlatModel = new DefaultTableModel(
+            new Object[]{"Típus", "Név", "Dátum", "Megrendelő"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final List<GipszArajanlat> ajanlatSorok = new ArrayList<>();
+    private JTable ajanlatTabla;
     
     public MunkaAdatlap(KezeloFelulet foAblak, String MunkaID) {
         FoAblak = foAblak;
         MunkaId = MunkaID;
         initComponents();
+        ajanlatNezetEpites();
+        TablazatTart.addItem("Ajánlatok");
+        tablazatNezetValaszto.rebuild();
         AppTheme.styleFrameTree(this);
         TablakRejt();
         NapokScroll.setVisible(true);
@@ -1702,6 +1725,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                     .addComponent(ParameterekScroll, javax.swing.GroupLayout.Alignment.TRAILING)
                     .addComponent(AnyagScroll)
                     .addComponent(DokScroll)
+                    .addComponent(ajanlatPanel)
                     .addComponent(NapokScroll)))
         );
         layout.setVerticalGroup(
@@ -1726,6 +1750,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
                     .addComponent(osszefuzes))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(NapokScroll, javax.swing.GroupLayout.PREFERRED_SIZE, 235, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(ajanlatPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 235, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(DokScroll, javax.swing.GroupLayout.DEFAULT_SIZE, 229, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
@@ -1756,6 +1782,15 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
     }//GEN-LAST:event_gomb2ActionPerformed
 
     private void TablazatTartActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_TablazatTartActionPerformed
+        Object valasztott = TablazatTart.getSelectedItem();
+        if (valasztott != null && "Ajánlatok".equals(valasztott.toString())) {
+            TablakRejt();
+            ajanlatPanel.setVisible(true);
+            ajanlatListaFrissit();
+            repaint();
+            revalidate();
+            return;
+        }
         if(TablazatTart.getSelectedIndex() == 0) {
             TablakRejt();
             NapokScroll.setVisible(true);
@@ -1787,7 +1822,7 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
             KoltsegvetesScroll.setVisible(true);
             osszefuzes.setVisible(true);
         }
-        else if(TablazatTart.getSelectedIndex() == 5) {
+        else if(valasztott != null && "Ház paraméterei".equals(valasztott.toString())) {
             TablakRejt();
             ParameterekScroll.setVisible(true);
         }
@@ -2080,7 +2115,123 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         AnyagScroll.setVisible(false);
         ParameterekScroll.setVisible(false);
         KoltsegvetesScroll.setVisible(false);
+        ajanlatPanel.setVisible(false);
         osszefuzes.setVisible(false);
+    }
+
+    private void ajanlatNezetEpites() {
+        ajanlatTabla = new JTable(ajanlatModel);
+        ajanlatTabla.setRowHeight(25);
+        ajanlatTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        ajanlatTabla.setAutoCreateRowSorter(false);
+        ajanlatTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                if (evt.getClickCount() == 2) {
+                    ajanlatMegnyit();
+                }
+            }
+        });
+        JButton megnyit = new JButton("Megnyitás");
+        megnyit.addActionListener(e -> ajanlatMegnyit());
+        JButton torol = new JButton("Törlés");
+        torol.addActionListener(e -> ajanlatTorol());
+        JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        gombok.setOpaque(false);
+        gombok.add(megnyit);
+        gombok.add(torol);
+        ajanlatPanel.setOpaque(false);
+        ajanlatPanel.add(new JScrollPane(ajanlatTabla), BorderLayout.CENTER);
+        ajanlatPanel.add(gombok, BorderLayout.SOUTH);
+    }
+
+    /** Másik ablak törlése után a munka ajánlatlistája újraolvasódik. */
+    public void AblakFrissit() {
+        if (ajanlatPanel.isVisible()) {
+            ajanlatListaFrissit();
+        }
+    }
+
+    private void ajanlatListaFrissit() {
+        ajanlatSorok.clear();
+        ajanlatModel.setRowCount(0);
+        int munkaId;
+        try {
+            munkaId = Integer.parseInt(MunkaId.trim());
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        if (munkaId <= 0 || FoAblak == null || FoAblak.mysql == null) {
+            return;
+        }
+        try {
+            List<GipszArajanlat> lista = new GipszTarolo(FoAblak.mysql).fejekMunkahoz(munkaId);
+            for (GipszArajanlat fej : lista) {
+                if (fej == null) {
+                    continue;
+                }
+                ajanlatSorok.add(fej);
+                ajanlatModel.addRow(new Object[]{
+                    fej.dokumentumCim(),
+                    fej.nev == null ? "" : fej.nev,
+                    fej.datum == null ? "" : fej.datum.toString(),
+                    fej.megrendelo == null ? "" : fej.megrendelo
+                });
+            }
+        } catch (RuntimeException ex) {
+            JOptionPane.showMessageDialog(this, "Az ajánlatok betöltése sikertelen: " + ex.getMessage(),
+                    "Ajánlatok", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private GipszArajanlat kivalasztottAjanlat() {
+        if (ajanlatTabla == null) {
+            return null;
+        }
+        int sor = ajanlatTabla.getSelectedRow();
+        if (sor < 0) {
+            JOptionPane.showMessageDialog(this, "Válasszon egy ajánlatot.", "Ajánlatok", JOptionPane.INFORMATION_MESSAGE);
+            return null;
+        }
+        int modell = ajanlatTabla.convertRowIndexToModel(sor);
+        if (modell < 0 || modell >= ajanlatSorok.size()) {
+            return null;
+        }
+        return ajanlatSorok.get(modell);
+    }
+
+    private void ajanlatMegnyit() {
+        GipszArajanlat fej = kivalasztottAjanlat();
+        if (fej == null || fej.id <= 0) {
+            return;
+        }
+        GipszArajanlatAblak.megnyitMentett(FoAblak, fej.id);
+    }
+
+    private void ajanlatTorol() {
+        GipszArajanlat fej = kivalasztottAjanlat();
+        if (fej == null || fej.id <= 0) {
+            return;
+        }
+        String nev = fej.nev == null || fej.nev.isBlank() ? fej.dokumentumCim() : fej.nev.trim();
+        int valasz = JOptionPane.showOptionDialog(this, "Törli ezt az ajánlatot?\n" + nev, "Törlés",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                new Object[]{"Igen", "Nem"}, "Nem");
+        if (valasz != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            new GipszTarolo(FoAblak.mysql).torolArajanlat(fej.id);
+        } catch (RuntimeException ex) {
+            JOptionPane.showMessageDialog(this, "A törlés sikertelen: " + ex.getMessage(),
+                    "Törlés", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        GipszArajanlatAblak.jelolTorolt(FoAblak, fej.id);
+        ajanlatListaFrissit();
+        if (FoAblak != null) {
+            FoAblak.AblakFrissit("GipszArajanlatAblak");
+        }
     }
 }
 class CustomTreeTableModel extends AbstractTreeTableModel {

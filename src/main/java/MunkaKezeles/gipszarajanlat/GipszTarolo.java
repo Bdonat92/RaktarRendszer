@@ -377,6 +377,60 @@ public class GipszTarolo {
         }
     }
 
+    /** Egy munkához tartozó árajánlatok és felmérési naplók, helyiségek nélkül. */
+    public List<GipszArajanlat> fejekMunkahoz(int munkaid) {
+        if (munkaid <= 0) {
+            return new ArrayList<>();
+        }
+        biztositTablakEsAlapadatok();
+        String sql = "SELECT " + FEJ_OSZLOPOK + " FROM gipsz_arajanlat WHERE munkaid=? ORDER BY id DESC";
+        try (Connection conn = mysql.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, munkaid);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<GipszArajanlat> lista = new ArrayList<>();
+                while (rs.next()) {
+                    GipszArajanlat arajanlat = olvasFejSor(rs);
+                    arajanlat.helyisegek = new ArrayList<>();
+                    lista.add(arajanlat);
+                }
+                return lista;
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Az árajánlatok olvasása sikertelen: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Mentett árajánlat vagy felmérési napló törlése a helyiségeivel, felületeivel és nyílásaival.
+     * A munkát, a normát és a beállítást nem törli.
+     */
+    public void torolArajanlat(int id) {
+        if (id <= 0) {
+            return;
+        }
+        biztositTablakEsAlapadatok();
+        try (Connection conn = mysql.getConnection()) {
+            boolean auto = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                torolFa(conn, id);
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM gipsz_arajanlat WHERE id=?")) {
+                    ps.setInt(1, id);
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                visszaAutoCommit(conn, auto);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Az árajánlat törlése sikertelen: " + ex.getMessage(), ex);
+        }
+    }
+
     /** A munkak tábla sorai, a general oszlop és a general_kivitelezok név szerint. */
     public List<MunkaSor> listazMunkak() {
         String sql = "SELECT m.id, m.munkanev, m.munkacime, m.allapot, m.general, g.nev AS general_nev "

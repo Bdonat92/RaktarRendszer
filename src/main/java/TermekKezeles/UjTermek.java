@@ -293,7 +293,7 @@ public class UjTermek extends javax.swing.JInternalFrame {
         nev.setPreferredSize(new java.awt.Dimension(6, 22));
 
         egyseg1.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
-        egyseg1.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Darab", "<html>m<sup>2</sup></html>", "Fm", "Szál", "Zsák", "Csomag", "Köteg", "Doboz", "Tábla", "Vödör", "Kg", "<html>m<sup>3</sup></html>" }));
+        egyseg1.setModel(MennyisegiEgysegek.model());
         egyseg1.setMinimumSize(new java.awt.Dimension(28, 20));
         egyseg1.setPreferredSize(new java.awt.Dimension(28, 20));
         egyseg1.addActionListener(new java.awt.event.ActionListener() {
@@ -362,7 +362,7 @@ public class UjTermek extends javax.swing.JInternalFrame {
         jLabel7.setText("<html><center>* A nagyobb egységet jelölje Pl.: Gipszkartonnál ne m<sup>2</sup> hanem tábla.</center </html>");
 
         egyseg2.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
-        egyseg2.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Nincs", "Darab", "<html>m<sup>2</sup></html>", "Fm", "Szál", "Zsák", "Csomag", "Köteg", "Doboz", "Tábla", "Vödör", "Kg", "<html>m<sup>3</sup></html>" }));
+        egyseg2.setModel(MennyisegiEgysegek.modelNincsElemmel());
         egyseg2.setMinimumSize(new java.awt.Dimension(28, 20));
         egyseg2.setPreferredSize(new java.awt.Dimension(28, 20));
         egyseg2.addActionListener(new java.awt.event.ActionListener() {

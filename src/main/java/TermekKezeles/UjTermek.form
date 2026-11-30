@@ -297,21 +297,8 @@
                         <Property name="font" type="java.awt.Font" editor="org.netbeans.beaninfo.editors.FontEditor">
                           <Font name="Arial" size="12" style="0"/>
                         </Property>
-                        <Property name="model" type="javax.swing.ComboBoxModel" editor="org.netbeans.modules.form.editors2.ComboBoxModelEditor">
-                          <StringArray count="12">
-                            <StringItem index="0" value="Darab"/>
-                            <StringItem index="1" value="&lt;html&gt;m&lt;sup&gt;2&lt;/sup&gt;&lt;/html&gt;"/>
-                            <StringItem index="2" value="Fm"/>
-                            <StringItem index="3" value="Sz&#xe1;l"/>
-                            <StringItem index="4" value="Zs&#xe1;k"/>
-                            <StringItem index="5" value="Csomag"/>
-                            <StringItem index="6" value="K&#xf6;teg"/>
-                            <StringItem index="7" value="Doboz"/>
-                            <StringItem index="8" value="T&#xe1;bla"/>
-                            <StringItem index="9" value="V&#xf6;d&#xf6;r"/>
-                            <StringItem index="10" value="Kg"/>
-                            <StringItem index="11" value="&lt;html&gt;m&lt;sup&gt;3&lt;/sup&gt;&lt;/html&gt;"/>
-                          </StringArray>
+                        <Property name="model" type="javax.swing.ComboBoxModel" editor="org.netbeans.modules.form.RADConnectionPropertyEditor">
+                          <Connection code="MennyisegiEgysegek.model()" type="code"/>
                         </Property>
                         <Property name="minimumSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
                           <Dimension value="[28, 20]"/>
@@ -439,22 +426,8 @@
                         <Property name="font" type="java.awt.Font" editor="org.netbeans.beaninfo.editors.FontEditor">
                           <Font name="Arial" size="12" style="0"/>
                         </Property>
-                        <Property name="model" type="javax.swing.ComboBoxModel" editor="org.netbeans.modules.form.editors2.ComboBoxModelEditor">
-                          <StringArray count="13">
-                            <StringItem index="0" value="Nincs"/>
-                            <StringItem index="1" value="Darab"/>
-                            <StringItem index="2" value="&lt;html&gt;m&lt;sup&gt;2&lt;/sup&gt;&lt;/html&gt;"/>
-                            <StringItem index="3" value="Fm"/>
-                            <StringItem index="4" value="Sz&#xe1;l"/>
-                            <StringItem index="5" value="Zs&#xe1;k"/>
-                            <StringItem index="6" value="Csomag"/>
-                            <StringItem index="7" value="K&#xf6;teg"/>
-                            <StringItem index="8" value="Doboz"/>
-                            <StringItem index="9" value="T&#xe1;bla"/>
-                            <StringItem index="10" value="V&#xf6;d&#xf6;r"/>
-                            <StringItem index="11" value="Kg"/>
-                            <StringItem index="12" value="&lt;html&gt;m&lt;sup&gt;3&lt;/sup&gt;&lt;/html&gt;"/>
-                          </StringArray>
+                        <Property name="model" type="javax.swing.ComboBoxModel" editor="org.netbeans.modules.form.RADConnectionPropertyEditor">
+                          <Connection code="MennyisegiEgysegek.modelNincsElemmel()" type="code"/>
                         </Property>
                         <Property name="minimumSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
                           <Dimension value="[28, 20]"/>

@@ -67,11 +67,13 @@ public class TermekSzerk extends javax.swing.JInternalFrame {
         if (!res.isEmpty()) {
             termek = res.get(0);
             String egyseg1Value = termek.get("egyseg") != null ? termek.get("egyseg").toString() : "";
+            MennyisegiEgysegek.biztositValaszthatoErteket(egyseg1, egyseg1Value);
             egyseg1.setSelectedItem(egyseg1Value);
             if (termek.get("egyseg2") == null || termek.get("egyseg2").toString().equals("null")) {
                 Egyseg2P.setVisible(false);
             } else {
                 String egyseg2Value = termek.get("egyseg2").toString();
+                MennyisegiEgysegek.biztositValaszthatoErteket(egyseg2, egyseg2Value);
                 egyseg2.setSelectedItem(egyseg2Value);
                 EgysegPanel();
                 Arazas.setSelectedIndex(0);
@@ -345,7 +347,7 @@ public class TermekSzerk extends javax.swing.JInternalFrame {
         });
 
         egyseg2.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
-        egyseg2.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Nincs", "Darab", "<html>m<sup>2</sup></html>", "Fm", "Szál", "Zsák", "Csomag", "Köteg", "Doboz", "Tábla" }));
+        egyseg2.setModel(MennyisegiEgysegek.modelNincsElemmel());
         egyseg2.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 egyseg2ActionPerformed(evt);
@@ -453,7 +455,7 @@ public class TermekSzerk extends javax.swing.JInternalFrame {
         });
 
         egyseg1.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
-        egyseg1.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "Darab", "<html>m<sup>2</sup></html>", "Fm", "Szál", "Zsák", "Csomag", "Köteg", "Doboz", "Tábla" }));
+        egyseg1.setModel(MennyisegiEgysegek.model());
         egyseg1.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 egyseg1ActionPerformed(evt);

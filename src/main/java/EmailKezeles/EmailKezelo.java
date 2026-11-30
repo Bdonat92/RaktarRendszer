@@ -306,7 +306,6 @@ public class EmailKezelo extends JInternalFrame {
         JButton btnOlvasatlan = new JButton("Olvasatlan");
         JButton btnOsszesOlvasott = new JButton("Összes olvasott");
         JButton btnMunka = new JButton("Munkához rendelés…");
-        JButton btnMelleklet = new JButton("Mellékletek…");
         JButton btnValasz = new JButton("Válasz…");
         JButton btnTorol = new JButton("Törlés…");
 
@@ -316,7 +315,6 @@ public class EmailKezelo extends JInternalFrame {
         btnOlvasatlan.addActionListener(e -> emailAllapotJeloles(false));
         btnOsszesOlvasott.addActionListener(e -> osszesOlvasottJeloles());
         btnMunka.addActionListener(e -> munkahozRendeles());
-        btnMelleklet.addActionListener(e -> mellekletekMentese());
         btnValasz.addActionListener(e -> valaszAblak());
         btnTorol.addActionListener(e -> emailTorles());
 
@@ -326,7 +324,6 @@ public class EmailKezelo extends JInternalFrame {
         beallitToolbarIkon(btnOlvasatlan, "/Kepek/find.png", "A kijelölt levél olvasatlannak jelölése");
         beallitToolbarIkon(btnOsszesOlvasott, "/Kepek/Clipboard.png", "Az összes bejövő levél olvasottnak jelölése");
         beallitToolbarIkon(btnMunka, "/Kepek/munkak.png", "Kijelölt levél munkához rendelése");
-        beallitToolbarIkon(btnMelleklet, "/Kepek/Menu/page_2_copy.png", "Mellékletek mentése");
         beallitToolbarIkon(btnValasz, "/Kepek/Modify.png", "Válasz írása");
         beallitToolbarIkon(btnTorol, "/Kepek/torol.png", "Kijelölt e-mail törlése");
 
@@ -344,7 +341,6 @@ public class EmailKezelo extends JInternalFrame {
         tb.add(btnOsszesOlvasott);
         tb.addSeparator();
         tb.add(btnMunka);
-        tb.add(btnMelleklet);
         tb.add(btnValasz);
         tb.add(btnTorol);
         tb.add(Box.createHorizontalGlue());
@@ -2415,18 +2411,15 @@ public class EmailKezelo extends JInternalFrame {
             logger.log(Level.WARNING, "munka propagálás", ex);
         }
         tablaAdatokBetoltese();
+        mellekletekMenteseMunkahoz(rr, mid);
     }
 
-    private void mellekletekMentese() {
-        int r = tabla.getSelectedRow();
-        if (r < 0 || r >= sorok.size()) {
-            mutatEmailErtesites(EmailErtesitesTipus.FIGYELMEZTETES, "Levelezés", "Válasszon egy sort a táblázatból.");
-            return;
-        }
-        RowRef rr = sorok.get(r);
-        String mid = MunkaValasztoDialog.showDialog(SwingUtilities.getWindowAncestor(this), fo,
-                "allapot='2'", "Munka mappa — mellékletek");
-        if (mid == null || mid.isEmpty()) {
+    /**
+     * A levél mellékleteit a munka {@code Email_mellekletek} mappájába menti (IMAP).
+     * Nincs melléklet → csendben OK; hiba → értesítés.
+     */
+    private void mellekletekMenteseMunkahoz(RowRef rr, String mid) {
+        if (rr == null || mid == null || mid.isEmpty()) {
             return;
         }
         String gyoker = Funkciok.munkaGyokerMappa(fo, mid);
@@ -2443,9 +2436,9 @@ public class EmailKezelo extends JInternalFrame {
             return;
         }
 
-        SwingWorker<Void, Void> w = new SwingWorker<Void, Void>() {
+        SwingWorker<Integer, Void> w = new SwingWorker<Integer, Void>() {
             @Override
-            protected Void doInBackground() throws Exception {
+            protected Integer doInBackground() throws Exception {
                 Session ses = imapSessionOlvas();
                 Store store = ses.getStore("imaps");
                 String host = getBeallitas("email_imap_host");
@@ -2459,18 +2452,20 @@ public class EmailKezelo extends JInternalFrame {
                 UIDFolder uf = (UIDFolder) inbox;
                 long uid = Long.parseLong(rr.uid);
                 Message msg = uf.getMessageByUID(uid);
-                MessageExtra.saveAttachments(msg, dir);
+                int mentett = MessageExtra.saveAttachments(msg, dir);
                 inbox.close(false);
                 store.close();
-                return null;
+                return mentett;
             }
 
             @Override
             protected void done() {
                 try {
-                    get();
-                    mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Mellékletek",
-                            "A fájlok mentve lettek.", dir.getAbsolutePath());
+                    Integer mentett = get();
+                    if (mentett != null && mentett > 0) {
+                        mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Mellékletek",
+                                "A fájlok mentve lettek.", dir.getAbsolutePath());
+                    }
                 } catch (Exception ex) {
                     logger.log(Level.SEVERE, "melléklet", ex);
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;
@@ -4164,7 +4159,9 @@ public class EmailKezelo extends JInternalFrame {
             return t.length() <= max ? t : t.substring(0, max) + "…";
         }
 
-        static void saveAttachments(Part p, File celMappa) throws Exception {
+        /** @return mentett mellékletek száma (0, ha nincs fájlnév / nem multipart) */
+        static int saveAttachments(Part p, File celMappa) throws Exception {
+            int mentett = 0;
             if (p.isMimeType("multipart/*")) {
                 Multipart mp = (Multipart) p.getContent();
                 for (int i = 0; i < mp.getCount(); i++) {
@@ -4180,11 +4177,13 @@ public class EmailKezelo extends JInternalFrame {
                         try (InputStream is = bp.getInputStream()) {
                             Files.copy(is, out.toPath(), StandardCopyOption.REPLACE_EXISTING);
                         }
+                        mentett++;
                     } else if (bp.isMimeType("multipart/*")) {
-                        saveAttachments(bp, celMappa);
+                        mentett += saveAttachments(bp, celMappa);
                     }
                 }
             }
+            return mentett;
         }
 
         /**

@@ -3207,6 +3207,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ajanlat.munkaid = sor.id;
         nevMezo.setText(sor.nev);
         helyszinMezo.setText(sor.cim);
+        generalMegrendeloKitolt(sor);
     }
 
     private void munkaLevalaszt() {
@@ -3233,6 +3234,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } catch (Exception ex) {
             munkak = new ArrayList<>();
         }
+        GipszTarolo.MunkaSor kapcsoltMunka = null;
         Map<Integer, List<GipszTarolo.MunkaSor>> csoportok = new LinkedHashMap<>();
         for (int allapot = 0; allapot < ALLAPOT_NEVEK.length; allapot++) {
             csoportok.put(allapot, new ArrayList<>());
@@ -3241,6 +3243,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         for (GipszTarolo.MunkaSor sor : munkak) {
             if (sor == null) {
                 continue;
+            }
+            if (id != null && sor.id == id) {
+                kapcsoltMunka = sor;
             }
             if (sor.allapot >= 0 && sor.allapot < ALLAPOT_NEVEK.length) {
                 csoportok.get(sor.allapot).add(sor);
@@ -3266,6 +3271,21 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         } finally {
             munkaFaTolt = false;
+        }
+        generalMegrendeloKitolt(kapcsoltMunka);
+    }
+
+    private void generalMegrendeloKitolt(GipszTarolo.MunkaSor sor) {
+        if (sor == null || !megrendeloMezo.getText().trim().isEmpty()) {
+            return;
+        }
+        String kivitelezoNev = sor.generalNev == null ? "" : sor.generalNev.trim();
+        if (kivitelezoNev.isEmpty() || "Nem generál munka".equalsIgnoreCase(kivitelezoNev)) {
+            return;
+        }
+        megrendeloMezo.setText(kivitelezoNev);
+        if (ajanlat != null) {
+            ajanlat.megrendelo = kivitelezoNev;
         }
     }
 

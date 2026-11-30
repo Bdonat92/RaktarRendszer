@@ -991,7 +991,6 @@ public class GipszNormaAblak extends JInternalFrame {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             GipszNormaAnyag a = anyagok().get(rowIndex);
-            GipszNorma n = kijeloltNorma();
             switch (columnIndex) {
                 case 0:
                     if (a.termekId != null && a.termekNev != null && !a.termekNev.isBlank()) {
@@ -1001,7 +1000,7 @@ public class GipszNormaAblak extends JInternalFrame {
                 case 1:
                     return a.megjelenitoEgyseg();
                 case 2:
-                    return mennyisegSzoveg(n, a);
+                    return mennyisegSzoveg(a);
                 case 3:
                     if (a.beszallitoId == null) {
                         return "Alapértelmezett";
@@ -1011,7 +1010,7 @@ public class GipszNormaAblak extends JInternalFrame {
                 case 4:
                     return GipszArajanlatAblak.szam(a.megjelenitoAr());
                 case 5:
-                    Double menny = fixMennyiseg(n, a);
+                    Double menny = fixMennyiseg(a);
                     if (menny == null) {
                         return "mérettől függ";
                     }
@@ -1058,9 +1057,9 @@ public class GipszNormaAblak extends JInternalFrame {
         }
     }
 
-    private String mennyisegSzoveg(GipszNorma n, GipszNormaAnyag a) {
-        Double menny = fixMennyiseg(n, a);
-        if (menny == null) {
+    private String mennyisegSzoveg(GipszNormaAnyag a) {
+        Double menny = fixMennyiseg(a);
+        if (a == null || menny == null) {
             return "kiosztás szerint";
         }
         double megjelenitett = menny;
@@ -1070,22 +1069,13 @@ public class GipszNormaAblak extends JInternalFrame {
         return GipszArajanlatAblak.szam(megjelenitett);
     }
 
-    private Double fixMennyiseg(GipszNorma n, GipszNormaAnyag a) {
-        String szerep = szerep(a);
-        // Profil (CW/UW/CD/UD) és tipli: az eszközön mentett mennyiség a mérvadó
-        // (eszkoz_termekek → mennyisegPerEgyseg), nem a kiosztás / vezető szöveg.
-        boolean koteselem = szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "FUGESZTO".equals(szerep)
-                || "FACSAVAR".equals(szerep) || "ACELEK".equals(szerep) || "GYORSFUGGESZTO".equals(szerep)
-                || "DIREKTFUGGESZTO".equals(szerep) || "PALCA".equals(szerep) || "TIPLI".equals(szerep);
-        double szorzo = koteselem ? 1d : 1d + effektivHulladek(n);
-        if (n != null && "LAP".equals(szerep) && n.lapOldal > 0 && n.lapReteg > 0) {
-            return n.lapOldal * (double) n.lapReteg * szorzo;
+    private Double fixMennyiseg(GipszNormaAnyag a) {
+        // A norma rács az eszközön beállított mennyiséget mutatja (eszkoz_termekek).
+        // A hulladék külön mező marad; a lap oldal × réteg és a hulladékszorzó nem írja felül.
+        if (a == null) {
+            return null;
         }
-        return a.mennyisegPerEgyseg * szorzo;
-    }
-
-    private static String szerep(GipszNormaAnyag a) {
-        return a.szerep == null ? "" : a.szerep.trim().toUpperCase(java.util.Locale.ROOT);
+        return a.mennyisegPerEgyseg;
     }
 
     private void anyagOsszegFrissit() {
@@ -1096,7 +1086,7 @@ public class GipszNormaAblak extends JInternalFrame {
                 if (a == null) {
                     continue;
                 }
-                Double menny = fixMennyiseg(n, a);
+                Double menny = fixMennyiseg(a);
                 if (menny != null) {
                     osszeg += a.sorFt(menny);
                 }

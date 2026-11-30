@@ -354,7 +354,10 @@ public final class GipszSzamitas {
         boolean m2 = "m2".equals(egysegKulcs(norma.egyseg));
         List<String> kiadott = new ArrayList<>();
 
-        if (norma.lapOldal > 0 && norma.lapReteg > 0) {
+        // Ha az eszközön van karton sor, annak a mennyisége a mérvadó (eszkoz_termekek).
+        // A lap oldal × réteg csak akkor becslés, ha nincs párosított lap az eszközön.
+        // A hulladék itt külön szorzó, nem része a tárolt mennyiségnek.
+        if (!vanEszkozLap(norma) && norma.lapOldal > 0 && norma.lapReteg > 0) {
             GipszNormaAnyag sajat = keresSzerep(norma, "LAP");
             double hulladek = feluletHulladek(felulet);
             double lap = mennyiseg * norma.lapOldal * norma.lapReteg * (1 + hulladek);
@@ -452,6 +455,40 @@ public final class GipszSzamitas {
         return sor;
     }
 
+    /** Van-e az eszköz anyaglistáján karton (LAP) sor. Akkor a tárolt mennyiség a mérvadó. */
+    private static boolean vanEszkozLap(GipszNorma norma) {
+        if (norma == null || norma.anyagok == null) {
+            return false;
+        }
+        for (GipszNormaAnyag anyag : norma.anyagok) {
+            if (lapSor(anyag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Az eszköz kartonsorainak mennyisége 1 normára, hulladék nélkül. */
+    private static double eszkozLapTiszta(GipszNorma norma) {
+        if (norma == null || norma.anyagok == null) {
+            return 0;
+        }
+        double osszeg = 0;
+        for (GipszNormaAnyag anyag : norma.anyagok) {
+            if (lapSor(anyag)) {
+                osszeg += anyag.mennyisegPerEgyseg;
+            }
+        }
+        return osszeg;
+    }
+
+    private static boolean lapSor(GipszNormaAnyag anyag) {
+        if (anyag == null || anyag.szerep == null) {
+            return false;
+        }
+        return "LAP".equalsIgnoreCase(anyag.szerep.trim());
+    }
+
     private static boolean koteselem(String szerep) {
         return szerep.startsWith("CSAVAR") || "LEMEZCSAVAR".equals(szerep) || "TIPLI".equals(szerep)
                 || "FUGESZTO".equals(szerep) || "FACSAVAR".equals(szerep) || "ACELEK".equals(szerep)
@@ -476,7 +513,9 @@ public final class GipszSzamitas {
             return;
         }
         double arany = feluletHulladek(felulet);
-        if (norma != null && norma.lapOldal > 0 && norma.lapReteg > 0) {
+        if (vanEszkozLap(norma)) {
+            eredmeny.epitesM3 += sor.mennyiseg * eszkozLapTiszta(norma) * arany * 0.0125d;
+        } else if (norma != null && norma.lapOldal > 0 && norma.lapReteg > 0) {
             double tiszta = sor.mennyiseg * norma.lapOldal * norma.lapReteg;
             eredmeny.epitesM3 += tiszta * arany * 0.0125d;
         }

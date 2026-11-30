@@ -2655,7 +2655,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     public void ajanlatARajzbol() {
         if (FoAblak == null || RajzId == null || RajzId.isBlank()) {
-            JOptionPane.showMessageDialog(this, "Nincs nyitott rajz.", "Árajánlat a rajzból", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Nincs nyitott rajz.", "Kalkuláció a rajzból", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyitRajzbol(FoAblak, MunkaId, RajzId, marany, Belmagassag);

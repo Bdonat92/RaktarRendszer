@@ -18,17 +18,13 @@ import AlkalmazottKezeles.AlkalmazottLista;
 import AlkalmazottKezeles.Ujalkalmazott;
 import RajzKezeles.RajzKivalaszt;
 import RajzKezeles.UjEszkoz;
-import MunkaKezeles.AnyagKalkulacio;
 import MunkaKezeles.MunkaLista;
 import MunkaKezeles.UjMunka;
-import MunkaKezeles.MunkaDij;
 import MunkaKezeles.UjNapiBejegyzes;
-import MunkaKezeles.ArajanlatIras;
 import MunkaKezeles.GeneralLista;
 import MunkaKezeles.ujGeneral;
 import MunkaKezeles.UjBeszallito;
 import RajzKezeles.Tervezo;
-import TermekKezeles.BeszArak;
 import TermekKezeles.TermekLista;
 import TermekKezeles.UjFoKategoria;
 import TermekKezeles.UjTermek;
@@ -443,24 +439,12 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     private void addArfigyeloMenu() {
-        javax.swing.JMenu menu = new javax.swing.JMenu("Árfigyelő");
-        menu.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 12));
-        menu.setForeground(new java.awt.Color(83, 73, 67));
-        javax.swing.JMenuItem megnyitas = new javax.swing.JMenuItem("Megnyitás");
+        javax.swing.JMenuItem megnyitas = new javax.swing.JMenuItem("Árfigyelő");
+        megnyitas.setFont(new java.awt.Font("Calibri Light", java.awt.Font.BOLD, BetuMeret));
+        megnyitas.setForeground(new java.awt.Color(62, 101, 128));
+        megnyitas.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/zone_money.png")));
         megnyitas.addActionListener(evt -> ArfigyeloAblak.megnyit(KezeloFelulet.this));
-        menu.add(megnyitas);
-        int idx = -1;
-        for (int i = 0; i < MenuSav.getComponentCount(); i++) {
-            if (MenuSav.getComponent(i) == jMenu4) {
-                idx = i;
-                break;
-            }
-        }
-        if (idx < 0) {
-            MenuSav.add(menu);
-        } else {
-            MenuSav.add(menu, idx + 1);
-        }
+        jMenu7.add(megnyitas);
     }
 
     private void addEmailKezeloMenu() {
@@ -2166,15 +2150,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         SzerszamLista = new javax.swing.JMenuItem();
         ujKategoria = new javax.swing.JMenuItem();
         ujSzerszam = new javax.swing.JMenuItem();
-        jMenu9 = new javax.swing.JMenu();
-        ArajanlatIrMenu = new javax.swing.JMenuItem();
         RajzKiolvasBtn = new javax.swing.JMenuItem();
         jMenu7 = new javax.swing.JMenu();
-        AnyagK = new javax.swing.JMenuItem();
         RendelesKMenu = new javax.swing.JMenuItem();
-        RendelesKMenu1 = new javax.swing.JMenuItem();
-        RendelesKMenu2 = new javax.swing.JMenuItem();
-        KiadasKMenu = new javax.swing.JMenuItem();
         BeallitasokBtn = new javax.swing.JMenu();
         AfaKulcsBtn = new javax.swing.JMenuItem();
         LogMenu = new javax.swing.JMenuItem();
@@ -2753,32 +2731,33 @@ public final class KezeloFelulet extends javax.swing.JFrame {
 
         MenuSav.add(jMenu10);
 
-        jMenu9.setForeground(new java.awt.Color(83, 73, 67));
-        jMenu9.setText("Árajánlat");
-        jMenu9.setFont(new java.awt.Font("Arial", 1, 12)); // NOI18N
-
-        ArajanlatIrMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        ArajanlatIrMenu.setForeground(new java.awt.Color(62, 101, 128));
-        ArajanlatIrMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/zone_money.png"))); // NOI18N
-        ArajanlatIrMenu.setText("Árajánlat írása");
-        ArajanlatIrMenu.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                ArajanlatIrMenuActionPerformed(evt);
-            }
-        });
-        jMenu9.add(ArajanlatIrMenu);
+        jMenu7.setForeground(new java.awt.Color(83, 73, 67));
+        jMenu7.setText("Kalkuláció");
+        jMenu7.setFont(new java.awt.Font("Arial", 1, 12)); // NOI18N
 
         javax.swing.JMenuItem gipszArajanlatMenu = new javax.swing.JMenuItem();
         gipszArajanlatMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         gipszArajanlatMenu.setForeground(new java.awt.Color(62, 101, 128));
         gipszArajanlatMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/zone_money.png"))); // NOI18N
-        gipszArajanlatMenu.setText("Gipszkarton árajánlat");
+        gipszArajanlatMenu.setText("Kalkulációkészítés");
         gipszArajanlatMenu.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 GipszArajanlatMenuActionPerformed(evt);
             }
         });
-        jMenu9.add(gipszArajanlatMenu);
+        jMenu7.add(gipszArajanlatMenu);
+
+        javax.swing.JMenuItem normakMenu = new javax.swing.JMenuItem();
+        normakMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        normakMenu.setForeground(new java.awt.Color(62, 101, 128));
+        normakMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
+        normakMenu.setText("Normák");
+        normakMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                NormakMenuActionPerformed(evt);
+            }
+        });
+        jMenu7.add(normakMenu);
 
         RajzKiolvasBtn.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         RajzKiolvasBtn.setForeground(new java.awt.Color(62, 101, 128));
@@ -2789,24 +2768,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                 RajzKiolvasBtnActionPerformed(evt);
             }
         });
-        jMenu9.add(RajzKiolvasBtn);
-
-        MenuSav.add(jMenu9);
-
-        jMenu7.setForeground(new java.awt.Color(83, 73, 67));
-        jMenu7.setText("Kalkuláció");
-        jMenu7.setFont(new java.awt.Font("Arial", 1, 12)); // NOI18N
-
-        AnyagK.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        AnyagK.setForeground(new java.awt.Color(62, 101, 128));
-        AnyagK.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
-        AnyagK.setText("Anyag kalkuláció");
-        AnyagK.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                AnyagKActionPerformed(evt);
-            }
-        });
-        jMenu7.add(AnyagK);
+        jMenu7.add(RajzKiolvasBtn);
 
         RendelesKMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         RendelesKMenu.setForeground(new java.awt.Color(62, 101, 128));
@@ -2818,34 +2780,6 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
         });
         jMenu7.add(RendelesKMenu);
-
-        RendelesKMenu1.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        RendelesKMenu1.setForeground(new java.awt.Color(62, 101, 128));
-        RendelesKMenu1.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
-        RendelesKMenu1.setText("Anyag egység árak");
-        RendelesKMenu1.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                RendelesKMenu1ActionPerformed(evt);
-            }
-        });
-        jMenu7.add(RendelesKMenu1);
-
-        RendelesKMenu2.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        RendelesKMenu2.setForeground(new java.awt.Color(62, 101, 128));
-        RendelesKMenu2.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
-        RendelesKMenu2.setText("Munkadíj egység árak");
-        RendelesKMenu2.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                RendelesKMenu2ActionPerformed(evt);
-            }
-        });
-        jMenu7.add(RendelesKMenu2);
-
-        KiadasKMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        KiadasKMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Mobile-phone.png"))); // NOI18N
-        KiadasKMenu.setText("Kiadás kalkuláció / Hamarossan /");
-        KiadasKMenu.setEnabled(false);
-        jMenu7.add(KiadasKMenu);
 
         MenuSav.add(jMenu7);
 
@@ -3109,11 +3043,6 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         UjNapiBejegyzes.show();
     }//GEN-LAST:event_UjNapBtnActionPerformed
 
-    private void AnyagKActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_AnyagKActionPerformed
-        AnyagKalkulacio AnyagKalkulacio = new AnyagKalkulacio(this);
-        AnyagKalkulacio.show();
-    }//GEN-LAST:event_AnyagKActionPerformed
-
     private void RaktariGepBeMenuActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_RaktariGepBeMenuActionPerformed
         //new TorlesBelso(this,"Raktári számítógép",6).show();
     }//GEN-LAST:event_RaktariGepBeMenuActionPerformed
@@ -3143,19 +3072,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         RaktarLeltar.show();
     }//GEN-LAST:event_LeltarMenu1ActionPerformed
 
-    private void RendelesKMenu1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_RendelesKMenu1ActionPerformed
-        BeszArak BeszArak = new BeszArak(this);
-        BeszArak.show();
-    }//GEN-LAST:event_RendelesKMenu1ActionPerformed
-
     private void formComponentResized(java.awt.event.ComponentEvent evt) {//GEN-FIRST:event_formComponentResized
         Atmeretez();
     }//GEN-LAST:event_formComponentResized
-
-    private void RendelesKMenu2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_RendelesKMenu2ActionPerformed
-        MunkaDij MunkaDijKalk = new MunkaDij(this);
-        MunkaDijKalk.show();
-    }//GEN-LAST:event_RendelesKMenu2ActionPerformed
 
     private void ujGeneralMenuActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ujGeneralMenuActionPerformed
         ujGeneral ujGeneral = new ujGeneral(this);
@@ -3167,17 +3086,22 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         GeneralLista.show();
     }//GEN-LAST:event_GeneralMenuActionPerformed
 
-    private void ArajanlatIrMenuActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ArajanlatIrMenuActionPerformed
-        ArajanlatIras ArajanlatIras = new ArajanlatIras(this);
-        ArajanlatIras.show();
-    }//GEN-LAST:event_ArajanlatIrMenuActionPerformed
-
     private void GipszArajanlatMenuActionPerformed(java.awt.event.ActionEvent evt) {
         try {
             MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyit(this);
         } catch (Exception ex) {
-            logger.log(Level.SEVERE, "Gipszkarton árajánlat megnyitása", ex);
-            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a gipszkarton árajánlatot: " + ex.getMessage(),
+            logger.log(Level.SEVERE, "Kalkulációkészítés megnyitása", ex);
+            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a kalkulációkészítést: " + ex.getMessage(),
+                    "Hiba", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void NormakMenuActionPerformed(java.awt.event.ActionEvent evt) {
+        try {
+            new MunkaKezeles.gipszarajanlat.GipszNormaAblak(this, null);
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Normák megnyitása", ex);
+            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a normákat: " + ex.getMessage(),
                     "Hiba", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -3837,7 +3761,6 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
         jMenu5.setVisible(false);
         jMenu6.setVisible(false);
         jMenu10.setVisible(false);
-        jMenu9.setVisible(false);
         jMenu7.setVisible(false);
         BeallitasokBtn.setVisible(false);
     }
@@ -3859,7 +3782,6 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
         jMenu5.setVisible(true);
         jMenu6.setVisible(true);
         jMenu10.setVisible(true);
-        jMenu9.setVisible(true);
         jMenu7.setVisible(true);
         BeallitasokBtn.setVisible(true);
         LeltarMenu.setVisible(true);
@@ -3871,9 +3793,7 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JMenuItem AfaKulcsBtn;
     private javax.swing.JMenuItem AlkalmazottakBtn;
-    private javax.swing.JMenuItem AnyagK;
     private javax.swing.JMenuItem AnyagVisszaIrMenu;
-    private javax.swing.JMenuItem ArajanlatIrMenu;
     private javax.swing.JCheckBoxMenuItem AutoProgramIndit;
     private javax.swing.JCheckBoxMenuItem AutoteljKep;
     private javax.swing.JMenu BeallitasokBtn;
@@ -3886,7 +3806,6 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     private javax.swing.JMenuItem GeneralMenu;
     private javax.swing.JMenuItem HozzaferesekBtn;
     public javax.swing.JLabel INFOTXT;
-    private javax.swing.JMenuItem KiadasKMenu;
     private javax.swing.JMenuItem KifizetHozzadBtn;
     private javax.swing.JMenuItem Kilepes;
     private javax.swing.JMenuItem LeltarMenu;
@@ -3905,8 +3824,6 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     private javax.swing.JMenuItem RaktarAdatlapokMenu4;
     private javax.swing.JMenuItem RaktariGepBeMenu;
     private javax.swing.JMenuItem RendelesKMenu;
-    private javax.swing.JMenuItem RendelesKMenu1;
-    private javax.swing.JMenuItem RendelesKMenu2;
     private javax.swing.JMenuItem RendszerBeallitas;
     private javax.swing.JMenuItem RendszerBeallitas1;
     private javax.swing.JMenuItem SzabadsabBtn;
@@ -3938,7 +3855,6 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
     private javax.swing.JMenu jMenu6;
     private javax.swing.JMenu jMenu7;
     private javax.swing.JMenu jMenu8;
-    private javax.swing.JMenu jMenu9;
     private javax.swing.JPopupMenu.Separator jSeparator1;
     private javax.swing.JPopupMenu.Separator jSeparator2;
     private javax.swing.JPopupMenu.Separator jSeparator3;

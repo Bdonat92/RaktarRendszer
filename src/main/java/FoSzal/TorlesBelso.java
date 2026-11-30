@@ -2,7 +2,6 @@ package FoSzal;
 
 import RajzKezeles.RajzElem;
 import MunkaKezeles.MunkaAdatlap;
-import MunkaKezeles.ArajanlatIras;
 import java.util.logging.Logger;
 import java.util.logging.Level;
 import java.util.logging.FileHandler;
@@ -28,7 +27,6 @@ public class TorlesBelso extends javax.swing.JDialog {
     int Tipus;
     String Nev;
     MunkaAdatlap Adatlap;
-    ArajanlatIras Arajanlat;
     public int LetiltasID = 0;
     public Object Ablak = null;
 
@@ -103,19 +101,6 @@ public class TorlesBelso extends javax.swing.JDialog {
             this.setTitle("Frissítés");
             TorlesLabel.setText("Biztosan törlöd a kijelölt termékeket?" );
         }
-    }
-    
-    public TorlesBelso(KezeloFelulet Foablak, ArajanlatIras ablak) {
-        initComponents();
-        FoAblak = Foablak;
-        setLocation(200, 200);
-        Arajanlat = ablak;
-        //FoAblak.TartalomTerulet.add(this);
-        show();
-        setName("Törles");
-        setTitle("Árajánlat írás");
-        TorlesLabel.setText("Elküdjük e-mailben az elkészített árajánlatot?" );
-        Tipus = 13;
     }
     
     public TorlesBelso(KezeloFelulet Foablak, String nev, int tipus, MunkaAdatlap adatlap) {
@@ -414,10 +399,6 @@ public class TorlesBelso extends javax.swing.JDialog {
             FoAblak.mysql.AdatTorol("letiltas", "WHERE id='"+LetiltasID+"'");
             FoAblak.InfoPanel("Sikeres - Letiltás törölve az adatbázisból!");
             FoAblak.AblakFrissit("LetiltasokKezeles",1);
-        }
-        else if(Tipus == 13) {
-            //ArajanlatKuldes ArajanlatKuld = new ArajanlatKuldes(FoAblak,Arajanlat);
-            //ArajanlatKuldes.show();
         }
         else if(Tipus == 14) {
 

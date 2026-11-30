@@ -420,8 +420,8 @@ public class RajzAlapTar extends javax.swing.JInternalFrame {
         sav.add(Box.createVerticalStrut(4));
         sav.add(jButton1);
         sav.add(Box.createVerticalStrut(4));
-        JButton ajanlatGomb = new JButton("<html><center>Árajánlat<br>a rajzból</center></html>");
-        ajanlatGomb.setToolTipText("Árajánlat a rajzból — a mappák helyiségek, az eszközök tételek.");
+        JButton ajanlatGomb = new JButton("<html><center>Kalkuláció<br>a rajzból</center></html>");
+        ajanlatGomb.setToolTipText("Kalkuláció a rajzból — a mappák helyiségek, az eszközök tételek.");
         ajanlatGomb.setMargin(new Insets(2, 2, 2, 2));
         ajanlatGomb.setFont(ajanlatGomb.getFont().deriveFont(Font.PLAIN, 9f));
         ajanlatGomb.setFocusPainted(false);

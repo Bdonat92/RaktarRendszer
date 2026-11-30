@@ -73,7 +73,7 @@ import javax.swing.tree.TreePath;
 import ui.theme.AppTheme;
 
 /**
- * Gipszkarton árajánlat szerkesztő. A számítás a {@link GipszSzamitas}, a mentés a {@link GipszTarolo}.
+ * Kalkulációkészítés szerkesztő. A számítás a {@link GipszSzamitas}, a mentés a {@link GipszTarolo}.
  */
 public class GipszArajanlatAblak extends JInternalFrame {
 
@@ -213,7 +213,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (foAblak == null) {
             return;
         }
-        foAblak.MutatBetoltesUzenet("Árajánlat készítése a rajzból...");
+        foAblak.MutatBetoltesUzenet("Kalkuláció készítése a rajzból...");
         new SwingWorker<Betoltott, Void>() {
             @Override
             protected Betoltott doInBackground() {
@@ -250,7 +250,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (foAblak == null) {
             return;
         }
-        foAblak.MutatBetoltesUzenet("Gipszkarton árajánlat betöltése folyamatban...");
+        foAblak.MutatBetoltesUzenet("Kalkulációkészítés betöltése folyamatban...");
         new SwingWorker<Betoltott, Void>() {
             @Override
             protected Betoltott doInBackground() {
@@ -266,7 +266,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     ablak.beill();
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(foAblak,
-                            "Nem sikerült megnyitni a gipszkarton árajánlatot: " + ex.getMessage(),
+                            "Nem sikerült megnyitni a kalkulációkészítést: " + ex.getMessage(),
                             "Hiba", JOptionPane.ERROR_MESSAGE);
                 } finally {
                     foAblak.ElrejtBetoltesUzenet();
@@ -276,7 +276,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private GipszArajanlatAblak(KezeloFelulet foAblak, Betoltott adat) {
-        super("Gipszkarton árajánlat", true, true, true, true);
+        super("Kalkulációkészítés", true, true, true, true);
         this.foAblak = foAblak;
         setClosable(true);
         setIconifiable(true);
@@ -909,7 +909,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void hatterToltes() {
-        setTitle("Gipszkarton árajánlat — betöltés");
+        setTitle("Kalkulációkészítés — betöltés");
         if (fulCim != null) {
             fulCim.setText(getTitle());
         }
@@ -938,7 +938,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 normak.add(n);
             }
         }
-        setTitle("Gipszkarton árajánlat");
+        setTitle("Kalkulációkészítés");
         if (fulCim != null) {
             fulCim.setText(getTitle());
         }
@@ -976,7 +976,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         ajanlat = kesz;
         urlapToltes();
-        String cim = kesz.nev == null || kesz.nev.isBlank() ? "Gipszkarton árajánlat" : "Gipszkarton árajánlat — " + kesz.nev;
+        String cim = kesz.nev == null || kesz.nev.isBlank() ? "Kalkulációkészítés" : "Kalkulációkészítés — " + kesz.nev;
         setTitle(cim);
         if (fulCim != null) {
             fulCim.setText(getTitle());
@@ -4051,11 +4051,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void info(String uzenet) {
         Component szulo = isShowing() ? this : foAblak;
-        JOptionPane.showMessageDialog(szulo, uzenet, "Gipszkarton árajánlat", JOptionPane.INFORMATION_MESSAGE);
+        JOptionPane.showMessageDialog(szulo, uzenet, "Kalkulációkészítés", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private boolean igenNem(String kerdes) {
-        return JOptionPane.showConfirmDialog(this, kerdes, "Gipszkarton árajánlat", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+        return JOptionPane.showConfirmDialog(this, kerdes, "Kalkulációkészítés", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
     }
 
     private static String hibaSzoveg(Throwable ex) {

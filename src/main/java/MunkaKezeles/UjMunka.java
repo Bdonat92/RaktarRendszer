@@ -72,7 +72,6 @@ public class UjMunka extends javax.swing.JInternalFrame {
         KivalasBtn = new javax.swing.JLabel();
         jLabel4 = new javax.swing.JLabel();
         jSeparator1 = new javax.swing.JSeparator();
-        Brutto_anyag = new javax.swing.JCheckBox();
         jLabel6 = new javax.swing.JLabel();
         GeneralE = new javax.swing.JCheckBox();
         General_lista = new javax.swing.JComboBox();
@@ -159,9 +158,6 @@ public class UjMunka extends javax.swing.JInternalFrame {
         jLabel4.setText("Munka adatok");
 
         jSeparator1.setForeground(new java.awt.Color(204, 204, 204));
-
-        Brutto_anyag.setSelected(true);
-        Brutto_anyag.setText("Bruttó anyag költség számítás");
 
         jLabel6.setFont(new java.awt.Font("Arial", 1, 12)); // NOI18N
         jLabel6.setForeground(new java.awt.Color(51, 51, 51));
@@ -259,9 +255,7 @@ public class UjMunka extends javax.swing.JInternalFrame {
                         .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(layout.createSequentialGroup()
                                 .addGap(86, 86, 86)
-                                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(Brutto_anyag)
-                                    .addComponent(ujMunkaBtn)))
+                                .addComponent(ujMunkaBtn))
                             .addGroup(layout.createSequentialGroup()
                                 .addGap(19, 19, 19)
                                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
@@ -326,8 +320,6 @@ public class UjMunka extends javax.swing.JInternalFrame {
                             .addComponent(MappaNev, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(jLabel7))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(Brutto_anyag)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(ujMunkaBtn))
                     .addComponent(jLabel8))
                 .addContainerGap(31, Short.MAX_VALUE))
@@ -345,10 +337,7 @@ public class UjMunka extends javax.swing.JInternalFrame {
         }
         else if(!MunkaNeve.equals("") && !MunkaCime.equals("") && !MunkaTavolsag.equals(""))
         {
-            int brutto_jel = 0;
-            if(Brutto_anyag.isSelected()) {
-                brutto_jel = 1;
-            }
+            int brutto_jel = 1;
             String General_nev = "Nem generál munka";
             String Enev = Megrendelo_nev.getText();
             if(GeneralE.isSelected()) {
@@ -547,7 +536,6 @@ public class UjMunka extends javax.swing.JInternalFrame {
     
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel BezarBtn;
-    private javax.swing.JCheckBox Brutto_anyag;
     private javax.swing.JTextField EpuletNev;
     private javax.swing.JLabel EpuletTxt;
     private javax.swing.JCheckBox GeneralE;

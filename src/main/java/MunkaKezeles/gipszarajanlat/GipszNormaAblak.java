@@ -156,8 +156,7 @@ public class GipszNormaAblak extends JInternalFrame {
                     if (adat instanceof GipszNorma) {
                         GipszNorma n = (GipszNorma) adat;
                         setText(ures(n.kod) + "  " + ures(n.nev) + "  " + ures(n.egyseg) + "  "
-                                + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra  "
-                                + GipszArajanlatAblak.ft(n.oraPerEgyseg * alapOradijMost()) + " munkadíj");
+                                + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra");
                     }
                 }
                 return this;
@@ -1103,7 +1102,12 @@ public class GipszNormaAblak extends JInternalFrame {
                 }
             }
         }
-        anyagOsszeg.setText("Anyagár összesen: " + GipszArajanlatAblak.ft(osszeg) + " / egység");
+        String szoveg = "Anyagár összesen: " + GipszArajanlatAblak.ft(osszeg) + " / egység";
+        if (n != null) {
+            szoveg += " | munkadíj: "
+                    + GipszArajanlatAblak.ft(n.oraPerEgyseg * alapOradijMost());
+        }
+        anyagOsszeg.setText(szoveg);
     }
 
     private void anyagListabol() {

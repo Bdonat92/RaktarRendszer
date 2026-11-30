@@ -492,24 +492,99 @@ public final class VisimpexKosarKliens {
     public MuveletEredmeny torolMegbizhatoan(String belsoId, String cikkszam, String keszletkod,
             Double netto, double mennyiseg) throws IOException, InterruptedException {
         biztosKapcsolat();
-        List<KosarTetel> elozo = kosarOlvas();
-        List<KosarTetel> celok = VectorKosarKliens.egyezoTetelek(elozo, belsoId, cikkszam);
-        if (celok.isEmpty()) {
-            return MuveletEredmeny.ok("A tétel nem volt a Visimpex kosárban.");
-        }
         MuveletEredmeny utolso = null;
-        for (KosarTetel t : celok) {
-            // Menny=0 + KosarTszam: így töröl a web UI is.
-            utolso = modosít(t.id != null ? t.id : belsoId,
-                    t.cikkszam != null ? t.cikkszam : cikkszam,
-                    t.kosarTszam, 0);
+        boolean voltTalalat = false;
+        // Több kör: a web TetelTorlesClick Menny=0 + nyers CIKKID + ErMenny=eredeti MENNY.
+        for (int kor = 0; kor < 3; kor++) {
+            List<KosarTetel> elozo = kosarOlvas();
+            List<KosarTetel> celok = visimpexEgyezoTetelek(elozo, belsoId, cikkszam);
+            if (celok.isEmpty()) {
+                break;
+            }
+            voltTalalat = true;
+            for (KosarTetel t : celok) {
+                utolso = torolSorWebSzerint(t);
+            }
         }
         List<KosarTetel> utan = kosarOlvas();
-        if (VectorKosarKliens.egyezoTetelek(utan, belsoId, cikkszam).isEmpty()) {
-            return MuveletEredmeny.ok("A tétel kikerült a Visimpex kosárból.");
+        if (visimpexEgyezoTetelek(utan, belsoId, cikkszam).isEmpty()) {
+            return MuveletEredmeny.ok(voltTalalat
+                    ? "A tétel kikerült a Visimpex kosárból."
+                    : "A tétel nem volt a Visimpex kosárban.");
         }
         return utolso != null && !utolso.ok ? utolso
-                : MuveletEredmeny.hiba("A tétel a törlés után is a kosárban maradt.");
+                : MuveletEredmeny.hiba("A tétel a törlés után is a Visimpex kosárban maradt.");
+    }
+
+    /** Visimpex kosár teljes ürítése (minden sor Menny=0, web TetelTorles payload). */
+    public MuveletEredmeny torolMind() throws IOException, InterruptedException {
+        biztosKapcsolat();
+        int torolve = 0;
+        for (int kor = 0; kor < 5; kor++) {
+            List<KosarTetel> lista = kosarOlvas();
+            if (lista.isEmpty()) {
+                break;
+            }
+            for (KosarTetel t : lista) {
+                MuveletEredmeny r = torolSorWebSzerint(t);
+                if (r.ok) {
+                    torolve++;
+                }
+            }
+        }
+        int maradt = kosarOlvas().size();
+        if (maradt == 0) {
+            return MuveletEredmeny.ok(torolve == 0
+                    ? "A Visimpex kosár már üres volt."
+                    : "Visimpex kosár ürítve (" + torolve + " törlés).");
+        }
+        return MuveletEredmeny.hiba("Visimpex kosár ürítés után még " + maradt + " sor maradt.");
+    }
+
+    /**
+     * Web {@code TetelTorlesClick}: Menny=0, ErMenny=eredeti MENNY, CikkId=nyers CIKKID (gyakran negatív),
+     * Oldal=101 majd 100.
+     */
+    private MuveletEredmeny torolSorWebSzerint(KosarTetel t) throws IOException, InterruptedException {
+        String origin = munkamenet.shopEredet();
+        String keresId = elsoNemUres(t.nyersCikkId, t.id);
+        ObjectNode item = modositoItemGetKosarbol(origin, keresId, t.cikkszam, t.kosarTszam, 0);
+        // TetelTorles: ErMenny = eredeti sor MENNY, ne 0.
+        if (t.mennyiseg > 0.0001) {
+            item.put("ErMenny", t.mennyiseg);
+        }
+        putMenny(item, 0);
+        MuveletEredmeny utolso = null;
+        for (int oldal : new int[] {OLDAL_KOSAR_TARTALOM, OLDAL_MINI_KOSAR}) {
+            ArrayNode items = JSON.createArrayNode();
+            items.add(item.deepCopy());
+            ObjectNode torzs = JSON.createObjectNode();
+            torzs.set("Items", items);
+            torzs.put("Oldal", oldal);
+            String valasz = munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
+                    origin + "/rendeles/tartalom");
+            utolso = parseMuvelet(valasz, "Tétel törölve.");
+        }
+        return utolso == null ? MuveletEredmeny.hiba("Üres törlés válasz.") : utolso;
+    }
+
+    /** Egyezés id / pozitív id / nyers CIKKID / cikkszám alapján. */
+    private static List<KosarTetel> visimpexEgyezoTetelek(List<KosarTetel> lista, String belsoId, String cikkszam) {
+        List<KosarTetel> talalat = VectorKosarKliens.egyezoTetelek(lista, belsoId, cikkszam);
+        if (!talalat.isEmpty() || lista == null || ures(belsoId)) {
+            return talalat;
+        }
+        List<KosarTetel> nyers = new ArrayList<>();
+        for (KosarTetel t : lista) {
+            if (t == null) {
+                continue;
+            }
+            if (belsoId.equalsIgnoreCase(t.nyersCikkId)
+                    || (!ures(t.nyersCikkId) && belsoId.equalsIgnoreCase(t.nyersCikkId.trim()))) {
+                nyers.add(t);
+            }
+        }
+        return nyers;
     }
 
     private MuveletEredmeny modosít(String belsoId, String cikkszam, String kosarTszam, double mennyiseg)
@@ -517,6 +592,18 @@ public final class VisimpexKosarKliens {
         biztosKapcsolat();
         if (ures(belsoId) && ures(cikkszam)) {
             return MuveletEredmeny.hiba("Hiányzik a Visimpex cikAzonosító / cikkszám.");
+        }
+        if (mennyiseg <= 0.0001) {
+            // Törlés mindig a web TetelTorles payloadon menjen (ErMenny ≠ 0).
+            List<KosarTetel> celok = visimpexEgyezoTetelek(kosarOlvas(), belsoId, cikkszam);
+            if (celok.isEmpty()) {
+                return MuveletEredmeny.ok("A tétel nem volt a Visimpex kosárban.");
+            }
+            MuveletEredmeny utolso = null;
+            for (KosarTetel t : celok) {
+                utolso = torolSorWebSzerint(t);
+            }
+            return utolso == null ? MuveletEredmeny.ok("Tétel törölve.") : utolso;
         }
         String origin = munkamenet.shopEredet();
         // Web KosarModositClick: nyers CIKKID (negatív) + BerendKod + ErMenny + …
@@ -528,7 +615,7 @@ public final class VisimpexKosarKliens {
         torzs.put("Oldal", OLDAL_KOSAR_TARTALOM);
         String valasz = munkamenet.postJson(origin + "/kosar/ModositKosar", torzs.toString(),
                 origin + "/rendeles/tartalom");
-        return parseMuvelet(valasz, mennyiseg <= 0 ? "Tétel törölve." : "Mennyiség módosítva.");
+        return parseMuvelet(valasz, "Mennyiség módosítva.");
     }
 
     /**

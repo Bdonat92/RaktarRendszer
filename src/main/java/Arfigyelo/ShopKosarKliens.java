@@ -118,6 +118,14 @@ public final class ShopKosarKliens {
         return visimpex == null ? null : visimpex.kosarSumma();
     }
 
+    /** Visimpex kosár teljes ürítése. */
+    public MuveletEredmeny visimpexTorolMind() throws IOException, InterruptedException {
+        if (visimpex == null) {
+            throw new IOException("Csak Visimpex boltnál üríthető így a kosár.");
+        }
+        return visimpex.torolMind();
+    }
+
     /**
      * Visimpex: kézi webshop vs távoli API összehasonlító diag (kosárba rak + napló).
      */

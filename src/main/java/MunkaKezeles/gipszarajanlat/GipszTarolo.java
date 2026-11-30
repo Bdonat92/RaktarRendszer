@@ -22,8 +22,9 @@ import java.util.Set;
 
 /**
  * Gipszkarton árajánlat, norma és beállítás mentése a meglévő {@link Mysql} kapcsolaton.
- * Üres gipsz_norma táblába egyszer kerül alapkatalógus. Ha már van sor, a kész katalógust
- * a program csak olvassa: nem szúr vissza törölt kódot, és nem írja felül az anyagot.
+ * A normák listája a Gipszkartonszerelés eszközlistából jön; a gipsz_norma csak kiegészítő
+ * (óra, hulladék, kód). Üres gipsz_norma táblába egyszer kerül alapkatalógus; anyagot
+ * a futó kód nem másol vissza az eszközre.
  */
 public class GipszTarolo {
 
@@ -31,44 +32,6 @@ public class GipszTarolo {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<GipszEgyediAnyagTetel>> EGYEDI_ANYAG_TIPUS
             = new TypeReference<List<GipszEgyediAnyagTetel>>() { };
-
-    private static final String KATEGORIA_RENDEZES
-            = "CASE kategoria "
-            + "WHEN '50-es válaszfal' THEN 1 "
-            + "WHEN '75-ös válaszfal' THEN 2 "
-            + "WHEN '100-as válaszfal' THEN 3 "
-            + "WHEN 'Válaszfal / Duplaszerkezetű válaszfal / 50-es duplaszerkezet' THEN 4 "
-            + "WHEN 'Válaszfal / Duplaszerkezetű válaszfal / 75-ös duplaszerkezet' THEN 5 "
-            + "WHEN 'Válaszfal / Duplaszerkezetű válaszfal / 100-as duplaszerkezet' THEN 6 "
-            + "WHEN 'Előtétfal / Ragasztott' THEN 7 "
-            + "WHEN 'Előtétfal / CD vázas' THEN 8 "
-            + "WHEN 'Előtétfal / CW 50' THEN 9 "
-            + "WHEN 'Előtétfal / CW 75' THEN 10 "
-            + "WHEN 'Előtétfal / CW 100' THEN 11 "
-            + "WHEN 'Előtétfal / Hanggátló' THEN 12 "
-            + "WHEN 'Előtétfal / Installáció' THEN 13 "
-            + "WHEN 'Előtétfal' THEN 14 "
-            + "WHEN 'Álmennyezet, szimpla váz, fafödém' THEN 15 "
-            + "WHEN 'Álmennyezet, szimpla váz, stukatúr' THEN 16 "
-            + "WHEN 'Álmennyezet, szimpla váz, beton' THEN 17 "
-            + "WHEN 'Álmennyezet, dupla váz, fafödém' THEN 18 "
-            + "WHEN 'Álmennyezet, dupla váz, stukatúr' THEN 19 "
-            + "WHEN 'Álmennyezet, dupla váz, beton' THEN 20 "
-            + "WHEN 'Álmennyezet, egyéb' THEN 21 "
-            + "WHEN 'Tetőtér' THEN 22 "
-            + "WHEN 'Szigetelés' THEN 23 "
-            + "WHEN 'Nyílás és élképzés' THEN 24 "
-            + "WHEN 'Felületképzés' THEN 25 "
-            + "WHEN 'Szerelvény' THEN 26 "
-            + "WHEN 'Akna' THEN 27 "
-            + "WHEN 'Íves' THEN 28 "
-            + "WHEN 'Egyéb' THEN 29 "
-            + "WHEN 'Dobozolás' THEN 30 "
-            + "WHEN 'Felár' THEN 31 "
-            + "WHEN 'Rendszerminősített / Válaszfal' THEN 32 "
-            + "WHEN 'Rendszerminősített / Álmennyezet' THEN 33 "
-            + "WHEN 'Rendszerminősített / Előtétfal' THEN 34 "
-            + "ELSE 100 END";
 
     private static final String FEJ_OSZLOPOK
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
@@ -1068,15 +1031,8 @@ public class GipszTarolo {
     }
 
     private List<GipszNorma> lekerNormak(Connection conn) throws SQLException {
-        List<GipszNorma> lista = new ArrayList<>();
-        String sql = "SELECT id, kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, alak_szorzo, "
-                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat, eszkoz_id "
-                + "FROM gipsz_norma ORDER BY " + KATEGORIA_RENDEZES + ", sorrend, id";
-        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
-            while (rs.next()) {
-                lista.add(olvasNorma(rs));
-            }
-        }
+        // Lista forrása: eszkozok (Gipszkartonszerelés); gipsz_norma csak kiegészítő mezők.
+        List<GipszNorma> lista = GipszEszkozKapocs.olvasEszkozAlapu(conn);
         if (lista.isEmpty()) {
             return lista;
         }

@@ -17,8 +17,9 @@ import java.util.Set;
 
 /**
  * A gipsz normát a meglévő eszkozok / eszkoz_termekek / eszkozkategoriak táblákhoz köti.
- * Az anyagok egyetlen forrása az eszkoz_termekek (termek_id, mennyiség, egység, beszállító).
- * A gipsz_norma_anyag nem tükröződik; az óra, a hulladék és a kiosztás a gipsz_norma soron marad.
+ * A norma lista az eszközlistából jön (Gipszkartonszerelés); a gipsz_norma kiegészítő
+ * (óra, hulladék, kód). Az anyagok egyetlen forrása az eszkoz_termekek.
+ * A gipsz_norma_anyag nem tükröződik a futó listába.
  */
 final class GipszEszkozKapocs {
 
@@ -132,6 +133,138 @@ final class GipszEszkozKapocs {
     }
 
     /**
+     * A Gipszkartonszerelés eszközökhöz hiányzó gipsz_norma kiegészítő sorokat pótolja.
+     * Először név alapján visszatekeri a törölt eszközű árva normákat, különben vékony sort szúr be.
+     * Anyagot soha nem másol a gipsz_norma_anyagból.
+     */
+    static void biztosEszkozNormak(Connection conn) throws SQLException {
+        String sql = "SELECT e.id, e.nev, e.kategoria, e.tipus FROM eszkozok e "
+                + "WHERE (TRIM(e.kategoria)=? OR e.kategoria LIKE ?) "
+                + "AND NOT EXISTS (SELECT 1 FROM gipsz_norma n WHERE n.eszkoz_id=e.id) "
+                + "ORDER BY e.kategoria, e.nev, e.id";
+        List<int[]> azon = new ArrayList<>();
+        List<String[]> adat = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, GYOKER);
+            ps.setString(2, GYOKER + " / %");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    azon.add(new int[]{rs.getInt("id")});
+                    adat.add(new String[]{
+                        rs.getString("nev") == null ? "" : rs.getString("nev").trim(),
+                        rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim(),
+                        rs.getString("tipus") == null ? "" : rs.getString("tipus").trim()
+                    });
+                }
+            }
+        }
+        if (azon.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> arvaNev = arvaNormaNevSzerint(conn);
+        for (int i = 0; i < azon.size(); i++) {
+            int eszkozId = azon.get(i)[0];
+            String nev = adat.get(i)[0];
+            String kategoria = adat.get(i)[1];
+            String tipus = adat.get(i)[2];
+            Integer arvaId = arvaNev.get(kulcs(nev));
+            if (arvaId != null && arvaId > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE gipsz_norma SET eszkoz_id=? WHERE id=?")) {
+                    ps.setInt(1, eszkozId);
+                    ps.setInt(2, arvaId);
+                    ps.executeUpdate();
+                }
+                arvaNev.remove(kulcs(nev));
+                continue;
+            }
+            beszurVekonyNorma(conn, eszkozId, nev, kategoria, tipus);
+        }
+    }
+
+    /**
+     * A norma lista forrása: Gipszkartonszerelés eszközök, opcionális gipsz_norma kiegészítővel.
+     * Név/kategória/ajánlati név az eszközről; óra/hulladék/kód a norma sorból.
+     */
+    static List<GipszNorma> olvasEszkozAlapu(Connection conn) throws SQLException {
+        biztosEszkozNormak(conn);
+        biztosAjanlatNevOszlop(conn);
+        List<GipszNorma> lista = new ArrayList<>();
+        boolean vanAjanlatNev = vanOszlop(conn, "eszkozok", "ajanlat_nev");
+        String sql = "SELECT e.id AS eszkoz_id, e.nev AS eszkoz_nev, e.kategoria AS eszkoz_kat"
+                + (vanAjanlatNev ? ", e.ajanlat_nev" : "")
+                + ", n.id, n.kategoria, n.kod, n.nev, n.egyseg, n.ora_per_egyseg, n.hulladek, "
+                + "n.alak_szorzo, n.q2_benne, n.sorrend, n.aktiv, n.oszlop_kiosztas_m, "
+                + "n.lap_oldal, n.lap_reteg, n.hulladek_sajat "
+                + "FROM eszkozok e "
+                + "LEFT JOIN gipsz_norma n ON n.eszkoz_id=e.id "
+                + "WHERE TRIM(e.kategoria)=? OR e.kategoria LIKE ? "
+                + "ORDER BY e.kategoria, COALESCE(n.sorrend, 0), e.nev, e.id";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, GYOKER);
+            ps.setString(2, GYOKER + " / %");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int eszkozId = rs.getInt("eszkoz_id");
+                    int normaId = rs.getInt("id");
+                    if (rs.wasNull() || normaId <= 0) {
+                        // Ritkán: párhuzamos beszúrás után újra biztosítunk egy sort.
+                        String nev = rs.getString("eszkoz_nev") == null ? "" : rs.getString("eszkoz_nev").trim();
+                        String kat = rs.getString("eszkoz_kat") == null ? "" : rs.getString("eszkoz_kat").trim();
+                        normaId = beszurVekonyNorma(conn, eszkozId, nev, kat, "");
+                        if (normaId <= 0) {
+                            continue;
+                        }
+                        GipszNorma ujra = olvasEgyNorma(conn, normaId);
+                        if (ujra != null) {
+                            ujra.eszkozId = eszkozId;
+                            ujra.nev = nev.isEmpty() ? ujra.nev : nev;
+                            ujra.eszkozKategoria = kat;
+                            lista.add(ujra);
+                        }
+                        continue;
+                    }
+                    GipszNorma norma = new GipszNorma();
+                    norma.id = normaId;
+                    norma.eszkozId = eszkozId;
+                    String eszkozNev = rs.getString("eszkoz_nev") == null ? "" : rs.getString("eszkoz_nev").trim();
+                    norma.nev = eszkozNev.isEmpty()
+                            ? (rs.getString("nev") == null ? "" : rs.getString("nev").trim())
+                            : eszkozNev;
+                    norma.eszkozKategoria = rs.getString("eszkoz_kat") == null
+                            ? "" : rs.getString("eszkoz_kat").trim();
+                    norma.kategoria = rs.getString("kategoria") == null
+                            ? sorrendKulcs(norma.eszkozKategoria)
+                            : rs.getString("kategoria").trim();
+                    if (norma.kategoria.isEmpty()) {
+                        norma.kategoria = sorrendKulcs(norma.eszkozKategoria);
+                    }
+                    norma.kod = rs.getString("kod") == null ? "" : rs.getString("kod").trim();
+                    String egyseg = rs.getString("egyseg");
+                    norma.egyseg = egyseg == null || egyseg.isBlank() ? "m2" : egyseg.trim();
+                    norma.oraPerEgyseg = rs.getDouble("ora_per_egyseg");
+                    norma.hulladek = rs.getDouble("hulladek");
+                    norma.alakSzorzo = rs.getDouble("alak_szorzo");
+                    norma.q2Benne = rs.getBoolean("q2_benne");
+                    norma.sorrend = rs.getInt("sorrend");
+                    norma.aktiv = rs.getBoolean("aktiv");
+                    norma.oszlopKiosztasM = rs.getDouble("oszlop_kiosztas_m");
+                    norma.lapOldal = rs.getInt("lap_oldal");
+                    norma.lapReteg = rs.getInt("lap_reteg");
+                    norma.hulladekSajat = rs.getInt("hulladek_sajat") != 0;
+                    if (vanAjanlatNev) {
+                        String ajanlat = rs.getString("ajanlat_nev");
+                        norma.ajanlatNev = ajanlat == null ? "" : ajanlat.trim();
+                    }
+                    norma.anyagok = new ArrayList<>();
+                    lista.add(norma);
+                }
+            }
+        }
+        return lista;
+    }
+
+    /**
      * A normák anyaglistáját kizárólag az eszkoz_termekekből tölti.
      * Név/kategória az eszközről jön; szerep a terméknévből következik futásidőben.
      */
@@ -143,55 +276,77 @@ final class GipszEszkozKapocs {
         biztosAjanlatNevOszlop(conn);
         Map<Integer, String[]> eszkoz = new HashMap<>();
         boolean vanAjanlatNev = vanOszlop(conn, "eszkozok", "ajanlat_nev");
-        String eszkozSql = vanAjanlatNev
-                ? "SELECT e.id, e.nev, e.kategoria, e.ajanlat_nev FROM eszkozok e "
-                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id"
-                : "SELECT e.id, e.nev, e.kategoria FROM eszkozok e "
-                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=e.id";
-        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(eszkozSql)) {
-            while (rs.next()) {
-                String ajanlat = "";
-                if (vanAjanlatNev) {
-                    ajanlat = rs.getString("ajanlat_nev") == null ? "" : rs.getString("ajanlat_nev").trim();
+        Set<Integer> eszkozIds = new HashSet<>();
+        for (GipszNorma n : normak) {
+            if (n != null && n.eszkozId != null && n.eszkozId > 0) {
+                eszkozIds.add(n.eszkozId);
+            }
+        }
+        if (!eszkozIds.isEmpty()) {
+            StringBuilder in = new StringBuilder();
+            for (Integer id : eszkozIds) {
+                if (in.length() > 0) {
+                    in.append(',');
                 }
-                eszkoz.put(rs.getInt("id"), new String[]{
-                    rs.getString("nev") == null ? "" : rs.getString("nev").trim(),
-                    rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim(),
-                    ajanlat
-                });
+                in.append(id);
+            }
+            String eszkozSql = vanAjanlatNev
+                    ? "SELECT e.id, e.nev, e.kategoria, e.ajanlat_nev FROM eszkozok e WHERE e.id IN (" + in + ")"
+                    : "SELECT e.id, e.nev, e.kategoria FROM eszkozok e WHERE e.id IN (" + in + ")";
+            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(eszkozSql)) {
+                while (rs.next()) {
+                    String ajanlat = "";
+                    if (vanAjanlatNev) {
+                        ajanlat = rs.getString("ajanlat_nev") == null ? "" : rs.getString("ajanlat_nev").trim();
+                    }
+                    eszkoz.put(rs.getInt("id"), new String[]{
+                        rs.getString("nev") == null ? "" : rs.getString("nev").trim(),
+                        rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim(),
+                        ajanlat
+                    });
+                }
             }
         }
         boolean vanBeszallito = vanOszlop(conn, "eszkoz_termekek", "beszallito_id");
         Map<Integer, LinkedHashMap<Integer, EszkozAnyagSor>> menny = new HashMap<>();
-        String anyagSql = vanBeszallito
-                ? "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg, t.egyseg, t.beszallito_id, p.nev AS termek_nev "
-                    + "FROM eszkoz_termekek t "
-                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=t.eszkoz_id "
-                    + "LEFT JOIN termekek p ON p.id=t.termek_id"
-                : "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg, t.egyseg, p.nev AS termek_nev "
-                    + "FROM eszkoz_termekek t "
-                    + "INNER JOIN gipsz_norma n ON n.eszkoz_id=t.eszkoz_id "
-                    + "LEFT JOIN termekek p ON p.id=t.termek_id";
-        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(anyagSql)) {
-            while (rs.next()) {
-                int eszkozId = rs.getInt("eszkoz_id");
-                int termekId = rs.getInt("termek_id");
-                if (termekId <= 0) {
-                    continue;
+        if (!eszkozIds.isEmpty()) {
+            StringBuilder in = new StringBuilder();
+            for (Integer id : eszkozIds) {
+                if (in.length() > 0) {
+                    in.append(',');
                 }
-                LinkedHashMap<Integer, EszkozAnyagSor> sorok = menny.computeIfAbsent(eszkozId, id -> new LinkedHashMap<>());
-                if (sorok.containsKey(termekId)) {
-                    continue;
-                }
-                Integer besz = null;
-                if (vanBeszallito) {
-                    int b = rs.getInt("beszallito_id");
-                    if (!rs.wasNull() && b > 0) {
-                        besz = b;
+                in.append(id);
+            }
+            String anyagSql = vanBeszallito
+                    ? "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg, t.egyseg, t.beszallito_id, p.nev AS termek_nev "
+                        + "FROM eszkoz_termekek t "
+                        + "LEFT JOIN termekek p ON p.id=t.termek_id "
+                        + "WHERE t.eszkoz_id IN (" + in + ")"
+                    : "SELECT t.eszkoz_id, t.termek_id, t.mennyiseg, t.egyseg, p.nev AS termek_nev "
+                        + "FROM eszkoz_termekek t "
+                        + "LEFT JOIN termekek p ON p.id=t.termek_id "
+                        + "WHERE t.eszkoz_id IN (" + in + ")";
+            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(anyagSql)) {
+                while (rs.next()) {
+                    int eszkozId = rs.getInt("eszkoz_id");
+                    int termekId = rs.getInt("termek_id");
+                    if (termekId <= 0) {
+                        continue;
                     }
+                    LinkedHashMap<Integer, EszkozAnyagSor> sorok = menny.computeIfAbsent(eszkozId, id -> new LinkedHashMap<>());
+                    if (sorok.containsKey(termekId)) {
+                        continue;
+                    }
+                    Integer besz = null;
+                    if (vanBeszallito) {
+                        int b = rs.getInt("beszallito_id");
+                        if (!rs.wasNull() && b > 0) {
+                            besz = b;
+                        }
+                    }
+                    sorok.put(termekId, new EszkozAnyagSor(termekId, szam(rs.getString("mennyiseg")),
+                            rs.getString("egyseg"), besz, rs.getString("termek_nev")));
                 }
-                sorok.put(termekId, new EszkozAnyagSor(termekId, szam(rs.getString("mennyiseg")),
-                        rs.getString("egyseg"), besz, rs.getString("termek_nev")));
             }
         }
         for (GipszNorma norma : normak) {
@@ -727,6 +882,116 @@ final class GipszEszkozKapocs {
             ps.setString(2, nev);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    private static Map<String, Integer> arvaNormaNevSzerint(Connection conn) throws SQLException {
+        Map<String, Integer> mapa = new HashMap<>();
+        String sql = "SELECT n.id, n.nev FROM gipsz_norma n "
+                + "WHERE n.eszkoz_id IS NULL OR n.eszkoz_id<=0 "
+                + "OR NOT EXISTS (SELECT 1 FROM eszkozok e WHERE e.id=n.eszkoz_id)";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                String nev = rs.getString("nev") == null ? "" : rs.getString("nev").trim();
+                String k = kulcs(nev);
+                if (!k.isEmpty()) {
+                    mapa.putIfAbsent(k, rs.getInt("id"));
+                }
+            }
+        }
+        return mapa;
+    }
+
+    private static int beszurVekonyNorma(Connection conn, int eszkozId, String nev, String eszkozKat,
+            String tipus) throws SQLException {
+        String megjelenites = sorrendKulcs(eszkozKat);
+        if (megjelenites.isEmpty()) {
+            megjelenites = "Egyéb";
+        }
+        String egyseg = egysegTipusbol(tipus);
+        int sorrend = 0;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT COALESCE(MAX(sorrend), 0) FROM gipsz_norma WHERE kategoria=?")) {
+            ps.setString(1, megjelenites);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    sorrend = rs.getInt(1) + 1;
+                }
+            }
+        }
+        String kod = "E" + eszkozId;
+        String sql = "INSERT INTO gipsz_norma (kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, "
+                + "alak_szorzo, q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, "
+                + "hulladek_sajat, eszkoz_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, megjelenites);
+            ps.setString(2, kod);
+            ps.setString(3, nev == null || nev.isBlank() ? kod : nev.trim());
+            ps.setString(4, egyseg);
+            ps.setDouble(5, 0);
+            ps.setDouble(6, 0.05);
+            ps.setDouble(7, 1);
+            ps.setBoolean(8, false);
+            ps.setInt(9, sorrend);
+            ps.setBoolean(10, true);
+            ps.setDouble(11, 0);
+            ps.setInt(12, 0);
+            ps.setInt(13, 0);
+            ps.setBoolean(14, false);
+            ps.setInt(15, eszkozId);
+            ps.executeUpdate();
+            try (ResultSet rs = ps.getGeneratedKeys()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        }
+        throw new SQLException("A vékony norma azonosítója nem jött létre (eszkoz_id=" + eszkozId + ").");
+    }
+
+    private static String egysegTipusbol(String tipus) {
+        String t = tipus == null ? "" : tipus.trim().toLowerCase(Locale.ROOT);
+        if (t.contains("ikon")) {
+            return "db";
+        }
+        if ("egyenes".equals(t)) {
+            return "fm";
+        }
+        return "m2";
+    }
+
+    private static GipszNorma olvasEgyNorma(Connection conn, int normaId) throws SQLException {
+        String sql = "SELECT id, kategoria, kod, nev, egyseg, ora_per_egyseg, hulladek, alak_szorzo, "
+                + "q2_benne, sorrend, aktiv, oszlop_kiosztas_m, lap_oldal, lap_reteg, hulladek_sajat, eszkoz_id "
+                + "FROM gipsz_norma WHERE id=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, normaId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                GipszNorma norma = new GipszNorma();
+                norma.id = rs.getInt("id");
+                norma.kategoria = rs.getString("kategoria") == null ? "" : rs.getString("kategoria").trim();
+                norma.kod = rs.getString("kod") == null ? "" : rs.getString("kod").trim();
+                norma.nev = rs.getString("nev") == null ? "" : rs.getString("nev").trim();
+                String egyseg = rs.getString("egyseg");
+                norma.egyseg = egyseg == null || egyseg.isBlank() ? "m2" : egyseg.trim();
+                norma.oraPerEgyseg = rs.getDouble("ora_per_egyseg");
+                norma.hulladek = rs.getDouble("hulladek");
+                norma.alakSzorzo = rs.getDouble("alak_szorzo");
+                norma.q2Benne = rs.getBoolean("q2_benne");
+                norma.sorrend = rs.getInt("sorrend");
+                norma.aktiv = rs.getBoolean("aktiv");
+                norma.oszlopKiosztasM = rs.getDouble("oszlop_kiosztas_m");
+                norma.lapOldal = rs.getInt("lap_oldal");
+                norma.lapReteg = rs.getInt("lap_reteg");
+                norma.hulladekSajat = rs.getInt("hulladek_sajat") != 0;
+                int eszkoz = rs.getInt("eszkoz_id");
+                norma.eszkozId = rs.wasNull() || eszkoz <= 0 ? null : eszkoz;
+                norma.anyagok = new ArrayList<>();
+                return norma;
             }
         }
     }

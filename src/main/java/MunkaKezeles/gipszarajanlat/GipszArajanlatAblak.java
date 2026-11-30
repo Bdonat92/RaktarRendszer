@@ -26,6 +26,7 @@ import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -3240,6 +3241,18 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ajanlat.munkaid = null;
     }
 
+    /**
+     * A főablak {@code AblakFrissit("GipszArajanlatAblak")} hívja, ha máshol új munka
+     * jött létre, vagy változott a munka fázisa. Az archív munkák rejtve maradnak.
+     */
+    public void AblakFrissit() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            munkaFaToltes();
+        } else {
+            SwingUtilities.invokeLater(this::munkaFaToltes);
+        }
+    }
+
     private void munkaFaToltes() {
         if (tarolo == null) {
             return;
@@ -3286,9 +3299,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         munkaCsoport(gyoker, "Archív", kapcsoltArchiv, rendezo);
         munkaCsoport(gyoker, "Egyéb állapot", egyeb, rendezo);
+        List<List<String>> nyitva = faNyitottCimkek();
         munkaFaTolt = true;
         try {
             munkaFa.setModel(new DefaultTreeModel(gyoker));
+            faNyitottVissza(nyitva);
             if (id != null) {
                 kivalasztMunkat(gyoker, id);
             } else {
@@ -3298,6 +3313,75 @@ public class GipszArajanlatAblak extends JInternalFrame {
             munkaFaTolt = false;
         }
         generalMegrendeloKitolt(kapcsoltMunka);
+    }
+
+    /** A már kinyitott fázis- és kivitelezőágak, hogy a frissítés ne csukja össze a fát. */
+    private List<List<String>> faNyitottCimkek() {
+        List<List<String>> lista = new ArrayList<>();
+        Object gyoker = munkaFa.getModel() == null ? null : munkaFa.getModel().getRoot();
+        if (!(gyoker instanceof DefaultMutableTreeNode)) {
+            return lista;
+        }
+        Enumeration<TreePath> nyitott = munkaFa.getExpandedDescendants(new TreePath(gyoker));
+        if (nyitott == null) {
+            return lista;
+        }
+        while (nyitott.hasMoreElements()) {
+            List<String> cimkek = new ArrayList<>();
+            for (Object elem : nyitott.nextElement().getPath()) {
+                if (elem instanceof DefaultMutableTreeNode) {
+                    Object adat = ((DefaultMutableTreeNode) elem).getUserObject();
+                    cimkek.add(adat == null ? "" : adat.toString());
+                }
+            }
+            if (!cimkek.isEmpty()) {
+                lista.add(cimkek);
+            }
+        }
+        return lista;
+    }
+
+    private void faNyitottVissza(List<List<String>> nyitva) {
+        if (nyitva == null || nyitva.isEmpty()) {
+            return;
+        }
+        Object gyoker = munkaFa.getModel() == null ? null : munkaFa.getModel().getRoot();
+        if (!(gyoker instanceof DefaultMutableTreeNode)) {
+            return;
+        }
+        for (List<String> cimkek : nyitva) {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) gyoker;
+            int kezdet = 0;
+            Object rootAdat = node.getUserObject();
+            String rootCim = rootAdat == null ? "" : rootAdat.toString();
+            if (!cimkek.isEmpty() && rootCim.equals(cimkek.get(0))) {
+                kezdet = 1;
+            }
+            boolean ok = true;
+            for (int i = kezdet; i < cimkek.size(); i++) {
+                DefaultMutableTreeNode kov = gyerekCim(node, cimkek.get(i));
+                if (kov == null) {
+                    ok = false;
+                    break;
+                }
+                node = kov;
+            }
+            if (ok) {
+                munkaFa.expandPath(new TreePath(node.getPath()));
+            }
+        }
+    }
+
+    private static DefaultMutableTreeNode gyerekCim(DefaultMutableTreeNode szulo, String cim) {
+        for (int i = 0; i < szulo.getChildCount(); i++) {
+            DefaultMutableTreeNode gyerek = (DefaultMutableTreeNode) szulo.getChildAt(i);
+            Object adat = gyerek.getUserObject();
+            String szoveg = adat == null ? "" : adat.toString();
+            if (szoveg.equals(cim)) {
+                return gyerek;
+            }
+        }
+        return null;
     }
 
     private void generalMegrendeloKitolt(GipszTarolo.MunkaSor sor) {
@@ -3454,7 +3538,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         try {
             int id = tarolo.ujMunka(nev.getText(), cim.getText(), tarolt);
             ajanlat.munkaid = id;
-            munkaFaToltes();
+            if (foAblak != null) {
+                foAblak.AblakFrissit("GipszArajanlatAblak");
+                foAblak.AblakFrissit("MunkaLista");
+            } else {
+                munkaFaToltes();
+            }
             nevMezo.setText(nev.getText().trim());
             helyszinMezo.setText(cim.getText().trim());
         } catch (Exception ex) {

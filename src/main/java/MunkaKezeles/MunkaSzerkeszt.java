@@ -257,6 +257,7 @@ public class MunkaSzerkeszt extends javax.swing.JInternalFrame {
             FoAblak.InfoPanel("Sikeres - Munka sikeressen módosítva!");
             FoAblak.AblakFrissit("UjNapiBejegyzes",1);
             FoAblak.AblakFrissit("MunkaLista");
+            FoAblak.AblakFrissit("GipszArajanlatAblak");
             FoAblak.AblakFrissit("MunkaKivalasztas",2);
             MNev = MunkaNeve;
             MCim = MunkaCime;

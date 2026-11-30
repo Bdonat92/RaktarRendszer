@@ -575,6 +575,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         FoAblak.AblakFrissit("RaktarUjAnyagKi",1);
         FoAblak.AblakFrissit("UjNapiBejegyzes",1);
         FoAblak.AblakFrissit("MunkaLista");
+        FoAblak.AblakFrissit("GipszArajanlatAblak");
+        FoAblak.AblakFrissit("MunkaKivalasztas", 2);
     }
     
     
@@ -803,6 +805,8 @@ public class MunkaAdatlap extends javax.swing.JInternalFrame {
         FoAblak.AblakFrissit("RaktarUjAnyagKi", 1);
         FoAblak.AblakFrissit("UjNapiBejegyzes", 1);
         FoAblak.AblakFrissit("MunkaLista");
+        FoAblak.AblakFrissit("GipszArajanlatAblak");
+        FoAblak.AblakFrissit("MunkaKivalasztas", 2);
     }
 
     private int fazisArchivalasElott() {

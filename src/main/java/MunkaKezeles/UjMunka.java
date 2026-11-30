@@ -378,6 +378,7 @@ public class UjMunka extends javax.swing.JInternalFrame {
             //Szallito.delete();
             //Elnyert.delete();
             FoAblak.AblakFrissit("MunkaLista");
+            FoAblak.AblakFrissit("GipszArajanlatAblak");
             FoAblak.AblakFrissit("RaktarUjAnyagKi");
             FoAblak.AblakFrissit("MunkaKivalasztas",2);
         }

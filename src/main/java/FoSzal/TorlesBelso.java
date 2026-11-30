@@ -217,6 +217,7 @@ public class TorlesBelso extends javax.swing.JDialog {
             FoAblak.mysql.AdatTorol("munkak", "WHERE munkanev='"+Nev.split("/")[0] +"' AND munkacime='"+Nev.split("/")[1] +"'");
             FoAblak.InfoPanel("Sikeres - munka törölve az adatbázisból!");
             FoAblak.AblakFrissit("MunkaLista");
+            FoAblak.AblakFrissit("GipszArajanlatAblak");
             FoAblak.AblakFrissit("UjNapiBejegyzes",1);
             //FoAblak.AblakFrissit("RaktarUjAnyagKi",1);
             FoAblak.AblakFrissit("MunkaKivalasztas",2);

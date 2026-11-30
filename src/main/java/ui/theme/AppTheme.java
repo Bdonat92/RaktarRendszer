@@ -47,6 +47,11 @@ public final class AppTheme {
     public static final Font FONT_MENU = new Font("Segoe UI", Font.BOLD, 13);
 
     public static void applyLookAndFeelDefaults() {
+        UIManager.put("OptionPane.yesButtonText", "Igen");
+        UIManager.put("OptionPane.noButtonText", "Nem");
+        UIManager.put("OptionPane.okButtonText", "Rendben");
+        UIManager.put("OptionPane.cancelButtonText", "Mégse");
+
         UIManager.put("Panel.background", BG_APP);
         UIManager.put("Label.foreground", TEXT_PRIMARY);
         UIManager.put("Label.font", FONT_NORMAL);

@@ -23,6 +23,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -930,6 +931,176 @@ public class Funkciok {
         }
 
         KatFa.setModel(new DefaultTreeModel(rootNode));
+    }
+
+    /** Állapotnevek, ugyanabban a sorrendben, mint az árajánlatadás munka-fájában. */
+    private static final String[] MUNKA_ALLAPOT_NEVEK = {
+        "Árajánlatra vár",
+        "Árajánlat elküldve",
+        "Folyamatban",
+        "Befejezve, kifizetetlen",
+        "Befejezve, kifizetett"
+    };
+    private static final String SAJAT_GENERAL_CSOPORT = "Saját generálkivitelezés";
+
+    /**
+     * Levél vagy mappa a munkák listája fájában. A {@code munkaId} csak a konkrét munkánál van kitöltve.
+     */
+    public static final class MunkaFaElem {
+        public final String cim;
+        public final String munkaId;
+
+        public MunkaFaElem(String cim, String munkaId) {
+            this.cim = cim == null ? "" : cim;
+            this.munkaId = (munkaId == null || munkaId.isEmpty()) ? null : munkaId;
+        }
+
+        @Override
+        public String toString() {
+            return cim;
+        }
+    }
+
+    private static final class MunkaFaSor {
+        final String id;
+        final String nev;
+        final String cim;
+        final String csoport;
+
+        MunkaFaSor(String id, String nev, String cim, String csoport) {
+            this.id = id;
+            this.nev = nev;
+            this.cim = cim;
+            this.csoport = csoport;
+        }
+    }
+
+    /**
+     * Munkák listája: ugyanaz a fa, mint az árajánlatadáskor.
+     * Munkák → állapot → kivitelező → munka. Üres állapotmappa nem jelenik meg.
+     * A raktári választó továbbra is a {@link #MunkaListaLeker} régi fáját használja.
+     */
+    static public void MunkaListaLekerAllapotSzerint(KezeloFelulet FoAblak, JTree KatFa, String feltetel) {
+        Map<String, String> generalNevek = new HashMap<>();
+        List<Map<String, Object>> generalData = FoAblak.mysql.lekerAdatok(
+                "general_kivitelezok", Arrays.asList("id", "nev"), "");
+        for (Map<String, Object> row : generalData) {
+            generalNevek.put(faSzoveg(row.get("id")), faSzoveg(row.get("nev")));
+        }
+
+        String munkakFeltetel = "WHERE " + feltetel + " ORDER BY munkanev ASC, id ASC";
+        List<Map<String, Object>> munkakData = FoAblak.mysql.lekerAdatok(
+                "munkak", Arrays.asList("id", "general", "munkanev", "munkacime", "allapot"), munkakFeltetel);
+
+        Map<Integer, List<MunkaFaSor>> allapotok = new LinkedHashMap<>();
+        for (int allapot = 0; allapot < MUNKA_ALLAPOT_NEVEK.length; allapot++) {
+            allapotok.put(allapot, new ArrayList<>());
+        }
+        List<MunkaFaSor> egyeb = new ArrayList<>();
+        for (Map<String, Object> row : munkakData) {
+            String id = faSzoveg(row.get("id"));
+            String generalId = faSzoveg(row.get("general"));
+            MunkaFaSor sor = new MunkaFaSor(
+                    id,
+                    faSzoveg(row.get("munkanev")),
+                    faSzoveg(row.get("munkacime")),
+                    kivitelezoCsoport(generalId, generalNevek.get(generalId)));
+            int allapot = faAllapotSzam(row.get("allapot"));
+            if (allapot >= 0 && allapot < MUNKA_ALLAPOT_NEVEK.length) {
+                allapotok.get(allapot).add(sor);
+            } else {
+                egyeb.add(sor);
+            }
+        }
+
+        DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode(new MunkaFaElem("Munkák", null));
+        for (Map.Entry<Integer, List<MunkaFaSor>> bejegyzes : allapotok.entrySet()) {
+            allapotCsomo(gyoker, MUNKA_ALLAPOT_NEVEK[bejegyzes.getKey()], bejegyzes.getValue());
+        }
+        allapotCsomo(gyoker, "Egyéb állapot", egyeb);
+        KatFa.setModel(new DefaultTreeModel(gyoker));
+    }
+
+    private static void allapotCsomo(DefaultMutableTreeNode gyoker, String cim, List<MunkaFaSor> lista) {
+        if (lista == null || lista.isEmpty()) {
+            return;
+        }
+        Map<String, List<MunkaFaSor>> szerint = new LinkedHashMap<>();
+        for (MunkaFaSor sor : lista) {
+            szerint.computeIfAbsent(sor.csoport, kulcs -> new ArrayList<>()).add(sor);
+        }
+        List<String> nevek = new ArrayList<>(szerint.keySet());
+        nevek.sort((a, b) -> {
+            if (SAJAT_GENERAL_CSOPORT.equals(a)) {
+                return SAJAT_GENERAL_CSOPORT.equals(b) ? 0 : -1;
+            }
+            if (SAJAT_GENERAL_CSOPORT.equals(b)) {
+                return 1;
+            }
+            return a.compareToIgnoreCase(b);
+        });
+        DefaultMutableTreeNode allapot = new DefaultMutableTreeNode(new MunkaFaElem(cim, null));
+        for (String nev : nevek) {
+            List<MunkaFaSor> munkak = szerint.get(nev);
+            if (munkak == null || munkak.isEmpty()) {
+                continue;
+            }
+            munkak.sort(Comparator
+                    .comparing((MunkaFaSor s) -> s.nev == null ? "" : s.nev, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(s -> s.id == null ? "" : s.id));
+            DefaultMutableTreeNode kivitelezo = new DefaultMutableTreeNode(new MunkaFaElem(nev, null));
+            for (MunkaFaSor sor : munkak) {
+                kivitelezo.add(new DefaultMutableTreeNode(new MunkaFaElem(munkaFaFelirat(sor), sor.id)));
+            }
+            if (kivitelezo.getChildCount() > 0) {
+                allapot.add(kivitelezo);
+            }
+        }
+        if (allapot.getChildCount() > 0) {
+            gyoker.add(allapot);
+        }
+    }
+
+    /** Ugyanaz a kivitelező-mappa, mint az árajánlatadás munka-fájában. */
+    private static String kivitelezoCsoport(String generalId, String generalNev) {
+        String id = generalId == null ? "" : generalId.trim();
+        String nev = generalNev == null ? "" : generalNev.trim();
+        if (id.isEmpty() || "0".equals(id) || "Generál kivitelezés".equalsIgnoreCase(nev)) {
+            return SAJAT_GENERAL_CSOPORT;
+        }
+        return nev.isEmpty() ? "Névtelen kivitelező" : nev;
+    }
+
+    private static String munkaFaFelirat(MunkaFaSor sor) {
+        String nev = sor.nev == null ? "" : sor.nev.trim();
+        String cim = sor.cim == null ? "" : sor.cim.trim();
+        if (nev.isEmpty()) {
+            return "#" + sor.id + (cim.isEmpty() ? "" : "  " + cim);
+        }
+        if (cim.isEmpty()) {
+            return nev;
+        }
+        return nev + " — " + cim;
+    }
+
+    private static String faSzoveg(Object ertek) {
+        if (ertek == null) {
+            return "";
+        }
+        String szoveg = String.valueOf(ertek).trim();
+        return "null".equalsIgnoreCase(szoveg) ? "" : szoveg;
+    }
+
+    private static int faAllapotSzam(Object ertek) {
+        String szoveg = faSzoveg(ertek);
+        if (szoveg.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(szoveg);
+        } catch (NumberFormatException ex) {
+            return -1;
+        }
     }
 
     /**

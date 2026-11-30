@@ -27,6 +27,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
 import javax.swing.plaf.basic.BasicInternalFrameUI;
+import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 
@@ -58,7 +59,7 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         setFrameIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/page_white_stack.png")));
         FoAblak = ablak;
         Beill();
-        MunkaFazis.setSelectedIndex(3);
+        MunkaFazis.setSelectedIndex(0);
         FrissitSzurovel();
         LeirasPanel.setVisible(false);
         MunkaIdTxt.setVisible(false);
@@ -66,30 +67,16 @@ public class MunkaLista extends javax.swing.JInternalFrame {
         KatFa.addTreeSelectionListener(new TreeSelectionListener() {
             
             public void valueChanged(TreeSelectionEvent e) {
-                
-                TreePath[] teszt = KatFa.getSelectionPaths();
-                if(teszt != null) { 
-                    String[] SzetBont = teszt[0].toString().substring(1, teszt[0].toString().length()-1).split(", ");
-                    if(SzetBont.length == 3 && SzetBont[1].equals("Egyéni megrendelők")) { 
-                        String munkaId = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+SzetBont[2]+"' AND general='2'"); 
-                        AdatokAtir(munkaId); 
-                    } 
-                    else if(SzetBont.length == 3 && SzetBont[1].equals("Generál kivitelezés")) { 
-                        String munkaId = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+SzetBont[2]+"' AND general='"+FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='Generál kivitelezés'")+"'"); 
-                        AdatokAtir(munkaId); 
-                    } 
-                    else if(SzetBont.length == 4) { 
-                        String generalId = FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='"+SzetBont[2]+"'"); 
-                        String munkaId = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+SzetBont[3]+"' AND general='"+generalId+"'");
-                        
-                        AdatokAtir(munkaId);
-                    }
-                    else {
-                        LeirasPanel.setVisible(false);
-                        MunkaNev.setText("");
-                    }
+                if (KatFa.getSelectionPaths() == null) {
+                    return;
                 }
-                
+                String munkaId = kivalasztottMunkaId();
+                if (munkaId != null) {
+                    AdatokAtir(munkaId);
+                } else {
+                    LeirasPanel.setVisible(false);
+                    MunkaNev.setText("");
+                }
             }
         });
         
@@ -251,7 +238,20 @@ public class MunkaLista extends javax.swing.JInternalFrame {
 
     private void FrissitSzurovel() {
         feltetel = aktualisFeltetelOsszeallit();
-        Funkciok.MunkaListaLeker(FoAblak, KatFa, feltetel);
+        Funkciok.MunkaListaLekerAllapotSzerint(FoAblak, KatFa, feltetel);
+    }
+
+    /** A fa levelén tárolt munkaazonosító, vagy null, ha mappa van kijelölve. */
+    private String kivalasztottMunkaId() {
+        Object utolso = KatFa.getLastSelectedPathComponent();
+        if (!(utolso instanceof DefaultMutableTreeNode)) {
+            return null;
+        }
+        Object adat = ((DefaultMutableTreeNode) utolso).getUserObject();
+        if (adat instanceof Funkciok.MunkaFaElem) {
+            return ((Funkciok.MunkaFaElem) adat).munkaId;
+        }
+        return null;
     }
 
     private void KotesNaptarMezokre() {
@@ -1183,7 +1183,8 @@ public class MunkaLista extends javax.swing.JInternalFrame {
 
     private void KatFaMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_KatFaMouseClicked
         if(evt.getClickCount() == 2) {
-            if(KatFa.getLastSelectedPathComponent().toString().equals(MunkaNevTxt.getText())) {
+            String munkaId = kivalasztottMunkaId();
+            if(munkaId != null && munkaId.equals(MunkaIdTxt.getText())) {
             MunkaAdatlap MunkaAdatlap = new MunkaAdatlap(FoAblak,MunkaIdTxt.getText());
             MunkaAdatlap.AdatlapModosit(Munkaadatok);
             MunkaAdatlap.show();

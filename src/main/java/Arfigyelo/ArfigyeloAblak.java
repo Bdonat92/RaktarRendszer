@@ -19,9 +19,12 @@ import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -85,6 +88,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private static final Color OLCSÓBB = new Color(214, 240, 220);
     private static final Color DRÁGÁBB = new Color(252, 226, 226);
     private static final Color LEGJOBB = new Color(186, 224, 196);
+    private static final Color ZEBRA = new Color(248, 250, 252);
+    private static final Color KATEGORIA_HATTER = new Color(228, 234, 242);
+    private static final Color KATEGORIA_ACCENT = new Color(70, 110, 160);
+    private static final Color KARTA_SZEGELY = new Color(210, 218, 228);
+    private static final Color BADGE_LEGJOBB = new Color(24, 120, 70);
+    private static final Color BADGE_OLCSOBB = new Color(40, 130, 90);
+    private static final Color BADGE_DRAGABB = new Color(170, 55, 55);
     /** Rendelésen lévő tétel Kosár / Kosárban jelölése. */
     private static final Color KOSARBAN_SZOVEG = new Color(0, 105, 70);
     private static final Color KOSARBAN_GOMB_HATTER = new Color(190, 235, 210);
@@ -250,9 +260,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     private Webshop szerkesztett;
     private boolean lekeresFut;
     private static final int ELSO_BOLT_OSZLOP = 3;
-    /** Terméksor: ár felül + mennyiség/Kosár alul — AppTheme 28px-e ezt összenyomná. */
-    private static final int TERMEK_SOR_MAGASSAG = 78;
-    private static final int KATEGORIA_SOR_MAGASSAG = 28;
+    /** Terméksor: árkártya + badge + mennyiség/Kosár — AppTheme 28px-e ezt összenyomná. */
+    private static final int TERMEK_SOR_MAGASSAG = 88;
+    private static final int KATEGORIA_SOR_MAGASSAG = 34;
 
     public static void megnyit(KezeloFelulet fo) {
         javax.swing.JTabbedPane lapok = KezeloFelulet.ValtoAblak;
@@ -334,6 +344,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         arTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         arTabla.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         arTabla.setAutoCreateRowSorter(false);
+        // Csak az Árfigyelő összehasonlítás táblája: puha, kevésbé „excel” rács.
+        arTabla.setShowVerticalLines(false);
+        arTabla.setShowHorizontalLines(true);
+        arTabla.setGridColor(new Color(230, 234, 240));
+        arTabla.setIntercellSpacing(new Dimension(8, 4));
+        arTabla.setBackground(Color.WHITE);
+        if (arTabla.getTableHeader() != null) {
+            arTabla.getTableHeader().setPreferredSize(new Dimension(10, 36));
+            arTabla.getTableHeader().setFont(arTabla.getTableHeader().getFont().deriveFont(Font.BOLD, 13f));
+        }
         arTabla.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
@@ -2396,17 +2416,42 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     boolean hasFocus, int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 int modell = table.convertRowIndexToModel(row);
-                if (modell >= 0 && modell < tablaSorok.size() && !tablaSorok.get(modell).kategoria
+                boolean kat = modell >= 0 && modell < tablaSorok.size() && tablaSorok.get(modell).kategoria;
+                if (modell >= 0 && modell < tablaSorok.size() && !kat
                         && tablaSorok.get(modell).termek != null) {
                     TermekSor t = tablaSorok.get(modell).termek;
                     setText(megjelenitettEgysegNev(t, sorEgyseg(t), atvaltoFaktor(t, aktivShopok())));
                 } else {
                     setText("");
                 }
+                if (!isSelected) {
+                    setBackground(kat ? KATEGORIA_HATTER : (row % 2 == 0 ? Color.WHITE : ZEBRA));
+                }
+                setBorder(new EmptyBorder(4, 6, 4, 6));
                 return c;
             }
         });
         arTabla.getColumnModel().getColumn(2).setPreferredWidth(110);
+        arTabla.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                    boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                int modell = table.convertRowIndexToModel(row);
+                boolean kat = modell >= 0 && modell < tablaSorok.size() && tablaSorok.get(modell).kategoria;
+                setHorizontalAlignment(CENTER);
+                setFont(getFont().deriveFont(Font.BOLD, 13f));
+                if (!isSelected) {
+                    setBackground(kat ? KATEGORIA_HATTER : (row % 2 == 0 ? Color.WHITE : ZEBRA));
+                }
+                setBorder(new EmptyBorder(4, 6, 4, 6));
+                return c;
+            }
+        });
+        if (arTabla.getTableHeader() != null) {
+            arTabla.getTableHeader().setPreferredSize(new Dimension(10, 36));
+            arTabla.getTableHeader().setFont(arTabla.getTableHeader().getFont().deriveFont(Font.BOLD, 13f));
+        }
         BoltArRajzolo boltRajzolo = new BoltArRajzolo();
         ArCellaRajzolo megtakaritasRajzolo = new ArCellaRajzolo();
         for (int i = 0; i < oszlopok.size(); i++) {
@@ -2565,7 +2610,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 hang = ArCella.Hang.DRAGABB;
             }
         }
-        return new ArCella(penz(bolt), tipp, hang);
+        Double szazalek = null;
+        if (sajat != null && sajat > 0.009) {
+            szazalek = (bolt - sajat) / sajat * 100.0;
+        }
+        return new ArCella(penz(bolt), tipp, hang, szazalek);
     }
 
     private EgysegMegjelenites kivalasztottEgyseg() {
@@ -4050,11 +4099,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         final String szoveg;
         final String tipp;
         final Hang hang;
+        /** Saját nettóhoz képest % (negatív = olcsóbb). */
+        final Double szazalek;
 
         ArCella(String szoveg, String tipp, Hang hang) {
+            this(szoveg, tipp, hang, null);
+        }
+
+        ArCella(String szoveg, String tipp, Hang hang, Double szazalek) {
             this.szoveg = szoveg;
             this.tipp = tipp;
             this.hang = hang;
+            this.szazalek = szazalek;
         }
 
         @Override
@@ -4068,18 +4124,25 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                 boolean hasFocus, int row, int column) {
             Component comp = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-            if (value instanceof ArCella cella && !isSelected) {
+            setHorizontalAlignment(CENTER);
+            setBorder(new EmptyBorder(6, 8, 6, 8));
+            if (value instanceof ArCella cella) {
                 setText(cella.szoveg);
                 setToolTipText(cella.tipp);
-                setBackground(switch (cella.hang) {
-                    case OLCSOBB -> OLCSÓBB;
-                    case LEGJOBB -> LEGJOBB;
-                    case DRAGABB -> DRÁGÁBB;
-                    case SEMLEGES -> Color.WHITE;
-                });
-            } else if (value instanceof ArCella cella) {
-                setText(cella.szoveg);
-                setToolTipText(cella.tipp);
+                setFont(getFont().deriveFont(Font.BOLD, 13f));
+                if (!isSelected) {
+                    setBackground(switch (cella.hang) {
+                        case OLCSOBB -> OLCSÓBB;
+                        case LEGJOBB -> LEGJOBB;
+                        case DRAGABB -> DRÁGÁBB;
+                        case SEMLEGES -> Color.WHITE;
+                    });
+                    setForeground(switch (cella.hang) {
+                        case LEGJOBB, OLCSOBB -> BADGE_LEGJOBB;
+                        case DRAGABB -> BADGE_DRAGABB;
+                        case SEMLEGES -> Color.DARK_GRAY;
+                    });
+                }
             }
             return comp;
         }
@@ -4097,14 +4160,41 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                 boolean hasFocus, int row, int column) {
-            Component comp = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
             int modell = table.convertRowIndexToModel(row);
             boolean kat = modell >= 0 && modell < tablaSorok.size() && tablaSorok.get(modell).kategoria;
-            if (!isSelected) {
-                setBackground(kat ? new Color(236, 240, 244) : Color.WHITE);
+            if (kat) {
+                TablaSor sor = tablaSorok.get(modell);
+                JPanel panel = new JPanel(new BorderLayout(0, 0)) {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        super.paintComponent(g);
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setColor(KATEGORIA_ACCENT);
+                        g2.fillRect(0, 0, 4, getHeight());
+                        g2.dispose();
+                    }
+                };
+                panel.setOpaque(true);
+                panel.setBackground(isSelected ? table.getSelectionBackground() : KATEGORIA_HATTER);
+                panel.setBorder(new EmptyBorder(4, 10, 4, 8));
+                String nyíl = sor.kinyitva ? "▼  " : "▶  ";
+                String behuzas = "    ".repeat(Math.max(0, sor.szint));
+                String nev = sor.csoport == null || sor.csoport.nev == null ? "" : sor.csoport.nev;
+                JLabel cimke = new JLabel(behuzas + nyíl + nev);
+                cimke.setFont(cimke.getFont().deriveFont(Font.BOLD, 13f));
+                cimke.setForeground(isSelected ? table.getSelectionForeground() : new Color(35, 50, 70));
+                cimke.setOpaque(false);
+                panel.add(cimke, BorderLayout.CENTER);
+                panel.setToolTipText("Kattints a nyitáshoz / záráshoz");
+                return panel;
             }
-            setFont(getFont().deriveFont(kat ? Font.BOLD : Font.PLAIN));
-            setToolTipText(kat ? "Kattints a nyitáshoz / záráshoz" : null);
+            Component comp = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            if (!isSelected) {
+                setBackground(row % 2 == 0 ? Color.WHITE : ZEBRA);
+            }
+            setFont(getFont().deriveFont(Font.PLAIN, 13f));
+            setBorder(new EmptyBorder(4, 10, 4, 6));
+            setToolTipText(null);
             return comp;
         }
     }
@@ -4131,17 +4221,72 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return ures;
         }
 
-        // BorderLayout: ár felül, alul a mennyiség/Kosár — a JTable a cella méretére állítja a panelt.
-        JPanel panel = new JPanel(new BorderLayout(0, 4));
-        panel.setBorder(new EmptyBorder(8, 6, 6, 6));
-        panel.setOpaque(true);
+        Color hatter = switch (ertek.cella.hang) {
+            case OLCSOBB -> OLCSÓBB;
+            case LEGJOBB -> LEGJOBB;
+            case DRAGABB -> DRÁGÁBB;
+            case SEMLEGES -> Color.WHITE;
+        };
+        Color szegely = switch (ertek.cella.hang) {
+            case LEGJOBB -> new Color(120, 180, 140);
+            case OLCSOBB -> new Color(150, 190, 160);
+            case DRAGABB -> new Color(220, 160, 160);
+            case SEMLEGES -> KARTA_SZEGELY;
+        };
+
+        JPanel kulso = new JPanel(new BorderLayout());
+        kulso.setOpaque(true);
+        kulso.setBackground(Color.WHITE);
+        kulso.setBorder(new EmptyBorder(3, 2, 3, 2));
+
+        JPanel kartya = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(getBackground());
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+                g2.setColor(szegely);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+                g2.dispose();
+            }
+        };
+        kartya.setOpaque(false);
+        kartya.setBackground(hatter);
+        kartya.setBorder(new EmptyBorder(6, 6, 5, 6));
 
         JLabel arCimke = new JLabel("—", JLabel.CENTER);
         arCimke.setName("arCimke");
-        // Bolti árak nagyobb betűvel; a Saját nettó oszlop változatlan (alap táblabetű).
-        arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 16f));
+        arCimke.setFont(arCimke.getFont().deriveFont(Font.BOLD, 15f));
         arCimke.setOpaque(false);
-        panel.add(arCimke, BorderLayout.NORTH);
+
+        String badgeSzoveg = hangBadgeSzoveg(ertek.cella);
+        JPanel fejlec = new JPanel(new BorderLayout(0, 1));
+        fejlec.setOpaque(false);
+        fejlec.add(arCimke, BorderLayout.CENTER);
+        if (badgeSzoveg != null) {
+            JLabel badge = new JLabel(badgeSzoveg, JLabel.CENTER);
+            badge.setName("badge");
+            badge.setOpaque(true);
+            badge.setFont(badge.getFont().deriveFont(Font.BOLD, 10f));
+            Color badgeFg = switch (ertek.cella.hang) {
+                case LEGJOBB -> BADGE_LEGJOBB;
+                case OLCSOBB -> BADGE_OLCSOBB;
+                case DRAGABB -> BADGE_DRAGABB;
+                case SEMLEGES -> Color.DARK_GRAY;
+            };
+            badge.setForeground(badgeFg);
+            badge.setBackground(new Color(255, 255, 255, 180));
+            badge.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(new Color(badgeFg.getRed(), badgeFg.getGreen(),
+                            badgeFg.getBlue(), 90), 1, true),
+                    new EmptyBorder(1, 6, 1, 6)));
+            JPanel badgeSor = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+            badgeSor.setOpaque(false);
+            badgeSor.add(badge);
+            fejlec.add(badgeSor, BorderLayout.SOUTH);
+        }
+        kartya.add(fejlec, BorderLayout.NORTH);
 
         double q = ertek.shop == null ? 1 : mentettMennyiseg(ertek.termek.id, ertek.shop.id);
         boolean balo = ShopKosarKliens.tamogatott(ertek.shop);
@@ -4177,9 +4322,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             also.setOpaque(false);
             also.add(mennyisegMezo);
             also.add(kosarGomb);
-            panel.add(also, BorderLayout.SOUTH);
+            kartya.add(also, BorderLayout.SOUTH);
         } else {
-            // Renderer: NINCS JTextField (annak a kerete az alacsony sorban az árba csúszott).
             JLabel also = new JLabel(formatMennyiseg(q) + "  ·  " + kosarFelirat, JLabel.CENTER);
             also.setName("alsoCimke");
             also.setOpaque(false);
@@ -4190,21 +4334,32 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 also.setForeground(balo ? new Color(40, 40, 40) : new Color(140, 140, 140));
                 also.setFont(also.getFont().deriveFont(11f));
             }
-            panel.add(also, BorderLayout.SOUTH);
+            kartya.add(also, BorderLayout.SOUTH);
         }
 
         String arSzoveg = ertek.cella.szoveg == null || ertek.cella.szoveg.isBlank() ? "—" : ertek.cella.szoveg;
         arCimke.setText(arSzoveg);
         arCimke.setToolTipText(ertek.cella.tipp);
-        Color hatter = switch (ertek.cella.hang) {
-            case OLCSOBB -> OLCSÓBB;
-            case LEGJOBB -> LEGJOBB;
-            case DRAGABB -> DRÁGÁBB;
-            case SEMLEGES -> Color.WHITE;
+        kulso.add(kartya, BorderLayout.CENTER);
+        return kulso;
+    }
+
+    private static String hangBadgeSzoveg(ArCella cella) {
+        if (cella == null || cella.hang == ArCella.Hang.SEMLEGES) {
+            return null;
+        }
+        String szazalek = null;
+        if (cella.szazalek != null && Math.abs(cella.szazalek) >= 0.5) {
+            double abs = Math.abs(cella.szazalek);
+            String elojel = cella.szazalek < 0 ? "−" : "+";
+            szazalek = elojel + String.format(Locale.GERMAN, "%.0f", abs) + "%";
+        }
+        return switch (cella.hang) {
+            case LEGJOBB -> szazalek == null ? "Legjobb" : "Legjobb " + szazalek;
+            case OLCSOBB -> szazalek == null ? "Olcsóbb" : szazalek;
+            case DRAGABB -> szazalek == null ? "Drágább" : szazalek;
+            case SEMLEGES -> null;
         };
-        // Ár hangszín mindig maradjon — a sor kijelölés ne takarja (csak a név-cella kék).
-        panel.setBackground(hatter);
-        return panel;
     }
 
     private final class BoltArRajzolo implements TableCellRenderer {

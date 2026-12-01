@@ -7,12 +7,15 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Insets;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -20,13 +23,21 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
-import javax.swing.table.TableCellEditor;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeCellRenderer;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 
 /**
  * Felülvizsgálat, mielőtt az árazatlan sorok a kalkulációba kerülnének.
@@ -49,7 +60,7 @@ public final class GipszKoltsegvetesDialog {
         }
         List<Valaszt> valasztasok = valasztasok(normak);
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(szulo),
-                "Árazatlan költségvetés", Dialog.ModalityType.APPLICATION_MODAL);
+                "Külső fájl felülvizsgálata", Dialog.ModalityType.APPLICATION_MODAL);
         Modell modell = new Modell(sorok, normak);
         JTable tabla = new JTable(modell) {
             @Override
@@ -84,20 +95,32 @@ public final class GipszKoltsegvetesDialog {
         jobb.setHorizontalAlignment(JLabel.RIGHT);
         tabla.getColumnModel().getColumn(1).setCellRenderer(jobb);
         tabla.getColumnModel().getColumn(3).setCellRenderer(new DefaultTableCellRenderer() {
+            private final JButton gomb = new JButton();
+
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                     boolean hasFocus, int row, int column) {
                 int id = value instanceof Number ? ((Number) value).intValue() : 0;
-                return super.getTableCellRendererComponent(table, felirat(valasztasok, id), isSelected, hasFocus, row, column);
+                gomb.setText(felirat(valasztasok, id));
+                gomb.setFont(BETU);
+                gomb.setHorizontalAlignment(SwingConstants.LEFT);
+                gomb.setMargin(new Insets(1, 8, 1, 8));
+                gomb.setFocusable(false);
+                gomb.setOpaque(true);
+                gomb.setContentAreaFilled(true);
+                if (isSelected) {
+                    gomb.setBackground(table.getSelectionBackground());
+                    gomb.setForeground(table.getSelectionForeground());
+                } else {
+                    gomb.setForeground(table.getForeground());
+                    gomb.setBackground(Color.WHITE);
+                }
+                return gomb;
             }
         });
-        TableCellEditor szerkeszto = new NormaSzerkeszto(valasztasok);
-        if (szerkeszto instanceof javax.swing.DefaultCellEditor) {
-            ((javax.swing.DefaultCellEditor) szerkeszto).setClickCountToStart(1);
-        }
-        tabla.getColumnModel().getColumn(3).setCellEditor(szerkeszto);
 
-        JLabel sugo = new JLabel("<html>A biztos sorok be vannak jelölve. A nincs illesztésű sor egyedi tételként kerül be, ha bejelöli, "
+        JLabel sugo = new JLabel("<html>A biztos sorok be vannak jelölve. A javasolt normára kattintva a normafa nyílik. "
+                + "A nincs illesztésű sor egyedi tételként kerül be, ha bejelöli, "
                 + "az eredeti szöveggel és mennyiséggel, ár nélkül. Az egységeltérés nem vált át mennyiséget.</html>");
         sugo.setFont(BETU);
         sugo.setBorder(new EmptyBorder(8, 10, 4, 10));
@@ -105,6 +128,32 @@ public final class GipszKoltsegvetesDialog {
         JLabel osszeg = new JLabel(osszegzes(sorok));
         osszeg.setFont(BETU);
         osszeg.setBorder(new EmptyBorder(0, 10, 8, 10));
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 1 || !SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                int viewCol = tabla.columnAtPoint(e.getPoint());
+                int viewRow = tabla.rowAtPoint(e.getPoint());
+                if (viewRow < 0 || viewCol < 0 || tabla.convertColumnIndexToModel(viewCol) != 3) {
+                    return;
+                }
+                szerkesztesLezar(tabla);
+                tabla.setRowSelectionInterval(viewRow, viewRow);
+                int modelRow = tabla.convertRowIndexToModel(viewRow);
+                GipszKoltsegvetesSor sor = modell.sor(modelRow);
+                if (sor == null) {
+                    return;
+                }
+                Integer uj = normaFa(dialog, normak, sor.javasoltNormaId);
+                if (uj == null) {
+                    return;
+                }
+                modell.setValueAt(uj, modelRow, 3);
+                osszeg.setText(osszegzes(sorok));
+            }
+        });
 
         final boolean[] elfogadva = {false};
         JButton biztosak = new JButton("Mindet a biztosakból");
@@ -125,7 +174,7 @@ public final class GipszKoltsegvetesDialog {
         beemel.addActionListener(e -> {
             szerkesztesLezar(tabla);
             if (bejelolt(sorok) == 0) {
-                JOptionPane.showMessageDialog(dialog, "Nincs bejelölt sor.", "Árazatlan költségvetés", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(dialog, "Nincs bejelölt sor.", "Külső fájl felülvizsgálata", JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             elfogadva[0] = true;
@@ -312,7 +361,7 @@ public final class GipszKoltsegvetesDialog {
 
         @Override
         public boolean isCellEditable(int row, int column) {
-            return column == 3 || column == 5;
+            return column == 5;
         }
 
         @Override
@@ -355,64 +404,173 @@ public final class GipszKoltsegvetesDialog {
         }
     }
 
-    private static final class NormaSzerkeszto extends javax.swing.DefaultCellEditor {
-        private final JComboBox<Valaszt> combo;
-        private final List<Valaszt> valasztasok;
-
-        NormaSzerkeszto(List<Valaszt> valasztasok) {
-            super(new JComboBox<>(valasztasok.toArray(new Valaszt[0])));
-            this.combo = (JComboBox<Valaszt>) getComponent();
-            this.combo.setEditable(true);
-            this.combo.setFont(BETU);
-            this.valasztasok = valasztasok;
-        }
-
-        @Override
-        public Component getTableCellEditorComponent(JTable table, Object value, boolean isSelected, int row, int column) {
-            Component comp = super.getTableCellEditorComponent(table, value, isSelected, row, column);
-            int id = value instanceof Number ? ((Number) value).intValue() : 0;
-            for (int i = 0; i < combo.getItemCount(); i++) {
-                if (combo.getItemAt(i).id == id) {
-                    combo.setSelectedIndex(i);
-                    break;
+    /**
+     * A tétel hozzáadásánál használt normafa. Null, ha a felhasználó mégse-t nyom.
+     * A 0 az egyedi tétel.
+     */
+    private static Integer normaFa(JDialog szulo, List<GipszNorma> normak, int aktualisId) {
+        List<GipszNorma> forras = normak == null ? List.of() : normak;
+        JTree fa = new JTree(new DefaultTreeModel(GipszArajanlatAblak.faGyoker(forras, "")));
+        fa.setRootVisible(false);
+        fa.setShowsRootHandles(true);
+        fa.setRowHeight(22);
+        fa.setFont(BETU);
+        fa.setCellRenderer(new DefaultTreeCellRenderer() {
+            @Override
+            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded,
+                    boolean leaf, int row, boolean hasFocus) {
+                super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
+                setFont(BETU);
+                if (value instanceof DefaultMutableTreeNode) {
+                    Object adat = ((DefaultMutableTreeNode) value).getUserObject();
+                    if (adat instanceof GipszNorma) {
+                        GipszNorma n = (GipszNorma) adat;
+                        setText(ures(n.kod) + "  " + ures(n.nev) + "  " + ures(n.egyseg) + "  "
+                                + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra");
+                    }
+                }
+                return this;
+            }
+        });
+        final Integer[] eredmeny = {null};
+        JDialog valaszto = new JDialog(szulo, "Norma választása", Dialog.ModalityType.APPLICATION_MODAL);
+        Runnable kivalaszt = () -> {
+            Object utolso = fa.getLastSelectedPathComponent();
+            if (!(utolso instanceof DefaultMutableTreeNode)) {
+                JOptionPane.showMessageDialog(valaszto, "Válasszon normát a fából.", "Norma választása",
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            Object adat = ((DefaultMutableTreeNode) utolso).getUserObject();
+            if (!(adat instanceof GipszNorma)) {
+                JOptionPane.showMessageDialog(valaszto, "Válasszon normát a fából (ne mappát).", "Norma választása",
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            eredmeny[0] = ((GipszNorma) adat).id;
+            valaszto.dispose();
+        };
+        fa.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2) {
+                    return;
+                }
+                TreePath ut = fa.getPathForLocation(e.getX(), e.getY());
+                if (ut == null || !(ut.getLastPathComponent() instanceof DefaultMutableTreeNode)) {
+                    return;
+                }
+                Object adat = ((DefaultMutableTreeNode) ut.getLastPathComponent()).getUserObject();
+                if (adat instanceof GipszNorma) {
+                    kivalaszt.run();
                 }
             }
-            return comp;
-        }
+        });
+        JTextField keres = new JTextField();
+        keres.setFont(BETU);
+        keres.setToolTipText("Keresés a kódban, a névben vagy a mappában");
+        keres.getDocument().addDocumentListener(new DocumentListener() {
+            private void szur() {
+                String q = keres.getText() == null ? "" : keres.getText().trim().toLowerCase(new Locale("hu", "HU"));
+                ((DefaultTreeModel) fa.getModel()).setRoot(GipszArajanlatAblak.faGyoker(forras, q));
+                if (!q.isEmpty()) {
+                    Object gyoker = fa.getModel().getRoot();
+                    if (gyoker instanceof DefaultMutableTreeNode) {
+                        DefaultMutableTreeNode csomo = (DefaultMutableTreeNode) gyoker;
+                        for (int i = 0; i < csomo.getChildCount(); i++) {
+                            DefaultMutableTreeNode ag = (DefaultMutableTreeNode) csomo.getChildAt(i);
+                            if (ag.getChildCount() > 0) {
+                                fa.expandPath(new TreePath(ag.getPath()));
+                            }
+                        }
+                    }
+                }
+                kijeloli(fa, aktualisId);
+            }
 
-        @Override
-        public Object getCellEditorValue() {
-            Object szerkesztett = combo.getEditor().getItem();
-            if (szerkesztett instanceof Valaszt) {
-                return ((Valaszt) szerkesztett).id;
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                szur();
             }
-            String szoveg = szerkesztett == null ? "" : szerkesztett.toString().trim();
-            if (szoveg.isEmpty() || szoveg.startsWith("—")) {
-                return 0;
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                szur();
             }
-            Valaszt pontos = null;
-            Valaszt reszleges = null;
-            String keres = szoveg.toLowerCase(new java.util.Locale("hu", "HU"));
-            for (Valaszt valaszt : valasztasok) {
-                if (valaszt.felirat.equalsIgnoreCase(szoveg)) {
-                    pontos = valaszt;
-                    break;
-                }
-                if (reszleges == null && valaszt.id > 0 && valaszt.felirat.toLowerCase(new java.util.Locale("hu", "HU")).contains(keres)) {
-                    reszleges = valaszt;
-                }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                szur();
             }
-            if (pontos != null) {
-                return pontos.id;
-            }
-            if (reszleges != null) {
-                return reszleges.id;
-            }
-            Object kijelolt = combo.getSelectedItem();
-            if (kijelolt instanceof Valaszt) {
-                return ((Valaszt) kijelolt).id;
-            }
-            return 0;
+        });
+        kijeloli(fa, aktualisId);
+        JButton egyedi = new JButton("Egyedi tétel");
+        egyedi.setFont(BETU);
+        egyedi.addActionListener(e -> {
+            eredmeny[0] = 0;
+            valaszto.dispose();
+        });
+        JButton kivalasztGomb = new JButton("Kiválaszt");
+        kivalasztGomb.setFont(BETU);
+        kivalasztGomb.addActionListener(e -> kivalaszt.run());
+        JButton megse = new JButton("Mégse");
+        megse.setFont(BETU);
+        megse.addActionListener(e -> valaszto.dispose());
+        JPanel gombok = new JPanel(new BorderLayout());
+        JPanel bal = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        bal.add(egyedi);
+        JPanel jobb = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        jobb.add(kivalasztGomb);
+        jobb.add(megse);
+        gombok.add(bal, BorderLayout.WEST);
+        gombok.add(jobb, BorderLayout.EAST);
+        JPanel tartalom = new JPanel(new BorderLayout(0, 6));
+        tartalom.setBorder(new EmptyBorder(8, 8, 8, 8));
+        tartalom.add(keres, BorderLayout.NORTH);
+        tartalom.add(new JScrollPane(fa), BorderLayout.CENTER);
+        tartalom.add(gombok, BorderLayout.SOUTH);
+        valaszto.setContentPane(tartalom);
+        valaszto.getRootPane().setDefaultButton(kivalasztGomb);
+        valaszto.getRootPane().registerKeyboardAction(e -> valaszto.dispose(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        valaszto.setSize(560, 640);
+        valaszto.setLocationRelativeTo(szulo);
+        valaszto.setVisible(true);
+        return eredmeny[0];
+    }
+
+    private static void kijeloli(JTree fa, int id) {
+        if (id <= 0) {
+            return;
         }
+        Object gyoker = fa.getModel().getRoot();
+        if (!(gyoker instanceof DefaultMutableTreeNode)) {
+            return;
+        }
+        DefaultMutableTreeNode talalat = keresNorma((DefaultMutableTreeNode) gyoker, id);
+        if (talalat == null) {
+            return;
+        }
+        TreePath ut = new TreePath(talalat.getPath());
+        fa.setSelectionPath(ut);
+        fa.scrollPathToVisible(ut);
+    }
+
+    private static DefaultMutableTreeNode keresNorma(DefaultMutableTreeNode csomo, int id) {
+        Object adat = csomo.getUserObject();
+        if (adat instanceof GipszNorma && ((GipszNorma) adat).id == id) {
+            return csomo;
+        }
+        for (int i = 0; i < csomo.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat = keresNorma((DefaultMutableTreeNode) csomo.getChildAt(i), id);
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
+    }
+
+    private static String ures(String szoveg) {
+        return szoveg == null ? "" : szoveg;
     }
 }

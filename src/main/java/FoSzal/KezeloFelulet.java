@@ -58,6 +58,14 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.datatransfer.DataFlavor;
+import java.awt.dnd.DnDConstants;
+import java.awt.dnd.DropTarget;
+import java.awt.dnd.DropTargetAdapter;
+import java.awt.dnd.DropTargetDragEvent;
+import java.awt.dnd.DropTargetDropEvent;
+import java.awt.dnd.DropTargetListener;
+import java.awt.event.ContainerAdapter;
+import java.awt.event.ContainerEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyVetoException;
 import java.io.File;
@@ -112,8 +120,11 @@ import org.flexdock.docking.state.PersistenceException;
 import org.flexdock.perspective.persist.FilePersistenceHandler;
 import org.flexdock.perspective.persist.PersistenceHandler;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.prefs.Preferences;
@@ -133,6 +144,7 @@ import javax.swing.JTable;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.TransferHandler;
+import javax.swing.text.JTextComponent;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.table.JTableHeader;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -207,6 +219,10 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     public static View mainView = null;
     static PerspectiveManager mgr = null;
     final int[] currentTabIndex = { -1 };
+    /** Egy behúzás alatt a kérdés ne jelenjen meg kétszer. */
+    private boolean fajlBehuzasAktiv;
+    private final Set<Container> fajlFigyelt = new HashSet<>();
+    private DropTargetListener fajlBehuzo;
 
     private String currentApplicationVersion() {
         if (verzio == null || verzio.trim().isEmpty()) {
@@ -573,9 +589,52 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }
 
     /**
-     * Behúzott fájlok: másolás munkához vagy megnyitás dokumentum aláírásban.
+     * Behúzott fájlok: táblázat a kalkulációba, egyébként másolás munkához vagy dokumentum aláírás.
      */
     private void setupFileDropOnMainWindow() {
+        fajlBehuzo = new DropTargetAdapter() {
+            private boolean tablazatHuzas(DropTargetDragEvent e) {
+                return e.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+            }
+
+            @Override
+            public void dragEnter(DropTargetDragEvent e) {
+                if (tablazatHuzas(e)) {
+                    e.acceptDrag(DnDConstants.ACTION_COPY);
+                } else {
+                    e.rejectDrag();
+                }
+            }
+
+            @Override
+            public void dragOver(DropTargetDragEvent e) {
+                if (tablazatHuzas(e)) {
+                    e.acceptDrag(DnDConstants.ACTION_COPY);
+                } else {
+                    e.rejectDrag();
+                }
+            }
+
+            @Override
+            public void drop(DropTargetDropEvent e) {
+                if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                    e.rejectDrop();
+                    return;
+                }
+                try {
+                    e.acceptDrop(DnDConstants.ACTION_COPY);
+                    Object td = e.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>) td;
+                    Component cel = e.getDropTargetContext().getComponent();
+                    handleDroppedFiles(files, cel);
+                    e.dropComplete(true);
+                } catch (Exception ex) {
+                    logger.log(Level.WARNING, "Fájl behúzás", ex);
+                    e.dropComplete(false);
+                }
+            }
+        };
         setTransferHandler(new TransferHandler() {
             @Override
             public boolean canImport(TransferHandler.TransferSupport support) {
@@ -591,7 +650,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                     Object td = support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
                     @SuppressWarnings("unchecked")
                     List<File> files = (List<File>) td;
-                    KezeloFelulet.this.handleDroppedFiles(files);
+                    KezeloFelulet.this.handleDroppedFiles(files, support.getComponent());
                     return true;
                 } catch (Exception ex) {
                     logger.log(Level.WARNING, "Fájl behúzás", ex);
@@ -599,9 +658,52 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                 }
             }
         });
+        SwingUtilities.invokeLater(() -> telepitFajlBehuzas(this));
     }
 
-    private void handleDroppedFiles(List<File> files) {
+    /**
+     * A szövegmezők saját drop célpontja elnyelné a fájlt. A kalkuláció ablaka is célpont,
+     * hogy a táblára ejtett fájl oda érkezzen, és ne kérdezzen kétszer.
+     */
+    private void telepitFajlBehuzas(Component comp) {
+        if (comp instanceof JComponent && fajlCelpontLegyen(comp)) {
+            JComponent jc = (JComponent) comp;
+            if (!Boolean.TRUE.equals(jc.getClientProperty("fajlCelpont"))) {
+                jc.setDropTarget(new DropTarget(jc, DnDConstants.ACTION_COPY, fajlBehuzo, true));
+                jc.putClientProperty("fajlCelpont", Boolean.TRUE);
+            }
+        }
+        if (comp instanceof Container) {
+            Container doboz = (Container) comp;
+            if (fajlFigyelt.add(doboz)) {
+                doboz.addContainerListener(new ContainerAdapter() {
+                    @Override
+                    public void componentAdded(ContainerEvent e) {
+                        telepitFajlBehuzas(e.getChild());
+                    }
+                });
+            }
+            for (Component gyerek : doboz.getComponents()) {
+                telepitFajlBehuzas(gyerek);
+            }
+        }
+    }
+
+    private static boolean fajlCelpontLegyen(Component comp) {
+        if (comp instanceof MunkaKezeles.gipszarajanlat.GipszArajanlatAblak) {
+            return true;
+        }
+        if (!(comp instanceof JTextComponent)) {
+            return false;
+        }
+        TransferHandler kezelo = ((JComponent) comp).getTransferHandler();
+        return kezelo == null || kezelo.getClass().getName().startsWith("javax.swing.");
+    }
+
+    private void handleDroppedFiles(List<File> files, Component forras) {
+        if (fajlBehuzasAktiv) {
+            return;
+        }
         if (files == null || files.isEmpty()) {
             return;
         }
@@ -615,6 +717,57 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             InfoPanel("Nincs érvényes fájl (csak fájlok, nem mappák).");
             return;
         }
+        File tablazat = null;
+        for (File fajl : rendes) {
+            if (tablazatFajl(fajl)) {
+                tablazat = fajl;
+                break;
+            }
+        }
+        if (tablazat != null) {
+            fajlBehuzasAktiv = true;
+            try {
+                Component szulo = behuzasSzulo(forras);
+                int valasz = JOptionPane.showConfirmDialog(szulo,
+                        "Megnyitja a fájlt a Kalkulációkészítésben?\n" + tablazat.getName(),
+                        "Külső fájl megnyitás",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+                if (valasz == JOptionPane.YES_OPTION) {
+                    MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyitKulsoFajllal(this, tablazat);
+                }
+            } finally {
+                fajlBehuzasAktiv = false;
+            }
+            return;
+        }
+        fajlBehuzasAktiv = true;
+        try {
+            handleDroppedFilesEgyeb(rendes);
+        } finally {
+            fajlBehuzasAktiv = false;
+        }
+    }
+
+    private static boolean tablazatFajl(File fajl) {
+        String nev = fajl.getName().toLowerCase(Locale.ROOT);
+        return nev.endsWith(".xlsx") || nev.endsWith(".xls") || nev.endsWith(".csv");
+    }
+
+    private Component behuzasSzulo(Component forras) {
+        if (forras instanceof java.awt.Window) {
+            return forras;
+        }
+        if (forras != null) {
+            java.awt.Window ablak = SwingUtilities.getWindowAncestor(forras);
+            if (ablak != null) {
+                return ablak;
+            }
+        }
+        return this;
+    }
+
+    private void handleDroppedFilesEgyeb(List<File> rendes) {
         boolean media = fajlAlairashozNyithato(rendes.get(0));
         String[] opcio = media
                 ? new String[]{"Másolás munka mappájába", "Megnyitás dokumentum aláírásban", "Rajz olvasó", "Mégse"}

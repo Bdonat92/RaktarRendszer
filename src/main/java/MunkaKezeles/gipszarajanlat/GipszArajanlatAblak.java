@@ -69,6 +69,8 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
@@ -102,12 +104,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private static final int COL_OSSZ = 14;
     private static final int COL_HULL = 15;
     private static final int COL_HASZON = 16;
+    /** A modell végén van; a nézetben az anyag egységár mellé kerül, ha van kedvezmény. */
+    private static final int COL_KEDV_EGYS = 17;
 
     private static final String[] OSZLOPOK = {
         "Megnevezés", "Rendszer", "Egység", "Méret 1 (m)", "Méret 2 (m)", "Nettó",
         "Munkadíj Ft/egység", "Anyag Ft/egység",
         "Munkamagasság", "Vízszintes m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %",
-        "Haszonkulcs %"
+        "Haszonkulcs %", "Kedvezményes egységár"
     };
 
     private static final String[] KATEGORIA_SORREND = {
@@ -206,6 +210,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextArea kiszallasKeplet = new JTextArea(2, 24);
     private final JLabel kedvezmenyErtek = ertekCimke();
     private final JLabel nettoErtek = ertekCimke();
+    private JPanel osszesitoSzamok;
+    private JPanel kedvezmenyKartya;
+    private JLabel kedvezmenyCim;
+    private boolean kedvezmenyKartyaBent;
+    private TableColumn kedvEgysegOszlop;
+    private boolean kedvEgysegLatszik;
     private final JLabel afaErtek = ertekCimke();
     private final JLabel bruttoErtek = ertekCimke();
     private JLabel fulCim;
@@ -310,6 +320,54 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     public static void megnyit(KezeloFelulet foAblak) {
+        megnyit(foAblak, null);
+    }
+
+    /**
+     * A behúzott táblázat a Kalkulációkészítésben nyílik meg.
+     * Ha már van nyitott ablak, azt hozza elő, és a felülvizsgáló dialógust indítja.
+     */
+    public static void megnyitKulsoFajllal(KezeloFelulet foAblak, File fajl) {
+        if (foAblak == null || fajl == null) {
+            return;
+        }
+        GipszArajanlatAblak meglevo = nyitottAblak(foAblak);
+        if (meglevo != null) {
+            meglevo.ajanlatElorehoz();
+            SwingUtilities.invokeLater(() -> meglevo.kulsoFajlMegnyit(fajl));
+            return;
+        }
+        megnyit(foAblak, fajl);
+    }
+
+    private static GipszArajanlatAblak nyitottAblak(KezeloFelulet foAblak) {
+        if (KezeloFelulet.ValtoAblak != null) {
+            Component kijelolt = KezeloFelulet.ValtoAblak.getSelectedComponent();
+            if (kijelolt instanceof GipszArajanlatAblak) {
+                return (GipszArajanlatAblak) kijelolt;
+            }
+            for (int i = 0; i < KezeloFelulet.ValtoAblak.getTabCount(); i++) {
+                Component comp = KezeloFelulet.ValtoAblak.getComponentAt(i);
+                if (comp instanceof GipszArajanlatAblak) {
+                    return (GipszArajanlatAblak) comp;
+                }
+            }
+        }
+        if (foAblak != null && foAblak.TartalomTerulet != null) {
+            JInternalFrame elol = foAblak.TartalomTerulet.getSelectedFrame();
+            if (elol instanceof GipszArajanlatAblak) {
+                return (GipszArajanlatAblak) elol;
+            }
+            for (JInternalFrame frame : foAblak.TartalomTerulet.getAllFrames()) {
+                if (frame instanceof GipszArajanlatAblak) {
+                    return (GipszArajanlatAblak) frame;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void megnyit(KezeloFelulet foAblak, File kulsoFajl) {
         if (foAblak == null) {
             return;
         }
@@ -327,6 +385,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 try {
                     GipszArajanlatAblak ablak = new GipszArajanlatAblak(foAblak, get());
                     ablak.beill();
+                    foAblak.ElrejtBetoltesUzenet();
+                    if (kulsoFajl != null) {
+                        SwingUtilities.invokeLater(() -> ablak.kulsoFajlMegnyit(kulsoFajl));
+                    }
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(foAblak,
                             "Nem sikerült megnyitni a kalkulációkészítést: " + ex.getMessage(),
@@ -423,7 +485,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Beállítások", this::beallitasokMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
-        sav.add(gomb("Árazatlan költségvetés", this::arazatlanKoltsegvetes));
+        sav.add(gomb("Külső fájl megnyitás", this::arazatlanKoltsegvetes));
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
         sav.add(gomb("Bezárás", this::bezar));
         return sav;
@@ -686,7 +748,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 feluletTorol();
             }
         });
-        int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100, 80, 100};
+        int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100, 80, 100, 168};
         for (int i = 0; i < szel.length && i < feluletTabla.getColumnCount(); i++) {
             feluletTabla.getColumnModel().getColumn(i).setPreferredWidth(szel[i]);
         }
@@ -706,6 +768,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 return this;
             }
         });
+        kedvezmenyesOszlopElokeszit();
         feluletTabla.getColumnModel().getColumn(COL_RENDSZER).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
@@ -856,7 +919,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         kepletSor.add(kepletCim, BorderLayout.WEST);
         kepletSor.add(kepletGorgeto, BorderLayout.CENTER);
 
-        JPanel szamok = new JPanel(new java.awt.GridLayout(1, 6, 8, 0));
+        JPanel szamok = new JPanel(new java.awt.GridLayout(1, 0, 8, 0));
         szamok.setOpaque(false);
         szamok.setBorder(new EmptyBorder(0, 8, 8, 8));
         szamok.add(ertekKartya("Anyag", anyagNettoErtek, false));
@@ -865,6 +928,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamok.add(ertekKartya("Nettó", nettoErtek, false));
         szamok.add(ertekKartya("Áfa", afaErtek, false));
         szamok.add(ertekKartya("Bruttó", bruttoErtek, true));
+        osszesitoSzamok = szamok;
+        kedvezmenyKartya = ertekKartya("Kedvezmény", kedvezmenyErtek, false);
+        if (kedvezmenyKartya.getComponentCount() > 0 && kedvezmenyKartya.getComponent(0) instanceof JLabel) {
+            kedvezmenyCim = (JLabel) kedvezmenyKartya.getComponent(0);
+        }
 
         belsoInfo.setForeground(HALVANY_SZOVEG);
         belsoInfo.setBorder(new EmptyBorder(0, 8, 4, 8));
@@ -1977,7 +2045,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
     }
 
-    private DefaultMutableTreeNode faGyoker(List<GipszNorma> forras, String szuro) {
+    static DefaultMutableTreeNode faGyoker(List<GipszNorma> forras, String szuro) {
         DefaultMutableTreeNode gyoker = new DefaultMutableTreeNode("Tételek");
         Map<String, DefaultMutableTreeNode> mappak = new LinkedHashMap<>();
         String q = szuro == null ? "" : szuro;
@@ -3254,6 +3322,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (sor >= 0 && sor < feluletTabla.getRowCount() && feluletTabla.getSelectedRow() != sor) {
             feluletTabla.setRowSelectionInterval(sor, sor);
         }
+        kedvezmenyesEgysegOszlopFrissit();
         osszesitoFrissit();
         kepletFrissit();
         nyilasCimkeFrissit();
@@ -3269,6 +3338,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             idotartamCimke.setText("Időtartam: —");
             belsoInfo.setText(" ");
             nettoErtek.setToolTipText(null);
+            kedvezmenySorFrissit(false, "Kedvezmény");
             return;
         }
         anyagNettoErtek.setText(ft(eredmeny.anyagNetto));
@@ -3294,7 +3364,87 @@ public class GipszArajanlatAblak extends JInternalFrame {
         idotartamCimke.setText("Időtartam: " + eredmeny.munkanap + " munkanap ("
                 + szam(eredmeny.osszOra) + " óra, " + eredmeny.letszam + " fő, "
                 + szam(eredmeny.napiOra) + " óra/nap)");
-        nettoErtek.setToolTipText("Kedvezmény: " + kedvezmenyErtek.getText());
+        double szazalek = ajanlat == null ? 0 : ajanlat.kedvezmenySzazalek;
+        boolean kedvezmenySor = GipszSzamitas.kedvezmenySorLatszik(szazalek, eredmeny.kedvezmeny);
+        String kedvezmenyFelirat = GipszSzamitas.vanKedvezmeny(szazalek)
+                ? "Kedvezmény (" + szam(szazalek) + "%)"
+                : "Kedvezmény";
+        kedvezmenySorFrissit(kedvezmenySor, kedvezmenyFelirat);
+        nettoErtek.setToolTipText(kedvezmenySor ? "Kedvezmény: " + kedvezmenyErtek.getText() : null);
+    }
+
+    /** Nulla vagy hiányzó kedvezménynél a sor nincs az összesítőben. */
+    private void kedvezmenySorFrissit(boolean latszik, String cimke) {
+        if (osszesitoSzamok == null || kedvezmenyKartya == null) {
+            return;
+        }
+        if (kedvezmenyCim != null && cimke != null) {
+            kedvezmenyCim.setText(cimke);
+        }
+        if (latszik && !kedvezmenyKartyaBent) {
+            int index = Math.min(3, osszesitoSzamok.getComponentCount());
+            osszesitoSzamok.add(kedvezmenyKartya, index);
+            kedvezmenyKartyaBent = true;
+            osszesitoSzamok.revalidate();
+            osszesitoSzamok.repaint();
+        } else if (!latszik && kedvezmenyKartyaBent) {
+            osszesitoSzamok.remove(kedvezmenyKartya);
+            kedvezmenyKartyaBent = false;
+            osszesitoSzamok.revalidate();
+            osszesitoSzamok.repaint();
+        }
+    }
+
+    /**
+     * A kedvezményes egységár oszlop a modell végén él, és csak nem nulla kedvezménynél
+     * látszik, az anyag egységár mellett.
+     */
+    private void kedvezmenyesOszlopElokeszit() {
+        int view = feluletTabla.convertColumnIndexToView(COL_KEDV_EGYS);
+        if (view < 0) {
+            return;
+        }
+        kedvEgysegOszlop = feluletTabla.getColumnModel().getColumn(view);
+        kedvEgysegOszlop.setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                    boolean hasFocus, int row, int column) {
+                super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                setHorizontalAlignment(SwingConstants.RIGHT);
+                GipszSorEredmeny sor = sorEredmeny(row);
+                String eredeti = sor == null ? "" : "Eredeti egységár: " + ft(sor.egysegar) + ". ";
+                setToolTipText(eredeti + "Anyag és munkadíj együtt, a munka kedvezménye után.");
+                return this;
+            }
+        });
+        kedvEgysegLatszik = true;
+        kedvezmenyesEgysegOszlopFrissit();
+    }
+
+    private void kedvezmenyesEgysegOszlopFrissit() {
+        if (kedvEgysegOszlop == null) {
+            return;
+        }
+        boolean kell = ajanlat != null && GipszSzamitas.vanKedvezmeny(ajanlat.kedvezmenySzazalek);
+        TableColumnModel oszlopok = feluletTabla.getColumnModel();
+        if (kell) {
+            if (!kedvEgysegLatszik) {
+                oszlopok.addColumn(kedvEgysegOszlop);
+                kedvEgysegLatszik = true;
+            }
+            int anyag = feluletTabla.convertColumnIndexToView(COL_ANYAG_EGYS);
+            int innen = feluletTabla.convertColumnIndexToView(COL_KEDV_EGYS);
+            int cel = anyag < 0 ? innen : anyag + 1;
+            if (innen >= 0 && cel >= 0 && innen != cel) {
+                oszlopok.moveColumn(innen, cel);
+            }
+        } else if (kedvEgysegLatszik) {
+            int view = feluletTabla.convertColumnIndexToView(COL_KEDV_EGYS);
+            if (view >= 0) {
+                oszlopok.removeColumn(oszlopok.getColumn(view));
+            }
+            kedvEgysegLatszik = false;
+        }
     }
 
     private void kepletFrissit() {
@@ -4537,13 +4687,24 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         JFileChooser valaszto = new JFileChooser();
-        valaszto.setDialogTitle("Árazatlan költségvetés");
+        valaszto.setDialogTitle("Külső fájl megnyitás");
         valaszto.setAcceptAllFileFilterUsed(true);
         valaszto.setFileFilter(new FileNameExtensionFilter("Excel vagy CSV (xlsx, xls, csv)", "xlsx", "xls", "csv"));
         if (valaszto.showOpenDialog(this) != JFileChooser.APPROVE_OPTION || valaszto.getSelectedFile() == null) {
             return;
         }
-        File fajl = valaszto.getSelectedFile();
+        kulsoFajlMegnyit(valaszto.getSelectedFile());
+    }
+
+    /** A kiválasztott xlsx, xls vagy csv a meglévő felülvizsgálón keresztül kerül a kalkulációba. */
+    void kulsoFajlMegnyit(File fajl) {
+        if (fajl == null) {
+            return;
+        }
+        if (tarolo == null || ajanlat == null) {
+            hiba("A kalkuláció még nem tölthető.");
+            return;
+        }
         List<GipszNorma> katalogus = new ArrayList<>();
         for (GipszNorma norma : rendezettNormak(true)) {
             if (norma != null && norma.aktiv) {
@@ -4552,7 +4713,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
 
         JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
-                "Árazatlan költségvetés", Dialog.ModalityType.APPLICATION_MODAL);
+                "Külső fájl megnyitás", Dialog.ModalityType.APPLICATION_MODAL);
         JLabel allapot = new JLabel("Beolvasás…");
         allapot.setBorder(new EmptyBorder(16, 20, 8, 20));
         AtomicBoolean megall = new AtomicBoolean(false);
@@ -5036,6 +5197,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return sor == null ? "" : ft(sor.anyag);
                 case COL_OSSZ:
                     return sor == null ? "" : ft(sor.osszesen);
+                case COL_KEDV_EGYS:
+                    if (sor == null || ajanlat == null || !GipszSzamitas.vanKedvezmeny(ajanlat.kedvezmenySzazalek)) {
+                        return "";
+                    }
+                    return ft(GipszSzamitas.kedvezmenyesEgysegar(sor.egysegar, ajanlat.kedvezmenySzazalek));
                 case COL_HULL:
                     return szam(f.hulladek * 100d);
                 case COL_HASZON:

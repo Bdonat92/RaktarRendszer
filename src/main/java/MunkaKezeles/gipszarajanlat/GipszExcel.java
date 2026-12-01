@@ -258,7 +258,7 @@ public final class GipszExcel {
         r = fejlec(sheet, r, BELSO_FEJLEC, BELSO_IGAZ, st);
 
         boolean volt = false;
-        for (GipszSorEredmeny sor : adat.sorok) {
+        for (GipszSorEredmeny sor : adat.belsoSorok) {
             if (sor == null) {
                 continue;
             }
@@ -766,6 +766,8 @@ public final class GipszExcel {
 
     private static final class Adat {
         final List<GipszSorEredmeny> sorok;
+        /** Vevői tételek és a felületek nyílásai. Csak a belső lap használja. */
+        final List<GipszSorEredmeny> belsoSorok;
         final double anyagNetto;
         final double munkadijNetto;
         final double utazasKm;
@@ -804,9 +806,13 @@ public final class GipszExcel {
             double elszallitasDij = 0;
             String keplet = "";
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
+            List<GipszSorEredmeny> belsoLista = null;
             if (eredmeny != null) {
                 if (eredmeny.sorok != null) {
                     lista = eredmeny.sorok;
+                }
+                if (eredmeny.belsoSorok != null && !eredmeny.belsoSorok.isEmpty()) {
+                    belsoLista = eredmeny.belsoSorok;
                 }
                 anyag = tiszta(eredmeny.anyagNetto);
                 munka = tiszta(eredmeny.munkadijNetto);
@@ -830,6 +836,7 @@ public final class GipszExcel {
                 keplet = sebessegSzoveg(beallitas);
             }
             this.sorok = lista;
+            this.belsoSorok = belsoLista == null ? lista : belsoLista;
             this.anyagNetto = anyag;
             this.munkadijNetto = munka;
             this.utazasKm = km;

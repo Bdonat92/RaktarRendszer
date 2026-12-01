@@ -86,7 +86,189 @@ public final class GipszSzamitas {
         eredmeny.netto = alap - eredmeny.kedvezmeny;
         eredmeny.afa = szazalekFt(eredmeny.netto, afaSzazalek);
         eredmeny.brutto = eredmeny.netto + eredmeny.afa;
+        eredmeny.belsoSorok = belsoSorok(arajanlat, katalogus, beallitas, oradij, eredmeny.sorok);
         return eredmeny;
+    }
+
+    /**
+     * A vevői sorok, közéjük szúrva a felület nyílásait. A nyílás sora a káva / nyílásnormával
+     * számol (mennyiség, egység, anyag, munkadíj), de az összeget nem keveri a vevői végösszegbe:
+     * a felület m² levonása marad.
+     */
+    private static List<GipszSorEredmeny> belsoSorok(GipszArajanlat arajanlat, List<GipszNorma> katalogus,
+            GipszBeallitas beallitas, double oradij, List<GipszSorEredmeny> sorok) {
+        List<GipszSorEredmeny> belso = new ArrayList<>();
+        List<GipszSorEredmeny> nyilasSorok = new ArrayList<>();
+        int index = 0;
+        if (arajanlat != null && arajanlat.helyisegek != null) {
+            for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
+                if (helyiseg == null || helyiseg.feluletek == null) {
+                    continue;
+                }
+                for (GipszFelulet felulet : helyiseg.feluletek) {
+                    if (felulet == null) {
+                        continue;
+                    }
+                    if (sorok != null && index < sorok.size()) {
+                        belso.add(sorok.get(index));
+                    }
+                    index++;
+                    if (felulet.nyilasok == null) {
+                        continue;
+                    }
+                    for (GipszNyilas nyilas : felulet.nyilasok) {
+                        if (nyilas == null) {
+                            continue;
+                        }
+                        GipszSorEredmeny nySor = szamolNyilas(arajanlat, helyiseg, felulet, nyilas, katalogus, beallitas, oradij);
+                        belso.add(nySor);
+                        nyilasSorok.add(nySor);
+                    }
+                }
+            }
+        }
+        if (sorok != null) {
+            while (index < sorok.size()) {
+                belso.add(sorok.get(index));
+                index++;
+            }
+        }
+        if (!nyilasSorok.isEmpty()) {
+            GipszSzamitasEredmeny ideiglenes = new GipszSzamitasEredmeny();
+            ideiglenes.sorok = nyilasSorok;
+            alkalmazKeziArat(ideiglenes, arajanlat);
+        }
+        return belso;
+    }
+
+    /** Egy nyílás saját sora: a névhez illő nyílásnorma, különben kávaképzés, fm kerülettel. */
+    private static GipszSorEredmeny szamolNyilas(GipszArajanlat arajanlat, GipszHelyiseg helyiseg, GipszFelulet felulet,
+            GipszNyilas nyilas, List<GipszNorma> katalogus, GipszBeallitas beallitas, double oradij) {
+        GipszNorma norma = nyilasNorma(katalogus, nyilas);
+        GipszFelulet sorFelulet = new GipszFelulet();
+        sorFelulet.nev = nyilasMegnevezes(felulet, nyilas, norma);
+        sorFelulet.normaId = norma == null ? 0 : norma.id;
+        sorFelulet.egyedi = norma == null;
+        sorFelulet.egyediEgyseg = norma == null ? "fm" : norma.egyseg;
+        sorFelulet.munkamagassagM = felulet.munkamagassagM;
+        sorFelulet.munkamagassagKezi = felulet.munkamagassagKezi;
+        sorFelulet.hordasiTavolsagM = felulet.hordasiTavolsagM;
+        sorFelulet.alakSzorzo = 0;
+        if (norma != null && norma.hulladekSajat) {
+            sorFelulet.hulladek = Math.max(0, norma.hulladek);
+        } else {
+            sorFelulet.hulladek = felulet.hulladek < 0 ? 0 : felulet.hulladek;
+        }
+        sorFelulet.nyilasok = new ArrayList<>();
+        nyilasMeret(sorFelulet, nyilas, norma);
+        return szamolSor(arajanlat, helyiseg, sorFelulet, norma, beallitas, oradij);
+    }
+
+    private static void nyilasMeret(GipszFelulet cel, GipszNyilas nyilas, GipszNorma norma) {
+        String egyseg = egysegKulcs(norma == null ? "fm" : norma.egyseg);
+        if ("m²".equals(egyseg)) {
+            egyseg = "m2";
+        }
+        if ("db".equals(egyseg)) {
+            cel.hosszM = 1;
+            cel.magassagM = 0;
+            return;
+        }
+        if ("m2".equals(egyseg)) {
+            cel.hosszM = Math.max(0, nyilas.szelessegM);
+            cel.magassagM = Math.max(0, nyilas.magassagM);
+            return;
+        }
+        cel.hosszM = nyilasKerulet(nyilas);
+        cel.magassagM = 0;
+    }
+
+    /** Ajtó és általános nyílás: küszöb nélkül. Ablak: négy oldal. */
+    private static double nyilasKerulet(GipszNyilas nyilas) {
+        double szelesseg = Math.max(0, nyilas.szelessegM);
+        double magassag = Math.max(0, nyilas.magassagM);
+        String nev = nyilas.nev == null ? "" : nyilas.nev.toLowerCase(Locale.ROOT);
+        if (nev.contains("ablak")) {
+            return 2d * (szelesseg + magassag);
+        }
+        return szelesseg + 2d * magassag;
+    }
+
+    private static GipszNorma nyilasNorma(List<GipszNorma> katalogus, GipszNyilas nyilas) {
+        if (katalogus == null || nyilas == null) {
+            return null;
+        }
+        String nev = nyilas.nev == null ? "" : nyilas.nev.trim();
+        String kulcs = nev.toLowerCase(Locale.ROOT);
+        if (!nev.isEmpty()) {
+            for (GipszNorma norma : katalogus) {
+                if (norma == null || !norma.aktiv) {
+                    continue;
+                }
+                if (nev.equalsIgnoreCase(szoveg(norma.nev)) || nev.equalsIgnoreCase(szoveg(norma.kod))
+                        || nev.equalsIgnoreCase(szoveg(norma.ajanlatNev))) {
+                    return norma;
+                }
+            }
+        }
+        String kod = "KAVA";
+        if (kulcs.contains("áthidal") || kulcs.contains("athidal")) {
+            kod = "ATH";
+        } else if (kulcs.contains("élvéd") || kulcs.contains("elved")) {
+            kod = "ELV";
+        } else if (kulcs.contains("ablak")) {
+            kod = "KAVA-AB";
+        } else if (kulcs.contains("ajtó") || kulcs.contains("ajto")) {
+            kod = "KAVA-AJ";
+        }
+        GipszNorma kodSzerint = keresKod(katalogus, kod);
+        if (kodSzerint == null && !"KAVA".equals(kod)) {
+            kodSzerint = keresKod(katalogus, "KAVA");
+        }
+        if (kodSzerint != null) {
+            return kodSzerint;
+        }
+        for (GipszNorma norma : katalogus) {
+            if (norma == null || !norma.aktiv) {
+                continue;
+            }
+            String kat = norma.kategoria == null ? "" : norma.kategoria.toLowerCase(Locale.ROOT);
+            if ((kat.contains("nyílás") || kat.contains("nyilas")) && "fm".equals(egysegKulcs(norma.egyseg))) {
+                return norma;
+            }
+        }
+        return null;
+    }
+
+    private static GipszNorma keresKod(List<GipszNorma> normak, String kod) {
+        if (normak == null || kod == null) {
+            return null;
+        }
+        for (GipszNorma norma : normak) {
+            if (norma != null && norma.aktiv && kod.equalsIgnoreCase(szoveg(norma.kod))) {
+                return norma;
+            }
+        }
+        return null;
+    }
+
+    private static String nyilasMegnevezes(GipszFelulet felulet, GipszNyilas nyilas, GipszNorma norma) {
+        String nev = nyilas.nev == null || nyilas.nev.isBlank() ? "Nyílás" : nyilas.nev.trim();
+        String meret = rugalmas(nyilas.szelessegM) + "×" + rugalmas(nyilas.magassagM) + " m";
+        StringBuilder sb = new StringBuilder();
+        String szulo = felulet == null || felulet.nev == null ? "" : felulet.nev.trim();
+        if (!szulo.isEmpty()) {
+            sb.append(szulo).append(" – ");
+        }
+        sb.append(nev).append(' ').append(meret);
+        if (norma != null && norma.nev != null && !norma.nev.isBlank() && !nev.equalsIgnoreCase(norma.nev.trim())) {
+            sb.append(" (").append(norma.nev.trim()).append(')');
+        }
+        return sb.toString();
+    }
+
+    private static String szoveg(String ertek) {
+        return ertek == null ? "" : ertek.trim();
     }
 
     private static GipszSorEredmeny szamolSor(GipszArajanlat arajanlat, GipszHelyiseg helyiseg, GipszFelulet felulet,

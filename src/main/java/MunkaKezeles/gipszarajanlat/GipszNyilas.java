@@ -1,6 +1,9 @@
 package MunkaKezeles.gipszarajanlat;
 
-/** Falnyílás. A területe levonandó a m2 mennyiségből, ha nincs kézi mennyiség. */
+/**
+ * Falnyílás. A területe levonandó a m2 mennyiségből, ha nincs kézi mennyiség.
+ * A belső kalkuláció emellett saját sorként is számolja (káva / nyílásnorma).
+ */
 public class GipszNyilas {
 
     public int id;

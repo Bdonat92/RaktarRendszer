@@ -7,6 +7,11 @@ import java.util.List;
 public class GipszSzamitasEredmeny {
 
     public List<GipszSorEredmeny> sorok = new ArrayList<>();
+    /**
+     * Belső kalkuláció: a vevői tételek, és minden felület nyílása saját sorként.
+     * A vevői összesítőt és a vevői exportot nem módosítja.
+     */
+    public List<GipszSorEredmeny> belsoSorok = new ArrayList<>();
     public double anyagNetto;
     /** A tételek munkadíja, a beépített kiszállással együtt. */
     public double munkadijNetto;

@@ -132,7 +132,7 @@ public final class GipszPdf {
         fejlec(doc, betuk, logo, 18f, "Belső kalkuláció", nev, datum, erv);
 
         boolean voltTetel = false;
-        for (GipszSorEredmeny sor : adat.sorok) {
+        for (GipszSorEredmeny sor : adat.belsoSorok) {
             if (sor == null) {
                 continue;
             }
@@ -881,6 +881,8 @@ public final class GipszPdf {
 
     private static final class Adat {
         final List<GipszSorEredmeny> sorok;
+        /** Vevői tételek és a felületek nyílásai. Csak a belső kalkuláció használja. */
+        final List<GipszSorEredmeny> belsoSorok;
         final double anyagNetto;
         final double munkadijNetto;
         final double utazasDij;
@@ -929,9 +931,13 @@ public final class GipszPdf {
             double bontasM3 = 0;
             double epitesM3 = 0;
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
+            List<GipszSorEredmeny> belsoLista = null;
             if (eredmeny != null) {
                 if (eredmeny.sorok != null) {
                     lista = eredmeny.sorok;
+                }
+                if (eredmeny.belsoSorok != null && !eredmeny.belsoSorok.isEmpty()) {
+                    belsoLista = eredmeny.belsoSorok;
                 }
                 anyag = tiszta(eredmeny.anyagNetto);
                 munka = tiszta(eredmeny.munkadijNetto);
@@ -960,6 +966,7 @@ public final class GipszPdf {
                 keplet = sebessegSzoveg(beallitas);
             }
             this.sorok = lista;
+            this.belsoSorok = belsoLista == null ? lista : belsoLista;
             this.anyagNetto = anyag;
             this.munkadijNetto = munka;
             this.utazasDij = utazas;

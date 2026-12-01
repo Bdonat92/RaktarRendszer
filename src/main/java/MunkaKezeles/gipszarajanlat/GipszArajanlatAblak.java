@@ -1650,8 +1650,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szoveg.append("Munkanap: ").append(eredmeny.munkanap).append("\n");
         szoveg.append("Emelet: ").append(emelet).append(", szorzó ").append(szam(eredmeny.emeletSzorzo)).append("\n");
         szoveg.append("Kiszállás: ").append(eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet).append("\n\n");
-        if (eredmeny.sorok != null) {
-            for (GipszSorEredmeny sor : eredmeny.sorok) {
+        List<GipszSorEredmeny> belsoSorok = eredmeny.belsoSorok != null && !eredmeny.belsoSorok.isEmpty()
+                ? eredmeny.belsoSorok : eredmeny.sorok;
+        if (belsoSorok != null) {
+            for (GipszSorEredmeny sor : belsoSorok) {
                 if (sor == null) {
                     continue;
                 }

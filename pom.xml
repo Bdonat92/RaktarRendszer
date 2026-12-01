@@ -166,6 +166,30 @@
                     </execution>
                 </executions>
             </plugin>
+
+            <!-- A NetBeans Build/package után a kész, árnyékolt JAR telepítési másolata -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>copy-packaged-jar</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <mkdir dir="H:\Saját meghajtó\Borota KFT"/>
+                                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                                      tofile="H:\Saját meghajtó\Borota KFT\RaktarRendszer.jar"
+                                      overwrite="true"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -629,7 +629,7 @@ public class GipszTarolo {
     /** Friss beállítás és a teljes normakatalógus alapján számol. */
     public GipszSzamitasEredmeny szamol(GipszArajanlat arajanlat) {
         biztositTablakEsAlapadatok();
-        feloldAjanlat(arajanlat);
+        feloldAjanlat(arajanlat, normakCache);
         return GipszSzamitas.szamol(arajanlat, beallitas(), normakCache);
     }
 
@@ -654,32 +654,21 @@ public class GipszTarolo {
         }
     }
 
-    /** Az ajánlaton lévő tételek belső adata. A katalógus többi tétele kimarad. */
+    /** Az ajánlat tételein és nyílásain lévő anyagok ára, a saját katalóguson. */
     public void feloldAjanlat(GipszArajanlat fej) {
-        if (fej == null || fej.helyisegek == null || normakCache == null) {
+        feloldAjanlat(fej, normakCache);
+    }
+
+    /**
+     * Beszállítói nettó árat tölt azokra a norma-példányokra, amelyekből a számítás olvas.
+     * A normaablak fa-kiválasztása ugyanezt a {@link GipszTermekParosito#felold} utat járja,
+     * de csak a saját listáján; a kalkulációnak a számított katalógust kell feloldania.
+     */
+    public void feloldAjanlat(GipszArajanlat fej, List<GipszNorma> katalogus) {
+        if (fej == null || katalogus == null) {
             return;
         }
-        java.util.Set<Integer> idk = new java.util.HashSet<>();
-        for (GipszHelyiseg helyiseg : fej.helyisegek) {
-            if (helyiseg == null || helyiseg.feluletek == null) {
-                continue;
-            }
-            for (GipszFelulet felulet : helyiseg.feluletek) {
-                if (felulet != null && felulet.normaId > 0) {
-                    idk.add(felulet.normaId);
-                }
-            }
-        }
-        if (idk.isEmpty()) {
-            return;
-        }
-        List<GipszNorma> kell = new ArrayList<>();
-        for (GipszNorma norma : normakCache) {
-            if (norma != null && idk.contains(norma.id)) {
-                kell.add(norma);
-            }
-        }
-        feloldNormak(kell);
+        feloldNormak(GipszSzamitas.erintettNormak(fej, katalogus));
     }
 
     private void sema(Connection conn) throws SQLException {

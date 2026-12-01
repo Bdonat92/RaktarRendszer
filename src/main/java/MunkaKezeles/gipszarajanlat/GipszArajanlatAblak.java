@@ -3044,10 +3044,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         fejOlvas();
         try {
+            // A kétparaméteres szamol a legutóbb betöltött statikus katalógust használja.
+            // Azt a normaablak cseréli le, és csak a kijelölt tételre ír egységárat.
+            // Itt a kalkuláció saját listáját oldjuk fel, és ugyanezt adjuk a számításnak.
+            List<GipszNorma> katalogus = tarolo == null ? null : tarolo.mindenNorma();
             if (tarolo != null) {
-                tarolo.feloldAjanlat(ajanlat);
+                tarolo.feloldAjanlat(ajanlat, katalogus);
             }
-            eredmeny = beallitas == null ? null : GipszSzamitas.szamol(ajanlat, beallitas);
+            eredmeny = beallitas == null ? null : GipszSzamitas.szamol(ajanlat, beallitas, katalogus);
             utolsoSzamitasHiba = null;
         } catch (Exception ex) {
             hibaEgyszer(ex);

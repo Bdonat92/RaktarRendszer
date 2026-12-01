@@ -3,8 +3,10 @@ package MunkaKezeles.gipszarajanlat;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Tiszta gipszkarton árajánlat-számítás, Swing és adatbázis nélkül.
@@ -192,6 +194,50 @@ public final class GipszSzamitas {
             return 2d * (szelesseg + magassag);
         }
         return szelesseg + 2d * magassag;
+    }
+
+    /**
+     * A számítás által olvasott normák: felület tétele és a nyílások normája.
+     * Az árlekérdezésnek ezekre a példányokra kell futnia, nem egy másik katalógusmásolatra.
+     */
+    static List<GipszNorma> erintettNormak(GipszArajanlat arajanlat, List<GipszNorma> katalogus) {
+        List<GipszNorma> lista = new ArrayList<>();
+        if (arajanlat == null || arajanlat.helyisegek == null || katalogus == null) {
+            return lista;
+        }
+        Set<Integer> latott = new HashSet<>();
+        for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
+            if (helyiseg == null || helyiseg.feluletek == null) {
+                continue;
+            }
+            for (GipszFelulet felulet : helyiseg.feluletek) {
+                if (felulet == null) {
+                    continue;
+                }
+                hozzaadNorma(lista, latott, keresNorma(katalogus, felulet.normaId));
+                if (felulet.nyilasok == null) {
+                    continue;
+                }
+                for (GipszNyilas nyilas : felulet.nyilasok) {
+                    hozzaadNorma(lista, latott, nyilasNorma(katalogus, nyilas));
+                }
+            }
+        }
+        return lista;
+    }
+
+    private static void hozzaadNorma(List<GipszNorma> lista, Set<Integer> latott, GipszNorma norma) {
+        if (norma == null) {
+            return;
+        }
+        if (norma.id > 0) {
+            if (!latott.add(norma.id)) {
+                return;
+            }
+        } else if (lista.contains(norma)) {
+            return;
+        }
+        lista.add(norma);
     }
 
     private static GipszNorma nyilasNorma(List<GipszNorma> katalogus, GipszNyilas nyilas) {

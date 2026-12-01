@@ -90,9 +90,9 @@ public class GipszBeallitasAblak extends JDialog {
         y = sor(mezoPanel, y, "Alacsony egységár haszonkulcsa (min)", haszonAlacsonyMezo);
         haszonAlacsonyMezo.setToolTipText("Olcsó tételnél, 0 Ft egységár felé ez a százalék. Alap: 130.");
         y = sor(mezoPanel, y, "Magas egységár haszonkulcsa (max)", haszonMagasMezo);
-        haszonMagasMezo.setToolTipText("Drága tételnél a görbe ehhez tart. Alap: 35.");
+        haszonMagasMezo.setToolTipText("2×C0 egységártól ez a százalék. Alap: 35.");
         y = sor(mezoPanel, y, "Középköltség C0 (Ft)", haszonC0Mezo);
-        haszonC0Mezo.setToolTipText("Ennél az egységköltségnél a haszonkulcs a két határ közepe. Alap: 6000 Ft.");
+        haszonC0Mezo.setToolTipText("2×C0 felett a magas egységár kulcsa érvényes. Alap: 6000 Ft.");
         y = sor(mezoPanel, y, "Meredekség p", haszonPMezo);
         haszonPMezo.setToolTipText("1 = folytonos fordított arány. Nagyobb p tovább tartja a magas kulcsot.");
         y = sor(mezoPanel, y, "Alap hulladék %", hulladekMezo);

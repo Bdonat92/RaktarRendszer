@@ -33,12 +33,13 @@ public class GipszBeallitas {
     public double haszonSzazalek = 0;
     /**
      * Alacsony egységár haszonkulcsa (a felületen „min”). c = 0-nál ez az érték.
-     * A görbe: also + (felso − also) / (1 + (c / C0)^p), ahol felso ez a mező.
+     * 2×C0 alatt: also + (felso − also) × (raw(c) − raw(2×C0)) / (1 − raw(2×C0)),
+     * ahol raw(c) = 1 / (1 + (c / C0)^p).
      */
     public double haszonAlacsony = 130;
-    /** Magas egységár haszonkulcsa (a felületen „max”). A görbe ehhez tart, ide szorítva. */
+    /** Magas egységár haszonkulcsa (a felületen „max”). 2×C0-tól ez az érték, ide szorítva. */
     public double haszonMagas = 35;
-    /** Középköltség: ennél az egységárnál a haszonkulcs a két határ közepe. Ft. */
+    /** Középköltség. A görbe 2×C0-nál éri el a magas egységár kulcsát. Ft. */
     public double haszonC0 = 6000;
     /** Meredekség. 1 = folytonos fordított arány. */
     public double haszonP = 1;
@@ -58,7 +59,7 @@ public class GipszBeallitas {
     /**
      * Egységnyi bekerülési árhoz tartozó haszonkulcs, százalék.
      * {@code c} az anyag egységár + munkadíj egységár, haszonkulcs előtt.
-     * c = 0 → alacsony egységár kulcsa. A középköltségnél a két határ közepe.
+     * c = 0 → alacsony egységár kulcsa. c ≥ 2×C0 → magas egységár kulcsa, afölött nem csökken.
      * A két határ közé szorítja, akkor is, ha a mezők fel vannak cserélve.
      */
     public double egysegHaszonSzazalek(double egysegKoltseg) {
@@ -69,14 +70,19 @@ public class GipszBeallitas {
             c = 0d;
         }
         double ertek;
-        if (c == 0d || !(haszonC0 > 0d) || Double.isNaN(haszonP) || Double.isInfinite(haszonP)) {
+        if (!(haszonC0 > 0d) || Double.isNaN(haszonP) || Double.isInfinite(haszonP)) {
             ertek = c > 0d && !(haszonC0 > 0d) ? also : felso;
+        } else if (c >= 2d * haszonC0) {
+            ertek = also;
         } else {
-            double hatvany = Math.pow(c / haszonC0, haszonP);
-            if (Double.isNaN(hatvany) || Double.isInfinite(hatvany)) {
-                ertek = also;
+            double rawC = nyersHaszon(c == 0d ? 0d : c / haszonC0);
+            double rawDupla = nyersHaszon(2d);
+            double nevezo = 1d - rawDupla;
+            if (!(nevezo > 0d) || Double.isNaN(rawC) || Double.isInfinite(rawC)) {
+                ertek = c > 0d ? also : felso;
             } else {
-                ertek = also + (felso - also) / (1d + hatvany);
+                double skala = (rawC - rawDupla) / nevezo;
+                ertek = also + (felso - also) * skala;
             }
         }
         double lent = Math.min(also, felso);
@@ -88,5 +94,17 @@ public class GipszBeallitas {
             return lent;
         }
         return ertek;
+    }
+
+    /** raw(x) = 1 / (1 + x^p). x = 0-nál 1. */
+    private double nyersHaszon(double arany) {
+        if (arany == 0d) {
+            return 1d;
+        }
+        double hatvany = Math.pow(arany, haszonP);
+        if (Double.isNaN(hatvany) || Double.isInfinite(hatvany)) {
+            return Double.NaN;
+        }
+        return 1d / (1d + hatvany);
     }
 }

@@ -3794,7 +3794,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JLabel fejlec = new JLabel(osszeg);
         fejlec.setBorder(new EmptyBorder(8, 8, 8, 8));
         JButton jovahagyGomb = new JButton("Kijelölt bolti termék jóváhagyása");
+        jovahagyGomb.setToolTipText("A kijelölt bolti tételt jóváhagyja. Dupla kattintás a soron ugyanaz.");
         jovahagyGomb.addActionListener(e -> jovahagyKijelolt(tetelTabla, celok));
+        tetelTabla.setToolTipText("Dupla kattintás: a sor jóváhagyása");
+        tetelTabla.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e) || e.getClickCount() < 2) {
+                    return;
+                }
+                int sor = tetelTabla.rowAtPoint(e.getPoint());
+                if (sor < 0) {
+                    return;
+                }
+                tetelTabla.getSelectionModel().setSelectionInterval(sor, sor);
+                jovahagyKijelolt(tetelTabla, celok);
+            }
+        });
         JPanel also = new JPanel(new BorderLayout());
         also.add(new JScrollPane(tetelTabla), BorderLayout.CENTER);
         also.add(jovahagyGomb, BorderLayout.NORTH);

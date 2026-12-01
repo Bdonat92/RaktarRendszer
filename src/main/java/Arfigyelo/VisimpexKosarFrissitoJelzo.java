@@ -11,9 +11,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Helyi jelző a Visimpex böngészőlapnak: kosárba rakás / törlés után a Tampermonkey
- * userscript pollolja, és {@code VueKosarUpdate()}-et hív — így frissül a nettó/bruttó
- * a már nyitott visimpex.hu lapon is (Java nem tud Vue-t futtatni a Chrome-ban).
+ * Opcionális helyi jelző a Visimpex böngészőlapnak (PC Tampermonkey).
+ * A forrásigazság a program „Visimpex kosár” ablaka / GetKosarSumma — ez csak akkor
+ * kell, ha a nyitott visimpex.hu lapot is szeretnéd élőben frissíteni.
  */
 public final class VisimpexKosarFrissitoJelzo {
 
@@ -79,12 +79,12 @@ public final class VisimpexKosarFrissitoJelzo {
     }
 
     public String telepitesiUtasitas() {
-        return "Egyszeri telepítés (Tampermonkey / Violentmonkey):\n\n"
-                + "1. Böngészőbe: Tampermonkey kiegészítő\n"
+        return "Opcionális PC-böngésző kényelem — a munkához NEM kell.\n"
+                + "A nettó/bruttó és a törlés a program „Visimpex kosár” ablakában a forrásigazság.\n\n"
+                + "Ha mégis nyitva tartod a visimpex.hu lapot és szeretnéd, hogy az is frissüljön:\n\n"
+                + "1. Böngészőbe: Tampermonkey / Violentmonkey\n"
                 + "2. Új script → másold be, vagy nyisd meg:\n   " + userscriptUrl() + "\n"
-                + "3. Mentés, visimpex.hu lapot frissítsd (F5)\n\n"
-                + "Ezután az Árfigyelő kosárba rakás / törlés automatikusan "
-                + "újraszámoltatja a Mini kosár nettó/bruttó összegeit a nyitott lapon.";
+                + "3. Mentés, visimpex.hu lapot frissítsd (F5)";
     }
 
     private void ping(HttpExchange ex) throws IOException {

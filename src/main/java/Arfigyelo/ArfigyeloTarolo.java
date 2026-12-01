@@ -53,6 +53,7 @@ public final class ArfigyeloTarolo {
                 + "belso_id VARCHAR(64) DEFAULT NULL, "
                 + "bolt_cikkszam VARCHAR(190) DEFAULT NULL, "
                 + "kiszereles VARCHAR(120) DEFAULT NULL, "
+                + "karton_db INT DEFAULT NULL, "
                 + "jovahagyva TINYINT NOT NULL DEFAULT 0, "
                 + "bolt_termek_nev VARCHAR(255) DEFAULT NULL, "
                 + "netto_ar DECIMAL(12,2) DEFAULT NULL, "
@@ -126,6 +127,7 @@ public final class ArfigyeloTarolo {
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN bolt_cikkszam VARCHAR(190) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN kiszereles VARCHAR(120) DEFAULT NULL");
             oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN jovahagyva TINYINT NOT NULL DEFAULT 0");
+            oszlop(stmt, "ALTER TABLE arfigyelo_ar ADD COLUMN karton_db INT DEFAULT NULL");
         }
         ensureBauSystemShop();
     }
@@ -574,7 +576,7 @@ public final class ArfigyeloTarolo {
 
     public List<RogzitettTetel> jovahagyottTetelek() throws SQLException {
         String sql = "SELECT a.termek_id, a.webshop_id, a.kereso, a.termek_url, a.cikkszam, a.belso_id, "
-                + "a.bolt_cikkszam, a.kiszereles, a.jovahagyva, a.bolt_termek_nev, a.netto_ar, a.allapot, a.hiba, "
+                + "a.bolt_cikkszam, a.kiszereles, a.karton_db, a.jovahagyva, a.bolt_termek_nev, a.netto_ar, a.allapot, a.hiba, "
                 + "a.lekerdezve, t.nev AS termek_nev, t.egyseg, IFNULL(k.nev, '') AS kategoria "
                 + "FROM arfigyelo_ar a "
                 + "INNER JOIN termekek t ON t.id = a.termek_id "
@@ -604,6 +606,8 @@ public final class ArfigyeloTarolo {
                 tetel.ar.belsoId = rs.getString("belso_id");
                 tetel.ar.boltCikkszam = rs.getString("bolt_cikkszam");
                 tetel.ar.kiszereles = rs.getString("kiszereles");
+                int karton = rs.getInt("karton_db");
+                tetel.ar.kartonDb = rs.wasNull() ? null : karton;
                 tetel.ar.jovahagyva = rs.getInt("jovahagyva") != 0;
                 tetel.ar.boltNev = rs.getString("bolt_termek_nev");
                 double ar = rs.getDouble("netto_ar");
@@ -1157,7 +1161,7 @@ public final class ArfigyeloTarolo {
                 jel.append('?');
             }
             String sql = "SELECT termek_id, webshop_id, kereso, termek_url, cikkszam, belso_id, bolt_cikkszam, "
-                    + "kiszereles, jovahagyva, bolt_termek_nev, netto_ar, allapot, hiba, lekerdezve "
+                    + "kiszereles, karton_db, jovahagyva, bolt_termek_nev, netto_ar, allapot, hiba, lekerdezve "
                     + "FROM arfigyelo_ar WHERE termek_id IN (" + jel + ")";
             try (Connection conn = mysql.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1176,6 +1180,8 @@ public final class ArfigyeloTarolo {
                         sor.belsoId = rs.getString("belso_id");
                         sor.boltCikkszam = rs.getString("bolt_cikkszam");
                         sor.kiszereles = rs.getString("kiszereles");
+                        int karton = rs.getInt("karton_db");
+                        sor.kartonDb = rs.wasNull() ? null : karton;
                         sor.jovahagyva = rs.getInt("jovahagyva") != 0;
                         sor.boltNev = rs.getString("bolt_termek_nev");
                         double ar = rs.getDouble("netto_ar");
@@ -1194,13 +1200,14 @@ public final class ArfigyeloTarolo {
 
     public void mentAr(ArSor sor) throws SQLException {
         String sql = "INSERT INTO arfigyelo_ar "
-                + "(termek_id, webshop_id, kereso, termek_url, cikkszam, belso_id, bolt_cikkszam, kiszereles, jovahagyva, "
-                + "bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?) "
+                + "(termek_id, webshop_id, kereso, termek_url, cikkszam, belso_id, bolt_cikkszam, kiszereles, karton_db, "
+                + "jovahagyva, bolt_termek_nev, netto_ar, lekerdezve, allapot, hiba) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,?) "
                 + "ON DUPLICATE KEY UPDATE kereso=VALUES(kereso), termek_url=VALUES(termek_url), "
                 + "cikkszam=VALUES(cikkszam), belso_id=VALUES(belso_id), bolt_cikkszam=VALUES(bolt_cikkszam), "
-                + "kiszereles=VALUES(kiszereles), jovahagyva=VALUES(jovahagyva), bolt_termek_nev=VALUES(bolt_termek_nev), "
-                + "netto_ar=VALUES(netto_ar), lekerdezve=NOW(), allapot=VALUES(allapot), hiba=VALUES(hiba)";
+                + "kiszereles=VALUES(kiszereles), karton_db=VALUES(karton_db), jovahagyva=VALUES(jovahagyva), "
+                + "bolt_termek_nev=VALUES(bolt_termek_nev), netto_ar=VALUES(netto_ar), lekerdezve=NOW(), "
+                + "allapot=VALUES(allapot), hiba=VALUES(hiba)";
         try (Connection conn = mysql.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, sor.termekId);
@@ -1211,15 +1218,20 @@ public final class ArfigyeloTarolo {
             ps.setString(6, uresNull(sor.belsoId));
             ps.setString(7, uresNull(sor.boltCikkszam));
             ps.setString(8, uresNull(sor.kiszereles));
-            ps.setInt(9, sor.jovahagyva ? 1 : 0);
-            ps.setString(10, uresNull(sor.boltNev));
-            if (sor.netto == null) {
-                ps.setNull(11, java.sql.Types.DECIMAL);
+            if (sor.kartonDb == null || sor.kartonDb <= 0) {
+                ps.setNull(9, java.sql.Types.INTEGER);
             } else {
-                ps.setDouble(11, sor.netto);
+                ps.setInt(9, sor.kartonDb);
             }
-            ps.setString(12, uresNull(sor.allapot));
-            ps.setString(13, rovid(sor.hiba, 255));
+            ps.setInt(10, sor.jovahagyva ? 1 : 0);
+            ps.setString(11, uresNull(sor.boltNev));
+            if (sor.netto == null) {
+                ps.setNull(12, java.sql.Types.DECIMAL);
+            } else {
+                ps.setDouble(12, sor.netto);
+            }
+            ps.setString(13, uresNull(sor.allapot));
+            ps.setString(14, rovid(sor.hiba, 255));
             ps.executeUpdate();
         }
     }
@@ -1448,6 +1460,8 @@ public final class ArfigyeloTarolo {
         public String belsoId;
         public String boltCikkszam;
         public String kiszereles;
+        /** Egy karton darabszáma (pl. 16000 a „16e/karton” alapján). */
+        public Integer kartonDb;
         public boolean jovahagyva;
         public String boltNev;
         public Double netto;

@@ -1286,6 +1286,11 @@ public final class ArKereso {
             "-?\\d[\\d\\s\\u00a0.]*(?:,\\d+)?|-?\\d[\\d\\s\\u00a0,]*(?:\\.\\d+)?");
     private static final Pattern VISIMPEX_CIKK = Pattern.compile("([0-9]{3}(?:-[0-9A-Za-z]+)+)");
     private static final Pattern DOBOZ = Pattern.compile("(?i)(\\d+)\\s*db\\s*/\\s*doboz");
+    /** Pl. „15000 db/karton”, „16e/karton”, „16edb/karton”, „8e./karton”. */
+    private static final Pattern KARTON_DB = Pattern.compile(
+            "(?i)(\\d+[\\s\\u00a0.]*)\\s*db\\s*/\\s*karton");
+    private static final Pattern KARTON_EZER = Pattern.compile(
+            "(?i)(\\d+(?:[.,]\\d+)?)\\s*e\\.?\\s*(?:db)?\\s*/\\s*karton");
 
     public static Gyujto gyujtoModul(String html) {
         if (ures(html)) {
@@ -1733,6 +1738,51 @@ public final class ArKereso {
     /** Kiszerelés szövegből a db/doboz mennyiség (pl. „1000 db/doboz” → 1000). */
     public static Integer kiszerelesDb(String kiszereles) {
         return dobozDb(kiszereles);
+    }
+
+    /**
+     * Terméknév / kiszerelés szövegből a karton darabszám.
+     * „16e/karton” → 16000, „15000 db/karton” → 15000.
+     */
+    public static Integer kartonDb(String... szovegek) {
+        if (szovegek == null) {
+            return null;
+        }
+        for (String szoveg : szovegek) {
+            Integer db = kartonDbEgy(szoveg);
+            if (db != null) {
+                return db;
+            }
+        }
+        return null;
+    }
+
+    private static Integer kartonDbEgy(String szoveg) {
+        if (ures(szoveg)) {
+            return null;
+        }
+        String t = szoveg.replace('\u00a0', ' ');
+        Matcher ezer = KARTON_EZER.matcher(t);
+        if (ezer.find()) {
+            try {
+                double e = Double.parseDouble(ezer.group(1).replace(',', '.').replace(" ", ""));
+                int db = (int) Math.round(e * 1000d);
+                return db > 1 ? db : null;
+            } catch (NumberFormatException ignored) {
+                // folytatás más mintával
+            }
+        }
+        Matcher dbM = KARTON_DB.matcher(t);
+        if (dbM.find()) {
+            try {
+                String nyers = dbM.group(1).replace(" ", "").replace(".", "");
+                int db = Integer.parseInt(nyers);
+                return db > 1 ? db : null;
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Integer dobozDb(String kiszereles) {

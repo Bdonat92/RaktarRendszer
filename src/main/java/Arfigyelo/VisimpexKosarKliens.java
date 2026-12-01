@@ -79,6 +79,15 @@ public final class VisimpexKosarKliens {
         if (hiba != null) {
             throw new IOException(hiba);
         }
+        VisimpexKosarFrissitoJelzo.get().start();
+    }
+
+    /** Böngésző Mini kosár Vue frissítése (userscript jelző). */
+    private static void jelzoFrissites() {
+        try {
+            VisimpexKosarFrissitoJelzo.get().bump();
+        } catch (Exception ignored) {
+        }
     }
 
     public List<KosarTetel> kosarOlvas() throws IOException, InterruptedException {
@@ -259,6 +268,7 @@ public final class VisimpexKosarKliens {
                     true);
         }
         mentDiag(diag, "OK szerver summa=" + osszegUtan);
+        jelzoFrissites();
         String nettoSzoveg = String.format(Locale.GERMAN, "%,.0f", osszegUtan).replace('\u00a0', ' ');
         return new Kiserlet(MuveletEredmeny.ok(
                 "A tétel bekerült a Visimpex kosárba (nettó " + nettoSzoveg + " Ft)."), false);
@@ -476,6 +486,7 @@ public final class VisimpexKosarKliens {
                         t.kosarTszam, ujMennyiseg);
             }
             if (utolso != null && utolso.ok) {
+                jelzoFrissites();
                 return MuveletEredmeny.ok("A kosár mennyisége frissült.");
             }
             if (utolso != null && !utolso.ok) {
@@ -508,6 +519,9 @@ public final class VisimpexKosarKliens {
         }
         List<KosarTetel> utan = kosarOlvas();
         if (visimpexEgyezoTetelek(utan, belsoId, cikkszam).isEmpty()) {
+            if (voltTalalat) {
+                jelzoFrissites();
+            }
             return MuveletEredmeny.ok(voltTalalat
                     ? "A tétel kikerült a Visimpex kosárból."
                     : "A tétel nem volt a Visimpex kosárban.");
@@ -534,6 +548,9 @@ public final class VisimpexKosarKliens {
         }
         int maradt = kosarOlvas().size();
         if (maradt == 0) {
+            if (torolve > 0) {
+                jelzoFrissites();
+            }
             return MuveletEredmeny.ok(torolve == 0
                     ? "A Visimpex kosár már üres volt."
                     : "Visimpex kosár ürítve (" + torolve + " törlés).");

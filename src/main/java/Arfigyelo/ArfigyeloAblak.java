@@ -385,23 +385,29 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton ajanlatPdf = new JButton("Ajánlat PDF");
         JButton visimpexDiag = new JButton("Visimpex diag");
         JButton visimpexKosar = new JButton("Visimpex kosár");
+        JButton visimpexFrissito = new JButton("Visimpex frissítő");
         ajanlatPdf.setToolTipText("Árajánlatkérő PDF a rendelés tételeiből (Borota fejléc).");
         visimpexDiag.setToolTipText(
                 "Kézi webshop vs távoli kosárba rakás ellenőrzőpontjai (GetKosar / Summa / frissítő).");
         visimpexKosar.setToolTipText(
                 "Visimpex szerver kosár: tételek, nettó/bruttó, törlés / ürítés (böngésző Vue nélkül).");
+        visimpexFrissito.setToolTipText(
+                "Egyszeri Tampermonkey script: kosárba rakás után a nyitott visimpex.hu lap nettó/bruttója frissül.");
         kosarba.addActionListener(e -> rendelesKosarba());
         torles.addActionListener(e -> rendelesTorles());
         frissit.addActionListener(e -> rendelesKosarFrissit(true));
         ajanlatPdf.addActionListener(e -> ajanlatPdfExport());
         visimpexDiag.addActionListener(e -> visimpexKosarDiagnosztika());
         visimpexKosar.addActionListener(e -> visimpexKosarAblak());
+        visimpexFrissito.addActionListener(e -> visimpexFrissitoTelepites());
         gombok.add(kosarba);
         gombok.add(torles);
         gombok.add(frissit);
         gombok.add(ajanlatPdf);
         gombok.add(visimpexKosar);
+        gombok.add(visimpexFrissito);
         gombok.add(visimpexDiag);
+        VisimpexKosarFrissitoJelzo.get().start();
         visimpexKosarOsszeg.setFont(visimpexKosarOsszeg.getFont().deriveFont(Font.BOLD, 13f));
         visimpexKosarOsszeg.setBorder(new EmptyBorder(4, 2, 0, 2));
         visimpexKosarOsszeg.setText("Visimpex kosár: — (Kosárba / Kosár frissítése után jelenik meg a nettó–bruttó)");
@@ -1087,6 +1093,33 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         String sor = summa.rovidSor();
         visimpexKosarOsszeg.setText(ures(sor) ? "Visimpex kosár: üres / nem olvasható"
                 : "Visimpex kosár (szerver): " + sor);
+    }
+
+    /** Tampermonkey userscript telepítése — nyitott visimpex.hu lapon VueKosarUpdate. */
+    private void visimpexFrissitoTelepites() {
+        VisimpexKosarFrissitoJelzo jelzo = VisimpexKosarFrissitoJelzo.get();
+        jelzo.start();
+        String url = jelzo.userscriptUrl();
+        Object[] gombok = {"Script megnyitása", "Másolás vágólapra", "Bezárás"};
+        int v = JOptionPane.showOptionDialog(this,
+                jelzo.telepitesiUtasitas(),
+                "Visimpex kosár frissítő (böngésző)",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+                null, gombok, gombok[0]);
+        if (v == 0) {
+            try {
+                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                    Desktop.getDesktop().browse(java.net.URI.create(url));
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Nem nyílt meg: " + url + "\n" + ex.getMessage(),
+                        "Visimpex frissítő", JOptionPane.WARNING_MESSAGE);
+            }
+        } else if (v == 1) {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(jelzo.telepitesiUtasitas() + "\n" + url), null);
+            allapot.setText("Visimpex frissítő utasítás a vágólapra másolva.");
+        }
     }
 
     /** Visimpex: kijelölt rendelés tétel ellenőrzőpontos kosárba rakása + napló. */

@@ -40,6 +40,12 @@ public class GipszSorEredmeny {
     public Double munkadijEgysegKezi;
     /** A felület kézi anyag-egységára, ha a felhasználó felülírta. */
     public Double anyagEgysegKezi;
+    /** Anyag egységár + munkadíj egységár, haszonkulcs előtt, kiszállás nélkül. */
+    public double koltsegEgyseg;
+    /** A sorra alkalmazott haszonkulcs, százalék. */
+    public double haszonSzazalek;
+    /** Kézi felülírás. null = a görbe vagy az ajánlat kézi százaléka. */
+    public Double haszonSzazalekKezi;
     /** A felület hulladéka, 0,05 = 5%. */
     public double hulladekArany = 0.05;
     /** Igaz, ha a számolt anyagmennyiség már tartalmazza a hulladékot. */

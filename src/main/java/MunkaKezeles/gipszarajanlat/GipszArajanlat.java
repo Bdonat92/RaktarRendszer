@@ -31,8 +31,13 @@ public class GipszArajanlat {
     /** A számítás ezt használja, nem esik vissza a beállításra. */
     public double afaSzazalek;
     public double kedvezmenySzazalek;
-    /** Anyagár haszonkulcsa, százalék. A hulladékot nem szorozza még egyszer. */
+    /** Anyagár haszonkulcsa, százalék, ha {@link #haszonKezi}. A hulladékot nem szorozza még egyszer. */
     public double haszonSzazalek;
+    /**
+     * Igaz, ha ezt a százalékot kézzel adták meg az egész ajánlatra.
+     * Hamis: a soronként nem felülírt tételek haszonkulcsa az egységár görbéjéből jön.
+     */
+    public boolean haszonKezi;
     /** Bekapcsolva a keletkezett hulladék elszállítása külön díj. */
     public boolean hulladekElszallitas;
     public String megjegyzes = "";

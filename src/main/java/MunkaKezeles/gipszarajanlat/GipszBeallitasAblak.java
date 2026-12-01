@@ -46,6 +46,10 @@ public class GipszBeallitasAblak extends JDialog {
     private final JTextField napiOraMezo = new JTextField(8);
     private final JTextField letszamMezo = new JTextField(8);
     private final JTextField haszonMezo = new JTextField(8);
+    private final JTextField haszonAlacsonyMezo = new JTextField(8);
+    private final JTextField haszonMagasMezo = new JTextField(8);
+    private final JTextField haszonC0Mezo = new JTextField(8);
+    private final JTextField haszonPMezo = new JTextField(8);
     private final JTextField hulladekMezo = new JTextField(8);
     private final JTextField kontenerM3Mezo = new JTextField(8);
     private final JTextField kontenerFtMezo = new JTextField(8);
@@ -82,6 +86,15 @@ public class GipszBeallitasAblak extends JDialog {
         y = sor(mezoPanel, y, "Napi munkaóra", napiOraMezo);
         y = sor(mezoPanel, y, "Hányan végzik", letszamMezo);
         y = sor(mezoPanel, y, "Haszonkulcs %", haszonMezo);
+        haszonMezo.setToolTipText("Kézi haszonkulcs, ha az ajánlaton az automatikus görbe ki van kapcsolva.");
+        y = sor(mezoPanel, y, "Alacsony egységár haszonkulcsa (min)", haszonAlacsonyMezo);
+        haszonAlacsonyMezo.setToolTipText("Olcsó tételnél, 0 Ft egységár felé ez a százalék. Alap: 130.");
+        y = sor(mezoPanel, y, "Magas egységár haszonkulcsa (max)", haszonMagasMezo);
+        haszonMagasMezo.setToolTipText("Drága tételnél a görbe ehhez tart. Alap: 35.");
+        y = sor(mezoPanel, y, "Középköltség C0 (Ft)", haszonC0Mezo);
+        haszonC0Mezo.setToolTipText("Ennél az egységköltségnél a haszonkulcs a két határ közepe. Alap: 6000 Ft.");
+        y = sor(mezoPanel, y, "Meredekség p", haszonPMezo);
+        haszonPMezo.setToolTipText("1 = folytonos fordított arány. Nagyobb p tovább tartja a magas kulcsot.");
         y = sor(mezoPanel, y, "Alap hulladék %", hulladekMezo);
         y = sor(mezoPanel, y, "Konténer m3", kontenerM3Mezo);
         y = sor(mezoPanel, y, "Konténer Ft/db", kontenerFtMezo);
@@ -142,6 +155,10 @@ public class GipszBeallitasAblak extends JDialog {
         napiOraMezo.setText(GipszArajanlatAblak.szam(beallitas.napiOra > 0 ? beallitas.napiOra : 8));
         letszamMezo.setText(Integer.toString(beallitas.letszam < 1 ? 2 : beallitas.letszam));
         haszonMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonSzazalek));
+        haszonAlacsonyMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonAlacsony));
+        haszonMagasMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonMagas));
+        haszonC0Mezo.setText(GipszArajanlatAblak.szam(beallitas.haszonC0));
+        haszonPMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonP));
         hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
         kontenerM3Mezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerM3));
         kontenerFtMezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerFt));
@@ -182,6 +199,10 @@ public class GipszBeallitasAblak extends JDialog {
         int fo = (int) Math.round(kotelezo(letszamMezo, "Hányan végzik"));
         beallitas.letszam = fo < 1 ? 1 : fo;
         beallitas.haszonSzazalek = kotelezo(haszonMezo, "Haszonkulcs %");
+        beallitas.haszonAlacsony = kotelezo(haszonAlacsonyMezo, "Alacsony egységár haszonkulcsa (min)");
+        beallitas.haszonMagas = kotelezo(haszonMagasMezo, "Magas egységár haszonkulcsa (max)");
+        beallitas.haszonC0 = kotelezo(haszonC0Mezo, "Középköltség C0 (Ft)");
+        beallitas.haszonP = kotelezo(haszonPMezo, "Meredekség p");
         beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;
         beallitas.kontenerM3 = kotelezo(kontenerM3Mezo, "Konténer m3");
         beallitas.kontenerFt = kotelezo(kontenerFtMezo, "Konténer Ft/db");

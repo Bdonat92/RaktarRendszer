@@ -29,8 +29,19 @@ public class GipszBeallitas {
     public double napiOra = 8;
     /** Új árajánlat alap létszáma („hányan végzik”). Legalább 1. */
     public int letszam = 2;
-    /** Új árajánlat alap haszonkulcsa, százalék. */
+    /** Új árajánlat kézi haszonkulcsa, ha az automatikus görbe ki van kapcsolva. */
     public double haszonSzazalek = 0;
+    /**
+     * Alacsony egységár haszonkulcsa (a felületen „min”). c = 0-nál ez az érték.
+     * A görbe: also + (felso − also) / (1 + (c / C0)^p), ahol felso ez a mező.
+     */
+    public double haszonAlacsony = 130;
+    /** Magas egységár haszonkulcsa (a felületen „max”). A görbe ehhez tart, ide szorítva. */
+    public double haszonMagas = 35;
+    /** Középköltség: ennél az egységárnál a haszonkulcs a két határ közepe. Ft. */
+    public double haszonC0 = 6000;
+    /** Meredekség. 1 = folytonos fordított arány. */
+    public double haszonP = 1;
     /** 27, ha a beallitasok tábla Afa kulcsa nem olvasható. */
     public double afaSzazalek = 27;
     /** Új felület és a norma alap hulladéka. 0,05 = 5%. */
@@ -43,4 +54,39 @@ public class GipszBeallitas {
     public double pakolasOraPerM3 = 0.40;
     /** Elszállítás normaára, Ft/m3. */
     public double elszallitasFtPerM3 = 8000;
+
+    /**
+     * Egységnyi bekerülési árhoz tartozó haszonkulcs, százalék.
+     * {@code c} az anyag egységár + munkadíj egységár, haszonkulcs előtt.
+     * c = 0 → alacsony egységár kulcsa. A középköltségnél a két határ közepe.
+     * A két határ közé szorítja, akkor is, ha a mezők fel vannak cserélve.
+     */
+    public double egysegHaszonSzazalek(double egysegKoltseg) {
+        double felso = haszonAlacsony;
+        double also = haszonMagas;
+        double c = egysegKoltseg;
+        if (Double.isNaN(c) || Double.isInfinite(c) || c < 0d) {
+            c = 0d;
+        }
+        double ertek;
+        if (c == 0d || !(haszonC0 > 0d) || Double.isNaN(haszonP) || Double.isInfinite(haszonP)) {
+            ertek = c > 0d && !(haszonC0 > 0d) ? also : felso;
+        } else {
+            double hatvany = Math.pow(c / haszonC0, haszonP);
+            if (Double.isNaN(hatvany) || Double.isInfinite(hatvany)) {
+                ertek = also;
+            } else {
+                ertek = also + (felso - also) / (1d + hatvany);
+            }
+        }
+        double lent = Math.min(also, felso);
+        double fent = Math.max(also, felso);
+        if (Double.isNaN(ertek) || ertek > fent) {
+            return fent;
+        }
+        if (ertek < lent) {
+            return lent;
+        }
+        return ertek;
+    }
 }

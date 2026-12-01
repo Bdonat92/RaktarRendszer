@@ -99,11 +99,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private static final int COL_ANYAG = 13;
     private static final int COL_OSSZ = 14;
     private static final int COL_HULL = 15;
+    private static final int COL_HASZON = 16;
 
     private static final String[] OSZLOPOK = {
         "Megnevezés", "Rendszer", "Egység", "Méret 1 (m)", "Méret 2 (m)", "Nettó",
         "Munkadíj Ft/egység", "Anyag Ft/egység",
-        "Munkamagasság", "Vízszintes m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %"
+        "Munkamagasság", "Vízszintes m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %",
+        "Haszonkulcs %"
     };
 
     private static final String[] KATEGORIA_SORREND = {
@@ -166,6 +168,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextField letszamMezo = new JTextField(4);
     private final JTextField napiOraMezo = new JTextField(4);
     private final JTextField haszonMezo = new JTextField(6);
+    private final JCheckBox haszonAuto = new JCheckBox("Automatikus");
     private final JComboBox<String> tipusCombo = new JComboBox<>(new String[]{"Árajánlat", "Felmérési napló"});
     private final JCheckBox hulladekKapcsolo = new JCheckBox("Keletkezett hulladék elszállítása");
     private final JButton alapGomb = new JButton("Alapadatok elrejtése");
@@ -473,8 +476,23 @@ public class GipszArajanlatAblak extends JInternalFrame {
         y++;
         mezo(adatok, 0, y, "Napi óra", napiOraMezo);
         napiOraMezo.setToolTipText("Napi munkaóra. Előtöltve a közös beállításból.");
-        mezo(adatok, 2, y, "Haszonkulcs %", haszonMezo);
-        haszonMezo.setToolTipText("Az anyagár százaléka. Új ajánlatnál a közös beállítás. A hulladék a mennyiségben van, ide nem kerül még egyszer.");
+        JPanel haszonSor = new JPanel(new BorderLayout(6, 0));
+        haszonSor.setOpaque(false);
+        haszonSor.add(haszonAuto, BorderLayout.WEST);
+        haszonSor.add(haszonMezo, BorderLayout.CENTER);
+        mezo(adatok, 2, y, "Haszonkulcs %", haszonSor);
+        haszonAuto.setToolTipText("Bekapcsolva a nem kézi tételek haszonkulcsa az egységár görbéjéből jön "
+                + "(anyag egységár + munkadíj egységár, haszon előtt). A görbe a Beállításokban van.");
+        haszonMezo.setToolTipText("Kézi haszonkulcs az egész ajánlatra. A tábla Haszonkulcs % oszlopa egy tételt felülír, "
+                + "és azt a számítás nem írja vissza. Üres cella: újra automatikus.");
+        haszonAuto.addActionListener(e -> {
+            if (!hangos() || ajanlat == null) {
+                return;
+            }
+            ajanlat.haszonKezi = !haszonAuto.isSelected();
+            haszonMezo.setEnabled(ajanlat.haszonKezi);
+            szamolEsFrissit();
+        });
         y++;
         mezo(adatok, 0, y, "Vízszintes hordás (m)", vizszintesMezo);
         vizszintesMezo.setToolTipText("Ugyanazon a szinten, a lerakóhelytől a felületig. A helyiség felülírhatja.");
@@ -665,13 +683,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 feluletTorol();
             }
         });
-        int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100, 80};
+        int[] szel = {150, 220, 56, 96, 100, 72, 130, 120, 110, 78, 56, 64, 96, 96, 100, 80, 100};
         for (int i = 0; i < szel.length && i < feluletTabla.getColumnCount(); i++) {
             feluletTabla.getColumnModel().getColumn(i).setPreferredWidth(szel[i]);
         }
         DefaultTableCellRenderer jobb = new DefaultTableCellRenderer();
         jobb.setHorizontalAlignment(SwingConstants.RIGHT);
-        for (int col : new int[]{COL_HOSSZ, COL_MAG, COL_NETTO, COL_MUNKA_EGYS, COL_MUNKA, COL_HORD, COL_ALAK, COL_ORA, COL_MUNKADIJ, COL_ANYAG, COL_OSSZ, COL_HULL}) {
+        for (int col : new int[]{COL_HOSSZ, COL_MAG, COL_NETTO, COL_MUNKA_EGYS, COL_MUNKA, COL_HORD, COL_ALAK, COL_ORA, COL_MUNKADIJ, COL_ANYAG, COL_OSSZ, COL_HULL, COL_HASZON}) {
             feluletTabla.getColumnModel().getColumn(col).setCellRenderer(jobb);
         }
         feluletTabla.getColumnModel().getColumn(COL_ANYAG_EGYS).setCellRenderer(new DefaultTableCellRenderer() {
@@ -2861,6 +2879,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             afaMezo.setText(szam(ajanlat.afaSzazalek));
             letszamMezo.setText(Integer.toString(ajanlat.letszam < 1 ? 2 : ajanlat.letszam));
             napiOraMezo.setText(szam(ajanlat.napiOra > 0 ? ajanlat.napiOra : 8));
+            haszonAuto.setSelected(!ajanlat.haszonKezi);
+            haszonMezo.setEnabled(ajanlat.haszonKezi);
             haszonMezo.setText(szam(ajanlat.haszonSzazalek));
             vizszintesMezo.setText(szam(ajanlat.vizszintesHordasM));
             emeletMezo.setText(Integer.toString(Math.max(0, ajanlat.emelet)));
@@ -2976,7 +2996,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamMezo(utazasMezo, ertek -> ajanlat.utazasKm = ertek);
         szamMezo(oradijMezo, ertek -> ajanlat.oradij = ertek);
         szamMezo(kedvezmenyMezo, ertek -> ajanlat.kedvezmenySzazalek = ertek);
-        szamMezo(haszonMezo, ertek -> ajanlat.haszonSzazalek = ertek);
+        ajanlat.haszonKezi = !haszonAuto.isSelected();
+        haszonMezo.setEnabled(ajanlat.haszonKezi);
+        if (ajanlat.haszonKezi) {
+            szamMezo(haszonMezo, ertek -> ajanlat.haszonSzazalek = ertek);
+        }
         szamMezo(vizszintesMezo, ertek -> ajanlat.vizszintesHordasM = ertek < 0 ? 0 : ertek);
         if (emeletMezo.getText().trim().isEmpty()) {
             ajanlat.emelet = 0;
@@ -4459,7 +4483,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             if (columnIndex == COL_NEV || columnIndex == COL_HOSSZ || columnIndex == COL_NETTO
                     || columnIndex == COL_MUNKA_EGYS || columnIndex == COL_ANYAG_EGYS
                     || columnIndex == COL_MUNKA || columnIndex == COL_HORD || columnIndex == COL_ALAK
-                    || columnIndex == COL_HULL) {
+                    || columnIndex == COL_HULL || columnIndex == COL_HASZON) {
                 return true;
             }
             return columnIndex == COL_MAG && m2(egyseg(felulet(rowIndex)));
@@ -4504,7 +4528,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     if (sor == null || sor.mennyiseg == 0) {
                         return szam(0);
                     }
-                    double oszto = 1d + (ajanlat == null ? 0 : ajanlat.haszonSzazalek) / 100d;
+                    double oszto = 1d + sor.haszonSzazalek / 100d;
                     double alap = oszto == 0 ? sor.anyag : sor.anyag / oszto;
                     if (!sor.hulladekAMennyisegben) {
                         double h = 1d + Math.max(0, sor.hulladekArany);
@@ -4529,6 +4553,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return sor == null ? "" : ft(sor.osszesen);
                 case COL_HULL:
                     return szam(f.hulladek * 100d);
+                case COL_HASZON:
+                    if (f.haszonSzazalekKezi != null) {
+                        return szam(f.haszonSzazalekKezi);
+                    }
+                    return sor == null ? "" : szam(sor.haszonSzazalek);
                 default:
                     return "";
             }
@@ -4643,6 +4672,22 @@ public class GipszArajanlatAblak extends JInternalFrame {
                         return;
                     }
                     f.hulladek = Math.max(0, v / 100d);
+                    break;
+                case COL_HASZON:
+                    if (szoveg.isEmpty()) {
+                        f.haszonSzazalekKezi = null;
+                        break;
+                    }
+                    if (v == null) {
+                        return;
+                    }
+                    if (f.haszonSzazalekKezi == null) {
+                        GipszSorEredmeny jelenlegiSor = sorEredmeny(rowIndex);
+                        if (jelenlegiSor != null && Math.abs(jelenlegiSor.haszonSzazalek - v) < 0.0001d) {
+                            break;
+                        }
+                    }
+                    f.haszonSzazalekKezi = v;
                     break;
                 default:
                     return;

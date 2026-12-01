@@ -43,6 +43,8 @@ public class GipszFelulet {
     public Double munkadijEgysegKezi;
     /** null = a termékárból számolt anyag. Beírt szám: haszonkulcs előtti anyag Ft/egység. */
     public Double anyagEgysegKezi;
+    /** null = automatikus haszonkulcs. Beírt szám: kézi százalék, a számítás nem írja felül. */
+    public Double haszonSzazalekKezi;
     /** A sor hulladéka. 0,05 = 5%. A mennyiségbe egyszer kerül be. */
     public double hulladek = 0.05;
     public int sorrend;

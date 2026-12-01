@@ -136,7 +136,7 @@ public final class GipszSzamitas {
         if (!nyilasSorok.isEmpty()) {
             GipszSzamitasEredmeny ideiglenes = new GipszSzamitasEredmeny();
             ideiglenes.sorok = nyilasSorok;
-            alkalmazKeziArat(ideiglenes, arajanlat);
+            alkalmazKeziArat(ideiglenes, arajanlat, beallitas);
         }
         return belso;
     }
@@ -323,8 +323,27 @@ public final class GipszSzamitas {
         sor.anyag = anyag;
         sor.osszesen = sor.anyag + sor.munkadij;
         sor.egysegar = sor.mennyiseg > 0 ? sor.osszesen / sor.mennyiseg : 0;
+        sor.haszonSzazalekKezi = felulet.haszonSzazalekKezi;
+        sor.koltsegEgyseg = koltsegEgyseg(felulet, sor);
         sor.keplet = sorKeplet(sor);
         return sor;
+    }
+
+    /** Anyag egységár + munkadíj egységár, haszonkulcs előtt. A kiszállás nem része. */
+    private static double koltsegEgyseg(GipszFelulet felulet, GipszSorEredmeny sor) {
+        double anyagEgyseg = felulet.anyagEgysegKezi != null
+                ? felulet.anyagEgysegKezi
+                : (sor.mennyiseg > 0 ? sor.anyag / sor.mennyiseg : 0);
+        double munkaEgyseg = felulet.munkadijEgysegKezi != null
+                ? felulet.munkadijEgysegKezi
+                : (sor.mennyiseg > 0 ? sor.munkadij / sor.mennyiseg : 0);
+        if (Double.isNaN(anyagEgyseg) || anyagEgyseg < 0d) {
+            anyagEgyseg = 0d;
+        }
+        if (Double.isNaN(munkaEgyseg) || munkaEgyseg < 0d) {
+            munkaEgyseg = 0d;
+        }
+        return anyagEgyseg + munkaEgyseg;
     }
 
     private static boolean egyediSor(GipszFelulet felulet) {
@@ -887,7 +906,7 @@ public final class GipszSzamitas {
         double utazasOra = kiszallasok * egyFordulo * letszam;
         double utazasDij = osszOra > 0 ? kerekFt(utazasOra * oradij) : 0;
         boolean szetosztva = szetosztKiszallas(eredmeny, utazasDij);
-        alkalmazKeziArat(eredmeny, arajanlat);
+        alkalmazKeziArat(eredmeny, arajanlat, beallitas);
 
         double munka = 0;
         double anyag = 0;
@@ -1001,16 +1020,34 @@ public final class GipszSzamitas {
         return true;
     }
 
-    private static void alkalmazKeziArat(GipszSzamitasEredmeny eredmeny, GipszArajanlat arajanlat) {
+    /**
+     * Sor kézi százaléka, különben az ajánlat kézi százaléka, különben az egységár görbéje.
+     * A kézi értéket nem számolja újra.
+     */
+    private static double hatarozHaszon(GipszSorEredmeny sor, GipszArajanlat arajanlat, GipszBeallitas beallitas) {
+        if (sor != null && sor.haszonSzazalekKezi != null) {
+            return sor.haszonSzazalekKezi;
+        }
+        if (arajanlat != null && arajanlat.haszonKezi) {
+            return arajanlat.haszonSzazalek;
+        }
+        GipszBeallitas forras = beallitas == null ? new GipszBeallitas() : beallitas;
+        double koltseg = sor == null ? 0d : sor.koltsegEgyseg;
+        return forras.egysegHaszonSzazalek(koltseg);
+    }
+
+    private static void alkalmazKeziArat(GipszSzamitasEredmeny eredmeny, GipszArajanlat arajanlat,
+            GipszBeallitas beallitas) {
         if (eredmeny.sorok == null) {
             return;
         }
-        double haszon = arajanlat == null ? 0 : arajanlat.haszonSzazalek;
-        double szorzo = 1d + haszon / 100d;
         for (GipszSorEredmeny sor : eredmeny.sorok) {
             if (sor == null) {
                 continue;
             }
+            double haszon = hatarozHaszon(sor, arajanlat, beallitas);
+            sor.haszonSzazalek = haszon;
+            double szorzo = 1d + haszon / 100d;
             String egyseg = sor.egyseg == null || sor.egyseg.isBlank() ? "egység" : sor.egyseg;
             if (sor.munkadijEgysegKezi != null) {
                 sor.munkadij = kerekFt(sor.mennyiseg * sor.munkadijEgysegKezi);
@@ -1037,8 +1074,15 @@ public final class GipszSzamitas {
             if (sor.munkadijEgysegKezi != null) {
                 keplet.append(" munkadíj kézi: ").append(ft(sor.munkadijEgysegKezi)).append(" Ft/").append(egyseg);
             }
-            if (haszon != 0) {
+            if (haszon != 0 || sor.haszonSzazalekKezi != null) {
                 keplet.append(" haszonkulcs: ").append(tizedes(haszon, 2)).append('%');
+                if (sor.haszonSzazalekKezi != null) {
+                    keplet.append(" kézi");
+                } else if (arajanlat != null && arajanlat.haszonKezi) {
+                    keplet.append(" ajánlat");
+                } else {
+                    keplet.append(" (egységár ").append(ft(sor.koltsegEgyseg)).append(" Ft)");
+                }
             }
             if (sor.anyagEgysegKezi != null) {
                 keplet.append(" anyag kézi: ").append(ft(sor.anyagEgysegKezi)).append(" Ft/").append(egyseg);

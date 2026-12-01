@@ -33,12 +33,27 @@ public final class InditasEllenorzes {
      * @return false, ha a Java túl régi, és a főablakot nem szabad megnyitni
      */
     public static boolean ellenoriz() {
+        return ellenoriz(null);
+    }
+
+    /**
+     * @param hibaAblakElott a hibaablak előtt fut (például a betöltő bezárása), ha van akadály
+     * @return false, ha a Java túl régi, és a főablakot nem szabad megnyitni
+     */
+    public static boolean ellenoriz(Runnable hibaAblakElott) {
         List<String> hibak = new ArrayList<>();
         boolean javaJo = javaMegfelel(hibak);
         adatbazis(hibak);
         naplo(hibak);
         if (hibak.isEmpty()) {
             return true;
+        }
+        if (hibaAblakElott != null) {
+            try {
+                hibaAblakElott.run();
+            } catch (Throwable ignored) {
+                // A hibaablak akkor is megnyíljon, ha a betöltő bezárása nem sikerült.
+            }
         }
         ablak(hibak, !javaJo);
         return javaJo;

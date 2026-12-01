@@ -190,6 +190,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     //int Szerver = 0;
     boolean Frissites = false;
     static KepernyoZar KepernyoZarAblak = null;
+    /** A kezdő betöltő alatt a főablak rejtve marad, még teljes képernyős indulásnál is. */
+    private static boolean inditasiBetoltes;
     //String BelepettID = "0";
     
     int szel = 1110;
@@ -349,7 +351,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             this.setAlwaysOnTop(true);
             this.setLocation(0, 0);
             TeljesAblakMeret(this);
-            this.show();
+            if (!inditasiBetoltes) {
+                this.show();
+            }
             TeljesKepernyo.setSelected(true);
             AutoteljKep.setSelected(true);
         }
@@ -3417,45 +3421,69 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     public static void main(String args[]) {
         System.setProperty("user.timezone", "Europe/Budapest");
         TimeZone.setDefault(TimeZone.getTimeZone("Europe/Budapest"));
-        try {
-            if (!InditasEllenorzes.ellenoriz()) {
-                System.exit(1);
+        java.awt.EventQueue.invokeLater(() -> {
+            final Betolto splash;
+            try {
+                splash = Betolto.megnyit();
+            } catch (Throwable ex) {
+                InditasEllenorzes.varatlanHiba(ex);
+                return;
             }
+            // A festés lefusson, mielőtt a kapcsolatellenőrzés lefoglalja az EDT-t.
+            java.awt.EventQueue.invokeLater(() -> inditasABetoltoAlatt(splash));
+        });
+    }
+
+    private static void inditasABetoltoAlatt(Betolto splash) {
+        boolean folytathato;
+        try {
+            folytathato = InditasEllenorzes.ellenoriz(splash::bezar);
         } catch (Throwable ex) {
+            splash.bezar();
             InditasEllenorzes.varatlanHiba(ex);
             return;
         }
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            public void run() {
-                try {
-                //if(System.getProperty("user.name").equals(RaktarGepNev)) {
-                    KezeloFelulet Ablak1 = new KezeloFelulet();
-                    if ((Ablak1.getExtendedState() & javax.swing.JFrame.MAXIMIZED_BOTH) != javax.swing.JFrame.MAXIMIZED_BOTH) {
-                        Ablak1.setExtendedState(Ablak1.getExtendedState() | javax.swing.JFrame.MAXIMIZED_BOTH);
-                    }
-                    if (TrustedDeviceService.isTrustedDevice(Ablak1)) {
-                        String trustedUser = TrustedDeviceService.getTrustedUserName();
-                        if (trustedUser != null && !trustedUser.isEmpty()) {
-                            Ablak1.AlkalmazFelhasznaloBeallitasok(trustedUser);
-                        } else {
-                            Ablak1.Teljes();
-                        }
-                        Ablak1.setVisible(true);
-                    } else {
-                        KepernyoZarAblak = new KepernyoZar(Ablak1, 1, "");
-                        KepernyoZarAblak.setVisible(true);
-                        Ablak1.inaktivKileptetes = new InaktivKileptetes(Ablak1);
-                    }
-                /*}
-                else {
-                    Betolto Betolt = new Betolto();
-                    Betolt.setVisible(true);
-                }*/
-                } catch (Throwable ex) {
-                    InditasEllenorzes.varatlanHiba(ex);
-                }
+        if (!folytathato) {
+            splash.bezar();
+            System.exit(1);
+            return;
+        }
+        if (!splash.nyitva()) {
+            Betolto ujra = Betolto.megnyit();
+            java.awt.EventQueue.invokeLater(() -> felepitEsMegjelenit(ujra));
+            return;
+        }
+        felepitEsMegjelenit(splash);
+    }
+
+    private static void felepitEsMegjelenit(Betolto splash) {
+        inditasiBetoltes = true;
+        try {
+            KezeloFelulet ablak = new KezeloFelulet();
+            if ((ablak.getExtendedState() & javax.swing.JFrame.MAXIMIZED_BOTH) != javax.swing.JFrame.MAXIMIZED_BOTH) {
+                ablak.setExtendedState(ablak.getExtendedState() | javax.swing.JFrame.MAXIMIZED_BOTH);
             }
-        });
+            if (TrustedDeviceService.isTrustedDevice(ablak)) {
+                String trustedUser = TrustedDeviceService.getTrustedUserName();
+                if (trustedUser != null && !trustedUser.isEmpty()) {
+                    ablak.AlkalmazFelhasznaloBeallitasok(trustedUser);
+                } else {
+                    ablak.Teljes();
+                }
+                ablak.setVisible(true);
+            } else {
+                ablak.setVisible(false);
+                KepernyoZarAblak = new KepernyoZar(ablak, 1, "");
+                KepernyoZarAblak.setVisible(true);
+                ablak.inaktivKileptetes = new InaktivKileptetes(ablak);
+            }
+            splash.bezar();
+        } catch (Throwable ex) {
+            splash.bezar();
+            InditasEllenorzes.varatlanHiba(ex);
+        } finally {
+            inditasiBetoltes = false;
+        }
     }
     public static void updateAllTablesInAllFrames(Font newFont) {
     for (Frame frame : JFrame.getFrames()) {

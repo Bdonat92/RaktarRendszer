@@ -3460,6 +3460,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         inditasiBetoltes = true;
         try {
             KezeloFelulet ablak = new KezeloFelulet();
+            java.awt.Window eloterbeHozando;
             if ((ablak.getExtendedState() & javax.swing.JFrame.MAXIMIZED_BOTH) != javax.swing.JFrame.MAXIMIZED_BOTH) {
                 ablak.setExtendedState(ablak.getExtendedState() | javax.swing.JFrame.MAXIMIZED_BOTH);
             }
@@ -3470,14 +3471,15 @@ public final class KezeloFelulet extends javax.swing.JFrame {
                 } else {
                     ablak.Teljes();
                 }
-                ablak.setVisible(true);
+                eloterbeHozando = ablak;
             } else {
                 ablak.setVisible(false);
                 KepernyoZarAblak = new KepernyoZar(ablak, 1, "");
-                KepernyoZarAblak.setVisible(true);
+                eloterbeHozando = KepernyoZarAblak.frame;
                 ablak.inaktivKileptetes = new InaktivKileptetes(ablak);
             }
             splash.bezar();
+            megjelenitEsEloterbeHoz(eloterbeHozando);
         } catch (Throwable ex) {
             splash.bezar();
             InditasEllenorzes.varatlanHiba(ex);
@@ -3485,6 +3487,15 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             inditasiBetoltes = false;
         }
     }
+
+    private static void megjelenitEsEloterbeHoz(java.awt.Window ablak) {
+        ablak.setVisible(true);
+        ablak.toFront();
+        ablak.requestFocus();
+        ablak.setAlwaysOnTop(true);
+        ablak.setAlwaysOnTop(false);
+    }
+
     public static void updateAllTablesInAllFrames(Font newFont) {
     for (Frame frame : JFrame.getFrames()) {
         if (frame instanceof JFrame) {

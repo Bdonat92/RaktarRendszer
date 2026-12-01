@@ -2688,27 +2688,27 @@ public class Tervezo extends javax.swing.JInternalFrame {
             return;
         }
         while (true) {
-            String beirt = JOptionPane.showInputDialog(this, "A két pont valós hossza méterben:", "Méretarány");
+            String beirt = JOptionPane.showInputDialog(this, "A két pont valós hossza cm-ben:", "Méretarány");
             if (beirt == null) {
                 meretaranySzakaszKesz = true;
                 allapot = 1;
                 frissitAllapotUzenet("A vonal megmaradt. Kattints a hossz megadásához, vagy Escape az újrakezdéshez.");
                 return;
             }
-            double meter = Funkciok.SzovegDoublera(beirt.trim().replace(" ", "").replace(',', '.'));
-            if (beirt.isBlank() || meter <= 0) {
+            double cm = Funkciok.SzovegDoublera(beirt.trim().replace(" ", "").replace(',', '.'));
+            if (beirt.isBlank() || cm <= 0) {
                 JOptionPane.showMessageDialog(this,
-                        "Adj meg egy nullánál nagyobb hosszt méterben.",
+                        "Adj meg egy nullánál nagyobb hosszt cm-ben.",
                         "Méretarány", JOptionPane.WARNING_MESSAGE);
                 continue;
             }
-            meretaranyMent(meter);
+            meretaranyMent(cm);
             return;
         }
     }
 
-    /** A tárolt skála továbbra is cm / képpont: a méterben beírt hossz százszorosa. */
-    private void meretaranyMent(double meter) {
+    /** A tárolt skála cm / képpont: a cm-ben beírt hossz osztva a két pont pixel-távolságával. */
+    private void meretaranyMent(double cm) {
         double pixel = SzakaszSzamolo();
         if (pixel < 2) {
             meretaranySzakaszKesz = false;
@@ -2716,7 +2716,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             frissitAllapotUzenet("A két pont túl közel van. Kattints távolabb a második pontra.");
             return;
         }
-        marany = (meter * 100.0) / pixel;
+        marany = cm / pixel;
         meretaranySzakaszKesz = false;
         allapot = -1;
         if (MeretArany != null) {
@@ -6071,7 +6071,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
 
     /**
      * cm / tárolt rajzpixel. A futó {@code marany} alaprajzon cm / képernyőpixel
-     * (a méterben beírt hossz × 100 / pixel), a mentett pont pedig képernyő / Oszto.
+     * (a cm-ben beírt hossz / pixel-távolság), a mentett pont pedig képernyő / Oszto.
      * Falnézeten a tárolt pont eleve ebben a cm-skálában van, Oszto csak a kijelzés.
      */
     public double cmPerTaroltPixel() {

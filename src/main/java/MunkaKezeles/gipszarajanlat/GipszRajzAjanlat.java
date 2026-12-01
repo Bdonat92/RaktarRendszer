@@ -191,6 +191,10 @@ final class GipszRajzAjanlat {
         return feloldott == null || feloldott.isBlank() ? nev : feloldott.trim();
     }
 
+    /**
+     * {@code marany} = cm / tárolt pixel. A vonalhossz ezért cm, az ajánlat fm-je méter.
+     * A felület (típus 1 és 3) a közös számításban már m².
+     */
     private static double mennyiseg(Map<String, Object> elem, double marany) {
         ElemMennyiseg em = RajzKoltsegvetesService.szamolMennyiseg(elem, marany);
         int tipus = tipus(elem);

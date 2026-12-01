@@ -2658,7 +2658,8 @@ public class Tervezo extends javax.swing.JInternalFrame {
             JOptionPane.showMessageDialog(this, "Nincs nyitott rajz.", "Kalkuláció a rajzból", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyitRajzbol(FoAblak, MunkaId, RajzId, marany, Belmagassag);
+        MunkaKezeles.gipszarajanlat.GipszArajanlatAblak.megnyitRajzbol(
+                FoAblak, MunkaId, RajzId, cmPerTaroltPixel(), Belmagassag);
     }
 
     public void jelezMeretaranyKell() {
@@ -5577,14 +5578,14 @@ public class Tervezo extends javax.swing.JInternalFrame {
             x2 = evt.getX();
             y2 = evt.getY();
 
-            double hosszCm = SzakaszSzamolo() * marany;
+            double hosszCm = aktualisSzakaszCm();
             frissitAllapotUzenet("A szakasz hossza: " + Math.round(hosszCm) + " cm");
             
             ((TervRajz) TervRajzLabel).folyamatos = 0;
             TervRajzLabel.repaint();
             allapot = -1;
             if (ajanlatHosszMeresKeszen != null) {
-                double meter = Math.round((hosszCm / 100.0) * 1000.0) / 1000.0;
+                double meter = Math.round(meterACmbol(hosszCm) * 1000.0) / 1000.0;
                 ajanlatHosszMeresKesz(meter);
             }
         }
@@ -6067,6 +6068,35 @@ public class Tervezo extends javax.swing.JInternalFrame {
         double gyokalatt = Math.sqrt((xnegyzet+ynegyzet));
         return gyokalatt;
     }
+
+    /**
+     * cm / tárolt rajzpixel. A futó {@code marany} alaprajzon cm / képernyőpixel
+     * (a méterben beírt hossz × 100 / pixel), a mentett pont pedig képernyő / Oszto.
+     * Falnézeten a tárolt pont eleve ebben a cm-skálában van, Oszto csak a kijelzés.
+     */
+    public double cmPerTaroltPixel() {
+        if (isFalNezetMod()) {
+            return marany;
+        }
+        double oszto = 1.0;
+        if (TervRajzLabel instanceof TervRajz rajz && rajz.Oszto > 0.0) {
+            oszto = rajz.Oszto;
+        }
+        return marany * oszto;
+    }
+
+    /** Képernyőn húzott szakasz cm-ben: ugyanaz a skála, mint a hossz felirat. */
+    private double aktualisSzakaszCm() {
+        if (isFalNezetMod()) {
+            return falNezetVonalHosszCmKep(x1, y1, x2, y2);
+        }
+        return SzakaszSzamolo() * marany;
+    }
+
+    /** Ajánlati hossz méterben. A rajz cm-ben mér (100 cm = 1 m). */
+    private static double meterACmbol(double cm) {
+        return cm / 100.0;
+    }
     
     public double HosszSzamolo(int x1, int x2, int y1, int y2) {
         int xnegyzet = (x2-x1)*(x2-x1);
@@ -6186,7 +6216,7 @@ public class Tervezo extends javax.swing.JInternalFrame {
             TervRajzLabel.repaint();
             
 
-            frissitAllapotUzenet("A szakasz hossza: " + Math.round(SzakaszSzamolo() * marany) + " cm");
+            frissitAllapotUzenet("A szakasz hossza: " + Math.round(aktualisSzakaszCm()) + " cm");
         }
         else if (allapot == 91) {
             int[] vegpont = shiftOrtogonalisVegpont(evt, x1, y1);

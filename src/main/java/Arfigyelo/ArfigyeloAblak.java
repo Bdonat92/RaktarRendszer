@@ -4377,7 +4377,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegSor.add(plusGomb, BorderLayout.EAST);
 
             if (kartonDb != null && kartonDb > 0) {
-                JButton kartonGomb = ujCellaGomb("Karton", "karton", 78, AKCIO_GOMB_MAGAS,
+                JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 102, AKCIO_GOMB_MAGAS,
                         "Karton mennyiség hozzáadása: +"
                                 + formatMennyiseg(kartonMegj)
                                 + " (karton " + kartonDb + " db). Többszöri kattintás összeadódik.");
@@ -4419,8 +4419,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegSor.add(plusJel, BorderLayout.EAST);
 
             if (kartonDb != null && kartonDb > 0) {
-                JLabel kartonJel = ujAkcioJel("Karton", "karton", new Color(230, 240, 255), new Color(40, 40, 40));
-                kartonJel.setToolTipText("Karton: " + kartonDb + " db → kosár mező: " + formatMennyiseg(kartonMegj));
+                JLabel kartonJel = ujAkcioJel(kartonGombFelirat(q, kartonMegj), "karton",
+                        new Color(230, 240, 255), new Color(40, 40, 40));
+                kartonJel.setPreferredSize(new Dimension(102, AKCIO_GOMB_MAGAS));
+                kartonJel.setToolTipText("Karton: " + kartonDb + " db → kosár mező: +"
+                        + formatMennyiseg(kartonMegj) + " / kattintás");
                 gombSor.add(kartonJel);
             }
             JLabel kosarJel = ujAkcioJel(kosarFelirat, "kosar",
@@ -4552,10 +4555,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 arCimke.addMouseListener(duplaParositas);
             }
             if (minusGomb != null) {
-                minusGomb.addActionListener(e -> mennyisegLepSzerkesztoben(mennyisegMezo, -1));
+                minusGomb.addActionListener(e -> {
+                    mennyisegLepSzerkesztoben(mennyisegMezo, -1);
+                    frissitKartonGombFelirat();
+                });
             }
             if (plusGomb != null) {
-                plusGomb.addActionListener(e -> mennyisegLepSzerkesztoben(mennyisegMezo, 1));
+                plusGomb.addActionListener(e -> {
+                    mennyisegLepSzerkesztoben(mennyisegMezo, 1);
+                    frissitKartonGombFelirat();
+                });
             }
             if (kartonGomb != null) {
                 kartonGomb.addActionListener(e -> kartonBeallitSzerkesztoben());
@@ -4592,10 +4601,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
                 if ("plus".equals(talalat)) {
                     mennyisegLepSzerkesztoben(mennyisegMezo, 1);
+                    frissitKartonGombFelirat();
                     mennyisegMezo.requestFocusInWindow();
                     mennyisegMezo.setCaretPosition(mennyisegMezo.getText().length());
                 } else if ("minus".equals(talalat)) {
                     mennyisegLepSzerkesztoben(mennyisegMezo, -1);
+                    frissitKartonGombFelirat();
                     mennyisegMezo.requestFocusInWindow();
                     mennyisegMezo.setCaretPosition(mennyisegMezo.getText().length());
                 } else if ("karton".equals(talalat) && kartonGombRef != null) {
@@ -4640,8 +4651,31 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegMezo.setCaretPosition(mennyisegMezo.getText().length());
             rendelesMennyiseg.put(mennyisegKulcs(termek.id, shop.id), q);
             mennyisegValtozottAzArTablaon(termek, shop, q);
-            allapot.setText("Karton +" + formatMennyiseg(lepes) + " → " + formatMennyiseg(q)
-                    + " (karton " + karton + " db)");
+            frissitKartonGombFelirat(q, lepes);
+            int kartonDbSzam = kartonDbSzam(q, lepes);
+            allapot.setText(kartonDbSzam + " karton (+" + formatMennyiseg(lepes)
+                    + ") → mező: " + formatMennyiseg(q));
+        }
+
+        private void frissitKartonGombFelirat() {
+            if (aktualis == null || aktualis.termek == null || aktualis.shop == null || mennyisegMezo == null) {
+                return;
+            }
+            double lepes = kartonMegjelenitettMennyiseg(aktualis.termek, aktualis.shop);
+            double q = 0;
+            try {
+                q = Double.parseDouble(mennyisegMezo.getText().trim().replace(',', '.'));
+            } catch (Exception ignored) {
+                q = 0;
+            }
+            frissitKartonGombFelirat(q, lepes);
+        }
+
+        private void frissitKartonGombFelirat(double mennyiseg, double lepes) {
+            if (kartonGombRef == null) {
+                return;
+            }
+            kartonGombRef.setText(kartonGombFelirat(mennyiseg, lepes));
         }
 
         private void kosarGombSzerkesztobol() {
@@ -4705,6 +4739,19 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
         return ar == null || ar.kartonDb == null || ar.kartonDb <= 0 ? null : ar.kartonDb;
+    }
+
+    /** Hány teljes karton van a mezőben (0 → „Karton”, 1 → „1 karton”, …). */
+    private static int kartonDbSzam(double mennyiseg, double kartonLepes) {
+        if (kartonLepes <= 0 || mennyiseg <= 0) {
+            return 0;
+        }
+        return (int) Math.floor((mennyiseg + 1e-9) / kartonLepes);
+    }
+
+    private static String kartonGombFelirat(double mennyiseg, double kartonLepes) {
+        int n = kartonDbSzam(mennyiseg, kartonLepes);
+        return n < 1 ? "Karton" : (n + " karton");
     }
 
     /**

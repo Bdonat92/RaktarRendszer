@@ -351,7 +351,7 @@ public class GipszHaszonGorbePanel extends JPanel {
             int w = fm.stringWidth(szoveg);
             g2.drawString(szoveg, bal - w - 6, py + fm.getAscent() / 2 - 1);
         }
-        String xCim = "Anyag egységár (Ft)";
+        String xCim = "Egységár (Ft)";
         int cimX = bal + Math.max(0, (jobb - bal - fm.stringWidth(xCim)) / 2);
         g2.drawString(xCim, cimX, Math.min(getHeight() - 4, also + fm.getAscent() * 2 + 6));
 

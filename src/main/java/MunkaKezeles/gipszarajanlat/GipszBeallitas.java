@@ -67,8 +67,8 @@ public class GipszBeallitas {
     public double elszallitasFtPerM3 = 8000;
 
     /**
-     * Anyag egységárhoz tartozó haszonkulcs, százalék.
-     * A {@code c} az anyag egységár, haszonkulcs előtt. A munkadíj nem része.
+     * Egységnyi bekerülési árhoz tartozó haszonkulcs, százalék.
+     * A {@code c} az anyag egységár + munkadíj egységár, haszonkulcs előtt.
      * A mentett görbe pontjai között lineáris. Az első pont előtt a bal szélső,
      * az utolsó után a jobb szélső százalék érvényes. Üres görbénél az alap pontok.
      */
@@ -76,7 +76,7 @@ public class GipszBeallitas {
         return gorbeSzazalek(ertelmezGorbe(haszonGorbe), egysegKoltseg);
     }
 
-    /** Egy húzható pont: anyag egységár forintban, haszonkulcs százalékban. */
+    /** Egy húzható pont: egységár forintban, haszonkulcs százalékban. */
     public static final class GorbePont {
         public double ft;
         public double szazalek;

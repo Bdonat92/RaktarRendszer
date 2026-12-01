@@ -850,11 +850,12 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "haszon_szazalek_kezi", "DOUBLE NULL");
         munkamagassagKeziOszlop(conn);
         haszonKeziOszlop(conn);
+        regiHaszonKeziVissza(conn);
     }
 
     /**
-     * Meglévő ajánlat, amin már volt beírt haszonkulcs, kézi marad.
-     * A nulla százalékosak az egységár görbére állnak.
+     * Ajánlat szintű kézi kapcsoló. Az alap automatikus: a haszonkulcs a görbéből jön.
+     * A tétel saját százaléka a {@code haszon_szazalek_kezi} oszlop, azt ez nem írja.
      */
     private void haszonKeziOszlop(Connection conn) throws SQLException {
         String letezik = "SHOW COLUMNS FROM gipsz_arajanlat LIKE 'haszon_kezi'";
@@ -865,7 +866,25 @@ public class GipszTarolo {
         }
         try (Statement st = conn.createStatement()) {
             st.execute("ALTER TABLE gipsz_arajanlat ADD COLUMN haszon_kezi TINYINT(1) NOT NULL DEFAULT 0");
-            st.executeUpdate("UPDATE gipsz_arajanlat SET haszon_kezi=1 WHERE ABS(haszon_szazalek) > 0.0000001");
+        }
+    }
+
+    /**
+     * Az első {@code haszon_kezi} migráció minden nem nulla százalékú ajánlatot kézire tett.
+     * Az a szám a régi átalány volt (a beállítás 30%-a), nem a felhasználó által a sorba írt érték,
+     * és emiatt minden tétel a görbe helyett 30%-on maradt. Egyszer visszavesszük automatikusra.
+     * A sor {@code haszon_szazalek_kezi} mezője, ha a felhasználó beírta, változatlan marad.
+     */
+    private void regiHaszonKeziVissza(Connection conn) throws SQLException {
+        String letezik = "SHOW COLUMNS FROM gipsz_beallitas LIKE 'haszon_kezi_vissza'";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(letezik)) {
+            if (rs.next()) {
+                return;
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE gipsz_beallitas ADD COLUMN haszon_kezi_vissza TINYINT(1) NOT NULL DEFAULT 1");
+            st.executeUpdate("UPDATE gipsz_arajanlat SET haszon_kezi=0");
         }
     }
 

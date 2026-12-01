@@ -2896,14 +2896,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (h == null) {
             return;
         }
-        if (altalanos(h)) {
-            h.nev = ALTALANOS;
-            if (!ALTALANOS.equals(helyisegNev.getText())) {
-                csendben(() -> helyisegNev.setText(ALTALANOS));
-            }
-        } else {
-            h.nev = helyisegNev.getText();
-        }
+        h.nev = helyisegNev.getText();
         Double bel = olvas(belmagassagMezo.getText());
         if (bel != null) {
             h.belmagassagM = bel;

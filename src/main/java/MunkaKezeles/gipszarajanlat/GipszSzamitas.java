@@ -376,23 +376,17 @@ public final class GipszSzamitas {
     }
 
     /**
-     * Anyag egységár + munkadíj egységár, haszonkulcs előtt. Ez a görbe X tengelye.
-     * A sor végösszege és a kiszállás nem mozgatja a pontot.
+     * Anyag egységár, haszonkulcs előtt. Ez a görbe X tengelye.
+     * A munkadíj és a kiszállás nem mozgatja a pontot.
      */
     private static double koltsegEgyseg(GipszFelulet felulet, GipszSorEredmeny sor) {
         double anyagEgyseg = felulet != null && felulet.anyagEgysegKezi != null
                 ? felulet.anyagEgysegKezi
                 : (sor != null && sor.mennyiseg > 0 ? sor.anyag / sor.mennyiseg : 0);
-        double munkaEgyseg = felulet != null && felulet.munkadijEgysegKezi != null
-                ? felulet.munkadijEgysegKezi
-                : (sor != null && sor.mennyiseg > 0 ? sor.munkadij / sor.mennyiseg : 0);
         if (Double.isNaN(anyagEgyseg) || Double.isInfinite(anyagEgyseg) || anyagEgyseg < 0d) {
-            anyagEgyseg = 0d;
+            return 0d;
         }
-        if (Double.isNaN(munkaEgyseg) || Double.isInfinite(munkaEgyseg) || munkaEgyseg < 0d) {
-            munkaEgyseg = 0d;
-        }
-        return anyagEgyseg + munkaEgyseg;
+        return anyagEgyseg;
     }
 
     private static boolean egyediSor(GipszFelulet felulet) {
@@ -1071,7 +1065,7 @@ public final class GipszSzamitas {
 
     /**
      * Sor kézi százaléka, különben az ajánlat kézi százaléka, különben a mentett görbe
-     * az anyag és a munkadíj egységárán. A kézi értéket nem számolja újra.
+     * az anyag egységáron. A kézi értéket nem számolja újra.
      */
     private static double hatarozHaszon(GipszSorEredmeny sor, GipszArajanlat arajanlat, GipszBeallitas beallitas) {
         if (sor != null && sor.haszonSzazalekKezi != null) {
@@ -1130,7 +1124,7 @@ public final class GipszSzamitas {
                 } else if (arajanlat != null && arajanlat.haszonKezi) {
                     keplet.append(" ajánlat");
                 } else {
-                    keplet.append(" (egységár ").append(ft(sor.koltsegEgyseg)).append(" Ft)");
+                    keplet.append(" (anyag egységár ").append(ft(sor.koltsegEgyseg)).append(" Ft)");
                 }
             }
             if (sor.anyagEgysegKezi != null) {

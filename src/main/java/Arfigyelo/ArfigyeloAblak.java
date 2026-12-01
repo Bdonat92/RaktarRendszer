@@ -4378,9 +4378,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
             if (kartonDb != null && kartonDb > 0) {
                 JButton kartonGomb = ujCellaGomb("Karton", "karton", 78, AKCIO_GOMB_MAGAS,
-                        "Karton beállítása a kosár mezőbe: "
+                        "Karton mennyiség hozzáadása: +"
                                 + formatMennyiseg(kartonMegj)
-                                + " (karton " + kartonDb + " db)");
+                                + " (karton " + kartonDb + " db). Többszöri kattintás összeadódik.");
                 kartonGomb.setFont(kartonGomb.getFont().deriveFont(Font.BOLD, 12f));
                 kartonGomb.setBackground(new Color(230, 240, 255));
                 kartonGomb.setOpaque(true);
@@ -4620,16 +4620,27 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             TermekSor termek = aktualis.termek;
             Webshop shop = aktualis.shop;
             Integer karton = kartonDbAr(termek, shop);
-            double q = kartonMegjelenitettMennyiseg(termek, shop);
-            if (karton == null || karton <= 0) {
+            double lepes = kartonMegjelenitettMennyiseg(termek, shop);
+            if (karton == null || karton <= 0 || lepes <= 0) {
                 allapot.setText("Nincs beállított karton ehhez a bolthoz.");
                 return;
             }
+            double jelen = 0;
+            try {
+                jelen = Double.parseDouble(mennyisegMezo.getText().trim().replace(',', '.'));
+            } catch (Exception ignored) {
+                jelen = 0;
+            }
+            // Alapértelmezett 1: első Karton = egy karton (16), ne 1+16; további kattintások hozzáadnak.
+            if (jelen <= 0 || (Math.abs(jelen - 1.0) < 0.0001 && lepes > 1.0001)) {
+                jelen = 0;
+            }
+            double q = jelen + lepes;
             mennyisegMezo.setText(formatMennyiseg(q));
             mennyisegMezo.setCaretPosition(mennyisegMezo.getText().length());
             rendelesMennyiseg.put(mennyisegKulcs(termek.id, shop.id), q);
             mennyisegValtozottAzArTablaon(termek, shop, q);
-            allapot.setText("Karton → kosár mező: " + formatMennyiseg(q)
+            allapot.setText("Karton +" + formatMennyiseg(lepes) + " → " + formatMennyiseg(q)
                     + " (karton " + karton + " db)");
         }
 

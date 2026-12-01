@@ -25,6 +25,28 @@ public final class GipszSzamitas {
     private GipszSzamitas() {
     }
 
+    /** 0, hiányzó és nem szám kedvezmény nem számít kedvezménynek. */
+    public static boolean vanKedvezmeny(double szazalek) {
+        return !Double.isNaN(szazalek) && !Double.isInfinite(szazalek) && Math.abs(szazalek) >= 0.0005d;
+    }
+
+    /**
+     * A már megjelenített egységár (anyag + munkadíj, haszonkulcs után) a munka százalékos
+     * kedvezményével. A sorösszeget és az összesítő kedvezményét nem számolja újra.
+     */
+    public static double kedvezmenyesEgysegar(double megjelenitettEgysegar, double szazalek) {
+        if (!vanKedvezmeny(szazalek) || Double.isNaN(megjelenitettEgysegar) || Double.isInfinite(megjelenitettEgysegar)) {
+            return megjelenitettEgysegar;
+        }
+        return megjelenitettEgysegar * (1d - szazalek / 100d);
+    }
+
+    /** Az összesítő kedvezménysora csak valódi, nem nulla forintösszegnél jelenik meg. */
+    public static boolean kedvezmenySorLatszik(double szazalek, double osszegFt) {
+        return vanKedvezmeny(szazalek) && !Double.isNaN(osszegFt) && !Double.isInfinite(osszegFt)
+                && Math.abs(osszegFt) >= 0.5d;
+    }
+
     /** A tároló hívja normák betöltése és mentése után. */
     public static void frissitNormak(List<GipszNorma> normak) {
         List<GipszNorma> masolat = new ArrayList<>();

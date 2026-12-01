@@ -109,7 +109,14 @@ public final class GipszExcel {
         XSSFSheet sheet = wb.createSheet("Vevői");
         fulSzin(sheet, NARANCS);
         lap(sheet, true);
-        szelesseg(sheet, 18, 16, 12, 10, 18, 20, 16);
+        boolean kedvezmeny = ajanlat != null && GipszSzamitas.vanKedvezmeny(ajanlat.kedvezmenySzazalek);
+        double kedvezmenySzazalek = ajanlat == null ? 0 : ajanlat.kedvezmenySzazalek;
+        int utolso = kedvezmeny ? V_UTOLSO + 1 : V_UTOLSO;
+        if (kedvezmeny) {
+            szelesseg(sheet, 16, 14, 11, 10, 16, 18, 24, 14);
+        } else {
+            szelesseg(sheet, 18, 16, 12, 10, 18, 20, 16);
+        }
         boolean vanLogo = logo != null && logo.length > 0;
         int tol = vanLogo ? 1 : 0;
 
@@ -119,44 +126,44 @@ public final class GipszExcel {
         Row cim = sheet.createRow(0);
         cim.setHeightInPoints(vanLogo ? 34f : 28f);
         String dokumentum = ajanlat == null ? "Árajánlat" : ajanlat.dokumentumCim();
-        sav(cim, tol, V_UTOLSO, dokumentum, st.cim);
+        sav(cim, tol, utolso, dokumentum, st.cim);
 
         Row alcim = sheet.createRow(1);
         alcim.setHeightInPoints(vanLogo ? 22f : 18f);
-        sav(alcim, tol, V_UTOLSO, nev, st.alcim);
+        sav(alcim, tol, utolso, nev, st.alcim);
         magassag(alcim, nev, 70);
 
         Row jobb = sheet.createRow(2);
         jobb.setHeightInPoints(vanLogo ? 26f : 20f);
         if (vanLogo) {
             uresCella(jobb, 0, st.vonalJobb);
-            sav(jobb, 1, V_UTOLSO, datum, st.vonalJobb);
+            sav(jobb, 1, utolso, datum, st.vonalJobb);
         } else {
-            sav(jobb, 0, V_UTOLSO, datum, st.vonalJobb);
+            sav(jobb, 0, utolso, datum, st.vonalJobb);
         }
         if (vanLogo) {
             logoBeszur(sheet, logo);
         }
 
-        int r = cegSorok(sheet, 3, st);
+        int r = cegSorok(sheet, 3, st, utolso);
         r++;
         Row cimkek = sheet.createRow(r);
         cimkek.setHeightInPoints(15f);
         sav(cimkek, 0, 2, "Megrendelő", st.metaCimke);
-        sav(cimkek, 3, V_UTOLSO, "Helyszín", st.metaCimke);
+        sav(cimkek, 3, utolso, "Helyszín", st.metaCimke);
         r++;
         String megrendelo = ajanlat == null || ajanlat.megrendelo == null ? "" : ajanlat.megrendelo;
         String helyszin = ajanlat == null || ajanlat.helyszin == null ? "" : ajanlat.helyszin;
         Row ertekek = sheet.createRow(r);
         ertekek.setHeightInPoints(20f);
         sav(ertekek, 0, 2, megrendelo, st.metaErtek);
-        sav(ertekek, 3, V_UTOLSO, helyszin, st.metaErtek);
+        sav(ertekek, 3, utolso, helyszin, st.metaErtek);
         magassag(ertekek, megrendelo, 58);
         magassag(ertekek, helyszin, 48);
         r += 2;
 
         int fejlecSor = r;
-        r = vevoiFejlec(sheet, r, st);
+        r = vevoiFejlec(sheet, r, st, kedvezmeny);
 
         Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
         boolean feher = true;
@@ -166,7 +173,7 @@ public final class GipszExcel {
                 String felirat = bejegyzes.getKey().isEmpty() ? "—" : bejegyzes.getKey();
                 Row hely = sheet.createRow(r);
                 hely.setHeightInPoints(20f);
-                sav(hely, 0, V_UTOLSO, felirat, st.helyiseg);
+                sav(hely, 0, utolso, felirat, st.helyiseg);
                 r++;
             }
             for (GipszSorEredmeny sor : GipszVevoiOsszevon.osszevonHelyisegenBelul(bejegyzes.getValue())) {
@@ -180,9 +187,11 @@ public final class GipszExcel {
                 CellStyle menny = savos ? st.mennySav : st.menny;
                 CellStyle penz = savos ? st.penzSav : st.penz;
                 String vevoiNev = GipszVevoiOsszevon.vevoiNev(sor);
+                double egysegar = sor.mennyiseg > 0 ? sor.osszesen / sor.mennyiseg : sor.egysegar;
                 vevoiSor(sheet, r, vevoiNev, sor.mennyiseg, sor.egyseg,
                         GipszVevoiOsszevon.anyagEgyseg(sor), GipszVevoiOsszevon.munkaEgyseg(sor),
-                        sor.osszesen, szoveg, kozep, menny, penz);
+                        sor.osszesen, GipszSzamitas.kedvezmenyesEgysegar(egysegar, kedvezmenySzazalek),
+                        kedvezmeny, szoveg, kozep, menny, penz);
                 magassag(row, vevoiNev, 46);
                 r++;
             }
@@ -190,43 +199,48 @@ public final class GipszExcel {
         if (adat.hulladekElszallitas) {
             volt = true;
             double munka = adat.pakolasDij + adat.elszallitasDij;
+            double osszesen = adat.kontenerDij + munka;
             Row row = sheet.createRow(r);
             row.setHeightInPoints(20f);
             vevoiSor(sheet, r, "Keletkezett hulladék elszállítása", 1, "db",
-                    adat.kontenerDij, munka, adat.kontenerDij + munka, st.szoveg, st.kozep, st.menny, st.penz);
+                    adat.kontenerDij, munka, osszesen,
+                    GipszSzamitas.kedvezmenyesEgysegar(osszesen, kedvezmenySzazalek), kedvezmeny,
+                    st.szoveg, st.kozep, st.menny, st.penz);
             r++;
         }
         if (!volt) {
             Row ures = sheet.createRow(r);
             ures.setHeightInPoints(20f);
-            sav(ures, 0, V_UTOLSO, "Nincs tétel.", st.kis);
+            sav(ures, 0, utolso, "Nincs tétel.", st.kis);
             r++;
         }
 
         r++;
-        r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false);
-        r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false);
-        r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false);
-        r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false);
-        r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false);
-        r = osszegSor(sheet, r, "Bruttó", adat.brutto, st.bruttoCimke, st.bruttoPenz, true);
+        r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false, utolso);
+        r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false, utolso);
+        if (GipszSzamitas.kedvezmenySorLatszik(kedvezmenySzazalek, adat.kedvezmeny)) {
+            r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false, utolso);
+        }
+        r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false, utolso);
+        r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false, utolso);
+        r = osszegSor(sheet, r, "Bruttó", adat.brutto, st.bruttoCimke, st.bruttoPenz, true, utolso);
         r++;
 
         String megjegyzes = megjegyzes(ajanlat);
         if (!megjegyzes.isBlank()) {
             Row fej = sheet.createRow(r);
             fej.setHeightInPoints(16f);
-            sav(fej, 0, V_UTOLSO, "Megjegyzés", st.metaCimke);
+            sav(fej, 0, utolso, "Megjegyzés", st.metaCimke);
             r++;
             Row szoveg = sheet.createRow(r);
             szoveg.setHeightInPoints(20f);
-            sav(szoveg, 0, V_UTOLSO, megjegyzes, st.megjegyzes);
+            sav(szoveg, 0, utolso, megjegyzes, st.megjegyzes);
             magassag(szoveg, megjegyzes, 100);
             r++;
         }
 
         sheet.createFreezePane(0, fejlecSor + 1);
-        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, V_UTOLSO));
+        sheet.setRepeatingRows(new CellRangeAddress(fejlecSor, fejlecSor, 0, utolso));
         nyomtatasiTerulet(sheet, r - 1);
     }
 
@@ -371,28 +385,28 @@ public final class GipszExcel {
         nyomtatasiTerulet(sheet, r - 1);
     }
 
-    private static int cegSorok(Sheet sheet, int rowIdx, Stilusok st) {
+    private static int cegSorok(Sheet sheet, int rowIdx, Stilusok st, int utolso) {
         Row nev = sheet.createRow(rowIdx);
         nev.setHeightInPoints(16f);
-        sav(nev, 0, V_UTOLSO, GipszCegAdat.NEV, st.cegNev);
+        sav(nev, 0, utolso, GipszCegAdat.NEV, st.cegNev);
         rowIdx++;
         Row cim = sheet.createRow(rowIdx);
         cim.setHeightInPoints(15f);
-        sav(cim, 0, V_UTOLSO, GipszCegAdat.CIM, st.cegSor);
+        sav(cim, 0, utolso, GipszCegAdat.CIM, st.cegSor);
         rowIdx++;
         Row ado = sheet.createRow(rowIdx);
         ado.setHeightInPoints(15f);
-        sav(ado, 0, V_UTOLSO, GipszCegAdat.ADOSZAM, st.cegSor);
+        sav(ado, 0, utolso, GipszCegAdat.ADOSZAM, st.cegSor);
         rowIdx++;
         Row eler = sheet.createRow(rowIdx);
         eler.setHeightInPoints(15f);
-        sav(eler, 0, V_UTOLSO, GipszCegAdat.EMAIL + "    " + GipszCegAdat.MOBIL + "    " + GipszCegAdat.WEB, st.cegSor);
+        sav(eler, 0, utolso, GipszCegAdat.EMAIL + "    " + GipszCegAdat.MOBIL + "    " + GipszCegAdat.WEB, st.cegSor);
         return rowIdx + 1;
     }
 
     private static void vevoiSor(Sheet sheet, int sor, String nev, double mennyiseg, String egyseg,
-            double anyagAr, double munkaAr, double osszesen, CellStyle szoveg, CellStyle kozep,
-            CellStyle menny, CellStyle penz) {
+            double anyagAr, double munkaAr, double osszesen, double kedvezmenyesEgysegar, boolean kedvezmeny,
+            CellStyle szoveg, CellStyle kozep, CellStyle menny, CellStyle penz) {
         Row row = sheet.getRow(sor);
         szovegCella(row, 0, nev, szoveg);
         uresCella(row, 1, szoveg);
@@ -401,12 +415,17 @@ public final class GipszExcel {
         szovegCella(row, 3, egyseg == null ? "" : egyseg, kozep);
         szamCella(row, 4, anyagAr, penz);
         szamCella(row, 5, munkaAr, penz);
-        szamCella(row, 6, osszesen, penz);
+        int col = 6;
+        if (kedvezmeny) {
+            szamCella(row, col, kedvezmenyesEgysegar, penz);
+            col++;
+        }
+        szamCella(row, col, osszesen, penz);
     }
 
-    private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st) {
+    private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st, boolean kedvezmeny) {
         Row row = sheet.createRow(rowIdx);
-        row.setHeightInPoints(22f);
+        row.setHeightInPoints(kedvezmeny ? 32f : 22f);
         szovegCella(row, 0, VEVOI_FEJLEC[0], st.fejBal);
         uresCella(row, 1, st.fejBal);
         osszevon(sheet, rowIdx, 0, 1);
@@ -414,7 +433,12 @@ public final class GipszExcel {
         szovegCella(row, 3, VEVOI_FEJLEC[2], st.fejKozep);
         szovegCella(row, 4, VEVOI_FEJLEC[3], st.fejJobb);
         szovegCella(row, 5, VEVOI_FEJLEC[4], st.fejJobb);
-        szovegCella(row, 6, VEVOI_FEJLEC[5], st.fejJobb);
+        int col = 6;
+        if (kedvezmeny) {
+            szovegCella(row, col, "Kedvezményes egységár", st.fejJobb);
+            col++;
+        }
+        szovegCella(row, col, VEVOI_FEJLEC[5], st.fejJobb);
         return rowIdx + 1;
     }
 
@@ -492,11 +516,20 @@ public final class GipszExcel {
         return rowIdx + 1;
     }
 
-    private static int osszegSor(Sheet sheet, int rowIdx, String cimke, double ertek, CellStyle cimkeSt, CellStyle penzSt, boolean brutto) {
+    private static int osszegSor(Sheet sheet, int rowIdx, String cimke, double ertek, CellStyle cimkeSt, CellStyle penzSt,
+            boolean brutto, int utolso) {
         Row row = sheet.createRow(rowIdx);
         row.setHeightInPoints(brutto ? 24f : 18f);
-        szovegCella(row, 5, cimke, cimkeSt);
-        szamCella(row, 6, ertek, penzSt);
+        int ertekOszlop = Math.max(1, utolso);
+        int cimkeOszlop = Math.min(5, ertekOszlop - 1);
+        szovegCella(row, cimkeOszlop, cimke, cimkeSt);
+        for (int i = cimkeOszlop + 1; i < ertekOszlop; i++) {
+            uresCella(row, i, cimkeSt);
+        }
+        if (ertekOszlop - 1 > cimkeOszlop) {
+            osszevon(sheet, rowIdx, cimkeOszlop, ertekOszlop - 1);
+        }
+        szamCella(row, ertekOszlop, ertek, penzSt);
         return rowIdx + 1;
     }
 

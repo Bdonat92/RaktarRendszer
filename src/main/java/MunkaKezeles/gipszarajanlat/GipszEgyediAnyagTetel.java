@@ -12,6 +12,12 @@ public class GipszEgyediAnyagTetel {
     public double mennyisegPerEgyseg;
     /** Nettó egységár Ft. */
     public double egysegar;
+    /**
+     * Termék törzs, ha a sor eszköz-sablonból jött. Null: kézi sor, az ár csak az ajánlaton él.
+     */
+    public Integer termekId;
+    /** A sablon beszállítója. Null: a termék alap beszállítója, illetve a legutóbbi pozitív ár. */
+    public Integer beszallitoId;
 
     public double sorOsszeg() {
         return mennyisegPerEgyseg * egysegar;

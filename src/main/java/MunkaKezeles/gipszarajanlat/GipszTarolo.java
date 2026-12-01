@@ -4,6 +4,8 @@ import FoSzal.Mysql;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -2075,6 +2077,12 @@ public class GipszTarolo {
             masolat.egyseg = tetel.egyseg == null ? "" : tetel.egyseg.trim();
             masolat.mennyisegPerEgyseg = tetel.mennyisegPerEgyseg;
             masolat.egysegar = tetel.egysegar;
+            if (tetel.termekId != null && tetel.termekId > 0) {
+                masolat.termekId = tetel.termekId;
+                if (tetel.beszallitoId != null && tetel.beszallitoId > 0) {
+                    masolat.beszallitoId = tetel.beszallitoId;
+                }
+            }
             tiszta.add(masolat);
         }
         if (tiszta.isEmpty()) {
@@ -2161,6 +2169,259 @@ public class GipszTarolo {
         try {
             conn.setAutoCommit(auto);
         } catch (SQLException ignore) {
+        }
+    }
+
+    /**
+     * A kalkuláció által olvasott legutóbbi beszállítói nettó ár.
+     * Először a megadott (vagy az alap) beszállító legnagyobb azonosítójú sora,
+     * ha az üres, akkor a termék legutóbbi pozitív {@code netto_ar} sora.
+     */
+    public TermekNettoAr lekerTermekNettoAr(int termekId, Integer beszallitoId) {
+        if (termekId <= 0) {
+            return null;
+        }
+        try (Connection conn = mysql.getConnection()) {
+            return lekerTermekNettoAr(conn, termekId, beszallitoId);
+        } catch (SQLException ex) {
+            NAPLO.warning("Termék nettó ár olvasás sikertelen: " + ex.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * A megadott megjelenített nettó egységárat a {@code termek_arak} táblába írja,
+     * ugyanarra a beszállító-párra, amelyet a kalkuláció legutóbbi árnál olvas.
+     * A nagy egység a {@code netto_ar}, a kisebb a {@code netto_ar2}; a másikat az átváltó
+     * számolja, a bruttót az áfa. Más terméket és mennyiséget nem módosít.
+     *
+     * @return true, ha a sor frissült vagy létrejött
+     */
+    public boolean mentesTermekNettoAr(int termekId, Integer beszallitoId, String megjelenitoEgyseg, double nettoMegjelenitett) {
+        if (termekId <= 0 || Double.isNaN(nettoMegjelenitett) || Double.isInfinite(nettoMegjelenitett)) {
+            return false;
+        }
+        try (Connection conn = mysql.getConnection()) {
+            TermekNettoAr jelen = lekerTermekNettoAr(conn, termekId, beszallitoId);
+            if (jelen == null || jelen.beszallitoId == null || jelen.beszallitoId <= 0) {
+                return false;
+            }
+            boolean fo = jelen.foEgyseg(megjelenitoEgyseg);
+            BigDecimal atvalto = jelen.atvalto > 0d
+                    ? new BigDecimal(Double.toString(jelen.atvalto)) : BigDecimal.ZERO;
+            BigDecimal nettoFo;
+            BigDecimal nettoKis;
+            if (fo) {
+                nettoFo = penz(nettoMegjelenitett);
+                nettoKis = atvalto.signum() > 0
+                        ? nettoFo.divide(atvalto, 2, RoundingMode.HALF_UP) : nettoFo;
+            } else {
+                nettoKis = penz(nettoMegjelenitett);
+                nettoFo = atvalto.signum() > 0
+                        ? nettoKis.multiply(atvalto).setScale(2, RoundingMode.HALF_UP) : nettoKis;
+            }
+            double afa = afaOlvas(conn);
+            BigDecimal bruttoFo = brutto(nettoFo, afa);
+            BigDecimal bruttoKis = brutto(nettoKis, afa);
+            String frissit = "UPDATE termek_arak SET netto_ar=?, brutto_ar=?, netto_ar2=?, brutto_ar2=? "
+                    + "WHERE termekid=? AND besz_id=?";
+            int erintett;
+            try (PreparedStatement ps = conn.prepareStatement(frissit)) {
+                ps.setBigDecimal(1, nettoFo);
+                ps.setBigDecimal(2, bruttoFo);
+                ps.setBigDecimal(3, nettoKis);
+                ps.setBigDecimal(4, bruttoKis);
+                ps.setInt(5, termekId);
+                ps.setInt(6, jelen.beszallitoId);
+                erintett = ps.executeUpdate();
+            }
+            if (erintett > 0) {
+                return true;
+            }
+            String beszur = "INSERT INTO termek_arak(termekid, besz_id, netto_ar, brutto_ar, netto_ar2, brutto_ar2) "
+                    + "VALUES(?, ?, ?, ?, ?, ?)";
+            try (PreparedStatement ps = conn.prepareStatement(beszur)) {
+                ps.setInt(1, termekId);
+                ps.setInt(2, jelen.beszallitoId);
+                ps.setBigDecimal(3, nettoFo);
+                ps.setBigDecimal(4, bruttoFo);
+                ps.setBigDecimal(5, nettoKis);
+                ps.setBigDecimal(6, bruttoKis);
+                return ps.executeUpdate() > 0;
+            }
+        } catch (SQLException ex) {
+            NAPLO.warning("Termék nettó ár mentés sikertelen: " + ex.getMessage());
+            return false;
+        }
+    }
+
+    private TermekNettoAr lekerTermekNettoAr(Connection conn, int termekId, Integer beszallitoId) throws SQLException {
+        String egyseg = "";
+        String egyseg2 = "";
+        double atvalto = 0;
+        Integer alap = null;
+        String sqlTermek = "SELECT egyseg, egyseg2, atvalto, alap_besz FROM termekek WHERE id=?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlTermek)) {
+            ps.setInt(1, termekId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                egyseg = ures(rs.getString("egyseg"));
+                egyseg2 = ures(rs.getString("egyseg2"));
+                atvalto = szamSzoveg(rs.getString("atvalto"), 0);
+                alap = egeszId(rs.getString("alap_besz"));
+            }
+        }
+        Integer kert = beszallitoId != null && beszallitoId > 0 ? beszallitoId : alap;
+        ArSor sor = null;
+        if (kert != null) {
+            sor = legutobbiAr(conn, termekId, kert);
+            if (sor != null && sor.nettoAr == 0d && sor.nettoAr2 == 0d) {
+                sor = null;
+            }
+        }
+        if (sor == null) {
+            sor = legutobbiPozitivAr(conn, termekId);
+        }
+        Integer besz = sor != null && sor.beszallitoId != null ? sor.beszallitoId : kert;
+        double netto = sor == null ? 0d : sor.nettoAr;
+        double netto2 = sor == null ? 0d : sor.nettoAr2;
+        return new TermekNettoAr(termekId, besz, netto, netto2, atvalto, egyseg, egyseg2);
+    }
+
+    private static ArSor legutobbiAr(Connection conn, int termekId, int beszallitoId) throws SQLException {
+        String sql = "SELECT besz_id, netto_ar, netto_ar2 FROM termek_arak "
+                + "WHERE termekid=? AND besz_id=? ORDER BY id DESC LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, termekId);
+            ps.setInt(2, beszallitoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return arSor(rs);
+            }
+        }
+    }
+
+    private static ArSor legutobbiPozitivAr(Connection conn, int termekId) throws SQLException {
+        String sql = "SELECT besz_id, netto_ar, netto_ar2 FROM termek_arak "
+                + "WHERE termekid=? AND netto_ar > 0 ORDER BY id DESC LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, termekId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return arSor(rs);
+            }
+        }
+    }
+
+    private static ArSor arSor(ResultSet rs) throws SQLException {
+        ArSor sor = new ArSor();
+        sor.beszallitoId = egeszId(rs.getString("besz_id"));
+        sor.nettoAr = rs.getDouble("netto_ar");
+        if (rs.wasNull()) {
+            sor.nettoAr = 0d;
+        }
+        sor.nettoAr2 = rs.getDouble("netto_ar2");
+        if (rs.wasNull()) {
+            sor.nettoAr2 = 0d;
+        }
+        return sor;
+    }
+
+    private static BigDecimal penz(double ertek) {
+        return new BigDecimal(Double.toString(ertek)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal brutto(BigDecimal netto, double afaSzazalek) {
+        BigDecimal szazalek = BigDecimal.valueOf(afaSzazalek);
+        BigDecimal szorzo = BigDecimal.ONE.add(szazalek.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP));
+        return netto.multiply(szorzo).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static Integer egeszId(String szoveg) {
+        if (szoveg == null) {
+            return null;
+        }
+        String t = szoveg.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        try {
+            int id = Integer.parseInt(t);
+            return id > 0 ? Integer.valueOf(id) : null;
+        } catch (NumberFormatException ex) {
+            double d = szamSzoveg(t, 0);
+            int id = (int) d;
+            return id > 0 ? Integer.valueOf(id) : null;
+        }
+    }
+
+    private static String egysegTisztit(String szoveg) {
+        if (szoveg == null || szoveg.isBlank()) {
+            return "";
+        }
+        String csupasz = szoveg.replaceAll("(?i)<[^>]+>", "").replace("&nbsp;", " ").trim();
+        if (csupasz.equalsIgnoreCase("m2") || csupasz.equalsIgnoreCase("m²")) {
+            return "m²";
+        }
+        return csupasz;
+    }
+
+    private static final class ArSor {
+        Integer beszallitoId;
+        double nettoAr;
+        double nettoAr2;
+    }
+
+    /**
+     * A {@code termek_arak} legutóbbi nettó ára, abban az egységben, ahogyan a kalkuláció olvassa.
+     */
+    public static final class TermekNettoAr {
+        public final int termekId;
+        public final Integer beszallitoId;
+        public final double nettoAr;
+        public final double nettoAr2;
+        public final double atvalto;
+        public final String egyseg;
+        public final String egyseg2;
+
+        TermekNettoAr(int termekId, Integer beszallitoId, double nettoAr, double nettoAr2,
+                double atvalto, String egyseg, String egyseg2) {
+            this.termekId = termekId;
+            this.beszallitoId = beszallitoId;
+            this.nettoAr = nettoAr;
+            this.nettoAr2 = nettoAr2;
+            this.atvalto = atvalto;
+            this.egyseg = egyseg == null ? "" : egyseg;
+            this.egyseg2 = egyseg2 == null ? "" : egyseg2;
+        }
+
+        /** A termék nagy (elsődleges) egysége, nem a kisebbik. */
+        public boolean foEgyseg(String megjelenitoEgyseg) {
+            String fo = egysegTisztit(egyseg);
+            String masodik = egysegTisztit(egyseg2);
+            String megj = egysegTisztit(megjelenitoEgyseg);
+            return !fo.isEmpty() && fo.equalsIgnoreCase(megj)
+                    && (masodik.isEmpty() || !fo.equalsIgnoreCase(masodik));
+        }
+
+        /** A sorban látható egységár: nagy egységnél {@code netto_ar}, különben a kisebb. */
+        public double megjelenito(String megjelenitoEgyseg) {
+            if (foEgyseg(megjelenitoEgyseg) && nettoAr > 0d) {
+                return nettoAr;
+            }
+            if (nettoAr2 > 0d) {
+                return nettoAr2;
+            }
+            if (atvalto > 0d && nettoAr != 0d) {
+                return nettoAr / atvalto;
+            }
+            return nettoAr;
         }
     }
 

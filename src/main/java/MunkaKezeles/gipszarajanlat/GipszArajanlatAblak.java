@@ -481,8 +481,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         haszonSor.add(haszonAuto, BorderLayout.WEST);
         haszonSor.add(haszonMezo, BorderLayout.CENTER);
         mezo(adatok, 2, y, "Haszonkulcs %", haszonSor);
-        haszonAuto.setToolTipText("Bekapcsolva a nem kézi tételek haszonkulcsa az egységár görbéjéből jön "
-                + "(anyag egységár + munkadíj egységár, haszon előtt). A görbe a Beállításokban van.");
+        haszonAuto.setToolTipText("Bekapcsolva a nem kézi tételek haszonkulcsa a görbéből jön, "
+                + "az anyag egységár szerint (haszonkulcs előtt). A görbe a Beállításokban van.");
         haszonMezo.setToolTipText("Kézi haszonkulcs az egész ajánlatra. A tábla Haszonkulcs % oszlopa egy tételt felülír, "
                 + "és azt a számítás nem írja vissza. Üres cella: újra automatikus.");
         haszonAuto.addActionListener(e -> {

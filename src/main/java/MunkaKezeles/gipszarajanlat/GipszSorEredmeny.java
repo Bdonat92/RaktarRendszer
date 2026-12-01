@@ -40,7 +40,7 @@ public class GipszSorEredmeny {
     public Double munkadijEgysegKezi;
     /** A felület kézi anyag-egységára, ha a felhasználó felülírta. */
     public Double anyagEgysegKezi;
-    /** Anyag egységár + munkadíj egységár, haszonkulcs előtt, kiszállás nélkül. */
+    /** Anyag egységár, haszonkulcs előtt. A görbe X tengelye; a munkadíj nem része. */
     public double koltsegEgyseg;
     /** A sorra alkalmazott haszonkulcs, százalék. */
     public double haszonSzazalek;

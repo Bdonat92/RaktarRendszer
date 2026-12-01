@@ -4347,7 +4347,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JPanel mennyisegSor = new JPanel(new BorderLayout(4, 0));
         mennyisegSor.setOpaque(false);
 
-        JPanel gombSor = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0));
+        // Karton + Kosár: GridLayout 1×2, hogy a „10 karton” ne törje sort és ne nyomja le a Kosarat.
+        boolean vanKarton = kartonDb != null && kartonDb > 0;
+        JPanel gombSor = new JPanel(vanKarton
+                ? new java.awt.GridLayout(1, 2, 4, 0)
+                : new FlowLayout(FlowLayout.CENTER, 0, 0));
         gombSor.setOpaque(false);
 
         Color mezoKeret = new Color(90, 110, 140);
@@ -4376,26 +4380,28 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegSor.add(mennyisegMezo, BorderLayout.CENTER);
             mennyisegSor.add(plusGomb, BorderLayout.EAST);
 
-            if (kartonDb != null && kartonDb > 0) {
-                JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 102, AKCIO_GOMB_MAGAS,
+            if (vanKarton) {
+                JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 0, AKCIO_GOMB_MAGAS,
                         "Karton mennyiség hozzáadása: +"
                                 + formatMennyiseg(kartonMegj)
                                 + " (karton " + kartonDb + " db). Többszöri kattintás összeadódik.");
-                kartonGomb.setFont(kartonGomb.getFont().deriveFont(Font.BOLD, 12f));
+                kartonGomb.setMargin(new Insets(2, 2, 2, 2));
+                kartonGomb.setFont(kartonGomb.getFont().deriveFont(Font.BOLD, 11f));
                 kartonGomb.setBackground(new Color(230, 240, 255));
                 kartonGomb.setOpaque(true);
                 kartonGomb.setContentAreaFilled(true);
                 gombSor.add(kartonGomb);
             }
 
-            JButton kosarGomb = ujCellaGomb(kosarFelirat, "kosar", rendelesen ? 88 : 72, AKCIO_GOMB_MAGAS,
+            JButton kosarGomb = ujCellaGomb(kosarFelirat, "kosar", vanKarton ? 0 : (rendelesen ? 88 : 72), AKCIO_GOMB_MAGAS,
                     rendelesen
                             ? "Már a rendelésen van — új mennyiséggel frissíthető"
                             : (balo
                             ? "Rendeléshez (Doboz esetén a mennyiség darabra váltva megy a shopnak)"
                             : "Kosár: BaloBau / Koelner / Visimpex"));
+            kosarGomb.setMargin(new Insets(2, 2, 2, 2));
             kosarGomb.setEnabled(balo);
-            kosarGomb.setFont(kosarGomb.getFont().deriveFont(Font.BOLD, 12f));
+            kosarGomb.setFont(kosarGomb.getFont().deriveFont(Font.BOLD, 11f));
             if (rendelesen) {
                 kosarGomb.setBackground(KOSARBAN_GOMB_HATTER);
                 kosarGomb.setForeground(KOSARBAN_SZOVEG);
@@ -4418,10 +4424,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mennyisegSor.add(mezoJel, BorderLayout.CENTER);
             mennyisegSor.add(plusJel, BorderLayout.EAST);
 
-            if (kartonDb != null && kartonDb > 0) {
+            if (vanKarton) {
                 JLabel kartonJel = ujAkcioJel(kartonGombFelirat(q, kartonMegj), "karton",
                         new Color(230, 240, 255), new Color(40, 40, 40));
-                kartonJel.setPreferredSize(new Dimension(102, AKCIO_GOMB_MAGAS));
+                kartonJel.setPreferredSize(null);
+                kartonJel.setMinimumSize(new Dimension(0, AKCIO_GOMB_MAGAS));
+                kartonJel.setFont(kartonJel.getFont().deriveFont(Font.BOLD, 11f));
                 kartonJel.setToolTipText("Karton: " + kartonDb + " db → kosár mező: +"
                         + formatMennyiseg(kartonMegj) + " / kattintás");
                 gombSor.add(kartonJel);
@@ -4429,6 +4437,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JLabel kosarJel = ujAkcioJel(kosarFelirat, "kosar",
                     rendelesen ? KOSARBAN_GOMB_HATTER : (balo ? new Color(245, 245, 245) : new Color(235, 235, 235)),
                     rendelesen ? KOSARBAN_SZOVEG : (balo ? new Color(40, 40, 40) : new Color(140, 140, 140)));
+            if (vanKarton) {
+                kosarJel.setPreferredSize(null);
+                kosarJel.setMinimumSize(new Dimension(0, AKCIO_GOMB_MAGAS));
+            }
+            kosarJel.setFont(kosarJel.getFont().deriveFont(Font.BOLD, 11f));
             gombSor.add(kosarJel);
         }
 
@@ -4447,9 +4460,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton gomb = new JButton(felirat);
         gomb.setName(nev);
         gomb.setMargin(new Insets(2, 6, 2, 6));
-        gomb.setPreferredSize(new Dimension(szeles, magas));
-        gomb.setMinimumSize(new Dimension(szeles, magas));
-        gomb.setMaximumSize(new Dimension(szeles, magas));
+        if (szeles > 0) {
+            gomb.setPreferredSize(new Dimension(szeles, magas));
+            gomb.setMinimumSize(new Dimension(szeles, magas));
+            gomb.setMaximumSize(new Dimension(szeles, magas));
+        } else {
+            // GridLayout: a szélességet a sor osztja, a magasság maradjon fix.
+            gomb.setPreferredSize(new Dimension(10, magas));
+            gomb.setMinimumSize(new Dimension(0, magas));
+        }
         gomb.setFocusable(false);
         gomb.setToolTipText(tipp);
         return gomb;

@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
@@ -422,6 +423,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Beállítások", this::beallitasokMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
+        sav.add(gomb("Árazatlan költségvetés", this::arazatlanKoltsegvetes));
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
         sav.add(gomb("Bezárás", this::bezar));
         return sav;
@@ -4527,6 +4529,308 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } finally {
             csend--;
         }
+    }
+
+    private void arazatlanKoltsegvetes() {
+        if (tarolo == null || ajanlat == null) {
+            hiba("A kalkuláció még nem tölthető.");
+            return;
+        }
+        JFileChooser valaszto = new JFileChooser();
+        valaszto.setDialogTitle("Árazatlan költségvetés");
+        valaszto.setAcceptAllFileFilterUsed(true);
+        valaszto.setFileFilter(new FileNameExtensionFilter("Excel vagy CSV (xlsx, xls, csv)", "xlsx", "xls", "csv"));
+        if (valaszto.showOpenDialog(this) != JFileChooser.APPROVE_OPTION || valaszto.getSelectedFile() == null) {
+            return;
+        }
+        File fajl = valaszto.getSelectedFile();
+        List<GipszNorma> katalogus = new ArrayList<>();
+        for (GipszNorma norma : rendezettNormak(true)) {
+            if (norma != null && norma.aktiv) {
+                katalogus.add(norma);
+            }
+        }
+
+        JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
+                "Árazatlan költségvetés", Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel allapot = new JLabel("Beolvasás…");
+        allapot.setBorder(new EmptyBorder(16, 20, 8, 20));
+        AtomicBoolean megall = new AtomicBoolean(false);
+        JButton megse = new JButton("Mégse");
+        megse.addActionListener(e -> {
+            megall.set(true);
+            megse.setEnabled(false);
+            allapot.setText("Megszakítás, a kész sorok megmaradnak…");
+        });
+        JPanel also = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        also.add(megse);
+        JPanel doboz = new JPanel(new BorderLayout());
+        doboz.add(allapot, BorderLayout.CENTER);
+        doboz.add(also, BorderLayout.SOUTH);
+        varakozo.setContentPane(doboz);
+        varakozo.setSize(480, 140);
+        varakozo.setLocationRelativeTo(this);
+        varakozo.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+
+        final String[] hibaSzoveg = new String[1];
+        final String[] megjegyzes = new String[1];
+        SwingWorker<List<GipszKoltsegvetesSor>, String> munka = new SwingWorker<>() {
+            @Override
+            protected List<GipszKoltsegvetesSor> doInBackground() {
+                try {
+                    publish("Beolvasás…");
+                    GipszKoltsegvetesOlvaso.Eredmeny olvasott = GipszKoltsegvetesOlvaso.beolvas(fajl);
+                    megjegyzes[0] = olvasott.megjegyzes;
+                    List<GipszKoltsegvetesSor> sorok = olvasott.sorok;
+                    if (sorok.isEmpty()) {
+                        return sorok;
+                    }
+                    publish("Szótár és szabályok…");
+                    Map<String, int[]> nyers;
+                    try {
+                        nyers = tarolo.koltsegvetesSzotar();
+                    } catch (Exception ex) {
+                        nyers = Map.of();
+                        publish("A szótár nem olvasható, a szabályok futnak.");
+                    }
+                    Map<String, GipszKoltsegvetesIlleszto.SzotarTalalat> szotar = new LinkedHashMap<>();
+                    for (Map.Entry<String, int[]> bejegyzes : nyers.entrySet()) {
+                        int[] ertek = bejegyzes.getValue();
+                        if (ertek == null || ertek.length < 2) {
+                            continue;
+                        }
+                        szotar.put(bejegyzes.getKey(), new GipszKoltsegvetesIlleszto.SzotarTalalat(ertek[0], ertek[1]));
+                    }
+                    GipszKoltsegvetesIlleszto.illesztSzotarEsSzabaly(sorok, katalogus, szotar);
+                    int bizonytalan = 0;
+                    for (GipszKoltsegvetesSor sor : sorok) {
+                        if (sor != null && !sor.biztos) {
+                            bizonytalan++;
+                        }
+                    }
+                    GipszKoltsegvetesGemini gemini = GipszKoltsegvetesGemini.letrehoz(tarolo);
+                    if (gemini == null || bizonytalan == 0) {
+                        if (gemini == null && bizonytalan > 0) {
+                            publish("Nincs Gemini kulcs, a bizonytalan sorok szabály szerint maradnak.");
+                        } else {
+                            publish("Illesztés kész.");
+                        }
+                    } else {
+                        int sorszam = 0;
+                        for (GipszKoltsegvetesSor sor : sorok) {
+                            if (sor == null || sor.biztos) {
+                                continue;
+                            }
+                            sorszam++;
+                            if (megall.get()) {
+                                publish("Megszakítva.");
+                                break;
+                            }
+                            publish("Bizonytalan tételek: " + sorszam + " / " + bizonytalan);
+                            List<GipszNorma> jeloltek = GipszKoltsegvetesIlleszto.jeloltek(sor, katalogus);
+                            if (jeloltek.isEmpty()) {
+                                continue;
+                            }
+                            int id = gemini.valaszt(sor.eredeti, sor.egyseg, jeloltek);
+                            if (id >= 0) {
+                                GipszKoltsegvetesIlleszto.geminiEredmeny(sor, id, katalogus);
+                            }
+                        }
+                    }
+                    GipszKoltsegvetesIlleszto.lezar(sorok, katalogus);
+                    return sorok;
+                } catch (Exception ex) {
+                    String uzenet = ex.getMessage();
+                    hibaSzoveg[0] = uzenet == null || uzenet.isBlank() ? "A fájl nem olvasható." : uzenet;
+                    return List.of();
+                }
+            }
+
+            @Override
+            protected void process(List<String> darabok) {
+                if (!darabok.isEmpty()) {
+                    allapot.setText(darabok.get(darabok.size() - 1));
+                }
+            }
+
+            @Override
+            protected void done() {
+                varakozo.dispose();
+            }
+        };
+        munka.execute();
+        varakozo.setVisible(true);
+        if (hibaSzoveg[0] != null) {
+            hiba(hibaSzoveg[0]);
+            return;
+        }
+        List<GipszKoltsegvetesSor> sorok;
+        try {
+            sorok = munka.get();
+        } catch (Exception ex) {
+            hiba(ex);
+            return;
+        }
+        if (sorok == null || sorok.isEmpty()) {
+            info("A fájlban nincs mennyiséggel rendelkező tétel.");
+            return;
+        }
+        if (megjegyzes[0] != null && !megjegyzes[0].isBlank()) {
+            info(megjegyzes[0]);
+        }
+        if (!GipszKoltsegvetesDialog.mutat(this, sorok, katalogus)) {
+            return;
+        }
+        koltsegvetesBeemel(sorok);
+    }
+
+    private void koltsegvetesBeemel(List<GipszKoltsegvetesSor> sorok) {
+        boolean vanFejezet = false;
+        int bejelolt = 0;
+        for (GipszKoltsegvetesSor sor : sorok) {
+            if (sor != null && sor.elfogadva) {
+                bejelolt++;
+                if (sor.fejezet != null && !sor.fejezet.isBlank()) {
+                    vanFejezet = true;
+                }
+            }
+        }
+        if (bejelolt == 0) {
+            info("Nincs bejelölt sor.");
+            return;
+        }
+        if (ajanlat.helyisegek == null) {
+            ajanlat.helyisegek = new ArrayList<>();
+        }
+        int normaDb = 0;
+        int egyediDb = 0;
+        int tanult = 0;
+        int tanulasHiba = 0;
+        GipszHelyiseg elso = null;
+        for (GipszKoltsegvetesSor sor : sorok) {
+            if (sor == null || !sor.elfogadva) {
+                continue;
+            }
+            String helyNev = "Költségvetés";
+            if (vanFejezet) {
+                helyNev = sor.fejezet == null || sor.fejezet.isBlank() ? "Költségvetés" : sor.fejezet.trim();
+            }
+            if (helyNev.length() > 255) {
+                helyNev = helyNev.substring(0, 255).trim();
+            }
+            GipszHelyiseg hely = helyisegNevSzerint(helyNev);
+            if (elso == null) {
+                elso = hely;
+            }
+            if (hely.feluletek == null) {
+                hely.feluletek = new ArrayList<>();
+            }
+            GipszNorma norma = sor.javasoltNormaId > 0 ? normaKeres(sor.javasoltNormaId) : null;
+            if (norma != null) {
+                hely.feluletek.add(feluletNormabol(hely, norma, sor.mennyiseg));
+                normaDb++;
+                if (sor.javasoltNormaId != sor.eredetiJavaslatId) {
+                    String fraze = GipszKoltsegvetesIlleszto.normalizaltFraze(sor.eredeti);
+                    int eszkoz = norma.eszkozId == null ? 0 : norma.eszkozId;
+                    try {
+                        tarolo.koltsegvetesSzotarMent(fraze, eszkoz, norma.id);
+                        tanult++;
+                    } catch (Exception ex) {
+                        tanulasHiba++;
+                    }
+                }
+            } else {
+                String nev = sor.eredeti == null ? "" : sor.eredeti.trim();
+                if (nev.isEmpty()) {
+                    continue;
+                }
+                String egyseg = sor.fajlEgyseg == null || sor.fajlEgyseg.isBlank() ? sor.egyseg : sor.fajlEgyseg;
+                hely.feluletek.add(feluletEgyedibol(hely, nev, egyseg, sor.mennyiseg));
+                egyediDb++;
+            }
+        }
+        sorrendHelyisegek();
+        for (GipszHelyiseg hely : ajanlat.helyisegek) {
+            sorrendFeluletek(hely);
+        }
+        if (elso != null) {
+            helyisegLista.setSelectedValue(elso, true);
+        }
+        feluletModell.fireTableDataChanged();
+        if (elso != null && elso.feluletek != null && !elso.feluletek.isEmpty()) {
+            int utolso = elso.feluletek.size() - 1;
+            if (utolso < feluletTabla.getRowCount()) {
+                feluletTabla.setRowSelectionInterval(utolso, utolso);
+            }
+        }
+        szamolEsFrissit();
+        String uzenet = (normaDb + egyediDb) + " tétel beemelve (" + normaDb + " norma, " + egyediDb + " egyedi).";
+        if (tanult > 0) {
+            uzenet += " " + tanult + " megfeleltetés bekerült a szótárba.";
+        }
+        if (tanulasHiba > 0) {
+            uzenet += " A szótár mentése " + tanulasHiba + " sornál nem sikerült.";
+        }
+        info(uzenet);
+    }
+
+    private GipszHelyiseg helyisegNevSzerint(String nev) {
+        if (ajanlat.helyisegek == null) {
+            ajanlat.helyisegek = new ArrayList<>();
+        }
+        for (GipszHelyiseg hely : ajanlat.helyisegek) {
+            if (hely != null && hely.nev != null && hely.nev.trim().equalsIgnoreCase(nev)) {
+                return hely;
+            }
+        }
+        helyisegHozzaadCsendben(nev, 2.75, 15);
+        GipszHelyiseg hely = ajanlat.helyisegek.get(ajanlat.helyisegek.size() - 1);
+        helyisegModel.addElement(hely);
+        return hely;
+    }
+
+    /** Meglévő normaút: anyag az eszközből, munkadíj a normából, a mennyiség kézi. */
+    private GipszFelulet feluletNormabol(GipszHelyiseg hely, GipszNorma valasztott, double mennyiseg) {
+        GipszFelulet felulet = new GipszFelulet();
+        felulet.normaId = valasztott.id;
+        felulet.nev = valasztott.nev == null ? "" : valasztott.nev;
+        felulet.hosszM = 0;
+        felulet.magassagM = 0;
+        felulet.mennyisegKezi = mennyiseg;
+        munkamagassagAlap(hely, felulet);
+        felulet.hordasiTavolsagM = null;
+        felulet.alakSzorzo = 0;
+        felulet.hulladek = valasztott.hulladekSajat ? Math.max(0, valasztott.hulladek) : alapHulladek();
+        felulet.nyilasok = new ArrayList<>();
+        return felulet;
+    }
+
+    /** Meglévő egyedi út, az eredeti szöveggel, ár nélkül. */
+    private GipszFelulet feluletEgyedibol(GipszHelyiseg hely, String nev, String egyseg, double mennyiseg) {
+        GipszFelulet felulet = new GipszFelulet();
+        felulet.egyedi = true;
+        felulet.normaId = 0;
+        felulet.nev = nev == null ? "" : nev.trim();
+        String kod = GipszKoltsegvetesIlleszto.egysegKod(egyseg);
+        if (!kod.isEmpty()) {
+            felulet.egyediEgyseg = kod;
+        } else if (egyseg != null && !egyseg.isBlank()) {
+            felulet.egyediEgyseg = egyseg.trim();
+        } else {
+            felulet.egyediEgyseg = "";
+        }
+        felulet.egyediOra = 0;
+        felulet.egyediAnyagAr = 0;
+        felulet.munkadijEgysegKezi = null;
+        felulet.anyagEgysegKezi = null;
+        felulet.mennyisegKezi = mennyiseg;
+        felulet.hosszM = 0;
+        felulet.magassagM = 0;
+        felulet.alakSzorzo = 0;
+        felulet.hulladek = alapHulladek();
+        felulet.nyilasok = new ArrayList<>();
+        munkamagassagAlap(hely, felulet);
+        return felulet;
     }
 
     private static JButton gomb(String szoveg, Runnable tevekenyseg) {

@@ -807,7 +807,91 @@ public class GipszTarolo {
                 st.execute(sql);
             }
         }
+        biztositKoltsegvetesSzotar(conn);
         feluletOszlopok(conn);
+    }
+
+    /**
+     * Árazatlan költségvetés megtanult mondatai. A {@code fraze} a normalizált forrásszöveg,
+     * az {@code eszkoz_id} a választott gipszkartonos eszköz, a {@code norma_id} a tartalék kulcs.
+     */
+    static void biztositKoltsegvetesSzotar(Connection conn) throws SQLException {
+        String sql = "CREATE TABLE IF NOT EXISTS gipsz_koltsegvetes_szotar ("
+                + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                + "fraze VARCHAR(191) NOT NULL, "
+                + "eszkoz_id INT NULL, "
+                + "norma_id INT NOT NULL DEFAULT 0, "
+                + "UNIQUE KEY ux_gipsz_koltsegvetes_fraze (fraze)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+        try (Statement st = conn.createStatement()) {
+            st.execute(sql);
+        }
+    }
+
+    /** A {@code beallitasok.ertek} mező, üres ha nincs ilyen kulcs. */
+    public String beallitasSzoveg(String megnevezes) {
+        if (megnevezes == null || megnevezes.isBlank()) {
+            return "";
+        }
+        try {
+            String ertek = mysql.Leker("beallitasok", "ertek",
+                    "WHERE megnevezes='" + megnevezes.replace("'", "''") + "'");
+            return ertek == null ? "" : ertek.trim();
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Normalizált mondat → {@code [eszkozId, normaId]}. Az eszkozId 0, ha csak norma van tárolva.
+     */
+    public Map<String, int[]> koltsegvetesSzotar() throws SQLException {
+        Map<String, int[]> map = new HashMap<>();
+        try (Connection conn = mysql.getConnection()) {
+            biztositKoltsegvetesSzotar(conn);
+            try (Statement st = conn.createStatement();
+                    ResultSet rs = st.executeQuery(
+                            "SELECT fraze, eszkoz_id, norma_id FROM gipsz_koltsegvetes_szotar")) {
+                while (rs.next()) {
+                    String fraze = rs.getString("fraze");
+                    if (fraze == null || fraze.isBlank()) {
+                        continue;
+                    }
+                    int eszkoz = rs.getInt("eszkoz_id");
+                    if (rs.wasNull()) {
+                        eszkoz = 0;
+                    }
+                    map.put(fraze, new int[]{eszkoz, rs.getInt("norma_id")});
+                }
+            }
+        }
+        return map;
+    }
+
+    /** Felülírja a mondathoz tartozó eszközt. Üres mondatot és üres célt nem ír. */
+    public void koltsegvetesSzotarMent(String fraze, int eszkozId, int normaId) throws SQLException {
+        if (fraze == null || fraze.isBlank() || (eszkozId <= 0 && normaId <= 0)) {
+            return;
+        }
+        String kulcs = fraze.trim();
+        if (kulcs.length() > 180) {
+            kulcs = kulcs.substring(0, 180).trim();
+        }
+        String sql = "INSERT INTO gipsz_koltsegvetes_szotar (fraze, eszkoz_id, norma_id) VALUES (?,?,?) "
+                + "ON DUPLICATE KEY UPDATE eszkoz_id=VALUES(eszkoz_id), norma_id=VALUES(norma_id)";
+        try (Connection conn = mysql.getConnection()) {
+            biztositKoltsegvetesSzotar(conn);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, kulcs);
+                if (eszkozId > 0) {
+                    ps.setInt(2, eszkozId);
+                } else {
+                    ps.setNull(2, Types.INTEGER);
+                }
+                ps.setInt(3, Math.max(0, normaId));
+                ps.executeUpdate();
+            }
+        }
     }
 
     private void feluletOszlopok(Connection conn) throws SQLException {

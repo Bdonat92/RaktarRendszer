@@ -20,8 +20,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Visimpex kosár: belépett munkamenettel Vue/axios végpontok
- * ({@code /kosar/TeddKosarba}, {@code ModositKosar}, {@code GetKosar}).
+ * Visimpex kosár + rendelés-előkészítés (dry-run): belépett munkamenettel Vue/axios végpontok.
+ * Végleges leadás ({@code Ellenorzes/Next}) szándékosan ki van kapcsolva.
  */
 public final class VisimpexKosarKliens {
 
@@ -31,6 +31,13 @@ public final class VisimpexKosarKliens {
     /** Mini kosár frissítő gomb (KosarModositClick) Oldal értéke. */
     private static final int OLDAL_MINI_KOSAR = 100;
     private static final int OLDAL_KOSAR_TARTALOM = 101;
+    /**
+     * Visszaigazoló e-mail a Visimpex rendelés fejlécre (Belépett partner).
+     * Élő probe: {@code RendelesFej.Email} már ez a cím.
+     */
+    public static final String RENDELES_VISSZAIGAZO_EMAIL = "edgarborota@gmail.com";
+    /** {@code true} = szabad a végleges {@code Ellenorzes/Next}; alapból tilos. */
+    public static final boolean RENDELES_VEGLEGESITES_ELES = false;
     /**
      * Web UI {@code GetKosar} {@code headers.vars} (TemplateVariables): enélkül a szerver
      * csak csonka sort ad (nincs CIKKNEV / BRUTTONETTOERTEK / TOMEG) — a diag netto=null így keletkezett.
@@ -577,6 +584,128 @@ public final class VisimpexKosarKliens {
             return visimpexEgyezoTetelek(lista, null, cikkszam);
         }
         return celok;
+    }
+
+    /**
+     * Rendelés előkészítés dry-run: Adatok + Ellenőrzés adatok beolvasása.
+     * Nem hívja az {@code Adatok/Next} / {@code Ellenorzes/Next} véglegesítőket.
+     */
+    public String rendelesElokeszitesDryRun() throws IOException, InterruptedException {
+        biztosKapcsolat();
+        String origin = munkamenet.shopEredet();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Visimpex rendelés előkészítés (TESZT / dry-run)\n");
+        sb.append("==============================================\n");
+        sb.append("Véglegesítés ELES: ")
+                .append(RENDELES_VEGLEGESITES_ELES ? "IGEN" : "NEM (biztonság)")
+                .append('\n');
+        sb.append("Elvárt visszaigazoló e-mail: ").append(RENDELES_VISSZAIGAZO_EMAIL).append('\n');
+
+        KosarSumma summa = kosarSumma();
+        if (summa != null && !ures(summa.rovidSor())) {
+            sb.append("Kosár: ").append(summa.rovidSor()).append('\n');
+        } else {
+            sb.append("Kosár: üres / summa nem olvasható\n");
+        }
+
+        String adatokNyers = munkamenet.postJson(origin + "/Rendeles/Adatok/GetRendelesAdatok",
+                "{}", origin + "/rendeles/adatok");
+        JsonNode adatok = adatCsomo(JSON.readTree(adatokNyers == null ? "{}" : adatokNyers));
+        JsonNode ad = adatok.path("Adatok");
+        sb.append('\n').append("--- Adatok lépés ---\n");
+        sb.append("Partner: ").append(szovegMezo(ad, "partnernev")).append('\n');
+        sb.append("BerendKod: ").append(szovegMezo(adatok.path("Row"), "berendkod"));
+        if (ures(szovegMezo(adatok.path("Row"), "berendkod"))) {
+            sb.append(szovegMezo(adatok, "BerendKod"));
+        }
+        sb.append('\n');
+        appendValaszto(sb, "Szállítás", ad.path("szallmodokAdatok"));
+        appendValaszto(sb, "Fizetés", ad.path("fizmodAdatok"));
+
+        String ellNyers = munkamenet.postJson(origin + "/rendeles/Ellenorzes/GetRendelesAdatok",
+                "{}", origin + "/rendeles/ellenorzes");
+        JsonNode ell = adatCsomo(JSON.readTree(ellNyers == null ? "{}" : ellNyers));
+        JsonNode fej = ell.path("RendelesFej");
+        sb.append('\n').append("--- Ellenőrzés (összefoglaló) ---\n");
+        String email = szovegMezo(fej, "Email");
+        sb.append("RendelesFej.Email: ").append(ures(email) ? "(üres)" : email).append('\n');
+        if (RENDELES_VISSZAIGAZO_EMAIL.equalsIgnoreCase(email)) {
+            sb.append("E-mail egyezés: OK — a visszaigazolás erre a címre menne.\n");
+        } else {
+            sb.append("E-mail FIGYELEM: nem egyezik az elvárttal (")
+                    .append(RENDELES_VISSZAIGAZO_EMAIL).append(").\n");
+            sb.append("A Visimpex a belépett partner e-mailjét használja; ellenőrizd a fiókot.\n");
+        }
+        sb.append("Partner: ").append(szovegMezo(fej, "PartnerNev")).append('\n');
+        sb.append("Szállítás: ").append(elsoNemUresSzoveg(
+                szovegMezo(fej, "WebszallmodNev"), szovegMezo(fej, "SzallmodNev"))).append('\n');
+        sb.append("Cím: ").append(elsoNemUresSzoveg(
+                szovegMezo(fej, "SzallitasiAtveteliCim"), szovegMezo(fej, "SzallitasiCim"))).append('\n');
+        sb.append("Dátum: ").append(elsoNemUresSzoveg(
+                szovegMezo(fej, "SzallitasiAtveteliDatum"), szovegMezo(fej, "SzallDatum"))).append('\n');
+        sb.append("Fizetés: ").append(szovegMezo(fej, "Fizmod")).append('\n');
+
+        sb.append('\n').append("Leadási lánc (még NEM hívva):\n");
+        sb.append("1) /Rendeles/Adatok/Next  (_RendelesAdatok payload)\n");
+        sb.append("2) /rendeles/Ellenorzes/Next  ← ez a végleges megrendelés\n");
+        sb.append('\n').append("Ez a dry-run nem adott le rendelést.\n");
+        return sb.toString();
+    }
+
+    private static void appendValaszto(StringBuilder sb, String cimke, JsonNode valaszto) {
+        if (valaszto == null || valaszto.isMissingNode() || valaszto.isNull()) {
+            sb.append(cimke).append(": (nincs)\n");
+            return;
+        }
+        String selected = szovegMezo(valaszto, "SelectedValue");
+        sb.append(cimke).append(" kiválasztott id: ")
+                .append(ures(selected) ? "(nincs)" : selected).append('\n');
+        JsonNode ds = valaszto.path("DataSource");
+        if (ds.isArray()) {
+            int n = 0;
+            for (JsonNode row : ds) {
+                if (n++ >= 8) {
+                    sb.append("  …\n");
+                    break;
+                }
+                String id = elsoNemUresSzoveg(
+                        szovegMezo(row, "fizmodid"),
+                        szovegMezo(row, "WEBSZALLMODID"),
+                        szovegMezo(row, "webszallmodid"),
+                        szovegMezo(row, "partnercimid"));
+                String nev = elsoNemUresSzoveg(
+                        szovegMezo(row, "fizmodnev"),
+                        szovegMezo(row, "WEBSZALLMODNEV"),
+                        szovegMezo(row, "webszallmodnev"),
+                        szovegMezo(row, "cim"));
+                sb.append("  - ").append(ures(id) ? "?" : id).append(": ")
+                        .append(ures(nev) ? "?" : nev).append('\n');
+            }
+        }
+    }
+
+    private static String szovegMezo(JsonNode n, String mezo) {
+        if (n == null || n.isMissingNode() || n.isNull() || mezo == null) {
+            return "";
+        }
+        JsonNode v = n.get(mezo);
+        if (v == null || v.isNull()) {
+            return "";
+        }
+        String s = v.asText();
+        return s == null ? "" : s.trim();
+    }
+
+    private static String elsoNemUresSzoveg(String... ertekek) {
+        if (ertekek == null) {
+            return "";
+        }
+        for (String e : ertekek) {
+            if (e != null && !e.isBlank()) {
+                return e.trim();
+            }
+        }
+        return "";
     }
 
     /** Visimpex kosár teljes ürítése (minden sor Menny=0, web TetelTorles payload). */

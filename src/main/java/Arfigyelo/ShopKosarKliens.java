@@ -146,6 +146,14 @@ public final class ShopKosarKliens {
         return visimpex.diagnosztika(belsoId, cikkszam, mennyiseg);
     }
 
+    /** Visimpex rendelés előkészítés dry-run (nincs végleges Next). */
+    public String visimpexRendelesElokeszitesDryRun() throws IOException, InterruptedException {
+        if (visimpex == null) {
+            throw new IOException("Csak Visimpex boltnál van rendelés előkészítés.");
+        }
+        return visimpex.rendelesElokeszitesDryRun();
+    }
+
     private static boolean hostVege(String url, String vege) {
         if (url == null || url.isBlank()) {
             return false;

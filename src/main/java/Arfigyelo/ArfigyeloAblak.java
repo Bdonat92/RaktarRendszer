@@ -1398,7 +1398,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JButton frissitGomb = new JButton("Frissítés");
         JButton torolGomb = new JButton("Törlés kijelölt");
         JButton uritGomb = new JButton("Ürítés");
+        JButton elokeszitGomb = new JButton("Rendelés előkészítés (teszt)");
         JButton bezarGomb = new JButton("Bezárás");
+        elokeszitGomb.setToolTipText(
+                "Dry-run: Visimpex Adatok/Ellenőrzés beolvasása. Nem ad le rendelést. "
+                        + "Visszaigazoló e-mail: " + VisimpexKosarKliens.RENDELES_VISSZAIGAZO_EMAIL);
 
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Visimpex kosár", java.awt.Dialog.ModalityType.MODELESS);
@@ -1436,6 +1440,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             frissitGomb.setEnabled(false);
             torolGomb.setEnabled(false);
             uritGomb.setEnabled(false);
+            elokeszitGomb.setEnabled(false);
             summaCimke.setText("Betöltés…");
             allapot.setText("Visimpex kosár olvasása…");
             new SwingWorker<Object[], Void>() {
@@ -1454,6 +1459,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     frissitGomb.setEnabled(true);
                     torolGomb.setEnabled(true);
                     uritGomb.setEnabled(true);
+                    elokeszitGomb.setEnabled(true);
                     try {
                         Object[] r = get();
                         List<VectorKosarKliens.KosarTetel> tetelek =
@@ -1605,12 +1611,54 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
             }.execute();
         });
+        elokeszitGomb.addActionListener(e -> {
+            if (kosarMuvelesFut) {
+                return;
+            }
+            kosarMuvelesFut = true;
+            frissitGomb.setEnabled(false);
+            torolGomb.setEnabled(false);
+            uritGomb.setEnabled(false);
+            elokeszitGomb.setEnabled(false);
+            allapot.setText("Visimpex rendelés előkészítés (teszt)…");
+            new SwingWorker<String, Void>() {
+                @Override
+                protected String doInBackground() throws Exception {
+                    return kosarKliens(visimpexShop).visimpexRendelesElokeszitesDryRun();
+                }
+
+                @Override
+                protected void done() {
+                    kosarMuvelesFut = false;
+                    frissitGomb.setEnabled(true);
+                    torolGomb.setEnabled(true);
+                    uritGomb.setEnabled(true);
+                    elokeszitGomb.setEnabled(true);
+                    try {
+                        String naplo = get();
+                        allapot.setText("Visimpex rendelés dry-run kész (nincs leadás).");
+                        JTextArea area = new JTextArea(naplo, 22, 70);
+                        area.setEditable(false);
+                        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+                        JOptionPane.showMessageDialog(dialog, new JScrollPane(area),
+                                "Visimpex rendelés előkészítés (teszt)",
+                                JOptionPane.INFORMATION_MESSAGE);
+                    } catch (Exception ex) {
+                        allapot.setText("Visimpex rendelés dry-run megszakadt.");
+                        JOptionPane.showMessageDialog(dialog,
+                                ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage(),
+                                "Visimpex rendelés", JOptionPane.WARNING_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
         bezarGomb.addActionListener(e -> dialog.dispose());
 
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         gombok.add(frissitGomb);
         gombok.add(torolGomb);
         gombok.add(uritGomb);
+        gombok.add(elokeszitGomb);
         gombok.add(bezarGomb);
 
         JPanel also = new JPanel(new BorderLayout(0, 4));

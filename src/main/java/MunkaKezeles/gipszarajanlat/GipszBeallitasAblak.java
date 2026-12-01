@@ -50,6 +50,7 @@ public class GipszBeallitasAblak extends JDialog {
     private final JTextField haszonMagasMezo = new JTextField(8);
     private final JTextField haszonC0Mezo = new JTextField(8);
     private final JTextField haszonPMezo = new JTextField(8);
+    private final GipszHaszonGorbePanel gorbePanel = new GipszHaszonGorbePanel();
     private final JTextField hulladekMezo = new JTextField(8);
     private final JTextField kontenerM3Mezo = new JTextField(8);
     private final JTextField kontenerFtMezo = new JTextField(8);
@@ -65,8 +66,8 @@ public class GipszBeallitasAblak extends JDialog {
         felepit();
         betolt();
         pack();
-        setMinimumSize(new Dimension(420, 480));
-        setSize(460, 620);
+        setMinimumSize(new Dimension(920, 560));
+        setSize(1020, 720);
         setLocationRelativeTo(szulo != null ? szulo : foAblak);
     }
 
@@ -88,13 +89,14 @@ public class GipszBeallitasAblak extends JDialog {
         y = sor(mezoPanel, y, "Haszonkulcs %", haszonMezo);
         haszonMezo.setToolTipText("Kézi haszonkulcs, ha az ajánlaton az automatikus görbe ki van kapcsolva.");
         y = sor(mezoPanel, y, "Alacsony egységár haszonkulcsa (min)", haszonAlacsonyMezo);
-        haszonAlacsonyMezo.setToolTipText("Olcsó tételnél, 0 Ft egységár felé ez a százalék. Alap: 130.");
+        haszonAlacsonyMezo.setToolTipText("Régi mező, a mentésben megmarad. Az automatikus haszonkulcsot a diagram adja.");
         y = sor(mezoPanel, y, "Magas egységár haszonkulcsa (max)", haszonMagasMezo);
-        haszonMagasMezo.setToolTipText("2×C0 egységártól ez a százalék. Alap: 35.");
+        haszonMagasMezo.setToolTipText("Régi mező, a mentésben megmarad. Az automatikus haszonkulcsot a diagram adja.");
         y = sor(mezoPanel, y, "Középköltség C0 (Ft)", haszonC0Mezo);
-        haszonC0Mezo.setToolTipText("2×C0 felett a magas egységár kulcsa érvényes. Alap: 6000 Ft.");
+        haszonC0Mezo.setToolTipText("Régi mező, a mentésben megmarad. Az automatikus haszonkulcsot a diagram adja.");
         y = sor(mezoPanel, y, "Meredekség p", haszonPMezo);
-        haszonPMezo.setToolTipText("1 = folytonos fordított arány. Nagyobb p tovább tartja a magas kulcsot.");
+        haszonPMezo.setToolTipText("Régi mező, a mentésben megmarad. Az automatikus haszonkulcsot a diagram adja.");
+        y = megjegyzes(mezoPanel, y, "Az automatikus haszonkulcsot a jobb oldali diagram számolja.");
         y = sor(mezoPanel, y, "Alap hulladék %", hulladekMezo);
         y = sor(mezoPanel, y, "Konténer m3", kontenerM3Mezo);
         y = sor(mezoPanel, y, "Konténer Ft/db", kontenerFtMezo);
@@ -108,9 +110,10 @@ public class GipszBeallitasAblak extends JDialog {
         gorgeto.setBorder(BorderFactory.createEmptyBorder());
         gorgeto.getVerticalScrollBar().setUnitIncrement(16);
 
-        JPanel tart = new JPanel(new BorderLayout());
+        JPanel tart = new JPanel(new BorderLayout(8, 0));
         tart.setBorder(BorderFactory.createTitledBorder("Közös beállítás"));
         tart.add(gorgeto, BorderLayout.CENTER);
+        tart.add(gorbePanel.keret(), BorderLayout.EAST);
 
         JPanel gombok = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         JButton mentesGomb = new JButton("Mentés");
@@ -159,6 +162,7 @@ public class GipszBeallitasAblak extends JDialog {
         haszonMagasMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonMagas));
         haszonC0Mezo.setText(GipszArajanlatAblak.szam(beallitas.haszonC0));
         haszonPMezo.setText(GipszArajanlatAblak.szam(beallitas.haszonP));
+        gorbePanel.beallit(beallitas.haszonGorbe);
         hulladekMezo.setText(GipszArajanlatAblak.szam(beallitas.hulladek * 100d));
         kontenerM3Mezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerM3));
         kontenerFtMezo.setText(GipszArajanlatAblak.szam(beallitas.kontenerFt));
@@ -203,6 +207,7 @@ public class GipszBeallitasAblak extends JDialog {
         beallitas.haszonMagas = kotelezo(haszonMagasMezo, "Magas egységár haszonkulcsa (max)");
         beallitas.haszonC0 = kotelezo(haszonC0Mezo, "Középköltség C0 (Ft)");
         beallitas.haszonP = kotelezo(haszonPMezo, "Meredekség p");
+        beallitas.haszonGorbe = gorbePanel.szoveg();
         beallitas.hulladek = kotelezo(hulladekMezo, "Alap hulladék") / 100d;
         beallitas.kontenerM3 = kotelezo(kontenerM3Mezo, "Konténer m3");
         beallitas.kontenerFt = kotelezo(kontenerFtMezo, "Konténer Ft/db");
@@ -256,6 +261,18 @@ public class GipszBeallitasAblak extends JDialog {
         c.weightx = 1;
         c.fill = GridBagConstraints.HORIZONTAL;
         panel.add(mezo, c);
+        return y + 1;
+    }
+
+    private static int megjegyzes(JPanel panel, int y, String szoveg) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridy = y;
+        c.gridwidth = 2;
+        c.anchor = GridBagConstraints.WEST;
+        c.insets = new Insets(0, 8, 8, 8);
+        c.fill = GridBagConstraints.HORIZONTAL;
+        panel.add(new JLabel(szoveg), c);
         return y + 1;
     }
 

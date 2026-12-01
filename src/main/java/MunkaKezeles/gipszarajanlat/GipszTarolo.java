@@ -144,11 +144,11 @@ public class GipszTarolo {
                         + "utazas_km_per_ora=?, afa_szazalek=?, napi_ora=?, hulladek=?, kontener_m3=?, "
                         + "kontener_ft=?, pakolas_ora_per_m3=?, elszallitas_ft_per_m3=?, emelet_potlek=?, "
                         + "ingyenes_utazas_km=?, letszam=?, haszon_szazalek=?, "
-                        + "haszon_alacsony=?, haszon_magas=?, haszon_c0=?, haszon_p=? WHERE id=?";
+                        + "haszon_alacsony=?, haszon_magas=?, haszon_c0=?, haszon_p=?, haszon_gorbe=? WHERE id=?";
                 int frissult;
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     beallitasParameterek(ps, beallitas);
-                    ps.setInt(24, beallitas.id);
+                    ps.setInt(25, beallitas.id);
                     frissult = ps.executeUpdate();
                 }
                 if (frissult == 0) {
@@ -697,7 +697,8 @@ public class GipszTarolo {
             + "haszon_alacsony DOUBLE NOT NULL DEFAULT 130, "
             + "haszon_magas DOUBLE NOT NULL DEFAULT 35, "
             + "haszon_c0 DOUBLE NOT NULL DEFAULT 6000, "
-            + "haszon_p DOUBLE NOT NULL DEFAULT 1"
+            + "haszon_p DOUBLE NOT NULL DEFAULT 1, "
+            + "haszon_gorbe VARCHAR(4000) NOT NULL DEFAULT ''"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_norma ("
             + "id INT AUTO_INCREMENT PRIMARY KEY, "
@@ -845,6 +846,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_beallitas", "haszon_magas", "DOUBLE NOT NULL DEFAULT 35");
         oszlopHaHianyzik(conn, "gipsz_beallitas", "haszon_c0", "DOUBLE NOT NULL DEFAULT 6000");
         oszlopHaHianyzik(conn, "gipsz_beallitas", "haszon_p", "DOUBLE NOT NULL DEFAULT 1");
+        oszlopHaHianyzik(conn, "gipsz_beallitas", "haszon_gorbe", "VARCHAR(4000) NOT NULL DEFAULT ''");
         oszlopHaHianyzik(conn, "gipsz_felulet", "haszon_szazalek_kezi", "DOUBLE NULL");
         munkamagassagKeziOszlop(conn);
         haszonKeziOszlop(conn);
@@ -917,7 +919,7 @@ public class GipszTarolo {
                 + "tavolsag_viszonyitas_m, tavolsag_potlek, tavolsag_plafon_m, utazas_km_per_ora, afa_szazalek, "
                 + "napi_ora, hulladek, kontener_m3, kontener_ft, pakolas_ora_per_m3, elszallitas_ft_per_m3, "
                 + "emelet_potlek, ingyenes_utazas_km, letszam, haszon_szazalek, "
-                + "haszon_alacsony, haszon_magas, haszon_c0, haszon_p "
+                + "haszon_alacsony, haszon_magas, haszon_c0, haszon_p, haszon_gorbe "
                 + "FROM gipsz_beallitas ORDER BY id LIMIT 1";
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             if (!rs.next()) {
@@ -954,6 +956,8 @@ public class GipszTarolo {
             beallitas.haszonMagas = rs.getDouble("haszon_magas");
             beallitas.haszonC0 = rs.getDouble("haszon_c0");
             beallitas.haszonP = rs.getDouble("haszon_p");
+            String gorbe = rs.getString("haszon_gorbe");
+            beallitas.haszonGorbe = gorbe == null ? "" : gorbe.trim();
             return beallitas;
         }
     }
@@ -963,8 +967,8 @@ public class GipszTarolo {
                 + "magassag_plafon_m, tavolsag_viszonyitas_m, tavolsag_potlek, tavolsag_plafon_m, "
                 + "utazas_km_per_ora, afa_szazalek, napi_ora, hulladek, kontener_m3, kontener_ft, "
                 + "pakolas_ora_per_m3, elszallitas_ft_per_m3, emelet_potlek, ingyenes_utazas_km, "
-                + "letszam, haszon_szazalek, haszon_alacsony, haszon_magas, haszon_c0, haszon_p) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "letszam, haszon_szazalek, haszon_alacsony, haszon_magas, haszon_c0, haszon_p, haszon_gorbe) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             beallitasParameterek(ps, beallitas);
             ps.executeUpdate();
@@ -996,6 +1000,7 @@ public class GipszTarolo {
         ps.setDouble(21, beallitas.haszonMagas);
         ps.setDouble(22, beallitas.haszonC0);
         ps.setDouble(23, beallitas.haszonP);
+        ps.setString(24, beallitas.haszonGorbe == null ? "" : beallitas.haszonGorbe);
     }
 
     private void mentesNormaBelso(Connection conn, GipszNorma norma) throws SQLException {

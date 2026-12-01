@@ -77,6 +77,7 @@ import ui.theme.AppTheme;
  * Kalkulációkészítés szerkesztő. A számítás a {@link GipszSzamitas}, a mentés a {@link GipszTarolo}.
  */
 public class GipszArajanlatAblak extends JInternalFrame {
+    private static final int ERVENYESSEG_ALAP_NAP = 30;
 
     private static final Locale HU = new Locale("hu", "HU");
     static final String ALTALANOS = "Általános";
@@ -1021,6 +1022,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (kesz.datum == null) {
             kesz.datum = java.sql.Date.valueOf(LocalDate.now());
         }
+        if (kesz.ervenyesNap <= 0) {
+            kesz.ervenyesNap = ERVENYESSEG_ALAP_NAP;
+        }
         if (kesz.oradij <= 0 && beallitas != null) {
             kesz.oradij = beallitas.oradij;
         }
@@ -1064,7 +1068,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ajanlat.helyszin = "";
         ajanlat.megjegyzes = "";
         ajanlat.datum = java.sql.Date.valueOf(LocalDate.now());
-        ajanlat.ervenyesNap = 0;
+        ajanlat.ervenyesNap = ERVENYESSEG_ALAP_NAP;
         ajanlat.utazasKm = 0;
         ajanlat.kedvezmenySzazalek = 0;
         ajanlat.oradij = beallitas == null ? 0 : beallitas.oradij;
@@ -2838,6 +2842,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (ajanlat == null) {
             return;
         }
+        if (ajanlat.ervenyesNap <= 0) {
+            ajanlat.ervenyesNap = ERVENYESSEG_ALAP_NAP;
+        }
         faPotlas(ajanlat);
         biztositAltalanos();
         csendben(() -> {
@@ -2957,11 +2964,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         datumTarol(datumMezo.getText().trim());
         ajanlat.megjegyzes = megjegyzesMezo.getText().trim();
         if (ervenyesMezo.getText().trim().isEmpty()) {
-            ajanlat.ervenyesNap = 0;
+            ajanlat.ervenyesNap = ERVENYESSEG_ALAP_NAP;
         } else {
             Integer nap = egesz(ervenyesMezo.getText());
             if (nap != null) {
-                ajanlat.ervenyesNap = nap;
+                ajanlat.ervenyesNap = nap > 0 ? nap : ERVENYESSEG_ALAP_NAP;
             }
         }
         szamMezo(utazasMezo, ertek -> ajanlat.utazasKm = ertek);

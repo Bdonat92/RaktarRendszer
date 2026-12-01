@@ -108,6 +108,15 @@ public final class ShopKosarKliens {
                 : visimpex.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
     }
 
+    /** Visimpex: törlés + GetKosar ellenőrzés; más boltnál a szokásos torolMegbizhatoan. */
+    public MuveletEredmeny torolEsEllenoriz(String belsoId, String cikkszam, String keszletkod,
+            Double netto, double mennyiseg) throws IOException, InterruptedException {
+        if (visimpex != null) {
+            return visimpex.torolEsEllenoriz(belsoId, cikkszam);
+        }
+        return vector.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
+    }
+
     /** Visimpex kosárba rakás ellenőrzőpont-naplója (üres más boltnál). */
     public String utolsoVisimpexDiagNaplo() {
         return visimpex == null ? "" : visimpex.utolsoDiagNaplo();

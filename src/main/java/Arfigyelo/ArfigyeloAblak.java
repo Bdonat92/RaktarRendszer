@@ -1279,10 +1279,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 int shopTorolve = 0;
                 int shopHiba = 0;
                 VisimpexKosarKliens.KosarSumma visimpexSumma = null;
+                int helyiTorolve = 0;
                 for (RendelesTetel t : tetelek) {
                     Webshop shop = webshopById(t.webshopId);
-                    if (shop != null && ShopKosarKliens.tamogatott(shop)
-                            && ("KOSARBAN".equals(t.allapot) || "HIBA".equals(t.allapot))) {
+                    boolean shopKosarbol = shop != null && ShopKosarKliens.tamogatott(shop)
+                            && ("KOSARBAN".equals(t.allapot) || "HIBA".equals(t.allapot));
+                    if (shopKosarbol) {
                         ShopKosarKliens kliens = kliensek.get(shop.id);
                         if (kliens == null) {
                             try {
@@ -1290,31 +1292,39 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                                 kliensek.put(shop.id, kliens);
                             } catch (Exception ex) {
                                 shopHiba++;
-                                tarolo.torolRendelesTetel(t.termekId, t.webshopId);
+                                tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "HIBA",
+                                        "Shop kapcsolat hiba — a tétel a kosárban maradhatott.", null);
                                 continue;
                             }
                         }
-                        VectorKosarKliens.MuveletEredmeny eredmeny = kliens.torolMegbizhatoan(
-                                t.belsoId, t.boltCikkszam, null, t.netto, t.mennyiseg);
-                        if (eredmeny.ok) {
-                            shopTorolve++;
-                        } else {
-                            shopHiba++;
-                        }
+                        String keresId = elsoNemUres(t.belsoId, t.shopSorKulcs);
+                        String keresCikk = elsoNemUres(t.boltCikkszam, t.shopSorKulcs, t.belsoId);
+                        VectorKosarKliens.MuveletEredmeny eredmeny = VisimpexKosarKliens.tamogatott(shop)
+                                ? kliens.torolEsEllenoriz(keresId, keresCikk, null, t.netto, t.mennyiseg)
+                                : kliens.torolMegbizhatoan(t.belsoId, t.boltCikkszam, null, t.netto, t.mennyiseg);
                         if (VisimpexKosarKliens.tamogatott(shop)) {
                             visimpexSumma = kliens.visimpexKosarSumma();
                         }
+                        if (!eredmeny.ok) {
+                            shopHiba++;
+                            tarolo.frissitRendelesAllapot(t.termekId, t.webshopId, "HIBA",
+                                    eredmeny.uzenet, null);
+                            // Shopban még ott van → helyi sort NEM töröljük.
+                            continue;
+                        }
+                        shopTorolve++;
                     }
                     tarolo.torolRendelesTetel(t.termekId, t.webshopId);
+                    helyiTorolve++;
                 }
-                String uzenet = tetelek.size() + " helyi sor törölve";
+                String uzenet = helyiTorolve + " helyi sor törölve";
                 if (shopTorolve > 0) {
                     uzenet += ", " + shopTorolve + " a shop kosárból is.";
                 } else {
                     uzenet += ".";
                 }
                 if (shopHiba > 0) {
-                    uzenet += " " + shopHiba + " shop törlés nem sikerült.";
+                    uzenet += " " + shopHiba + " shop törlés nem sikerült (a sor a listán maradt).";
                 }
                 if (visimpexSumma != null && !ures(visimpexSumma.rovidSor())) {
                     uzenet += " | Visimpex: " + visimpexSumma.rovidSor();
@@ -1522,7 +1532,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     int hiba = 0;
                     for (VectorKosarKliens.KosarTetel t : celok) {
                         String keres = elsoNemUres(t.nyersCikkId, t.id);
-                        VectorKosarKliens.MuveletEredmeny r = kliens.torolMegbizhatoan(
+                        VectorKosarKliens.MuveletEredmeny r = kliens.torolEsEllenoriz(
                                 keres, t.cikkszam, t.keszletkod, t.netto, t.mennyiseg);
                         if (r.ok) {
                             ok++;
@@ -1735,11 +1745,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     if (uzenet || u.contains("eltűnt")) {
                         allapot.setText(u);
                     }
-                    if (u.contains("eltűnt")) {
-                        rendelesTablaBetolt();
-                    } else if (uzenet) {
-                        rendelesTablaBetolt();
-                    }
+                    // Mindig újratöltjük: panel-törlés / poll után a KOSARBAN sor is eltűnjön.
+                    rendelesTablaBetolt();
                 } catch (Exception ex) {
                     cacheKosarTorles(null);
                     String hiba = ex.getCause() == null ? ex.getMessage() : ex.getCause().getMessage();
@@ -1756,11 +1763,19 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private static boolean kosarbanVan(List<VectorKosarKliens.KosarTetel> shopTetelek, RendelesTetel helyi) {
-        return !VectorKosarKliens.egyezoTetelek(shopTetelek,
-                helyi.belsoId,
-                elsoNemUres(helyi.boltCikkszam, helyi.shopSorKulcs)).isEmpty()
+        String cikk = elsoNemUres(helyi.boltCikkszam, helyi.shopSorKulcs);
+        if (!VectorKosarKliens.egyezoTetelek(shopTetelek, helyi.belsoId, cikk).isEmpty()) {
+            return true;
+        }
+        if (!ures(helyi.shopSorKulcs)
+                && !VectorKosarKliens.egyezoTetelek(shopTetelek, helyi.shopSorKulcs, helyi.shopSorKulcs).isEmpty()) {
+            return true;
+        }
+        // Visimpex: nyers CIKKID / pozitív id / cikkszám egyezés.
+        return !VisimpexKosarKliens.visimpexEgyezoTetelek(shopTetelek, helyi.belsoId, cikk).isEmpty()
                 || (!ures(helyi.shopSorKulcs)
-                && !VectorKosarKliens.egyezoTetelek(shopTetelek, helyi.shopSorKulcs, helyi.shopSorKulcs).isEmpty());
+                && !VisimpexKosarKliens.visimpexEgyezoTetelek(
+                        shopTetelek, helyi.shopSorKulcs, helyi.shopSorKulcs).isEmpty());
     }
 
     private boolean vanKosarbanRendeles(int webshopId) {

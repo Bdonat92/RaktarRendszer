@@ -3237,9 +3237,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JTextField kiszereles = new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles);
             Integer kartonJavaslat = meglevo != null && meglevo.kartonDb != null
                     ? meglevo.kartonDb
-                    : ArKereso.kartonDb(meglevo == null ? null : meglevo.boltNev, meglevo == null ? null : meglevo.kiszereles);
+                    : ArKereso.kartonDb(
+                            meglevo == null ? null : meglevo.boltNev,
+                            meglevo == null ? null : meglevo.kiszereles,
+                            termek.nev);
             JTextField karton = new JTextField(kartonJavaslat == null ? "" : String.valueOf(kartonJavaslat));
-            karton.setToolTipText("Karton darabszám (pl. 16000 a 16e/karton-ból). Üres = nincs.");
+            karton.setToolTipText("Karton darabszám ehhez a termékhez (pl. 8000 vagy 16000). "
+                    + "A Karton gomb ebből emel a kosár mezőben.");
             JCheckBox jovahagyva = new JCheckBox("Jóváhagyott kapcsolat", meglevo != null && meglevo.jovahagyva);
             linkMezok.add(link);
             cikkMezok.add(cikk);
@@ -3501,6 +3505,13 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     mentendo.hiba = eredmeny.uzenet;
                     if (eredmeny.url != null && !eredmeny.url.isBlank()) {
                         mentendo.url = eredmeny.url;
+                    }
+                    // Termékenként rögzített kartonméret: ha még üres, név/kiszerelésből kitöltjük.
+                    if (mentendo.kartonDb == null || mentendo.kartonDb <= 0) {
+                        Integer karton = ArKereso.kartonDb(mentendo.boltNev, mentendo.kiszereles, feladat.termek.nev);
+                        if (karton != null && karton > 0) {
+                            mentendo.kartonDb = karton;
+                        }
                     }
                     if ("ELLENORZENDO".equals(eredmeny.allapot) && !eredmeny.arIrhato
                             && !mentendo.jovahagyva) {
@@ -4084,7 +4095,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mentendo.jovahagyva = true;
         mentendo.allapot = "JOVAHAGYVA";
         mentendo.hiba = cel.tetel.ar == null ? "A jóváhagyott tételhez nincs nettó egységár." : null;
-        mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, cel.tetel.kiszereles, null);
+        ArSor korabbi = arak.get(ArfigyeloTarolo.kulcs(mentendo.termekId, mentendo.webshopId));
+        mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, cel.tetel.kiszereles,
+                korabbi == null ? null : korabbi.kartonDb);
         try {
             tarolo.mentAr(mentendo);
         } catch (SQLException ex) {
@@ -4110,8 +4123,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         JSpinner spinner = new JSpinner(new SpinnerNumberModel(Math.max(0, kezdo), 0, 10_000_000, 1000));
         spinner.setPreferredSize(new Dimension(140, 26));
         Object[] uzenet = {
-                "<html>Karton tartalom <b>darabban</b> (0 = nincs beállítva).<br>"
-                        + "Pl. 16e/karton → 16000. Az összehasonlítón a „Karton” gomb ezzel tölti a kosár mezőt.</html>",
+                "<html>Karton tartalom <b>darabban</b> ehhez a termékhez (0 = nincs).<br>"
+                        + "Pl. 8e/karton → 8000, 16e/karton → 16000.<br>"
+                        + "A Karton gomb ebből emel (darabban vagy dobozra váltva).</html>",
                 spinner
         };
         int valasz = JOptionPane.showConfirmDialog(this, uzenet, "Karton mennyiség",
@@ -4661,7 +4675,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             } catch (Exception ignored) {
                 jelen = 0;
             }
-            // Alapértelmezett 1: első Karton = egy karton (16), ne 1+16; további kattintások hozzáadnak.
+            // Alapértelmezett 1: első Karton = egy teljes karton, ne 1+lepes; további kattintások hozzáadnak.
             if (jelen <= 0 || (Math.abs(jelen - 1.0) < 0.0001 && lepes > 1.0001)) {
                 jelen = 0;
             }
@@ -4752,12 +4766,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return null;
     }
 
+    /**
+     * Termék+bolt rögzített kartonmérete (db). Ha még nincs mentve, név/kiszerelésből olvassa.
+     */
     private Integer kartonDbAr(TermekSor termek, Webshop shop) {
         if (termek == null || shop == null) {
             return null;
         }
         ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-        return ar == null || ar.kartonDb == null || ar.kartonDb <= 0 ? null : ar.kartonDb;
+        if (ar != null && ar.kartonDb != null && ar.kartonDb > 0) {
+            return ar.kartonDb;
+        }
+        Integer parsed = ArKereso.kartonDb(
+                ar == null ? null : ar.boltNev,
+                ar == null ? null : ar.kiszereles,
+                termek.nev);
+        return parsed != null && parsed > 0 ? parsed : null;
     }
 
     /** Hány teljes karton van a mezőben (0 → „Karton”, 1 → „1 karton”, …). */
@@ -4774,27 +4798,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     /**
-     * Karton db → megjelenített kosár mennyiség (darab módban db, doboz módban dobozok száma).
+     * Egy karton → kosár mező lépés a sor aktuális egységében.
+     * A rögzített karton_db (db) az igazság; darab módban +8000/+16000,
+     * doboz módban a dobozméret szerinti dobozszám (pl. 8000/1000 → +8).
      */
     private double kartonMegjelenitettMennyiseg(TermekSor termek, Webshop shop) {
         Integer karton = kartonDbAr(termek, shop);
-        if (karton == null) {
+        if (karton == null || karton <= 0) {
             return 1;
         }
-        EgysegMegjelenites mod = sorEgyseg(termek);
-        if (mod == EgysegMegjelenites.DARAB) {
-            return karton;
-        }
-        ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-        Integer doboz = ar == null ? null : ArKereso.kiszerelesDb(ar.kiszereles);
-        if (doboz != null && doboz > 1) {
-            return Math.max(1, Math.round(karton.doubleValue() / doboz.doubleValue()));
-        }
-        Double faktor = atvaltoFaktor(termek, aktivShopok());
-        if (faktor != null && faktor > 1.0001) {
-            return Math.max(1, Math.round(karton.doubleValue() / faktor));
-        }
-        return karton;
+        double megj = megjelenitettMennyiseg(termek, karton.doubleValue(), sorEgyseg(termek));
+        return Math.max(1, Math.round(megj));
     }
 
     private void mennyisegLepSzerkesztoben(JTextField mezo, int lepes) {

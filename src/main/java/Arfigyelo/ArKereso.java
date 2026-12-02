@@ -1790,15 +1790,18 @@ public final class ArKereso {
             return null;
         }
         Matcher m = DOBOZ.matcher(kiszereles);
-        if (!m.find()) {
-            Matcher alt = Pattern.compile("(?i)(\\d+)\\s*db").matcher(kiszereles);
-            if (!alt.find()) {
-                return null;
-            }
-            int db = Integer.parseInt(alt.group(1));
+        if (m.find()) {
+            int db = Integer.parseInt(m.group(1));
             return db > 1 ? db : null;
         }
-        int db = Integer.parseInt(m.group(1));
+        // A „8000 db/karton” / „8e/karton” ne legyen dobozméret — csak a kartonmezőé.
+        String tisztitott = KARTON_DB.matcher(kiszereles).replaceAll(" ");
+        tisztitott = KARTON_EZER.matcher(tisztitott).replaceAll(" ");
+        Matcher alt = Pattern.compile("(?i)(\\d+)\\s*db").matcher(tisztitott);
+        if (!alt.find()) {
+            return null;
+        }
+        int db = Integer.parseInt(alt.group(1));
         return db > 1 ? db : null;
     }
 

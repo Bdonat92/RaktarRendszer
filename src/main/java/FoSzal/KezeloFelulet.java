@@ -294,6 +294,9 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     private static final Color EMAIL_TAB_RIASZTAS_HATTER = new Color(255, 232, 232);
     
     public KezeloFelulet() {
+        if (!mysql.kapcsolatElerheto()) {
+            throw new Mysql.InditasiHiba(mysql.kapcsolatHiba());
+        }
         // Popup menü létrehozása két menüponttal
         popupMenu = new JPopupMenu();
         JMenuItem closeOthersItem = new JMenuItem("Többi lap bezárása");
@@ -3633,11 +3636,26 @@ public final class KezeloFelulet extends javax.swing.JFrame {
             }
             splash.bezar();
             megjelenitEsEloterbeHoz(eloterbeHozando);
+        } catch (Mysql.InditasiHiba ex) {
+            bezarBetolto(splash);
+            InditasEllenorzes.poolSikertelen(ex.getCause());
+            System.exit(1);
         } catch (Throwable ex) {
-            splash.bezar();
+            bezarBetolto(splash);
             InditasEllenorzes.varatlanHiba(ex);
         } finally {
             inditasiBetoltes = false;
+        }
+    }
+
+    private static void bezarBetolto(Betolto splash) {
+        if (splash == null) {
+            return;
+        }
+        try {
+            splash.bezar();
+        } catch (Throwable ignored) {
+            // A hibaablak akkor is megnyíljon, ha a betöltő bezárása nem sikerült.
         }
     }
 

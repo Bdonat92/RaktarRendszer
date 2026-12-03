@@ -378,6 +378,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     boltSzerkesztesKesleltetesTorlese();
                     tablaSzerkesztesLeallit();
                     int sor = arTabla.rowAtPoint(e.getPoint());
+                    int modell = arTabla.convertRowIndexToModel(sor);
+                    // Dupla katt kategória-soron: csak az adott ág árai (az egyszere katt nyitást visszavonjuk).
+                    if (modell >= 0 && modell < tablaSorok.size() && tablaSorok.get(modell).kategoria) {
+                        Csoport csoport = tablaSorok.get(modell).csoport;
+                        kategoriaSorKattintas(sor);
+                        kategoriaArakLekerese(csoport);
+                        return;
+                    }
                     int oszlop = arTabla.columnAtPoint(e.getPoint());
                     kapcsolatSzerkesztes(sor, oszlop);
                 }
@@ -462,13 +470,24 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             arTabla.setRowSelectionInterval(nezetSor, nezetSor);
         }
         arTabla.setColumnSelectionInterval(nezetOszlop, nezetOszlop);
+        int modellSor = arTabla.convertRowIndexToModel(nezetSor);
+        if (modellSor >= 0 && modellSor < tablaSorok.size() && tablaSorok.get(modellSor).kategoria) {
+            Csoport csoport = tablaSorok.get(modellSor).csoport;
+            JPopupMenu katMenu = new JPopupMenu();
+            JMenuItem arakKat = new JMenuItem("Árak lekérése ebben a kategóriában");
+            arakKat.setEnabled(!lekeresFut);
+            arakKat.addActionListener(ev -> kategoriaArakLekerese(csoport));
+            katMenu.add(arakKat);
+            katMenu.show(arTabla, e.getX(), e.getY());
+            return;
+        }
         int modellOszlop = arTabla.convertColumnIndexToModel(nezetOszlop);
         List<Webshop> aktiv = aktivShopok();
         int shopIndex = modellOszlop - ELSO_BOLT_OSZLOP;
         if (shopIndex < 0 || shopIndex >= aktiv.size()) {
             return;
         }
-        if (termekASorbol(arTabla.convertRowIndexToModel(nezetSor)) == null) {
+        if (termekASorbol(modellSor) == null) {
             return;
         }
         JPopupMenu menu = new JPopupMenu();
@@ -1407,8 +1426,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         egysegValaszto.setToolTipText("A saját ár gyakran dobozár, a webshopok darabárat adnak. Itt válthatsz, és az összehasonlítás ehhez igazodik.");
         egysegValaszto.addActionListener(e -> tablaUjra());
         gombok.add(egysegValaszto);
-        lekerGomb.setToolTipText("A jóváhagyott, rögzített bolti árakat újra lekéri, és jelzi az árváltozást.");
-        lekerGomb.addActionListener(e -> arakLekerese(kivalasztottVagyLathato(), false));
+        lekerGomb.setToolTipText("Válaszd: lenyitott kategóriák vagy összes termék. "
+                + "Egy kategória: dupla katt / jobb klikk → csak az adott ág.");
+        lekerGomb.addActionListener(e -> arakLekereseHatarozat());
         gombok.add(lekerGomb);
         ellenorzesGomb.addActionListener(e -> ellenorzesUjra());
         gombok.add(ellenorzesGomb);
@@ -2340,19 +2360,89 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return false;
     }
 
-    private List<TermekSor> kivalasztottVagyLathato() {
-        int[] sorok = arTabla.getSelectedRows();
-        if (sorok.length == 0) {
-            return new ArrayList<>(osszes);
+    /** Popup a gomb alatt: lenyitott kategóriák (alap) vagy összes termék. */
+    private void arakLekereseHatarozat() {
+        if (lekeresFut) {
+            return;
         }
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem lenyitott = new JMenuItem("Lenyitott kategóriák");
+        lenyitott.setToolTipText("Csak a jelenleg kinyitott kategóriák termékeinek árait kéri le.");
+        lenyitott.addActionListener(ev -> arakLekerese(
+                termekekLenyitottKategoriakbol(), false, "Lenyitott kategóriák"));
+        JMenuItem mind = new JMenuItem("Összes termék");
+        mind.setToolTipText("Minden figyelt termék rögzített bolti árát újra lekéri.");
+        mind.addActionListener(ev -> arakLekerese(new ArrayList<>(osszes), false, "Összes termék"));
+        menu.add(lenyitott);
+        menu.add(mind);
+        menu.show(lekerGomb, 0, lekerGomb.getHeight());
+    }
+
+    /** Termékek, amelyek kategóriája jelenleg kinyitva van a táblában. */
+    private List<TermekSor> termekekLenyitottKategoriakbol() {
         List<TermekSor> cel = new ArrayList<>();
-        for (int nezet : sorok) {
-            TermekSor termek = termekASorbol(arTabla.convertRowIndexToModel(nezet));
-            if (termek != null) {
+        java.util.Set<Integer> latott = new java.util.HashSet<>();
+        for (TermekSor termek : osszes) {
+            if (termek == null || termek.kategoriaId <= 0) {
+                continue;
+            }
+            if (kinyitottCsoportok.contains("k:" + termek.kategoriaId) && latott.add(termek.id)) {
                 cel.add(termek);
             }
         }
         return cel;
+    }
+
+    /** Egy kategória (és leszármazottai) termékei. */
+    private List<TermekSor> termekekKategoriaAlol(Csoport csoport) {
+        List<TermekSor> cel = new ArrayList<>();
+        if (csoport == null) {
+            return cel;
+        }
+        DefaultMutableTreeNode node = csoportCsomopont(figyeltGyoker, csoport);
+        List<Integer> katLista = new ArrayList<>();
+        if (node != null) {
+            gyujtKategoria(node, katLista);
+        } else if (csoport.kategoriaId != null && csoport.kategoriaId > 0) {
+            katLista.add(csoport.kategoriaId);
+        }
+        if (katLista.isEmpty()) {
+            return cel;
+        }
+        java.util.Set<Integer> katIds = new java.util.HashSet<>(katLista);
+        java.util.Set<Integer> latott = new java.util.HashSet<>();
+        for (TermekSor termek : osszes) {
+            if (termek != null && katIds.contains(termek.kategoriaId) && latott.add(termek.id)) {
+                cel.add(termek);
+            }
+        }
+        return cel;
+    }
+
+    private DefaultMutableTreeNode csoportCsomopont(DefaultMutableTreeNode node, Csoport cel) {
+        if (node == null || cel == null) {
+            return null;
+        }
+        if (node.getUserObject() instanceof Csoport csoport
+                && csoportKulcs(csoport).equals(csoportKulcs(cel))) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode talalat = csoportCsomopont(
+                    (DefaultMutableTreeNode) node.getChildAt(i), cel);
+            if (talalat != null) {
+                return talalat;
+            }
+        }
+        return null;
+    }
+
+    private void kategoriaArakLekerese(Csoport csoport) {
+        if (csoport == null || lekeresFut) {
+            return;
+        }
+        String nev = csoport.nev == null || csoport.nev.isBlank() ? "kategória" : csoport.nev.trim();
+        arakLekerese(termekekKategoriaAlol(csoport), false, nev);
     }
 
     private TermekSor termekASorbol(int modellSor) {
@@ -2799,6 +2889,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     private void arakLekerese(List<TermekSor> termekek, boolean automata) {
+        arakLekerese(termekek, automata, null);
+    }
+
+    private void arakLekerese(List<TermekSor> termekek, boolean automata, String hatokor) {
         if (lekeresFut) {
             return;
         }
@@ -2814,6 +2908,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (automata) {
             feladatok.addAll(automataFeladatok(aktiv));
         } else {
+            if (termekek == null || termekek.isEmpty()) {
+                JOptionPane.showMessageDialog(this,
+                        hatokor != null && hatokor.toLowerCase(Locale.ROOT).contains("lenyitott")
+                                ? "Nincs kinyitott kategória termékkel. Nyiss ki legalább egy kategóriát, vagy válaszd az Összes terméket."
+                                : "Nincs termék a választott hatókörben.",
+                        "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
             for (TermekSor termek : termekek) {
                 for (Webshop shop : aktiv) {
                     ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
@@ -2842,6 +2944,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         if (automata) {
             allapot.setText("Havi automata árellenőrzés indul (" + feladatok.size() + " tétel)…");
+        } else if (hatokor != null && !hatokor.isBlank()) {
+            allapot.setText("Árak lekérése: " + hatokor + " (" + feladatok.size() + " tétel)…");
         }
         lekeresIndit(feladatok, true, automata);
     }

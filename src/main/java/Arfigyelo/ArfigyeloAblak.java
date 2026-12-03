@@ -401,10 +401,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
         });
         JScrollPane tablaGorgeto = new JScrollPane(arTabla);
-        JPanel kozep = new JPanel(new BorderLayout(0, 6));
-        kozep.add(magyarazat(), BorderLayout.NORTH);
-        kozep.add(tablaGorgeto, BorderLayout.CENTER);
-        oldal.add(kozep, BorderLayout.CENTER);
+        oldal.add(tablaGorgeto, BorderLayout.CENTER);
         return oldal;
     }
 
@@ -1432,14 +1429,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         sor.add(allapot, BorderLayout.EAST);
         sav.add(sor, BorderLayout.SOUTH);
         return sav;
-    }
-
-    private JLabel magyarazat() {
-        JLabel szoveg = new JLabel("Kategória: ▶/▼.  Egység soronként állítható.  "
-                + "Bolti ár alatt mennyiség + Kosár → Rendelés (BaloBau / Koelner / Visimpex).  "
-                + "Dupla katt / jobb klikk → Párosítás.");
-        szoveg.setForeground(AppTheme.TEXT_SECONDARY);
-        return szoveg;
     }
 
     private JPanel webshopok() {

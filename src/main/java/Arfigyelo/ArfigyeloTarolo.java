@@ -1236,6 +1236,17 @@ public final class ArfigyeloTarolo {
         }
     }
 
+    /** Termék–webshop ár/párosítás rekord teljes törlése. */
+    public void torolAr(int termekId, int webshopId) throws SQLException {
+        try (Connection conn = mysql.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM arfigyelo_ar WHERE termek_id=? AND webshop_id=?")) {
+            ps.setInt(1, termekId);
+            ps.setInt(2, webshopId);
+            ps.executeUpdate();
+        }
+    }
+
     public static String kulcs(int termekId, int webshopId) {
         return termekId + ":" + webshopId;
     }

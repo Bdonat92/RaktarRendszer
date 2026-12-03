@@ -2584,7 +2584,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         frissit.run();
         JLabel leiras = new JLabel("<html><body style='width:860px'>Válaszd ki a Bau System PDF tételt a(z) <b>"
                 + htmlEscape(termek.nev) + "</b> termékhez.<br>"
-                + "A párosítás a cikkszámon marad; új PDF-nél az ár frissül.</body></html>");
+                + "A párosítás a cikkszámon marad; új PDF-nél az ár frissül. "
+                + "Meglévő párosítást a <b>Párosítás törlése</b> gombbal lehet visszavonni.</body></html>");
         leiras.setBorder(new EmptyBorder(0, 0, 8, 0));
         JPanel keresSor = new JPanel(new BorderLayout(8, 0));
         keresSor.add(new JLabel("PDF cikkszám / név:"), BorderLayout.WEST);
@@ -2600,9 +2601,26 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         panel.add(fejlec, BorderLayout.NORTH);
         panel.add(tablaGorgeto, BorderLayout.CENTER);
         panel.setPreferredSize(new Dimension(920, 460));
-        Object[] gombok = {"Jóváhagyás", "Mégse"};
+        boolean vanParositas = meglevo != null && (meglevo.jovahagyva
+                || !ures(meglevo.boltCikkszam) || !ures(meglevo.cikkszam));
+        Object[] gombok = vanParositas
+                ? new Object[]{"Jóváhagyás", "Párosítás törlése", "Mégse"}
+                : new Object[]{"Jóváhagyás", "Mégse"};
         int valasz = JOptionPane.showOptionDialog(this, panel, "Bau System párosítás",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, gombok, gombok[0]);
+        if (valasz < 0) {
+            return;
+        }
+        if (vanParositas && valasz == 1) {
+            try {
+                tarolo.torolAr(termek.id, shop.id);
+                betoltArak();
+                allapot.setText("Bau párosítás törölve: " + termek.nev);
+            } catch (SQLException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Bau System", JOptionPane.WARNING_MESSAGE);
+            }
+            return;
+        }
         if (valasz != 0) {
             return;
         }
@@ -2702,11 +2720,29 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             mentendo.kereso = keresoMezo.getText().trim();
             mentendo.url = urlMezo.getText().trim();
             mentendo.cikkszam = cikkMezo.getText().trim();
+            boolean mezokUresek = mentendo.url.isEmpty() && mentendo.cikkszam.isEmpty()
+                    && arMezo.getText().isBlank();
+            if (mezokUresek) {
+                // Üres mezők mentése = párosítás és nettó ár törlése.
+                try {
+                    tarolo.torolAr(termek.id, shop.id);
+                    betoltArak();
+                    allapot.setText("Párosítás törölve: " + termek.nev + " / " + shop.nev);
+                } catch (SQLException ex) {
+                    JOptionPane.showMessageDialog(this, ex.getMessage(), "Árfigyelő", JOptionPane.WARNING_MESSAGE);
+                }
+                return;
+            }
             parositasAtvesz(mentendo, meglevo);
             mentendo.boltNev = meglevo == null ? null : meglevo.boltNev;
             if (arMezo.getText().isBlank()) {
-                mentendo.netto = meglevo == null ? null : meglevo.netto;
-                mentendo.allapot = meglevo == null ? null : meglevo.allapot;
+                // Üres kézi ár mező = nettó törlése (ne őrizze a régi árat).
+                mentendo.netto = null;
+                if (meglevo != null && "KEZI".equals(meglevo.allapot)) {
+                    mentendo.allapot = mentendo.url.isEmpty() ? null : "LINK";
+                } else {
+                    mentendo.allapot = meglevo == null ? null : meglevo.allapot;
+                }
                 mentendo.hiba = meglevo == null ? null : meglevo.hiba;
             } else {
                 mentendo.netto = ArLekero.szam(arMezo.getText().replace("Ft", ""));
@@ -2787,12 +2823,22 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 bauC.gridwidth = 2;
                 form.add(bauGomb, bauC);
                 sor++;
-                JLabel info = new JLabel(meglevo != null && meglevo.jovahagyva
-                        ? ("Párosítva: " + szovegVagy(meglevo.boltCikkszam, "—") + " · " + penz(meglevo.netto))
+                boolean pdfParositva = meglevo != null && (meglevo.jovahagyva
+                        || !ures(meglevo.boltCikkszam) || !ures(meglevo.cikkszam));
+                JLabel info = new JLabel(pdfParositva
+                        ? ("Párosítva: " + szovegVagy(meglevo.boltCikkszam, meglevo.cikkszam) + " · " + penz(meglevo.netto))
                         : "Még nincs jóváhagyott Bau PDF kapcsolat.");
                 GridBagConstraints infoC = jel(sor);
                 infoC.gridwidth = 2;
                 form.add(info, infoC);
+                sor++;
+                // Mentéskor: ha a jelölő NINCS bepipálva, a PDF párosítás törlődik.
+                JCheckBox pdfMegtart = new JCheckBox("Bau PDF párosítás megtartása", pdfParositva);
+                pdfMegtart.setEnabled(pdfParositva);
+                pdfMegtart.setToolTipText("Kapcsold ki, majd mentsd el a dialógust a párosítás és nettó ár törléséhez.");
+                GridBagConstraints pdfC = jel(sor);
+                pdfC.gridwidth = 2;
+                form.add(pdfMegtart, pdfC);
                 sor++;
                 linkMezok.add(new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url));
                 cikkMezok.add(new JTextField(meglevo == null || meglevo.cikkszam == null ? "" : meglevo.cikkszam));
@@ -2800,7 +2846,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 belsoMezok.add(new JTextField(meglevo == null || meglevo.belsoId == null ? "" : meglevo.belsoId));
                 kiszerelesMezok.add(new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles));
                 kartonMezok.add(new JTextField(meglevo != null && meglevo.kartonDb != null ? String.valueOf(meglevo.kartonDb) : ""));
-                jovahagyasMezok.add(new JCheckBox("", meglevo != null && meglevo.jovahagyva));
+                jovahagyasMezok.add(pdfMegtart);
                 continue;
             }
             JTextField link = new JTextField(meglevo == null || meglevo.url == null ? "" : meglevo.url);
@@ -2846,10 +2892,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         try {
             for (int i = 0; i < aktiv.size(); i++) {
                 Webshop shop = aktiv.get(i);
+                ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
                 if (ArfigyeloTarolo.pdfForras(shop)) {
+                    // PDF: párosítás a Bau dialógusban; itt a „megtartás” kikapcsolásával törölhető.
+                    if (meglevo != null && !jovahagyasMezok.get(i).isSelected()) {
+                        tarolo.torolAr(termek.id, shop.id);
+                    }
                     continue;
                 }
-                ArSor meglevo = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
                 ArSor mentendo = new ArSor();
                 mentendo.termekId = termek.id;
                 mentendo.webshopId = shop.id;
@@ -2862,7 +2912,17 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 mentendo.jovahagyva = jovahagyasMezok.get(i).isSelected()
                         && (!mentendo.boltCikkszam.isEmpty() || !mentendo.belsoId.isEmpty());
                 mentendo.kereso = meglevo == null ? termek.nev : meglevo.kereso;
-                mentendo.boltNev = meglevo == null ? null : meglevo.boltNev;
+                boolean uresParositas = mentendo.url.isEmpty()
+                        && mentendo.cikkszam.isEmpty()
+                        && mentendo.boltCikkszam.isEmpty()
+                        && mentendo.belsoId.isEmpty()
+                        && !mentendo.jovahagyva;
+                if (uresParositas) {
+                    tarolo.torolAr(termek.id, shop.id);
+                    continue;
+                }
+                mentendo.boltNev = mentendo.jovahagyva && meglevo != null ? meglevo.boltNev : null;
+                // Párosítás visszavonásakor a nettót is töröljük; jóváhagyottnál megtartjuk.
                 mentendo.netto = mentendo.jovahagyva && meglevo != null ? meglevo.netto : null;
                 mentendo.hiba = mentendo.url.isEmpty() ? null : (meglevo == null ? null : meglevo.hiba);
                 if (mentendo.jovahagyva) {
@@ -2872,9 +2932,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     mentendo.netto = null;
                 } else if (mentendo.url.isEmpty()) {
                     mentendo.allapot = null;
-                } else if (meglevo != null && "KEZI".equals(meglevo.allapot) && meglevo.netto != null) {
-                    mentendo.allapot = "KEZI";
-                    mentendo.netto = meglevo.netto;
+                    mentendo.netto = null;
                 } else {
                     mentendo.allapot = "LINK";
                     mentendo.netto = null;

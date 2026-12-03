@@ -387,7 +387,7 @@ public final class ArLekero {
             List<ArKereso.Talalat> aktualis = htmlTetelek == null ? new ArrayList<>() : new ArrayList<>(htmlTetelek);
             // Áras HTML mellett is kérünk keresőt, ha a kartonos csomagolás hiányzik.
             if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis) && !vanHianyzoVisimpexCsomagolas(aktualis)) {
-                return aktualis;
+                return visimpexCsomagolasOldalrol(aktualis, oldalUrl, List.of());
             }
             List<ArKereso.Talalat> osszegyujtott = new ArrayList<>();
             Set<String> latottLekerdezes = new HashSet<>();
@@ -483,12 +483,12 @@ public final class ArLekero {
                 }
             }
             for (String url : urlok) {
-                if (!visimpexTermekOldalUrl(url)) {
+                if (!url.equals(oldalUrl) && !visimpexTermekOldalUrl(url)) {
                     continue;
                 }
                 try {
                     String html = lap(url);
-                    List<ArKereso.Talalat> valtozatok = ArKereso.termekLista(html, url);
+                    List<ArKereso.Talalat> valtozatok = ArKereso.visimpexTermekSorok(html, url);
                     if (valtozatok.isEmpty()) {
                         continue;
                     }
@@ -1014,10 +1014,16 @@ public final class ArLekero {
             String megjelenonev = ures(jelolt.nev) ? jelolt.sku : jelolt.nev;
             boolean illik = !szukites || ArKereso.cikkszammalKezdodik(jelolt.nev, jelolt.sku, cikkszam);
             double pont = ArKereso.egyezes(keresett, megjelenonev);
-            boolean kivalasztva = kivalasztott != null
-                    && (ugyanaz(jelolt.sku, kivalasztott.sku) && !ures(jelolt.sku)
-                    || ugyanaz(jelolt.belsoId, kivalasztott.belsoId) && !ures(jelolt.belsoId)
-                    || ugyanaz(jelolt.nev, kivalasztott.nev) && ugyanaz(jelolt.url, kivalasztott.url));
+            boolean kivalasztva = false;
+            if (kivalasztott != null) {
+                if (!ures(jelolt.sku) && !ures(kivalasztott.sku)) {
+                    kivalasztva = jelolt.sku.equalsIgnoreCase(kivalasztott.sku);
+                } else if (!ures(jelolt.belsoId) && !ures(kivalasztott.belsoId)) {
+                    kivalasztva = ugyanaz(jelolt.belsoId, kivalasztott.belsoId);
+                } else {
+                    kivalasztva = ugyanaz(jelolt.nev, kivalasztott.nev) && ugyanaz(jelolt.url, kivalasztott.url);
+                }
+            }
             lista.add(new TetelInfo(megjelenonev, jelolt.sku, jelolt.belsoId, jelolt.atmero, jelolt.hossz,
                     jelolt.kiszereles, jelolt.url, jelolt.ar, illik, pont, kivalasztva));
         }

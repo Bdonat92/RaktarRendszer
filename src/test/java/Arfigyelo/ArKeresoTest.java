@@ -325,8 +325,9 @@ class ArKeresoTest {
                         + "\"CIKKID\":\"8250\",\"ME\":\"db\",\"DOBOZ\":\"1000\"}]}",
                 "https://visimpex.hu/");
         assertEquals(1, visi.size());
-        assertEquals("1000 db/doboz 12e/karton", visi.get(0).kiszereles);
-        assertEquals(12000, ArKereso.kartonDb(visi.get(0).nev, visi.get(0).kiszereles));
+        // A Visimpex strukturált sora csak dobozméretet tartalmaz, a név nem Csomagolás.
+        assertEquals("1000 db/doboz", visi.get(0).kiszereles);
+        assertNull(ArKereso.kartonDb(visi.get(0).kiszereles));
     }
 
     @Test
@@ -703,6 +704,32 @@ class ArKeresoTest {
         assertEquals("500 db/doboz", lista.get(0).kiszereles);
         assertEquals("500 db/doboz 8e/karton", ArKereso.csomagolasOszlopElsodleges(
                 "500 db/doboz 8e/karton", "1000 db/doboz 16e/karton"));
+    }
+
+    @Test
+    void visimpexCsomagolasFelulirjaANevApiEsMentettKartonAdatait() {
+        var api = ArKereso.visimpexKereses("""
+                {"Rows":[{"CIKKSZAM":"001-003-001-006","CIKKNEV":"Csavar 12e/karton",
+                "MESTRING":"500 db/doboz","DOBOZ":"1000","GYUJTOMESTRING":"24 doboz/karton",
+                "KEDVARNETTO":"3,51"}]}
+                """, "https://visimpex.hu/");
+        assertEquals(12000, ArKereso.kartonDb(api.get(0).kiszereles));
+        var mentett = new ArfigyeloTarolo.ArSor();
+        mentett.kartonDb = 16000;
+        mentett.boltNev = "Csavar 16e/karton";
+        for (String cella : List.of("500 db/doboz × 16 doboz/karton", "500 db/doboz", "")) {
+            String html = "<tr class='variant-item' title='Csavar 12e/karton'>"
+                    + "<td class='variant-no'>001-003-001-006</td>"
+                    + "<td class='variant-package'>" + cella + "</td></tr>";
+            var sorok = ArKereso.visimpexCsomagolasFeltolt(api, ArKereso.termekLista(html, "https://visimpex.hu/"));
+            var sor = ArKereso.kotes(sorok, null, "001-003-001-006");
+            assertEquals(3.51, sor.ar, 0.001);
+            Integer vart = cella.contains("×") ? 8000 : null;
+            assertEquals(vart, ArKereso.kartonDb(sor.kiszereles));
+            ArfigyeloAblak.visimpexCsomagolastAtvesz(mentett, sor.kiszereles);
+            assertEquals(sor.kiszereles, mentett.kiszereles);
+            assertEquals(vart, mentett.kartonDb);
+        }
     }
 
     @Test

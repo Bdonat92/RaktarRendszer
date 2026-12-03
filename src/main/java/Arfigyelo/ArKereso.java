@@ -1514,7 +1514,9 @@ public final class ArKereso {
                 jsonSzoveg(forras.get("GyujtoMeString")), jsonSzoveg(forras.get("GYUJTOME")),
                 jsonSzoveg(forras.get("GyujtoMe")));
         String kiszer = null;
-        if (!ures(dobozMezo) && dobozMezo.trim().matches("\\d+")) {
+        if (vanCsomagolasMennyiseg(meString)) {
+            kiszer = meString;
+        } else if (!ures(dobozMezo) && dobozMezo.trim().matches("\\d+")) {
             kiszer = dobozMezo.trim() + " db/doboz";
         } else if (!ures(meString)) {
             kiszer = meString;
@@ -1523,7 +1525,7 @@ public final class ArKereso {
             kiszer = me;
         }
         String termekNev = ures(nev) ? sku : nev;
-        kiszer = kiszerelesKiegeszit(kiszer, gyujtoMe, jsonSzoveg(forras.get("CIKKNEV")));
+        kiszer = kiszerelesKiegeszit(kiszer, gyujtoMe);
         String atmero = null;
         String hossz = null;
         Matcher par = MERET_PAR.matcher(ures(nev) ? "" : nev);
@@ -1668,7 +1670,9 @@ public final class ArKereso {
                 }
                 continue;
             }
-            String kiszer = csomagolasOszlopElsodleges(html.kiszereles, tetel.kiszereles);
+            // Egy ténylegesen megtalált változatsor az irányadó akkor is,
+            // ha a bolt csak db/doboz adatot ír ki, vagy üresen hagyja a cellát.
+            String kiszer = html.kiszereles;
             String sku = elsoNemUres(tetel.sku, html.sku);
             String belso = elsoNemUres(html.belsoId, tetel.belsoId);
             Double ar = tetel.ar != null ? tetel.ar : html.ar;
@@ -1884,16 +1888,9 @@ public final class ArKereso {
         if (ures(html)) {
             return List.of();
         }
-        if (html.contains("variant-item")) {
-            List<Talalat> valtozatok = visimpexValtozatok(html, alapUrl);
-            if (!valtozatok.isEmpty()) {
-                return valtozatok;
-            }
-        } else {
-            List<Talalat> egy = visimpexEgyTermek(html, alapUrl);
-            if (!egy.isEmpty()) {
-                return egy;
-            }
+        List<Talalat> visimpex = visimpexTermekSorok(html, alapUrl);
+        if (!visimpex.isEmpty()) {
+            return visimpex;
         }
         List<Talalat> balo = balobauKartyak(html, alapUrl);
         if (!balo.isEmpty()) {
@@ -1904,6 +1901,11 @@ public final class ArKereso {
             return unas;
         }
         return onlinevillKartyak(html, alapUrl);
+    }
+
+    static List<Talalat> visimpexTermekSorok(String html, String alapUrl) {
+        return html.contains("variant-item")
+                ? visimpexValtozatok(html, alapUrl) : visimpexEgyTermek(html, alapUrl);
     }
 
     private static List<Talalat> visimpexValtozatok(String html, String alapUrl) {
@@ -1959,8 +1961,7 @@ public final class ArKereso {
             String kiszerTeljes = kiszerelesKiegeszit(
                     ures(kiszer) ? null : kiszer,
                     ures(meString) ? null : meString,
-                    ures(gyujtoMe) ? null : gyujtoMe,
-                    megjeleno);
+                    ures(gyujtoMe) ? null : gyujtoMe);
             lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
                     kiszerTeljes, ures(belso) ? null : belso,
                     visimpexEgysegar(arSzoveg, kiszerTeljes), 0));
@@ -2323,8 +2324,7 @@ public final class ArKereso {
             }
         }
         String csomag = osztalySzoveg(blokk, "pd-package-data");
-        String lathato = lathatoSzoveg(blokk);
-        String kiszer = kiszerelesKiegeszit(ures(csomag) ? null : csomag, nev, lathato);
+        String kiszer = kiszerelesKiegeszit(ures(csomag) ? null : csomag);
         String arSzoveg = osztalySzoveg(blokk, "price", "-netto");
         String atmero = null;
         String hossz = null;

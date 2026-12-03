@@ -40,6 +40,16 @@ class ArLekeroTest {
     }
 
     @Test
+    void azonosNevuValtozatokKozulCsakAPontosanParositottKartonKijelolt() {
+        var a = new ArKereso.Talalat("Csavar", "/csalad", "001-A", null, null, "8e/karton", "42", 3.5, 0);
+        var b = new ArKereso.Talalat("Csavar", "/csalad", "001-B", null, null, "12e/karton", "42", 3.5, 0);
+        var sorok = ArLekero.tetelInfok(List.of(a, b), "Csavar", null, b);
+        assertFalse(sorok.get(0).kivalasztva);
+        assertTrue(sorok.get(1).kivalasztva);
+        assertEquals(12000, ArKereso.kartonDb(sorok.get(1).kiszereles));
+    }
+
+    @Test
     void visimpexUresKiszerelesHianyosCsomagolasnakSzamit() {
         ArKereso.Talalat apiOnly = new ArKereso.Talalat(
                 "Gipszkarton 3,5x45",

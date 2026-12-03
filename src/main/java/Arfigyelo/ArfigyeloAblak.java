@@ -3882,7 +3882,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 0, AKCIO_GOMB_MAGAS,
                         "Karton mennyiség hozzáadása: +"
                                 + formatMennyiseg(kartonMegj)
-                                + " (karton " + kartonDb + " db). Többszöri kattintás összeadódik.");
+                                + " (karton " + kartonDb
+                                + " db, bolt saját kiszerelése szerint). Többszöri kattintás összeadódik.");
                 kartonGomb.setMargin(new Insets(2, 2, 2, 2));
                 kartonGomb.setFont(kartonGomb.getFont().deriveFont(Font.BOLD, 11f));
                 kartonGomb.setBackground(new Color(230, 240, 255));
@@ -3929,7 +3930,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 kartonJel.setMinimumSize(new Dimension(0, AKCIO_GOMB_MAGAS));
                 kartonJel.setFont(kartonJel.getFont().deriveFont(Font.BOLD, 11f));
                 kartonJel.setToolTipText("Karton: " + kartonDb + " db → kosár mező: +"
-                        + formatMennyiseg(kartonMegj) + " / kattintás");
+                        + formatMennyiseg(kartonMegj) + " / kattintás (bolt saját kiszerelése)");
                 gombSor.add(kartonJel);
             }
             JLabel kosarJel = ujAkcioJel(kosarFelirat, "kosar",

@@ -84,9 +84,28 @@ class ArLekeroTest {
         uj.kiszereles = regi.kiszereles;
         ArfigyeloAblak.visimpexKeziCsomagolas(uj, regi);
         assertNull(uj.kiszereles);
-        assertNull(uj.kartonDb);
+        assertNull(uj.kartonDb());
         uj.kiszereles = "500 db/doboz 12 doboz/karton";
         ArfigyeloAblak.visimpexKeziCsomagolas(uj, regi);
-        assertEquals(6000, uj.kartonDb);
+        assertEquals(6000, uj.kartonDb());
+    }
+
+    @Test
+    void ellenorzesEsMentettSorMindigAzAktualisCsomagolastMutatja() {
+        var sor = new ArfigyeloTarolo.ArSor();
+        sor.boltNev = "Csavar 16e/karton";
+        String[] csomagolasok = {"500 db/doboz 16 doboz/karton", "500 db/doboz 12 doboz/karton",
+                "500 db/doboz · 12 doboz/karton (8e/karton)", "1 db/doboz 12 doboz/karton",
+                "1 db/karton", "500 db/doboz", "doboz", null};
+        Integer[] vart = {8000, 6000, 6000, 12, 1, null, null, null};
+        for (int i = 0; i < csomagolasok.length; i++) {
+            sor.kiszereles = csomagolasok[i];
+            var tetel = new ArLekero.TetelInfo(sor.boltNev, "SKU", null, null, null, sor.kiszereles,
+                    null, null, true, 1, true);
+            Object[] cellak = ArfigyeloAblak.ellenorzesiSor(tetel);
+            assertEquals(sor.kiszereles == null ? "—" : sor.kiszereles, cellak[2]);
+            assertEquals(vart[i] == null ? "—" : vart[i].toString(), cellak[3]);
+            assertEquals(vart[i], sor.kartonDb());
+        }
     }
 }

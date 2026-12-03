@@ -716,7 +716,7 @@ class ArKeresoTest {
                 """, "https://visimpex.hu/");
         assertEquals(12000, ArKereso.kartonDb(api.get(0).kiszereles));
         var mentett = new ArfigyeloTarolo.ArSor();
-        mentett.kartonDb = 16000;
+        mentett.kiszereles = "16000 db/karton";
         mentett.boltNev = "Csavar 16e/karton";
         for (String cella : List.of("500 db/doboz × 16 doboz/karton", "500 db/doboz", "")) {
             String html = "<tr class='variant-item' title='Csavar 12e/karton'>"
@@ -727,9 +727,8 @@ class ArKeresoTest {
             assertEquals(3.51, sor.ar, 0.001);
             Integer vart = cella.contains("×") ? 8000 : null;
             assertEquals(vart, ArKereso.kartonDb(sor.kiszereles));
-            ArfigyeloAblak.visimpexCsomagolastAtvesz(mentett, sor.kiszereles);
-            assertEquals(sor.kiszereles, mentett.kiszereles);
-            assertEquals(vart, mentett.kartonDb);
+            mentett.kiszereles = sor.kiszereles;
+            assertEquals(vart, mentett.kartonDb());
         }
     }
 

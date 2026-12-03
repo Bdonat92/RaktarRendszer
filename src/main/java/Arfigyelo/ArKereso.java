@@ -2156,6 +2156,23 @@ public final class ArKereso {
         return sb.toString();
     }
 
+    /** A már kiválasztott Csomagolás cellából számol, másik mezőt nem használ. */
+    static Integer kartonDbCellabol(String csomagolas) {
+        String t = csomagolasNormal(csomagolas);
+        // A cellában kiírt két tényező határozza meg a kartont akkor is,
+        // ha a szöveg egy korábban kiszámított „8e/karton” összesítést is tartalmaz.
+        Integer dobozPerKarton = dobozPerKarton(t);
+        Matcher doboz = DOBOZ.matcher(t);
+        if (dobozPerKarton != null && doboz.find()) {
+            Integer dbPerDoboz = egeszCsoportLegalabb(doboz.group(1), 1);
+            if (dbPerDoboz == null) {
+                return null;
+            }
+            return kartonSzorzat(dbPerDoboz, dobozPerKarton);
+        }
+        return kartonDbEgy(t);
+    }
+
     private static Integer kartonDbEgy(String szoveg) {
         if (ures(szoveg)) {
             return null;
@@ -2173,14 +2190,14 @@ public final class ArKereso {
         }
         Matcher dbM = KARTON_DB.matcher(t);
         if (dbM.find()) {
-            Integer db = egeszCsoport(dbM.group(1));
+            Integer db = egeszCsoportLegalabb(dbM.group(1), 1);
             if (db != null) {
                 return db;
             }
         }
         Matcher krt = KARTON_KRT.matcher(t);
         if (krt.find()) {
-            Integer db = egeszCsoport(krt.group(1));
+            Integer db = egeszCsoportLegalabb(krt.group(1), 1);
             if (db != null) {
                 return db;
             }
@@ -2195,13 +2212,15 @@ public final class ArKereso {
         if (dobozPerKarton != null) {
             Integer dbPerDoboz = dobozDb(t);
             if (dbPerDoboz != null) {
-                long osszeg = (long) dobozPerKarton * dbPerDoboz;
-                if (osszeg > 1 && osszeg <= Integer.MAX_VALUE) {
-                    return (int) osszeg;
-                }
+                return kartonSzorzat(dbPerDoboz, dobozPerKarton);
             }
         }
         return null;
+    }
+
+    private static Integer kartonSzorzat(int dbPerDoboz, int dobozPerKarton) {
+        long db = (long) dbPerDoboz * dobozPerKarton;
+        return db <= Integer.MAX_VALUE ? (int) db : null;
     }
 
     /** „16 doboz/karton” / „2 dob./karton” tényező (legalább 1). */

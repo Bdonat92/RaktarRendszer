@@ -57,12 +57,10 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.JTree;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -2816,7 +2814,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         List<JTextField> boltCikkMezok = new ArrayList<>();
         List<JTextField> belsoMezok = new ArrayList<>();
         List<JTextField> kiszerelesMezok = new ArrayList<>();
-        List<JTextField> kartonMezok = new ArrayList<>();
         List<JCheckBox> jovahagyasMezok = new ArrayList<>();
         int sor = 1;
         for (Webshop shop : aktiv) {
@@ -2856,7 +2853,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 boltCikkMezok.add(new JTextField(meglevo == null || meglevo.boltCikkszam == null ? "" : meglevo.boltCikkszam));
                 belsoMezok.add(new JTextField(meglevo == null || meglevo.belsoId == null ? "" : meglevo.belsoId));
                 kiszerelesMezok.add(new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles));
-                kartonMezok.add(new JTextField(meglevo != null && meglevo.kartonDb != null ? String.valueOf(meglevo.kartonDb) : ""));
                 jovahagyasMezok.add(pdfMegtart);
                 continue;
             }
@@ -2867,28 +2863,23 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JTextField kiszereles = new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles);
             Integer kartonJavaslat = kartonDbAr(termek, shop);
             JTextField karton = new JTextField(kartonJavaslat == null ? "" : String.valueOf(kartonJavaslat));
-            karton.setToolTipText("Karton darabszám ehhez a termékhez (pl. 8000 vagy 16000). "
-                    + "A Karton gomb ebből emel a kosár mezőben.");
-            if (VisimpexKosarKliens.tamogatott(shop)) {
-                karton.setEditable(false);
-                karton.setToolTipText("A Visimpex Csomagolás mezőjéből számított darabszám.");
-                kiszereles.getDocument().addDocumentListener(new DocumentListener() {
-                    private void frissit() {
-                        Integer db = ArKereso.kartonDb(kiszereles.getText());
-                        karton.setText(db == null ? "" : db.toString());
-                    }
-                    @Override public void insertUpdate(DocumentEvent e) { frissit(); }
-                    @Override public void removeUpdate(DocumentEvent e) { frissit(); }
-                    @Override public void changedUpdate(DocumentEvent e) { frissit(); }
-                });
-            }
+            karton.setEditable(false);
+            karton.setToolTipText("A Kiszerelés mezőből számított darabszám.");
+            kiszereles.getDocument().addDocumentListener(new DocumentListener() {
+                private void frissit() {
+                    Integer db = ArKereso.kartonDbCellabol(kiszereles.getText());
+                    karton.setText(db == null ? "" : db.toString());
+                }
+                @Override public void insertUpdate(DocumentEvent e) { frissit(); }
+                @Override public void removeUpdate(DocumentEvent e) { frissit(); }
+                @Override public void changedUpdate(DocumentEvent e) { frissit(); }
+            });
             JCheckBox jovahagyva = new JCheckBox("Jóváhagyott kapcsolat", meglevo != null && meglevo.jovahagyva);
             linkMezok.add(link);
             cikkMezok.add(cikk);
             boltCikkMezok.add(boltCikk);
             belsoMezok.add(belso);
             kiszerelesMezok.add(kiszereles);
-            kartonMezok.add(karton);
             jovahagyasMezok.add(jovahagyva);
             sor = urlapSor(form, sor, "Link", link);
             sor = urlapSor(form, sor, "Kereső cikkszám", cikk);
@@ -2929,8 +2920,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 mentendo.kiszereles = kiszerelesMezok.get(i).getText().trim();
                 if (VisimpexKosarKliens.tamogatott(shop)) {
                     visimpexKeziCsomagolas(mentendo, meglevo);
-                } else {
-                    mentendo.kartonDb = parsePozitivEgesz(kartonMezok.get(i).getText());
                 }
                 mentendo.jovahagyva = jovahagyasMezok.get(i).isSelected()
                         && (!mentendo.boltCikkszam.isEmpty() || !mentendo.belsoId.isEmpty());
@@ -3156,7 +3145,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                                     && !eredmeny.belsoId.equals(mentendo.belsoId);
                         if (masikTermek) {
                             mentendo.kiszereles = null;
-                            mentendo.kartonDb = null;
                         }
                         if (eredmeny.belsoId != null && !eredmeny.belsoId.isBlank()) {
                             mentendo.belsoId = eredmeny.belsoId;
@@ -3164,7 +3152,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         if (eredmeny.boltCikkszam != null && !eredmeny.boltCikkszam.isBlank()) {
                             mentendo.boltCikkszam = eredmeny.boltCikkszam;
                         }
-                        if (eredmeny.kiszereles != null && !eredmeny.kiszereles.isBlank()) {
+                        if (VisimpexKosarKliens.tamogatott(feladat.shop)
+                                || (eredmeny.kiszereles != null && !eredmeny.kiszereles.isBlank())) {
                             // Friss Csomagolás mindig felülírja a DB-ben ragadt régi 8e/12e értéket.
                             mentendo.kiszereles = eredmeny.kiszereles;
                         }
@@ -3182,24 +3171,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     mentendo.hiba = eredmeny.uzenet;
                     if (eredmeny.url != null && !eredmeny.url.isBlank()) {
                         mentendo.url = eredmeny.url;
-                    }
-                    // Csomagolás mező a forrás: a párosított változat cellája. Ha a friss
-                    // lekérésnek van db/doboz vagy karton adata, a kartonDb-t mindig ahhoz
-                    // igazítjuk — a régi arfigyelo_ar.karton_db ne ragadjon sibling SKU-ról.
-                    if (eredmeny.kapcsolatIrhato && VisimpexKosarKliens.tamogatott(feladat.shop)) {
-                        visimpexCsomagolastAtvesz(mentendo, eredmeny.kiszereles);
-                    } else if (eredmeny.kapcsolatIrhato && ArKereso.vanCsomagolasMennyiseg(eredmeny.kiszereles)) {
-                        mentendo.kartonDb = ArKereso.kartonDbCsomagolasElsodleges(mentendo.kiszereles);
-                    } else if (eredmeny.kapcsolatIrhato
-                            && eredmeny.kiszereles != null && !eredmeny.kiszereles.isBlank()) {
-                        // Friss, de nem értelmezhető csomagolás → ne őrizzünk stale kartont.
-                        mentendo.kartonDb = null;
-                    } else if (eredmeny.kapcsolatIrhato && (mentendo.kartonDb == null || mentendo.kartonDb <= 0)) {
-                        Integer karton = ArKereso.kartonDbCsomagolasElsodleges(
-                                mentendo.kiszereles, mentendo.boltNev, feladat.termek.nev);
-                        if (karton != null) {
-                            mentendo.kartonDb = karton;
-                        }
                     }
                     if ("ELLENORZENDO".equals(eredmeny.allapot) && !eredmeny.arIrhato
                             && !mentendo.jovahagyva) {
@@ -3475,14 +3446,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 if (tetel.kivalasztva) {
                     kivalasztott++;
                 }
-                Integer karton = ArKereso.kartonDb(tetel.kiszereles);
-                tetelModel.addRow(new Object[]{
-                    szovegVagy(tetel.nev, "—"),
-                    szovegVagy(elsoNemUres(tetel.sku, tetel.belsoId), "—"),
-                    szovegVagy(tetel.kiszereles, "—"),
-                    karton == null ? "—" : String.valueOf(karton),
-                    penz(tetel.ar)
-                });
+                tetelModel.addRow(ellenorzesiSor(tetel));
                 celok.add(new JovahagyCel(naplo, tetel));
             }
         }
@@ -3747,6 +3711,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
     }
 
+    static Object[] ellenorzesiSor(ArLekero.TetelInfo tetel) {
+        Integer karton = ArKereso.kartonDbCellabol(tetel.kiszereles);
+        return new Object[]{szovegVagy(tetel.nev, "—"), szovegVagy(elsoNemUres(tetel.sku, tetel.belsoId), "—"),
+            szovegVagy(tetel.kiszereles, "—"), karton == null ? "—" : karton.toString(), penz(tetel.ar)};
+    }
+
     private static void parositasAtvesz(ArSor cel, ArSor forras) {
         if (forras == null) {
             return;
@@ -3754,7 +3724,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         cel.belsoId = forras.belsoId;
         cel.boltCikkszam = forras.boltCikkszam;
         cel.kiszereles = forras.kiszereles;
-        cel.kartonDb = forras.kartonDb;
         cel.jovahagyva = forras.jovahagyva;
     }
 
@@ -3784,23 +3753,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mentendo.belsoId = cel.tetel.belsoId;
         // Visimpex: a külön Cikszám oszlop (001-003-…) a későbbi kotes/lekérés kulcsa.
         mentendo.boltCikkszam = boltCikk;
-        String sajatNev = cel.naplo.sajat;
         mentendo.boltNev = cel.tetel.nev;
         mentendo.netto = cel.tetel.ar;
         mentendo.jovahagyva = true;
         mentendo.allapot = "JOVAHAGYVA";
         mentendo.hiba = cel.tetel.ar == null ? "A jóváhagyott tételhez nincs nettó egységár." : null;
-        if (VisimpexKosarKliens.tamogatott(webshopById(mentendo.webshopId))) {
-            visimpexCsomagolastAtvesz(mentendo, cel.tetel.kiszereles);
-        } else {
-            mentendo.kiszereles = ArKereso.kiszerelesJovahagyashoz(cel.tetel.kiszereles, cel.tetel.nev, sajatNev);
-            ArSor korabbi = arak.get(ArfigyeloTarolo.kulcs(mentendo.termekId, mentendo.webshopId));
-            boolean azonosTetel = korabbi != null && (!ures(boltCikk) && !ures(korabbi.boltCikkszam)
-                    ? boltCikk.equalsIgnoreCase(korabbi.boltCikkszam)
-                    : !ures(mentendo.belsoId) && mentendo.belsoId.equals(korabbi.belsoId));
-            mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, mentendo.kiszereles, sajatNev,
-                    azonosTetel ? korabbi.kartonDb : null);
-        }
+        mentendo.kiszereles = cel.tetel.kiszereles;
         try {
             tarolo.mentAr(mentendo);
         } catch (SQLException ex) {
@@ -3809,13 +3767,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         betoltArak();
         String cikk = elsoNemUres(mentendo.boltCikkszam, mentendo.belsoId);
+        Integer karton = mentendo.kartonDb();
         allapot.setText("Jóváhagyva: " + cel.naplo.sajat + " → " + cikk
-                + (mentendo.kartonDb != null ? " · karton " + mentendo.kartonDb + " db" : ""));
-    }
-
-    static void visimpexCsomagolastAtvesz(ArSor sor, String csomagolas) {
-        sor.kiszereles = csomagolas;
-        sor.kartonDb = ArKereso.kartonDb(csomagolas);
+                + (karton != null ? " · karton " + karton + " db" : ""));
     }
 
     static void visimpexKeziCsomagolas(ArSor uj, ArSor regi) {
@@ -3824,8 +3778,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 : !szoveg(regi.belsoId).equals(szoveg(uj.belsoId)));
         // A dialógus előtölti a régi változat kiszerelését. Puszta cikkszámcserével
         // ezt nem szabad az új SKU-hoz menteni; a következő lekérés hozza a sajátját.
-        visimpexCsomagolastAtvesz(uj, masik && szoveg(regi.kiszereles).trim().equals(szoveg(uj.kiszereles).trim())
-                ? null : uj.kiszereles);
+        if (masik && szoveg(regi.kiszereles).trim().equals(szoveg(uj.kiszereles).trim())) {
+            uj.kiszereles = null;
+        }
     }
 
     /** Bolti teljes cikkszám (Visimpex CIKKSZAM / variant-no); nem a belső CIKKID. */
@@ -3837,40 +3792,6 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return tetel.sku.trim();
         }
         return null;
-    }
-
-    /**
-     * Karton db bekérése. Bolti név, kiszerelés és saját terméknév is forrás
-     * (Visimpex/BaloBau párosításnál a karton gyakran csak a saját névben van).
-     * {@code null} = nincs beállítva / megszakítva.
-     */
-    private Integer kartonDbKerdes(String nev, String kiszereles, String sajatNev, Integer meglevo) {
-        // Csomagolás oszlop elsőbbség: saját név csak akkor, ha a sorban nincs csomagolás adat.
-        Integer javasolt = ArKereso.kartonDbCsomagolasElsodleges(kiszereles, nev, sajatNev);
-        if (javasolt == null && ArKereso.vanCsomagolasMennyiseg(kiszereles)) {
-            // Pl. csak „250 db/doboz”: ne tartsuk meg a korábbi sibling 8000-et alapértelmezésnek.
-            meglevo = null;
-        }
-        if (javasolt == null && (meglevo == null || meglevo <= 0)) {
-            return meglevo;
-        }
-        int kezdo = javasolt != null ? javasolt : (meglevo == null ? 0 : meglevo);
-        JSpinner spinner = new JSpinner(new SpinnerNumberModel(Math.max(0, kezdo), 0, 10_000_000, 1000));
-        spinner.setPreferredSize(new Dimension(140, 26));
-        Object[] uzenet = {
-                "<html>Karton tartalom <b>darabban</b> ehhez a termékhez (0 = nincs).<br>"
-                        + "Pl. 8e/karton → 8000, 16e/karton → 16000.<br>"
-                        + "A Karton gomb a kosár mezőben ezer/karton lépéssel emel (8e → +8, +16…).</html>",
-                spinner
-        };
-        int valasz = JOptionPane.showConfirmDialog(this, uzenet, "Karton mennyiség",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (valasz != JOptionPane.OK_OPTION) {
-            return meglevo;
-        }
-        Object ertek = spinner.getValue();
-        int db = ertek instanceof Number n ? n.intValue() : 0;
-        return db > 0 ? db : null;
     }
 
     private static final class EllenorzesNaplo {
@@ -4506,24 +4427,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     /**
-     * Termék+bolt rögzített kartonmérete (db). Ha még nincs mentve, név/kiszerelésből olvassa.
+     * A termék adott bolti sorának Csomagolás mezőjéből számított kartonméret.
      */
     private Integer kartonDbAr(TermekSor termek, Webshop shop) {
         if (termek == null || shop == null) {
             return null;
         }
         ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-        if (VisimpexKosarKliens.tamogatott(shop)) {
-            return ar == null ? null : ArKereso.kartonDb(ar.kiszereles);
-        }
-        if (ar != null && ar.kartonDb != null && ar.kartonDb > 0) {
-            return ar.kartonDb;
-        }
-        Integer parsed = ArKereso.kartonDbCsomagolasElsodleges(
-                ar == null ? null : ar.kiszereles,
-                ar == null ? null : ar.boltNev,
-                termek.nev);
-        return parsed != null && parsed > 0 ? parsed : null;
+        return ar == null ? null : ar.kartonDb();
     }
 
     /** Hány teljes karton van a mezőben (0 → „Karton”, 1 → „1 karton”, …). */
@@ -4577,15 +4488,4 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mezo.setCaretPosition(mezo.getText().length());
     }
 
-    private static Integer parsePozitivEgesz(String szoveg) {
-        if (szoveg == null || szoveg.isBlank()) {
-            return null;
-        }
-        try {
-            int v = Integer.parseInt(szoveg.trim().replace(" ", "").replace(".", ""));
-            return v > 0 ? v : null;
-        } catch (NumberFormatException ex) {
-            return null;
-        }
-    }
 }

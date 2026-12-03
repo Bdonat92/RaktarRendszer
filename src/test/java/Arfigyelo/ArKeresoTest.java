@@ -290,4 +290,18 @@ class ArKeresoTest {
         assertEquals("https://bolt.hu/csavar?page=2",
                 ArKereso.kovetkezoOldal(html, "https://bolt.hu/csavar"));
     }
+
+    @Test
+    void kartonDbFelismeriAzEzerEsDbFormakat() {
+        assertEquals(12000, ArKereso.kartonDb("12e db./karton"));
+        assertEquals(12000, ArKereso.kartonDb("12e db/karton"));
+        assertEquals(12000, ArKereso.kartonDb("12e./karton"));
+        assertEquals(8000, ArKereso.kartonDb("8e/karton"));
+        assertEquals(6000, ArKereso.kartonDb("6e /karton"));
+        assertEquals(12000, ArKereso.kartonDb("12.000 db/kart"));
+        assertEquals(9000, ArKereso.kartonDb("9000 db/kart"));
+        assertEquals(12000, ArKereso.kartonDb(
+                "KO FT-3535 KOELNER ....Gipszkarton csavar (fához) 3.5x35 mm (1000 db/dob. 12e db./karton)"));
+        assertNull(ArKereso.kartonDb("1000 db/doboz"));
+    }
 }

@@ -1286,11 +1286,11 @@ public final class ArKereso {
             "-?\\d[\\d\\s\\u00a0.]*(?:,\\d+)?|-?\\d[\\d\\s\\u00a0,]*(?:\\.\\d+)?");
     private static final Pattern VISIMPEX_CIKK = Pattern.compile("([0-9]{3}(?:-[0-9A-Za-z]+)+)");
     private static final Pattern DOBOZ = Pattern.compile("(?i)(\\d+)\\s*db\\s*/\\s*doboz");
-    /** Pl. „15000 db/karton”, „16e/karton”, „16edb/karton”, „8e./karton”. */
+    /** Pl. „15000 db/karton”, „12.000 db/kart”, „16e/karton”, „12e db./karton”, „8e./karton”. */
     private static final Pattern KARTON_DB = Pattern.compile(
-            "(?i)(\\d+[\\s\\u00a0.]*)\\s*db\\s*/\\s*karton");
+            "(?i)(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*db\\.?\\s*/\\s*kart(?:on)?");
     private static final Pattern KARTON_EZER = Pattern.compile(
-            "(?i)(\\d+(?:[.,]\\d+)?)\\s*e\\.?\\s*(?:db)?\\s*/\\s*karton");
+            "(?i)(\\d+(?:[.,]\\d+)?)\\s*e\\.?\\s*(?:db\\.?)?\\s*/\\s*kart(?:on)?");
 
     public static Gyujto gyujtoModul(String html) {
         if (ures(html)) {
@@ -1775,7 +1775,10 @@ public final class ArKereso {
         Matcher dbM = KARTON_DB.matcher(t);
         if (dbM.find()) {
             try {
-                String nyers = dbM.group(1).replace(" ", "").replace(".", "");
+                String nyers = dbM.group(1)
+                        .replace(" ", "")
+                        .replace("\u00a0", "")
+                        .replace(".", "");
                 int db = Integer.parseInt(nyers);
                 return db > 1 ? db : null;
             } catch (NumberFormatException ignored) {

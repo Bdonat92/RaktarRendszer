@@ -197,10 +197,11 @@ public final class AppTheme {
         if (component instanceof JTable) {
             JTable table = (JTable) component;
             Object egyediMagassag = table.getClientProperty("AppTheme.rowHeight");
-            if (egyediMagassag instanceof Integer mag && mag > 0) {
-                table.setRowHeight(mag);
-            } else {
-                table.setRowHeight(28);
+            // setRowHeight(int) mindig törli a per-row magasságokat — csak akkor hívjuk,
+            // ha a tábla alap magassága tényleg változik (pl. Árfigyelő kategória-sorok).
+            int celMagassag = (egyediMagassag instanceof Integer mag && mag > 0) ? mag : 28;
+            if (table.getRowHeight() != celMagassag) {
+                table.setRowHeight(celMagassag);
             }
             table.setBackground(BG_CARD);
             table.setForeground(TEXT_PRIMARY);

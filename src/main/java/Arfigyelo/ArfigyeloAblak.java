@@ -3608,7 +3608,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         Object[] uzenet = {
                 "<html>Karton tartalom <b>darabban</b> ehhez a termékhez (0 = nincs).<br>"
                         + "Pl. 8e/karton → 8000, 16e/karton → 16000.<br>"
-                        + "A Karton gomb ebből emel (darabban vagy dobozra váltva).</html>",
+                        + "A Karton gomb a kosár mezőben ezer/karton lépéssel emel (8e → +8, +16…).</html>",
                 spinner
         };
         int valasz = JOptionPane.showConfirmDialog(this, uzenet, "Karton mennyiség",
@@ -3880,10 +3880,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
             if (vanKarton) {
                 JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 0, AKCIO_GOMB_MAGAS,
-                        "Karton mennyiség hozzáadása: +"
+                        "Karton gomb = ezer/karton lépés a kosár mezőben: +"
                                 + formatMennyiseg(kartonMegj)
-                                + " (karton " + kartonDb
-                                + " db, bolt saját kiszerelése szerint). Többszöri kattintás összeadódik.");
+                                + " (tárolt karton " + kartonDb
+                                + " db). Többszöri kattintás összeadódik.");
                 kartonGomb.setMargin(new Insets(2, 2, 2, 2));
                 kartonGomb.setFont(kartonGomb.getFont().deriveFont(Font.BOLD, 11f));
                 kartonGomb.setBackground(new Color(230, 240, 255));
@@ -3929,8 +3929,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 kartonJel.setPreferredSize(null);
                 kartonJel.setMinimumSize(new Dimension(0, AKCIO_GOMB_MAGAS));
                 kartonJel.setFont(kartonJel.getFont().deriveFont(Font.BOLD, 11f));
-                kartonJel.setToolTipText("Karton: " + kartonDb + " db → kosár mező: +"
-                        + formatMennyiseg(kartonMegj) + " / kattintás (bolt saját kiszerelése)");
+                kartonJel.setToolTipText("Karton gomb = ezer/karton lépés: tárolt "
+                        + kartonDb + " db → kosár mező: +"
+                        + formatMennyiseg(kartonMegj) + " / kattintás");
                 gombSor.add(kartonJel);
             }
             JLabel kosarJel = ujAkcioJel(kosarFelirat, "kosar",
@@ -4171,7 +4172,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             frissitKartonGombFelirat(q, lepes);
             int kartonDbSzam = kartonDbSzam(q, lepes);
             allapot.setText(kartonDbSzam + " karton (+" + formatMennyiseg(lepes)
-                    + ") → mező: " + formatMennyiseg(q));
+                    + " ezer/karton, tárolt " + karton + " db) → mező: " + formatMennyiseg(q));
         }
 
         private void frissitKartonGombFelirat() {
@@ -4282,51 +4283,24 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     /**
-     * Egy karton → kosár mező lépés a sor aktuális egységében.
-     * A rögzített karton_db (db) az igazság; darab módban +8000/+16000,
-     * doboz módban a bolt saját kiszerelése szerinti dobozszám (pl. 8000/1000 → +8).
-     * Nem a globális atvaltoFaktor(aktivShopok())-t használja, hogy idegen bolt
-     * faktora (pl. 500) ne írja felül a saját 1000/doboz kiszerelést.
+     * Karton gomb = ezer/karton lépés a kosár mezőben.
+     * Forrás: a jóváhagyott / tárolt {@code ArSor.kartonDb} (db), pl. 8e/karton → 8000.
+     * Ha a karton ezerben értelmezhető ({@code >= 1000} és osztható 1000-rel),
+     * a lépés az ezer szám: 8000 → +8, +16, +24… — NEM a dobozszám
+     * (pl. 8000/500 db/doboz = 16, amit szándékosan elkerülünk).
+     * DARAB megjelenítésben is ez az ezer-lépés érvényes (felhasználói kérés).
      */
     private double kartonMegjelenitettMennyiseg(TermekSor termek, Webshop shop) {
         Integer karton = kartonDbAr(termek, shop);
         if (karton == null || karton <= 0) {
             return 1;
         }
-        EgysegMegjelenites mod = sorEgyseg(termek);
-        boolean dobozMod = mod == EgysegMegjelenites.DOBOZ
-                || (mod == EgysegMegjelenites.SAJAT && termek != null && egysegDoboz(termek.egyseg));
-        if (!dobozMod) {
-            // DARAB (és SAJAT darab): a lépés a rögzített karton_db darab.
-            return Math.max(1, Math.round(karton.doubleValue()));
+        // Xe/karton → ezer lépés a kosár mezőben (8e → 8, 12e → 12, …).
+        if (karton >= 1000 && karton % 1000 == 0) {
+            return karton / 1000d;
         }
-        Double faktor = boltKartonKiszerelesFaktor(termek, shop);
-        if (faktor == null || faktor <= 0) {
-            return Math.max(1, Math.round(karton.doubleValue()));
-        }
-        return Math.max(1, Math.round(karton.doubleValue() / faktor));
-    }
-
-    /**
-     * Karton lépéshez: először a bolt ArSor.kiszereles db/doboz értéke,
-     * csak ha az hiányzik, a termék atvalto (doboz↔darab pár esetén).
-     */
-    private Double boltKartonKiszerelesFaktor(TermekSor termek, Webshop shop) {
-        if (termek == null || shop == null) {
-            return null;
-        }
-        ArSor ar = arak.get(ArfigyeloTarolo.kulcs(termek.id, shop.id));
-        if (ar != null) {
-            Integer db = ArKereso.kiszerelesDb(ar.kiszereles);
-            if (db != null && db > 1) {
-                return db.doubleValue();
-            }
-        }
-        if (termek.atvalto != null && termek.atvalto > 1
-                && dobozDarabPar(termek.egyseg, termek.egyseg2)) {
-            return termek.atvalto;
-        }
-        return null;
+        // Nem ezer-alapú kartonméret: a rögzített db marad a lépés.
+        return Math.max(1, Math.round(karton.doubleValue()));
     }
 
     private void mennyisegLepSzerkesztoben(JTextField mezo, int lepes) {

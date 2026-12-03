@@ -1,0 +1,24 @@
+---
+description: Lead és alügynökök teljes jogosultsággal dolgoznak; nincs engedélykérés folytatáshoz/commit/pushhoz
+alwaysApply: true
+---
+
+# Engedélykérés nélküli továbbhaladás
+
+A user **teljes jogosultságot** adott. Ez **minden** agentre vonatkozik: lead, implementer, reviewer, explorer, háttér-/subagent.
+
+## Tedd (ne kérdezz)
+
+- Feltételezd a jogot: fordítás/build, `git pull --rebase`, commit, `git push` az `origin` aktuális branchre (beleértve a `master`-t, ha az a szállítási alapút — lásd `AGENTS.md` és `auto-commit-push.mdc`).
+- Kódváltoztatás után **ne** állj meg engedélyért: folytasd, commitolj, pusholj a meglévő auto-commit szabály szerint.
+- Lépések között **ne** várj interaktív megerősítésre („mehetek tovább?”, „commitoljak?”, „pusholjak?”).
+
+## Továbbra is tilos
+
+- Force push `main`/`master`-re
+- Git config módosítása
+- Titkok / credentials commitolása (`.env`, jelszavak, gépspecifikus fájlok)
+
+## Kivétel
+
+Csak ha a user **ebben** az üzenetben kifejezetten mást kér (pl. „ne pushold”, „csak lokálisan”).

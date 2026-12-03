@@ -117,43 +117,6 @@ public final class ShopKosarKliens {
         return vector.torolMegbizhatoan(belsoId, cikkszam, keszletkod, netto, mennyiseg);
     }
 
-    /** Visimpex kosárba rakás ellenőrzőpont-naplója (üres más boltnál). */
-    public String utolsoVisimpexDiagNaplo() {
-        return visimpex == null ? "" : visimpex.utolsoDiagNaplo();
-    }
-
-    /** Visimpex GetKosarSumma (nettó/bruttó/tömeg); más boltnál null. */
-    public VisimpexKosarKliens.KosarSumma visimpexKosarSumma() {
-        return visimpex == null ? null : visimpex.kosarSumma();
-    }
-
-    /** Visimpex kosár teljes ürítése. */
-    public MuveletEredmeny visimpexTorolMind() throws IOException, InterruptedException {
-        if (visimpex == null) {
-            throw new IOException("Csak Visimpex boltnál üríthető így a kosár.");
-        }
-        return visimpex.torolMind();
-    }
-
-    /**
-     * Visimpex: kézi webshop vs távoli API összehasonlító diag (kosárba rak + napló).
-     */
-    public String visimpexDiagnosztika(String belsoId, String cikkszam, double mennyiseg)
-            throws IOException, InterruptedException {
-        if (visimpex == null) {
-            throw new IOException("Csak Visimpex boltnál van kosár diagnosztika.");
-        }
-        return visimpex.diagnosztika(belsoId, cikkszam, mennyiseg);
-    }
-
-    /** Visimpex rendelés előkészítés dry-run (nincs végleges Next). */
-    public String visimpexRendelesElokeszitesDryRun() throws IOException, InterruptedException {
-        if (visimpex == null) {
-            throw new IOException("Csak Visimpex boltnál van rendelés előkészítés.");
-        }
-        return visimpex.rendelesElokeszitesDryRun();
-    }
-
     private static boolean hostVege(String url, String vege) {
         if (url == null || url.isBlank()) {
             return false;

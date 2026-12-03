@@ -1285,12 +1285,20 @@ public final class ArKereso {
     private static final Pattern AR_TOKEN = Pattern.compile(
             "-?\\d[\\d\\s\\u00a0.]*(?:,\\d+)?|-?\\d[\\d\\s\\u00a0,]*(?:\\.\\d+)?");
     private static final Pattern VISIMPEX_CIKK = Pattern.compile("([0-9]{3}(?:-[0-9A-Za-z]+)+)");
-    private static final Pattern DOBOZ = Pattern.compile("(?i)(\\d+)\\s*db\\s*/\\s*doboz");
+    /** „1000 db/doboz”, „1000 db/dob.”. */
+    private static final Pattern DOBOZ = Pattern.compile(
+            "(?i)(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*db\\.?\\s*/\\s*dob(?:oz)?\\.?");
     /** Pl. „15000 db/karton”, „12.000 db/kart”, „16e/karton”, „12e db./karton”, „8e./karton”. */
     private static final Pattern KARTON_DB = Pattern.compile(
             "(?i)(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*db\\.?\\s*/\\s*kart(?:on)?");
     private static final Pattern KARTON_EZER = Pattern.compile(
             "(?i)(\\d+(?:[.,]\\d+)?)\\s*e\\.?\\s*(?:db\\.?)?\\s*/\\s*kart(?:on)?");
+    /** BaloBau katalógus: „20 000 db/krt”. */
+    private static final Pattern KARTON_KRT = Pattern.compile(
+            "(?i)(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*db\\.?\\s*/\\s*krt\\b");
+    /** BaloBau web: „Karton mennyiség: 20000 db / Karton”, „600 fm / Karton”. */
+    private static final Pattern KARTON_MENNY = Pattern.compile(
+            "(?i)Karton\\s+mennyis[eé]g\\s*:?\\s*(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*(?:db|fm)?\\s*/\\s*Karton");
 
     public static Gyujto gyujtoModul(String html) {
         if (ures(html)) {
@@ -1371,9 +1379,11 @@ public final class ArKereso {
                 String atmero = jellemzo(item.get("jellemzo"), gyujto.atmeroIndex);
                 String hossz = jellemzo(item.get("jellemzo"), gyujto.hosszIndex);
                 Double ar = jsonArTobb(item, "netto", "ar-value", "ar");
-                lista.add(new Talalat(ures(nev) ? sku : nev, cikkszamUrl(oldalUrl, sku), ures(sku) ? null : sku,
+                String termekNev = ures(nev) ? sku : nev;
+                String kiszer = kiszerelesKiegeszit(uresJson(item.get("kiszereles")), termekNev);
+                lista.add(new Talalat(termekNev, cikkszamUrl(oldalUrl, sku), ures(sku) ? null : sku,
                         ures(atmero) ? null : atmero, ures(hossz) ? null : hossz,
-                        uresJson(item.get("kiszereles")), jsonBelsoId(item), ar, 0));
+                        kiszer, jsonBelsoId(item), ar, 0));
             }
         } catch (Exception ex) {
             return lista;
@@ -1476,7 +1486,18 @@ public final class ArKereso {
         if (ures(me) && szulo != null) {
             me = elsoNemUres(jsonSzoveg(szulo.get("ME")), jsonSzoveg(szulo.get("ar_me")));
         }
-        String kiszer = ures(me) ? null : me;
+        String dobozMezo = elsoNemUres(jsonSzoveg(forras.get("DOBOZ")), jsonSzoveg(forras.get("Doboz")));
+        if (ures(dobozMezo) && szulo != null) {
+            dobozMezo = elsoNemUres(jsonSzoveg(szulo.get("DOBOZ")), jsonSzoveg(szulo.get("Doboz")));
+        }
+        String kiszer = null;
+        if (!ures(dobozMezo) && dobozMezo.trim().matches("\\d+")) {
+            kiszer = dobozMezo.trim() + " db/doboz";
+        } else if (!ures(me) && !me.equalsIgnoreCase("db")) {
+            kiszer = me;
+        }
+        String termekNev = ures(nev) ? sku : nev;
+        kiszer = kiszerelesKiegeszit(kiszer, termekNev);
         String atmero = null;
         String hossz = null;
         Matcher par = MERET_PAR.matcher(ures(nev) ? "" : nev);
@@ -1484,7 +1505,7 @@ public final class ArKereso {
             atmero = par.group(1);
             hossz = par.group(2);
         }
-        return new Talalat(ures(nev) ? sku : nev, url, ures(sku) ? null : sku, atmero, hossz,
+        return new Talalat(termekNev, url, ures(sku) ? null : sku, atmero, hossz,
                 kiszer, ures(belso) ? null : belso, ar, 0);
     }
 
@@ -1695,9 +1716,11 @@ public final class ArKereso {
             if (ures(belso)) {
                 belso = attr(blokk.substring(0, Math.min(blokk.length(), 400))).get("id");
             }
+            String kiszerTeljes = kiszerelesKiegeszit(ures(kiszer) ? null : kiszer, megjeleno,
+                    lathatoSzoveg(blokk));
             lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
-                    ures(kiszer) ? null : kiszer, ures(belso) ? null : belso,
-                    visimpexEgysegar(arSzoveg, kiszer), 0));
+                    kiszerTeljes, ures(belso) ? null : belso,
+                    visimpexEgysegar(arSzoveg, kiszerTeljes), 0));
         }
         return lista;
     }
@@ -1741,8 +1764,51 @@ public final class ArKereso {
     }
 
     /**
+     * Kiszerelés kiegészítése név / HTML szövegből kiolvasott doboz+karton infóval.
+     * Pl. ME=„db” + név „… (1000 db/dob. 12e db./karton)” → „1000 db/doboz 12e/karton”.
+     */
+    public static String kiszerelesKiegeszit(String kiszereles, String... szovegek) {
+        Integer doboz = dobozDb(kiszereles);
+        Integer karton = kartonDbEgy(kiszereles);
+        if (szovegek != null) {
+            for (String s : szovegek) {
+                if (doboz == null) {
+                    doboz = dobozDb(s);
+                }
+                if (karton == null) {
+                    karton = kartonDbEgy(s);
+                }
+                if (doboz != null && karton != null) {
+                    break;
+                }
+            }
+        }
+        if (doboz == null && karton == null) {
+            return ures(kiszereles) ? null : kiszereles.trim();
+        }
+        StringBuilder sb = new StringBuilder();
+        if (doboz != null && doboz > 1) {
+            sb.append(doboz).append(" db/doboz");
+        } else if (!ures(kiszereles) && !kiszereles.trim().equalsIgnoreCase("db")
+                && kartonDbEgy(kiszereles) == null && dobozDb(kiszereles) == null) {
+            sb.append(kiszereles.trim());
+        }
+        if (karton != null && karton > 1) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            if (karton % 1000 == 0 && karton >= 1000) {
+                sb.append(karton / 1000).append("e/karton");
+            } else {
+                sb.append(karton).append(" db/karton");
+            }
+        }
+        return sb.length() == 0 ? (ures(kiszereles) ? null : kiszereles.trim()) : sb.toString();
+    }
+
+    /**
      * Terméknév / kiszerelés szövegből a karton darabszám.
-     * „16e/karton” → 16000, „15000 db/karton” → 15000.
+     * „16e/karton” → 16000, „15000 db/karton” → 15000, „20000 db/krt” → 20000.
      */
     public static Integer kartonDb(String... szovegek) {
         if (szovegek == null) {
@@ -1774,18 +1840,36 @@ public final class ArKereso {
         }
         Matcher dbM = KARTON_DB.matcher(t);
         if (dbM.find()) {
-            try {
-                String nyers = dbM.group(1)
-                        .replace(" ", "")
-                        .replace("\u00a0", "")
-                        .replace(".", "");
-                int db = Integer.parseInt(nyers);
-                return db > 1 ? db : null;
-            } catch (NumberFormatException ignored) {
-                return null;
+            Integer db = egeszCsoport(dbM.group(1));
+            if (db != null) {
+                return db;
             }
         }
+        Matcher krt = KARTON_KRT.matcher(t);
+        if (krt.find()) {
+            Integer db = egeszCsoport(krt.group(1));
+            if (db != null) {
+                return db;
+            }
+        }
+        Matcher menny = KARTON_MENNY.matcher(t);
+        if (menny.find()) {
+            return egeszCsoport(menny.group(1));
+        }
         return null;
+    }
+
+    private static Integer egeszCsoport(String nyers) {
+        if (ures(nyers)) {
+            return null;
+        }
+        try {
+            String t = nyers.replace(" ", "").replace("\u00a0", "").replace(".", "");
+            int db = Integer.parseInt(t);
+            return db > 1 ? db : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private static Integer dobozDb(String kiszereles) {
@@ -1794,18 +1878,21 @@ public final class ArKereso {
         }
         Matcher m = DOBOZ.matcher(kiszereles);
         if (m.find()) {
-            int db = Integer.parseInt(m.group(1));
-            return db > 1 ? db : null;
+            Integer db = egeszCsoport(m.group(1));
+            if (db != null) {
+                return db;
+            }
         }
-        // A „8000 db/karton” / „8e/karton” ne legyen dobozméret — csak a kartonmezőé.
+        // A „8000 db/karton” / „8e/karton” / „db/krt” ne legyen dobozméret — csak a kartonmezőé.
         String tisztitott = KARTON_DB.matcher(kiszereles).replaceAll(" ");
         tisztitott = KARTON_EZER.matcher(tisztitott).replaceAll(" ");
-        Matcher alt = Pattern.compile("(?i)(\\d+)\\s*db").matcher(tisztitott);
+        tisztitott = KARTON_KRT.matcher(tisztitott).replaceAll(" ");
+        tisztitott = KARTON_MENNY.matcher(tisztitott).replaceAll(" ");
+        Matcher alt = Pattern.compile("(?i)(\\d+(?:[.\\s\\u00a0]\\d+)*)\\s*db\\b").matcher(tisztitott);
         if (!alt.find()) {
             return null;
         }
-        int db = Integer.parseInt(alt.group(1));
-        return db > 1 ? db : null;
+        return egeszCsoport(alt.group(1));
     }
 
     private static boolean hasznosArSzoveg(String szoveg) {
@@ -1864,8 +1951,8 @@ public final class ArKereso {
             }
         }
         String csomag = osztalySzoveg(blokk, "pd-package-data");
-        Matcher doboz = DOBOZ.matcher(ures(csomag) ? lathatoSzoveg(blokk) : csomag);
-        String kiszer = doboz.find() ? doboz.group(1) + " db/doboz" : null;
+        String lathato = lathatoSzoveg(blokk);
+        String kiszer = kiszerelesKiegeszit(ures(csomag) ? null : csomag, nev, lathato);
         String arSzoveg = osztalySzoveg(blokk, "price", "-netto");
         String atmero = null;
         String hossz = null;
@@ -1899,7 +1986,8 @@ public final class ArKereso {
             if (ures(arSzoveg)) {
                 arSzoveg = osztalySzoveg(kornyek, "product-price");
             }
-            lista.add(new Talalat(nev, abszolut(alapUrl, href), ures(sku) ? null : sku, null, null, null,
+            String kiszer = kiszerelesKiegeszit(null, nev, lathatoSzoveg(kornyek));
+            lista.add(new Talalat(nev, abszolut(alapUrl, href), ures(sku) ? null : sku, null, null, kiszer,
                     htmlBelsoId(kornyek), arSzovegbol(arSzoveg), 0));
         }
         return lista;

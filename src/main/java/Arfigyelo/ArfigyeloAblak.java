@@ -3676,14 +3676,18 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mentendo.cikkszam = cel.naplo.cikkszam;
         mentendo.belsoId = cel.tetel.belsoId;
         mentendo.boltCikkszam = cel.tetel.sku;
-        mentendo.kiszereles = cel.tetel.kiszereles;
+        String sajatNev = cel.naplo.sajat;
+        mentendo.kiszereles = elsoNemUres(
+                ArKereso.kiszerelesKiegeszit(cel.tetel.kiszereles, cel.tetel.nev, sajatNev),
+                cel.tetel.kiszereles);
         mentendo.boltNev = cel.tetel.nev;
         mentendo.netto = cel.tetel.ar;
         mentendo.jovahagyva = true;
         mentendo.allapot = "JOVAHAGYVA";
         mentendo.hiba = cel.tetel.ar == null ? "A jóváhagyott tételhez nincs nettó egységár." : null;
         ArSor korabbi = arak.get(ArfigyeloTarolo.kulcs(mentendo.termekId, mentendo.webshopId));
-        mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, cel.tetel.kiszereles,
+        // Visimpex/BaloBau gyakran nem írja a kartont a bolti névbe — a saját név is forrás.
+        mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, mentendo.kiszereles, sajatNev,
                 korabbi == null ? null : korabbi.kartonDb);
         try {
             tarolo.mentAr(mentendo);
@@ -3698,11 +3702,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
     }
 
     /**
-     * Karton db bekérése. Ha a névben van „16e/karton” stb., előtölti.
+     * Karton db bekérése. Bolti név, kiszerelés és saját terméknév is forrás
+     * (Visimpex/BaloBau párosításnál a karton gyakran csak a saját névben van).
      * {@code null} = nincs beállítva / megszakítva.
      */
-    private Integer kartonDbKerdes(String nev, String kiszereles, Integer meglevo) {
-        Integer javasolt = ArKereso.kartonDb(nev, kiszereles);
+    private Integer kartonDbKerdes(String nev, String kiszereles, String sajatNev, Integer meglevo) {
+        Integer javasolt = ArKereso.kartonDb(nev, kiszereles, sajatNev);
         if (javasolt == null && (meglevo == null || meglevo <= 0)) {
             return meglevo;
         }

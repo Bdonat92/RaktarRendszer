@@ -140,7 +140,7 @@ class ArKeresoTest {
         assertEquals(8.9, valasztas.talalat.ar, 0.001);
         assertEquals("3,5", valasztas.talalat.atmero);
         assertEquals("25", valasztas.talalat.hossz);
-        assertEquals("1000 db", valasztas.talalat.kiszereles);
+        assertEquals("1000 db/doboz", valasztas.talalat.kiszereles);
     }
 
     @Test
@@ -158,7 +158,7 @@ class ArKeresoTest {
                 ArKereso.termekLista(tabla, "https://visimpex.hu/csavar"), "Gipszkarton csavar 3,5x25", "FN");
         assertEquals(8.90, valasztas.talalat.ar, 0.001);
         assertEquals("FN-25", valasztas.talalat.sku);
-        assertEquals("1000 db", valasztas.talalat.kiszereles);
+        assertEquals("1000 db/doboz", valasztas.talalat.kiszereles);
 
         // Belépett Visimpex: a -netto mező kötőjel, a dobozár a plain variant-price-ban van.
         String belepett = "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25 (EU)\" id=\"4645\">"
@@ -302,6 +302,27 @@ class ArKeresoTest {
         assertEquals(9000, ArKereso.kartonDb("9000 db/kart"));
         assertEquals(12000, ArKereso.kartonDb(
                 "KO FT-3535 KOELNER ....Gipszkarton csavar (fához) 3.5x35 mm (1000 db/dob. 12e db./karton)"));
+        assertEquals(20000, ArKereso.kartonDb("20 000 db/krt"));
+        assertEquals(20000, ArKereso.kartonDb("Karton mennyiség: 20000 db / Karton"));
         assertNull(ArKereso.kartonDb("1000 db/doboz"));
+    }
+
+    @Test
+    void kiszerelesKiegeszitVisimpexEsBalobauNevbol() {
+        assertEquals(1000, ArKereso.kiszerelesDb("1000 db/dob."));
+        assertEquals("1000 db/doboz 12e/karton", ArKereso.kiszerelesKiegeszit("db",
+                "Gipszkarton cs. 3,5x35 (1000 db/dob. 12e db./karton)"));
+        assertEquals("1000 db/doboz 20e/karton", ArKereso.kiszerelesKiegeszit(null,
+                "Önmetsző csavar", "Karton mennyiség: 20000 db / Karton 1000 db/doboz"));
+        assertEquals(12000, ArKereso.kartonDb(null, "db",
+                "KO FT-3535 KOELNER ....Gipszkarton csavar (fához) 3.5x35 mm (1000 db/dob. 12e db./karton)"));
+        List<ArKereso.Talalat> visi = ArKereso.visimpexKereses(
+                "{\"Rows\":[{\"CIKKNEV\":\"Gipszkarton cs. 3,5x35 (1000 db/dob. 12e db./karton)\","
+                        + "\"CIKKSZAM\":\"001-003-001-025\",\"URL\":\"/g.htm\",\"KEDVARNETTO\":\"2,10\","
+                        + "\"CIKKID\":\"8250\",\"ME\":\"db\",\"DOBOZ\":\"1000\"}]}",
+                "https://visimpex.hu/");
+        assertEquals(1, visi.size());
+        assertEquals("1000 db/doboz 12e/karton", visi.get(0).kiszereles);
+        assertEquals(12000, ArKereso.kartonDb(visi.get(0).nev, visi.get(0).kiszereles));
     }
 }

@@ -1,13 +1,4 @@
-<!doctype html><html><body>
-             <div class="variants-wrapper">
-                        <div class="variant-items -simple">
-    <cikk-lista :oldal="0"
-                
-                ref="CikkLista"
-                inline-template>
-        <template v-if="CikkLista && CikkLista.length == 0">
-            <div class="variant-table-wrapper">
-                <table class="variant-table">
+<table class="variant-table">
                     <thead class="variant-head">
                         <tr>
                             <th class="variant-no">Ciksz&#225;m</th>
@@ -34,7 +25,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             1000 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -106,7 +96,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             1000 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -214,7 +203,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             500 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -250,7 +238,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             250 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -286,7 +273,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             200 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -322,7 +308,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             200 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -358,7 +343,6 @@
                                                                 <td class="variant-package" data-label="Csomagol&#225;s">
                                         <div class="variant-package">
                                             100 db/doboz <br />
-                                            
                                         </div>
                                 </td>
                                 <td class="variant-cart -logged-out" data-label="Kos&#225;rba">
@@ -381,21 +365,3 @@
                             </tr>
                     </tbody>
                 </table>
-            </div>
-        </template>
-        <template v-else>
-            <div class="variant-table-wrapper">
-                <table class="variant-table">
-                    <thead class="variant-head">
-                        <tr>
-                            <th class="variant-no">Ciksz&#225;m</th>
-                            <th class="variant-size">M&#233;ret</th>
-                            <th class="variant-kind-head">Tulajdons&#225;g</th>
-                                                        <th class="variant-package">Csomagol&#225;s</th>
-                            <th class="variant-cart -logged-out">Kos&#225;rba</th>
-                            <th class="variant-icons-labels"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr class="variant-item" 
-</body></html>

@@ -922,15 +922,17 @@ public final class ArLekero {
         }
         boolean szukites = !ures(cikkszam);
         for (ArKereso.Talalat jelolt : osszes) {
-            if (jelolt == null || ures(jelolt.nev)) {
+            if (jelolt == null || (ures(jelolt.nev) && ures(jelolt.sku))) {
                 continue;
             }
+            String megjelenonev = ures(jelolt.nev) ? jelolt.sku : jelolt.nev;
             boolean illik = !szukites || ArKereso.cikkszammalKezdodik(jelolt.nev, jelolt.sku, cikkszam);
-            double pont = ArKereso.egyezes(keresett, jelolt.nev);
+            double pont = ArKereso.egyezes(keresett, megjelenonev);
             boolean kivalasztva = kivalasztott != null
-                    && ugyanaz(jelolt.nev, kivalasztott.nev)
-                    && ugyanaz(jelolt.url, kivalasztott.url);
-            lista.add(new TetelInfo(jelolt.nev, jelolt.sku, jelolt.belsoId, jelolt.atmero, jelolt.hossz,
+                    && (ugyanaz(jelolt.sku, kivalasztott.sku) && !ures(jelolt.sku)
+                    || ugyanaz(jelolt.belsoId, kivalasztott.belsoId) && !ures(jelolt.belsoId)
+                    || ugyanaz(jelolt.nev, kivalasztott.nev) && ugyanaz(jelolt.url, kivalasztott.url));
+            lista.add(new TetelInfo(megjelenonev, jelolt.sku, jelolt.belsoId, jelolt.atmero, jelolt.hossz,
                     jelolt.kiszereles, jelolt.url, jelolt.ar, illik, pont, kivalasztva));
         }
         return lista;

@@ -3386,7 +3386,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
         };
         DefaultTableModel tetelModel = new DefaultTableModel(
-                new Object[]{"Megnevezés", "Kiszerelés", "Nettó ár"}, 0) {
+                new Object[]{"Megnevezés", "Bolti cikkszám", "Kiszerelés", "Nettó ár"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -3434,6 +3434,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 }
                 tetelModel.addRow(new Object[]{
                     szovegVagy(tetel.nev, "—"),
+                    szovegVagy(elsoNemUres(tetel.sku, tetel.belsoId), "—"),
                     szovegVagy(tetel.kiszereles, "—"),
                     penz(tetel.ar)
                 });
@@ -3446,9 +3447,10 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         tetelTabla.setAutoCreateRowSorter(true);
         lapTabla.setRowHeight(24);
         tetelTabla.setRowHeight(24);
-        tetelTabla.getColumnModel().getColumn(0).setPreferredWidth(460);
-        tetelTabla.getColumnModel().getColumn(1).setPreferredWidth(140);
-        tetelTabla.getColumnModel().getColumn(2).setPreferredWidth(120);
+        tetelTabla.getColumnModel().getColumn(0).setPreferredWidth(360);
+        tetelTabla.getColumnModel().getColumn(1).setPreferredWidth(150);
+        tetelTabla.getColumnModel().getColumn(2).setPreferredWidth(160);
+        tetelTabla.getColumnModel().getColumn(3).setPreferredWidth(110);
         tetelTabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus,
@@ -3721,7 +3723,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         JovahagyCel cel = celok.get(modell);
-        if (ures(cel.tetel.sku) && ures(cel.tetel.belsoId)) {
+        String boltCikk = boltiCikkszam(cel.tetel);
+        if (ures(boltCikk) && ures(cel.tetel.belsoId)) {
             JOptionPane.showMessageDialog(this, "Ehhez a sorhoz nincs teljes cikkszám vagy belső azonosító.",
                     "Árfigyelő", JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -3733,7 +3736,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mentendo.url = cel.naplo.url;
         mentendo.cikkszam = cel.naplo.cikkszam;
         mentendo.belsoId = cel.tetel.belsoId;
-        mentendo.boltCikkszam = cel.tetel.sku;
+        // Visimpex: a külön Cikszám oszlop (001-003-…) a későbbi kotes/lekérés kulcsa.
+        mentendo.boltCikkszam = boltCikk;
         String sajatNev = cel.naplo.sajat;
         mentendo.kiszereles = elsoNemUres(
                 ArKereso.kiszerelesKiegeszit(cel.tetel.kiszereles, cel.tetel.nev, sajatNev),
@@ -3754,9 +3758,20 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return;
         }
         betoltArak();
-        String cikk = ures(cel.tetel.sku) ? cel.tetel.belsoId : cel.tetel.sku;
+        String cikk = elsoNemUres(mentendo.boltCikkszam, mentendo.belsoId);
         allapot.setText("Jóváhagyva: " + cel.naplo.sajat + " → " + cikk
                 + (mentendo.kartonDb != null ? " · karton " + mentendo.kartonDb + " db" : ""));
+    }
+
+    /** Bolti teljes cikkszám (Visimpex CIKKSZAM / variant-no); nem a belső CIKKID. */
+    private static String boltiCikkszam(ArLekero.TetelInfo tetel) {
+        if (tetel == null) {
+            return null;
+        }
+        if (!ures(tetel.sku)) {
+            return tetel.sku.trim();
+        }
+        return null;
     }
 
     /**

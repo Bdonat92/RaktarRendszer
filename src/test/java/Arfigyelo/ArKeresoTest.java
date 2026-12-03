@@ -102,7 +102,7 @@ class ArKeresoTest {
         assertEquals(8.90, valasztas.talalat.ar, 0.001);
         assertEquals("3,5", valasztas.talalat.atmero);
         assertEquals("25", valasztas.talalat.hossz);
-        assertEquals("1000 db", valasztas.talalat.kiszereles);
+        assertEquals("1000 db/doboz", valasztas.talalat.kiszereles);
         assertEquals(2, ArKereso.termekLista(html, "https://bolt.hu/").size());
     }
 
@@ -324,5 +324,47 @@ class ArKeresoTest {
         assertEquals(1, visi.size());
         assertEquals("1000 db/doboz 12e/karton", visi.get(0).kiszereles);
         assertEquals(12000, ArKereso.kartonDb(visi.get(0).nev, visi.get(0).kiszereles));
+    }
+
+    @Test
+    void visimpexCsomagolasOszlopDobozPerKarton() {
+        assertEquals(16000, ArKereso.kartonDb("1000 db/doboz 16 doboz/karton"));
+        assertEquals(12000, ArKereso.kartonDb("1000 db/doboz", "12 doboz/karton"));
+        assertEquals(8000, ArKereso.kartonDb("500 db/doboz 16 doboz/karton"));
+        assertEquals("1000 db/doboz 16e/karton",
+                ArKereso.kiszerelesKiegeszit("1000 db/doboz 16 doboz/karton"));
+        assertEquals("1000 db/doboz 12e/karton",
+                ArKereso.kiszerelesKiegeszit("1000 db/doboz", "12 doboz/karton"));
+
+        String tabla = "<tr class=\"variant-item\" title=\"Gipszkarton cs. 3,5x25\" id=\"4622\">"
+                + "<span class=\"variant-no\">001-003-001-001</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 16 doboz/karton</div>"
+                + "<div class=\"variant-price -netto\">1,97 Ft</div></tr>";
+        ArKereso.Talalat sor = ArKereso.termekLista(tabla, "https://visimpex.hu/csavar").get(0);
+        assertEquals("001-003-001-001", sor.sku);
+        assertEquals("4622", sor.belsoId);
+        assertEquals("1000 db/doboz 16e/karton", sor.kiszereles);
+        assertEquals(16000, ArKereso.kartonDb(sor.kiszereles));
+    }
+
+    @Test
+    void visimpexArakkalPotoljaAHianyzoCikkszamotBelsoIdAlapjan() {
+        ArKereso.Talalat htmlSor = new ArKereso.Talalat(
+                "Gipszkarton cs. 3,5x25", "https://visimpex.hu/csavar", null,
+                "3,5", "25", "1000 db/doboz", "4622", null, 0);
+        List<ArKereso.Talalat> kereses = ArKereso.visimpexKereses(
+                "{\"Rows\":[{\"CIKKNEV\":\"Gipszkarton cs. 3,5x25\",\"CIKKSZAM\":\"001-003-001-001\","
+                        + "\"URL\":\"/g.htm\",\"KEDVARNETTO\":\"1,97\",\"CIKKID\":\"4622\","
+                        + "\"MESTRING\":\"1000 db/doboz\",\"GYUJTOMESTRING\":\"16 doboz/karton\"}]}",
+                "https://visimpex.hu/");
+        assertEquals("001-003-001-001", kereses.get(0).sku);
+        assertEquals("1000 db/doboz 16e/karton", kereses.get(0).kiszereles);
+        List<ArKereso.Talalat> kiegeszitett = ArKereso.visimpexArakkal(List.of(htmlSor), kereses);
+        assertEquals(1, kiegeszitett.size());
+        assertEquals("001-003-001-001", kiegeszitett.get(0).sku);
+        assertEquals("4622", kiegeszitett.get(0).belsoId);
+        assertEquals(1.97, kiegeszitett.get(0).ar, 0.001);
+        assertEquals("1000 db/doboz 16e/karton", kiegeszitett.get(0).kiszereles);
     }
 }

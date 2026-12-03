@@ -1,6 +1,7 @@
 package Arfigyelo;
 
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -511,6 +512,89 @@ class ArKeresoTest {
         assertEquals(12000, ArKereso.kartonDb(lista.get(2).kiszereles));
         assertEquals("500 db/doboz 8e/karton", lista.get(3).kiszereles);
         assertEquals(8000, ArKereso.kartonDb(lista.get(3).kiszereles));
+    }
+
+    @Test
+    void visimpexFamenetesKepernyokepSoronkentiCsomagolas() {
+        // Screenshot 2: minden famenetes sornak saját Csomagolás cellája — ne örököljön 8000-et.
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x45\" id=\"4654\">"
+                + "<span class=\"variant-no\">001-003-002-005</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x55\" id=\"4656\">"
+                + "<span class=\"variant-no\">001-003-002-007</span>"
+                + "<div class=\"variant-size\">3,5x55</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 12 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 4,2x65\" id=\"4657\">"
+                + "<span class=\"variant-no\">001-003-002-008</span>"
+                + "<div class=\"variant-size\">4,2x65</div>"
+                + "<div class=\"variant-package\">250 db/doboz <br /></div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 4,2x75\" id=\"4658\">"
+                + "<span class=\"variant-no\">001-003-002-009</span>"
+                + "<div class=\"variant-size\">4,2x75</div>"
+                + "<div class=\"variant-package\">250 db/doboz <br /> 12 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 4,2x90\" id=\"4659\">"
+                + "<span class=\"variant-no\">001-003-002-010</span>"
+                + "<div class=\"variant-size\">4,2x90</div>"
+                + "<div class=\"variant-package\">200 db/doboz <br /> 12 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fa");
+        assertEquals(5, lista.size());
+
+        ArKereso.Talalat s005 = lista.stream().filter(t -> "001-003-002-005".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s007 = lista.stream().filter(t -> "001-003-002-007".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s008 = lista.stream().filter(t -> "001-003-002-008".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s009 = lista.stream().filter(t -> "001-003-002-009".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s010 = lista.stream().filter(t -> "001-003-002-010".equals(t.sku)).findFirst().orElseThrow();
+
+        assertEquals("500 db/doboz 8e/karton", s005.kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(s005.kiszereles));
+        assertEquals("500 db/doboz 6e/karton", s007.kiszereles);
+        assertEquals(6000, ArKereso.kartonDb(s007.kiszereles));
+        assertEquals("250 db/doboz", s008.kiszereles);
+        assertNull(ArKereso.kartonDb(s008.kiszereles));
+        assertEquals("250 db/doboz 3e/karton", s009.kiszereles);
+        assertEquals(3000, ArKereso.kartonDb(s009.kiszereles));
+        assertEquals("200 db/doboz 2400 db/karton", s010.kiszereles);
+        assertEquals(2400, ArKereso.kartonDb(s010.kiszereles));
+    }
+
+    @Test
+    void visimpexFemmenetes006KartonNyolcezerDarabNemDoboz() {
+        // Screenshot 1: 001-003-001-006 → 500×16 = 8000 db/karton (darab, nem 16 doboz).
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25\" id=\"4622\">"
+                + "<span class=\"variant-no\">001-003-001-001</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x45\" id=\"4627\">"
+                + "<span class=\"variant-no\">001-003-001-006</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fem");
+        ArKereso.Talalat s006 = lista.stream().filter(t -> "001-003-001-006".equals(t.sku)).findFirst().orElseThrow();
+        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
+        assertEquals(500, ArKereso.kiszerelesDb(s006.kiszereles));
+        // Sibling 16000 ne kerüljön a 006-ra.
+        assertEquals(16000, ArKereso.kartonDb(lista.get(0).kiszereles));
+        assertFalse(Objects.equals(16000, ArKereso.kartonDb(s006.kiszereles)));
+    }
+
+    @Test
+    void jovahagyasCsomagolasNemOrokolSajatNevbol() {
+        // Saját névben lévő 8e/karton ne írja felül a sor Csomagolás celláját.
+        String sor = "250 db/doboz";
+        String sajat = "Gipszkarton famenetes 4,2x65 8e/karton";
+        assertEquals("250 db/doboz", ArKereso.kiszerelesJovahagyashoz(sor, "Visimpex 4,2x65", sajat));
+        assertNull(ArKereso.kartonDbCsomagolasElsodleges(sor, sajat));
+
+        String sorKartonos = "500 db/doboz 12 doboz/karton";
+        assertEquals("500 db/doboz 6e/karton",
+                ArKereso.kiszerelesJovahagyashoz(sorKartonos, "x", "másik termék 8e/karton"));
+        assertEquals(6000, ArKereso.kartonDbCsomagolasElsodleges(sorKartonos, "8e/karton"));
+        assertEquals(8000, ArKereso.kartonDbCsomagolasElsodleges(
+                "500 db/doboz 16 doboz/karton", "rossz név 16e/karton"));
     }
 
     @Test

@@ -2856,9 +2856,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             JTextField kiszereles = new JTextField(meglevo == null || meglevo.kiszereles == null ? "" : meglevo.kiszereles);
             Integer kartonJavaslat = meglevo != null && meglevo.kartonDb != null
                     ? meglevo.kartonDb
-                    : ArKereso.kartonDb(
-                            meglevo == null ? null : meglevo.boltNev,
+                    : ArKereso.kartonDbCsomagolasElsodleges(
                             meglevo == null ? null : meglevo.kiszereles,
+                            meglevo == null ? null : meglevo.boltNev,
                             termek.nev);
             JTextField karton = new JTextField(kartonJavaslat == null ? "" : String.valueOf(kartonJavaslat));
             karton.setToolTipText("Karton darabszám ehhez a termékhez (pl. 8000 vagy 16000). "
@@ -3151,11 +3151,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     if (eredmeny.url != null && !eredmeny.url.isBlank()) {
                         mentendo.url = eredmeny.url;
                     }
-                    // Termékenként rögzített kartonméret: ha még üres, név/kiszerelésből kitöltjük.
-                    if (mentendo.kartonDb == null || mentendo.kartonDb <= 0) {
-                        // Kiszerelés elsőbbség: a bolti csomagolás mező pontosabb, mint a név.
-                        Integer karton = ArKereso.kartonDb(mentendo.kiszereles, mentendo.boltNev, feladat.termek.nev);
-                        if (karton != null && karton > 0) {
+                    // Csomagolás mező a forrás: ha van db/doboz vagy karton a kiszerelésben,
+                    // a kartonDb-t ahhoz igazítjuk (stale 8000 ne maradjon másik SKU-ról).
+                    if (ArKereso.vanCsomagolasMennyiseg(mentendo.kiszereles)) {
+                        mentendo.kartonDb = ArKereso.kartonDbCsomagolasElsodleges(mentendo.kiszereles);
+                    } else if (mentendo.kartonDb == null || mentendo.kartonDb <= 0) {
+                        Integer karton = ArKereso.kartonDbCsomagolasElsodleges(
+                                mentendo.kiszereles, mentendo.boltNev, feladat.termek.nev);
+                        if (karton != null) {
                             mentendo.kartonDb = karton;
                         }
                     }
@@ -3740,16 +3743,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         // Visimpex: a külön Cikszám oszlop (001-003-…) a későbbi kotes/lekérés kulcsa.
         mentendo.boltCikkszam = boltCikk;
         String sajatNev = cel.naplo.sajat;
-        mentendo.kiszereles = elsoNemUres(
-                ArKereso.kiszerelesKiegeszit(cel.tetel.kiszereles, cel.tetel.nev, sajatNev),
-                cel.tetel.kiszereles);
+        // Csomagolás: a kijelölt változat cellája — saját név ne örökítsen másik méret 8e-jét.
+        mentendo.kiszereles = ArKereso.kiszerelesJovahagyashoz(cel.tetel.kiszereles, cel.tetel.nev, sajatNev);
         mentendo.boltNev = cel.tetel.nev;
         mentendo.netto = cel.tetel.ar;
         mentendo.jovahagyva = true;
         mentendo.allapot = "JOVAHAGYVA";
         mentendo.hiba = cel.tetel.ar == null ? "A jóváhagyott tételhez nincs nettó egységár." : null;
         ArSor korabbi = arak.get(ArfigyeloTarolo.kulcs(mentendo.termekId, mentendo.webshopId));
-        // Visimpex/BaloBau gyakran nem írja a kartont a bolti névbe — a saját név is forrás.
         mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, mentendo.kiszereles, sajatNev,
                 korabbi == null ? null : korabbi.kartonDb);
         try {
@@ -3781,8 +3782,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
      * {@code null} = nincs beállítva / megszakítva.
      */
     private Integer kartonDbKerdes(String nev, String kiszereles, String sajatNev, Integer meglevo) {
-        // Kiszerelés elsőbbség: ne írja felül a csomagolás mezőt egy névbe írt eltérő tipp.
-        Integer javasolt = ArKereso.kartonDb(kiszereles, nev, sajatNev);
+        // Csomagolás oszlop elsőbbség: saját név csak akkor, ha a sorban nincs csomagolás adat.
+        Integer javasolt = ArKereso.kartonDbCsomagolasElsodleges(kiszereles, nev, sajatNev);
+        if (javasolt == null && ArKereso.vanCsomagolasMennyiseg(kiszereles)) {
+            // Pl. csak „250 db/doboz”: ne tartsuk meg a korábbi sibling 8000-et alapértelmezésnek.
+            meglevo = null;
+        }
         if (javasolt == null && (meglevo == null || meglevo <= 0)) {
             return meglevo;
         }

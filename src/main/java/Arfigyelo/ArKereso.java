@@ -1698,7 +1698,7 @@ public final class ArKereso {
     }
 
     /** Van-e kiolvasható db/doboz vagy karton mennyiség a szövegben. */
-    static boolean vanCsomagolasMennyiseg(String kiszereles) {
+    public static boolean vanCsomagolasMennyiseg(String kiszereles) {
         if (ures(kiszereles)) {
             return false;
         }
@@ -1709,6 +1709,36 @@ public final class ArKereso {
             return true;
         }
         return dobozPerKarton(kiszereles) != null;
+    }
+
+    /**
+     * Jóváhagyáskor a kijelölt változat Csomagolás cellája az elsődleges.
+     * Ha abban van db/doboz vagy karton, a saját terméknév (pl. másik méret 8e/karton
+     * szövege) nem egészítheti / írhatja felül — sibling SKU szennyezés ellen.
+     */
+    public static String kiszerelesJovahagyashoz(String sorKiszereles, String boltiNev, String sajatNev) {
+        if (vanCsomagolasMennyiseg(sorKiszereles)) {
+            return kiszerelesKiegeszit(sorKiszereles);
+        }
+        String kiegeszitett = kiszerelesKiegeszit(sorKiszereles, boltiNev, sajatNev);
+        if (!ures(kiegeszitett)) {
+            return kiegeszitett;
+        }
+        return ures(sorKiszereles) ? null : sorKiszereles.trim();
+    }
+
+    /**
+     * Karton db a Csomagolás/kiszerelés mezőből. Ha a kiszerelésben van csomagolás adat,
+     * csak abból számol (null, ha csak db/doboz van, karton sor nélkül) — a névbe írt
+     * 8e/karton nem öröklődik másik SKU-ról.
+     */
+    public static Integer kartonDbCsomagolasElsodleges(String kiszereles, String... nevFallback) {
+        if (vanCsomagolasMennyiseg(kiszereles)) {
+            Integer db = kartonDb(kiszereles);
+            return db != null && db > 0 ? db : null;
+        }
+        Integer db = kartonDb(osszefuzSzovegek(kiszereles, nevFallback));
+        return db != null && db > 0 ? db : null;
     }
 
     private static List<Talalat> arasosEgyedi(List<Talalat> arak) {

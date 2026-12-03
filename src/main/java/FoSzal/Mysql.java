@@ -22,6 +22,8 @@ import java.util.logging.SimpleFormatter;
 public class Mysql {
 
     private HikariDataSource dataSource;
+    /** A pool létrehozásának hibája, ha az induláskor nem jött létre kapcsolat. */
+    private Throwable kapcsolatHiba;
     private KezeloFelulet FoAblak;
     private static final Logger logger = Logger.getLogger(KepernyoZar.class.getName());
     static {
@@ -86,7 +88,25 @@ public class Mysql {
             dataSource = new HikariDataSource(config);
             ensureMunkaArchivOszlop();
         } catch (Exception ex) {
+            kapcsolatHiba = ex;
             logger.log(Level.SEVERE, "Hiba a connection pool inicializálása során", ex);
+        }
+    }
+
+    /** Igaz, ha a Hikari pool létrejött és még nincs lezárva. */
+    public boolean kapcsolatElerheto() {
+        return dataSource != null && !dataSource.isClosed();
+    }
+
+    /** A pool indulási hibája, vagy null, ha a pool létrejött. */
+    public Throwable kapcsolatHiba() {
+        return kapcsolatHiba;
+    }
+
+    /** Az indulás megszakad, a főablak és a képernyőzár nem nyílik meg. */
+    static final class InditasiHiba extends RuntimeException {
+        InditasiHiba(Throwable ok) {
+            super(ok);
         }
     }
 

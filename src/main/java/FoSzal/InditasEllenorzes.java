@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import javax.swing.JOptionPane;
 import javax.swing.JTextArea;
+import javax.swing.UIManager;
 
 /**
  * Indulás előtti ellenőrzés. A főablak előtt fut, és csak hiba esetén szól.
@@ -30,7 +31,7 @@ public final class InditasEllenorzes {
     }
 
     /**
-     * @return false, ha a Java túl régi, és a főablakot nem szabad megnyitni
+     * @return false, ha a Java túl régi vagy az adatbázis nem érhető el, és a főablakot nem szabad megnyitni
      */
     public static boolean ellenoriz() {
         return ellenoriz(null);
@@ -38,12 +39,12 @@ public final class InditasEllenorzes {
 
     /**
      * @param hibaAblakElott a hibaablak előtt fut (például a betöltő bezárása), ha van akadály
-     * @return false, ha a Java túl régi, és a főablakot nem szabad megnyitni
+     * @return false, ha a Java túl régi vagy az adatbázis nem érhető el, és a főablakot nem szabad megnyitni
      */
     public static boolean ellenoriz(Runnable hibaAblakElott) {
         List<String> hibak = new ArrayList<>();
         boolean javaJo = javaMegfelel(hibak);
-        adatbazis(hibak);
+        boolean adatbazisJo = adatbazis(hibak);
         naplo(hibak);
         if (hibak.isEmpty()) {
             return true;
@@ -55,14 +56,36 @@ public final class InditasEllenorzes {
                 // A hibaablak akkor is megnyíljon, ha a betöltő bezárása nem sikerült.
             }
         }
-        ablak(hibak, !javaJo);
-        return javaJo;
+        boolean megall = !javaJo || !adatbazisJo;
+        ablak(hibak, megall, javaJo, adatbazisJo);
+        return !megall;
+    }
+
+    /**
+     * A Hikari pool nem jött létre. Egy hibablak, utána a hívó lép ki az indulásból.
+     */
+    public static void poolSikertelen(Throwable ok) {
+        String okSzoveg = rovidOk(ok);
+        String uzenet = "Az adatbázis-kapcsolat nem jött létre.\n\n"
+                + "Szerver: " + Mysql.DB_HOST + ":" + Mysql.DB_PORT + "\n"
+                + "Séma: " + Mysql.DB_SCHEMA + "\n\n"
+                + "Ok: " + okSzoveg + "\n\n"
+                + "A program nem indul el.";
+        System.err.println(uzenet);
+        rendbenGomb();
+        try {
+            JOptionPane.showMessageDialog(null, szovegmezo(uzenet), "Indítási akadály",
+                    JOptionPane.ERROR_MESSAGE);
+        } catch (Throwable megjelenites) {
+            System.err.println("A hibaablak nem nyílt meg.");
+        }
     }
 
     public static void varatlanHiba(Throwable ex) {
         String uzenet = "Váratlan hiba indításkor, a felület nem tudott felállni."
                 + "\n\n" + leiras(ex);
         System.err.println(uzenet);
+        rendbenGomb();
         try {
             JTextArea area = szovegmezo(uzenet);
             JOptionPane.showMessageDialog(null, area, "Indítási akadály", JOptionPane.ERROR_MESSAGE);
@@ -104,12 +127,13 @@ public final class InditasEllenorzes {
         }
     }
 
-    private static void adatbazis(List<String> hibak) {
+    private static boolean adatbazis(List<String> hibak) {
+        int indulaskor = hibak.size();
         try {
             Class.forName(Mysql.DB_DRIVER);
         } catch (Throwable ex) {
             hibak.add("A MySQL illesztőprogram nem tölthető be (" + Mysql.DB_DRIVER + ").");
-            return;
+            return false;
         }
         int elozoTimeout = DriverManager.getLoginTimeout();
         DriverManager.setLoginTimeout(8);
@@ -132,6 +156,7 @@ public final class InditasEllenorzes {
         } finally {
             DriverManager.setLoginTimeout(elozoTimeout);
         }
+        return hibak.size() == indulaskor;
     }
 
     private static String adatbazisUzenet(SQLException ex) {
@@ -189,28 +214,52 @@ public final class InditasEllenorzes {
         }
     }
 
-    private static void ablak(List<String> hibak, boolean javaRossz) {
-        String szoveg = uzenet(hibak, javaRossz);
+    private static void ablak(List<String> hibak, boolean megall, boolean javaJo, boolean adatbazisJo) {
+        String szoveg = uzenet(hibak, javaJo, adatbazisJo);
+        rendbenGomb();
         try {
             JOptionPane.showMessageDialog(null, szovegmezo(szoveg), "Indítási akadály",
-                    javaRossz ? JOptionPane.ERROR_MESSAGE : JOptionPane.WARNING_MESSAGE);
+                    megall ? JOptionPane.ERROR_MESSAGE : JOptionPane.WARNING_MESSAGE);
         } catch (Throwable ex) {
             System.err.println(szoveg);
         }
     }
 
-    private static String uzenet(List<String> hibak, boolean javaRossz) {
+    private static String uzenet(List<String> hibak, boolean javaJo, boolean adatbazisJo) {
         StringBuilder sb = new StringBuilder();
         sb.append("A program indításakor ezek az akadályok jelentkeztek:\n\n");
         for (int i = 0; i < hibak.size(); i++) {
             sb.append(i + 1).append(". ").append(hibak.get(i)).append("\n\n");
         }
-        if (javaRossz) {
+        if (!javaJo && !adatbazisJo) {
+            sb.append("A Java verzió és az adatbázis-kapcsolat miatt a program nem nyílik meg.");
+        } else if (!javaJo) {
             sb.append("A Java verzió miatt a program nem nyílik meg.");
+        } else if (!adatbazisJo) {
+            sb.append("Az adatbázis-kapcsolat miatt a program nem nyílik meg.");
         } else {
             sb.append("A program megnyílik, a hibás rész nélkül.");
         }
         return sb.toString().trim();
+    }
+
+    private static void rendbenGomb() {
+        UIManager.put("OptionPane.okButtonText", "Rendben");
+    }
+
+    private static String rovidOk(Throwable ok) {
+        if (ok == null) {
+            return "nincs adatbázis-kapcsolat";
+        }
+        String sajat = tisztit(ok.getMessage());
+        if (!sajat.isEmpty()) {
+            return sajat;
+        }
+        String belso = legbelsoUzenet(ok);
+        if (!belso.isEmpty()) {
+            return belso;
+        }
+        return ok.getClass().getSimpleName();
     }
 
     private static JTextArea szovegmezo(String szoveg) {

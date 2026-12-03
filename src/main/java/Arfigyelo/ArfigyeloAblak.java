@@ -3153,7 +3153,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     }
                     // Termékenként rögzített kartonméret: ha még üres, név/kiszerelésből kitöltjük.
                     if (mentendo.kartonDb == null || mentendo.kartonDb <= 0) {
-                        Integer karton = ArKereso.kartonDb(mentendo.boltNev, mentendo.kiszereles, feladat.termek.nev);
+                        // Kiszerelés elsőbbség: a bolti csomagolás mező pontosabb, mint a név.
+                        Integer karton = ArKereso.kartonDb(mentendo.kiszereles, mentendo.boltNev, feladat.termek.nev);
                         if (karton != null && karton > 0) {
                             mentendo.kartonDb = karton;
                         }
@@ -3780,7 +3781,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
      * {@code null} = nincs beállítva / megszakítva.
      */
     private Integer kartonDbKerdes(String nev, String kiszereles, String sajatNev, Integer meglevo) {
-        Integer javasolt = ArKereso.kartonDb(nev, kiszereles, sajatNev);
+        // Kiszerelés elsőbbség: ne írja felül a csomagolás mezőt egy névbe írt eltérő tipp.
+        Integer javasolt = ArKereso.kartonDb(kiszereles, nev, sajatNev);
         if (javasolt == null && (meglevo == null || meglevo <= 0)) {
             return meglevo;
         }
@@ -4445,8 +4447,8 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             return ar.kartonDb;
         }
         Integer parsed = ArKereso.kartonDb(
-                ar == null ? null : ar.boltNev,
                 ar == null ? null : ar.kiszereles,
+                ar == null ? null : ar.boltNev,
                 termek.nev);
         return parsed != null && parsed > 0 ? parsed : null;
     }

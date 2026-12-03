@@ -380,7 +380,9 @@ public final class ArLekero {
         private List<ArKereso.Talalat> visimpexArakkal(List<ArKereso.Talalat> htmlTetelek, String keresett,
                 String cikkszam, String mentettBoltCikkszam, String oldalUrl) {
             List<ArKereso.Talalat> aktualis = htmlTetelek == null ? new ArrayList<>() : new ArrayList<>(htmlTetelek);
-            if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis)) {
+            // Áras HTML mellett is kérünk keresőt, ha a kartonos csomagolás hiányzik
+            // (MESTRING megvan, GYUJTOMESTRING gyakran csak a CikkKereses JSON-ban).
+            if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis) && !vanHianyzoVisimpexCsomagolas(aktualis)) {
                 return aktualis;
             }
             List<ArKereso.Talalat> osszegyujtott = new ArrayList<>();
@@ -416,7 +418,7 @@ public final class ArLekero {
                 List<ArKereso.Talalat> talalatok = visimpexKeres(lekerdezes, oldalUrl, 40);
                 osszegyujtott.addAll(talalatok);
                 aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
-                if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis)) {
+                if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis) && !vanHianyzoVisimpexCsomagolas(aktualis)) {
                     return aktualis;
                 }
             }
@@ -767,6 +769,34 @@ public final class ArLekero {
     private static boolean vanHianyzoAr(List<ArKereso.Talalat> tetelek) {
         for (ArKereso.Talalat tetel : tetelek) {
             if (tetel != null && tetel.ar == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Van-e olyan Visimpex tétel, ahol a dobozméret megvan, de a karton db még nem
+     * (pl. csak „1000 db/doboz”, a „16 doboz/karton” a keresőben van).
+     */
+    private static boolean vanHianyzoVisimpexCsomagolas(List<ArKereso.Talalat> tetelek) {
+        if (tetelek == null) {
+            return false;
+        }
+        for (ArKereso.Talalat tetel : tetelek) {
+            if (tetel == null) {
+                continue;
+            }
+            Integer karton = ArKereso.kartonDb(tetel.kiszereles, tetel.nev);
+            if (karton != null && karton > 1) {
+                continue;
+            }
+            Integer doboz = ArKereso.kiszerelesDb(tetel.kiszereles);
+            if (doboz != null && doboz > 1) {
+                return true;
+            }
+            if (tetel.kiszereles != null && tetel.kiszereles.toLowerCase(Locale.ROOT).contains("doboz/karton")
+                    && (doboz == null || doboz <= 1)) {
                 return true;
             }
         }

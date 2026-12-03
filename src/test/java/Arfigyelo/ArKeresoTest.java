@@ -1,5 +1,7 @@
 package Arfigyelo;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
@@ -630,5 +632,91 @@ class ArKeresoTest {
         assertEquals("1000 db/doboz 16e/karton", fem.kiszereles);
         assertEquals(16000, ArKereso.kartonDb(fem.kiszereles));
         assertEquals(1.97, fem.ar, 0.001);
+    }
+
+    @Test
+    void visimpexCsomagolasHianyosUresKiszerelesnelIs() {
+        // Korábbi bug: üres kiszerelésű áras CikkKereses sorokat „késznek” nézte a lekérés.
+        ArKereso.Talalat aras = new ArKereso.Talalat(
+                "Gipszkarton cs. fémmenetű PH PHO 3,5x45",
+                "https://visimpex.hu/gipszkarton-csavar/gipszkarton-csavar-femmenetes-foszfatozott-p0343835.html",
+                "001-003-001-006", "3,5", "45", null, "4627", 3.51, 0);
+        assertTrue(ArKereso.visimpexCsomagolasHianyos(List.of(aras)));
+        assertTrue(ArLekero.vanHianyzoVisimpexCsomagolas(List.of(aras)));
+
+        ArKereso.Talalat teljes = new ArKereso.Talalat(
+                aras.nev, aras.url, aras.sku, aras.atmero, aras.hossz,
+                "500 db/doboz 8e/karton", aras.belsoId, aras.ar, 0);
+        assertFalse(ArKereso.visimpexCsomagolasHianyos(List.of(teljes)));
+    }
+
+    @Test
+    void visimpexCsomagolasFeltoltApiArraCsaladHtmlbol() {
+        // Runtime: CikkKereses ad árat MESTRING nélkül → családoldal HTML tölti a Csomagolást SKU szerint.
+        ArKereso.Talalat api006 = new ArKereso.Talalat(
+                "Gipszkarton cs. fémmenetű PH PHO 3,5x45",
+                "https://visimpex.hu/gipszkarton-csavar/gipszkarton-csavar-femmenetes-foszfatozott-p0343835.html",
+                "001-003-001-006", "3,5", "45", null, "4627", 3.51, 0);
+        ArKereso.Talalat api005 = new ArKereso.Talalat(
+                "Gipszkarton cs. famenetű PH PHO 3,5x45",
+                "https://visimpex.hu/fa",
+                "001-003-002-005", "3,5", "45", null, "4654", 3.51, 0);
+
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x45\" id=\"4627\">"
+                + "<span class=\"variant-no\">001-003-001-006</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x45\" id=\"4654\">"
+                + "<span class=\"variant-no\">001-003-002-005</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x55\" id=\"4656\">"
+                + "<span class=\"variant-no\">001-003-002-007</span>"
+                + "<div class=\"variant-size\">3,5x55</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 12 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> html = ArKereso.termekLista(tabla, "https://visimpex.hu/csalad");
+        List<ArKereso.Talalat> feltoltott = ArKereso.visimpexCsomagolasFeltolt(List.of(api006, api005), html);
+
+        ArKereso.Talalat s006 = feltoltott.stream().filter(t -> "001-003-001-006".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s005 = feltoltott.stream().filter(t -> "001-003-002-005".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat s007 = feltoltott.stream().filter(t -> "001-003-002-007".equals(t.sku)).findFirst().orElseThrow();
+
+        assertEquals(3.51, s006.ar, 0.001);
+        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
+        assertEquals(3.51, s005.ar, 0.001);
+        assertEquals("500 db/doboz 8e/karton", s005.kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(s005.kiszereles));
+        assertEquals("500 db/doboz 6e/karton", s007.kiszereles);
+        assertEquals(6000, ArKereso.kartonDb(s007.kiszereles));
+        assertNull(s007.ar);
+        assertFalse(ArKereso.visimpexCsomagolasHianyos(List.of(s006, s005, s007)));
+    }
+
+    @Test
+    void visimpexCsaladCsomagolasaNemValtozate() {
+        var lista = ArKereso.visimpexKereses("""
+                {"Rows":[{"MESTRING":"1000 db/doboz","GYUJTOMESTRING":"16 doboz/karton",
+                "Table":[{"CIKKSZAM":"001-003-001-006","CIKKID":4627,"MESTRING":"500 db/doboz"}]}]}
+                """, "https://visimpex.hu/");
+        assertEquals("500 db/doboz", lista.get(0).kiszereles);
+        assertEquals("500 db/doboz 8e/karton", ArKereso.csomagolasOszlopElsodleges(
+                "500 db/doboz 8e/karton", "1000 db/doboz 16e/karton"));
+    }
+
+    @Test
+    void eloVisimpexFemHtml006Csomagolas() throws Exception {
+        Path fajl = Path.of("src/test/resources/visimpex_fem_csomagolas.html");
+        String html = Files.readString(fajl);
+        List<ArKereso.Talalat> lista = ArKereso.termekLista(html,
+                "https://visimpex.hu/gipszkarton-csavar/gipszkarton-csavar-femmenetes-foszfatozott-p0343835.html");
+        ArKereso.Talalat s006 = lista.stream().filter(t -> "001-003-001-006".equals(t.sku)).findFirst().orElseThrow();
+        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
+        assertEquals(500, ArKereso.kiszerelesDb(s006.kiszereles));
+        assertEquals(10, lista.size());
+        var s009 = ArKereso.kotes(lista, null, "001-003-001-009");
+        assertNull(ArKereso.kartonDbCsomagolasElsodleges(s009.kiszereles, "8e/karton"));
     }
 }

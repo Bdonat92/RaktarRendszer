@@ -1493,8 +1493,7 @@ public final class ArKereso {
         }
         String nev = elsoNemUres(jsonSzoveg(forras.get("CIKKNEV")),
                 szulo == null ? "" : jsonSzoveg(szulo.get("CIKKNEV")));
-        String sku = elsoNemUres(jsonSzoveg(forras.get("CIKKSZAM")),
-                szulo == null ? "" : jsonSzoveg(szulo.get("CIKKSZAM")));
+        String sku = jsonSzoveg(forras.get("CIKKSZAM"));
         if (ures(nev) && ures(sku)) {
             return null;
         }
@@ -1506,31 +1505,14 @@ public final class ArKereso {
                 szulo == null ? "" : jsonSzoveg(szulo.get("URL")));
         String url = abszolut(alapUrl, urlNyers);
         String belso = visimpexPozitivCikkId(forras);
-        if (ures(belso) && szulo != null) {
-            belso = visimpexPozitivCikkId(szulo);
-        }
         // ME/ar_me gyakran csak „db”; a tényleges dobozméret a MESTRING-ben van.
         // Ne nyeljük el a MESTRING-et, ha ME=„db” az első nemüres mező.
         String meString = jsonSzoveg(forras.get("MESTRING"));
-        if (ures(meString) && szulo != null) {
-            meString = jsonSzoveg(szulo.get("MESTRING"));
-        }
         String me = elsoNemUres(jsonSzoveg(forras.get("ME")), jsonSzoveg(forras.get("ar_me")));
-        if (ures(me) && szulo != null) {
-            me = elsoNemUres(jsonSzoveg(szulo.get("ME")), jsonSzoveg(szulo.get("ar_me")));
-        }
         String dobozMezo = elsoNemUres(jsonSzoveg(forras.get("DOBOZ")), jsonSzoveg(forras.get("Doboz")));
-        if (ures(dobozMezo) && szulo != null) {
-            dobozMezo = elsoNemUres(jsonSzoveg(szulo.get("DOBOZ")), jsonSzoveg(szulo.get("Doboz")));
-        }
         String gyujtoMe = elsoNemUres(jsonSzoveg(forras.get("GYUJTOMESTRING")),
                 jsonSzoveg(forras.get("GyujtoMeString")), jsonSzoveg(forras.get("GYUJTOME")),
                 jsonSzoveg(forras.get("GyujtoMe")));
-        if (ures(gyujtoMe) && szulo != null) {
-            gyujtoMe = elsoNemUres(jsonSzoveg(szulo.get("GYUJTOMESTRING")),
-                    jsonSzoveg(szulo.get("GyujtoMeString")), jsonSzoveg(szulo.get("GYUJTOME")),
-                    jsonSzoveg(szulo.get("GyujtoMe")));
-        }
         String kiszer = null;
         if (!ures(dobozMezo) && dobozMezo.trim().matches("\\d+")) {
             kiszer = dobozMezo.trim() + " db/doboz";
@@ -1541,7 +1523,7 @@ public final class ArKereso {
             kiszer = me;
         }
         String termekNev = ures(nev) ? sku : nev;
-        kiszer = kiszerelesKiegeszit(kiszer, gyujtoMe, termekNev);
+        kiszer = kiszerelesKiegeszit(kiszer, gyujtoMe, jsonSzoveg(forras.get("CIKKNEV")));
         String atmero = null;
         String hossz = null;
         Matcher par = MERET_PAR.matcher(ures(nev) ? "" : nev);
@@ -1604,6 +1586,113 @@ public final class ArKereso {
     }
 
     /**
+     * Van-e Visimpex tétel Csomagolás nélkül (üres kiszerelés), vagy dobozmérettel
+     * karton nélkül. Üres kiszerelés is hiány: a CikkKereses ME=„doboz” önmagában nem csomagolás.
+     */
+    public static boolean visimpexCsomagolasHianyos(List<Talalat> tetelek) {
+        if (tetelek == null || tetelek.isEmpty()) {
+            return true;
+        }
+        boolean vanErvenyes = false;
+        for (Talalat tetel : tetelek) {
+            if (tetel == null) {
+                continue;
+            }
+            vanErvenyes = true;
+            if (!vanCsomagolasMennyiseg(tetel.kiszereles)) {
+                return true;
+            }
+            Integer karton = kartonDb(tetel.kiszereles);
+            if (karton != null && karton > 1) {
+                continue;
+            }
+            Integer doboz = kiszerelesDb(tetel.kiszereles);
+            if (doboz != null && doboz > 1) {
+                // Doboz megvan, karton sor még nincs — próbáljuk a családoldalt / API-t.
+                return true;
+            }
+            if (tetel.kiszereles != null && tetel.kiszereles.toLowerCase(Locale.ROOT).contains("doboz/karton")
+                    && (doboz == null || doboz <= 1)) {
+                return true;
+            }
+        }
+        return !vanErvenyes;
+    }
+
+    /**
+     * A családoldal HTML Csomagolás celláit SKU/belső ID szerint ráírja az áras listára.
+     * Nem dobja el a már megtalált nettó árat; hiányzó SKU-kat a HTML-ből pótolja.
+     */
+    public static List<Talalat> visimpexCsomagolasFeltolt(List<Talalat> cel, List<Talalat> htmlForras) {
+        List<Talalat> forras = htmlForras == null ? List.of() : htmlForras;
+        if (forras.isEmpty()) {
+            return cel == null ? new ArrayList<>() : new ArrayList<>(cel);
+        }
+        if (cel == null || cel.isEmpty()) {
+            return new ArrayList<>(forras);
+        }
+        Map<String, Talalat> htmlSku = new LinkedHashMap<>();
+        Map<String, Talalat> htmlBelso = new LinkedHashMap<>();
+        for (Talalat html : forras) {
+            if (html == null) {
+                continue;
+            }
+            if (!ures(html.sku)) {
+                htmlSku.merge(elotag(html.sku), html, ArKereso::gazdagabbTalalat);
+            }
+            if (!ures(html.belsoId)) {
+                htmlBelso.merge(html.belsoId.trim(), html, ArKereso::gazdagabbTalalat);
+            }
+        }
+        List<Talalat> ki = new ArrayList<>();
+        Set<String> latott = new HashSet<>();
+        for (Talalat tetel : cel) {
+            if (tetel == null) {
+                continue;
+            }
+            Talalat html = null;
+            if (!ures(tetel.sku)) {
+                html = htmlSku.get(elotag(tetel.sku));
+            }
+            if (html == null && !ures(tetel.belsoId)) {
+                html = htmlBelso.get(tetel.belsoId.trim());
+                if (html != null && !ures(tetel.sku) && !ures(html.sku)
+                        && !elotag(html.sku).equals(elotag(tetel.sku))) {
+                    html = null;
+                }
+            }
+            if (html == null) {
+                ki.add(tetel);
+                if (!ures(tetel.sku)) {
+                    latott.add(elotag(tetel.sku));
+                }
+                continue;
+            }
+            String kiszer = csomagolasOszlopElsodleges(html.kiszereles, tetel.kiszereles);
+            String sku = elsoNemUres(tetel.sku, html.sku);
+            String belso = elsoNemUres(html.belsoId, tetel.belsoId);
+            Double ar = tetel.ar != null ? tetel.ar : html.ar;
+            ki.add(new Talalat(elsoNemUres(tetel.nev, html.nev), elsoNemUres(tetel.url, html.url),
+                    ures(sku) ? null : sku,
+                    elsoNemUres(tetel.atmero, html.atmero), elsoNemUres(tetel.hossz, html.hossz),
+                    kiszer, ures(belso) ? null : belso, ar, Math.max(tetel.egyezes, html.egyezes)));
+            if (!ures(sku)) {
+                latott.add(elotag(sku));
+            }
+        }
+        for (Talalat html : forras) {
+            if (html == null || ures(html.sku) || !latott.add(elotag(html.sku))) {
+                continue;
+            }
+            if (!vanCsomagolasMennyiseg(html.kiszereles) && html.ar == null) {
+                continue;
+            }
+            ki.add(html);
+        }
+        return ki;
+    }
+
+    /**
      * A HTML-ből kiolvasott Visimpex tételekhez a keresőből jövő nettó árakat írja be
      * a cikkszám alapján. A Csomagolás oszlop (HTML) mindig megmarad; üres HTML-listánál
      * a kereső találatai maradnak.
@@ -1647,6 +1736,10 @@ public final class ArKereso {
             }
             if (ar == null && !ures(tetel.belsoId)) {
                 ar = arBelsoMap.get(tetel.belsoId.trim());
+                if (ar != null && !ures(tetel.sku) && !ures(ar.sku)
+                        && !elotag(tetel.sku).equals(elotag(ar.sku))) {
+                    ar = null;
+                }
             }
             if (ar == null) {
                 // Nincs egyező keresősor: a Csomagolás oszlop HTML-je akkor is megmarad.
@@ -1688,7 +1781,9 @@ public final class ArKereso {
     static String csomagolasOszlopElsodleges(String htmlKiszereles, String apiKiszereles) {
         boolean htmlVan = vanCsomagolasMennyiseg(htmlKiszereles);
         boolean apiVan = vanCsomagolasMennyiseg(apiKiszereles);
-        if (htmlVan && !apiVan) {
+        if (htmlVan && (!apiVan || kartonDb(htmlKiszereles) != null
+                || (dobozDb(htmlKiszereles) != null && dobozDb(apiKiszereles) != null
+                    && !dobozDb(htmlKiszereles).equals(dobozDb(apiKiszereles))))) {
             return kiszerelesKiegeszit(htmlKiszereles);
         }
         if (!htmlVan && apiVan) {
@@ -1817,7 +1912,11 @@ public final class ArKereso {
             if (lista.size() >= LISTA_LIMIT) {
                 break;
             }
-            String nev = attr(blokk.substring(0, Math.min(blokk.length(), 400))).get("title");
+            Map<String, String> sorAttr = attr(blokk.substring(0, blokk.indexOf('>') + 1));
+            if (sorAttr.containsKey("v-for")) {
+                continue;
+            }
+            String nev = sorAttr.get("title");
             if (ures(nev)) {
                 nev = belsoSzoveg(blokk, "variant-name");
             }
@@ -1856,10 +1955,7 @@ public final class ArKereso {
                 hossz = meret;
             }
             String megjeleno = ures(nev) ? meret : nev;
-            String belso = htmlBelsoId(blokk);
-            if (ures(belso)) {
-                belso = attr(blokk.substring(0, Math.min(blokk.length(), 400))).get("id");
-            }
+            String belso = elsoNemUres(sorAttr.get("id"), htmlBelsoId(blokk));
             String kiszerTeljes = kiszerelesKiegeszit(
                     ures(kiszer) ? null : kiszer,
                     ures(meString) ? null : meString,

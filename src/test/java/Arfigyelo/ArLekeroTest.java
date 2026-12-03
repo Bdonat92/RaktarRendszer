@@ -38,4 +38,14 @@ class ArLekeroTest {
         assertTrue(infok.get(0).kivalasztva);
         assertFalse(infok.get(1).cikkszamIllik);
     }
+
+    @Test
+    void visimpexUresKiszerelesHianyosCsomagolasnakSzamit() {
+        ArKereso.Talalat apiOnly = new ArKereso.Talalat(
+                "Gipszkarton 3,5x45",
+                "https://visimpex.hu/gipszkarton-csavar/gipszkarton-csavar-femmenetes-foszfatozott-p0343835.html",
+                "001-003-001-006", 3.51, 0);
+        assertTrue(ArLekero.vanHianyzoVisimpexCsomagolas(List.of(apiOnly)));
+        assertTrue(ArKereso.visimpexCsomagolasHianyos(List.of(apiOnly)));
+    }
 }

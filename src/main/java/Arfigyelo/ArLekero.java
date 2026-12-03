@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -288,7 +289,10 @@ public final class ArLekero {
                 }
                 boolean mentett = jovahagyva && (!ures(mentettBelsoId) || !ures(mentettBoltCikkszam));
                 if (mentett) {
-                    ArKereso.Talalat kotott = ArKereso.kotes(osszes, mentettBelsoId, mentettBoltCikkszam);
+                    // Visimpex családfej-azonosító régebbi párosításból maradhatott meg.
+                    // A Cikszám oszlop egyedi változatot azonosít, még azonos méretnél is.
+                    boolean pontosSku = hostVege(url, "visimpex.hu") && !ures(mentettBoltCikkszam);
+                    ArKereso.Talalat kotott = ArKereso.kotes(osszes, pontosSku ? null : mentettBelsoId, mentettBoltCikkszam);
                     if (kotott == null) {
                         return ellenorzes(null, null, url, "ELLENORZENDO",
                                 "A mentett bolti termék nincs a listán. Másik termék árát nem írtam be.",
@@ -374,14 +378,14 @@ public final class ArLekero {
 
         /**
          * A Visimpex termékoldalon az ár gyakran csak JS után jelenik meg.
-         * A belépett CikkKereses API adja a nettó partnerárat; ha a HTML-ben nincs ár,
-         * a kereső találatai lesznek a választható tételek.
+         * A belépett CikkKereses API adja a nettó partnerárat; a soronkénti Csomagolás
+         * (db/doboz + doboz/karton) viszont a család termékoldal HTML-jében van —
+         * a CikkKereses MESTRING/GYUJTOMESTRING vendégként és gyakran belépve is üres.
          */
         private List<ArKereso.Talalat> visimpexArakkal(List<ArKereso.Talalat> htmlTetelek, String keresett,
                 String cikkszam, String mentettBoltCikkszam, String oldalUrl) {
             List<ArKereso.Talalat> aktualis = htmlTetelek == null ? new ArrayList<>() : new ArrayList<>(htmlTetelek);
-            // Áras HTML mellett is kérünk keresőt, ha a kartonos csomagolás hiányzik
-            // (MESTRING megvan, GYUJTOMESTRING gyakran csak a CikkKereses JSON-ban).
+            // Áras HTML mellett is kérünk keresőt, ha a kartonos csomagolás hiányzik.
             if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis) && !vanHianyzoVisimpexCsomagolas(aktualis)) {
                 return aktualis;
             }
@@ -419,7 +423,7 @@ public final class ArLekero {
                 osszegyujtott.addAll(talalatok);
                 aktualis = ArKereso.visimpexArakkal(aktualis, talalatok);
                 if (!aktualis.isEmpty() && !vanHianyzoAr(aktualis) && !vanHianyzoVisimpexCsomagolas(aktualis)) {
-                    return aktualis;
+                    break;
                 }
             }
             List<ArKereso.Talalat> arasos = new ArrayList<>();
@@ -436,14 +440,79 @@ public final class ArLekero {
             }
             // A Csomagolás oszlop a termékoldal HTML-jében van: ha van változatlista,
             // soha ne cseréljük le a kereső ME=„doboz” soraira. Árat továbbra is
-            // rámergelünk; üres HTML esetén marad a kereső.
+            // rámergelünk; üres HTML esetén a kereső árai maradnak, majd a családoldal
+            // Csomagolás celláit SKU szerint ráhúzzuk.
             if (aktualis.isEmpty() && !arasos.isEmpty()) {
-                return arasos;
+                aktualis = arasos;
+            } else if (!arasos.isEmpty() && arNelkul(aktualis)) {
+                aktualis = ArKereso.visimpexArakkal(aktualis, arasos);
             }
-            if (!arasos.isEmpty() && arNelkul(aktualis)) {
-                return ArKereso.visimpexArakkal(aktualis, arasos);
+            if (!aktualis.isEmpty()) {
+                aktualis = visimpexCsomagolasOldalrol(aktualis, oldalUrl, osszegyujtott);
             }
             return aktualis;
+        }
+
+        /**
+         * Család termékoldal HTML-jéből olvassa a variant-package / Csomagolás cellákat,
+         * és SKU szerint rámergeli a már áras CikkKereses sorokra. A vendég CikkKereses
+         * MESTRING/GYUJTOMESTRING nélkül jön — enélkül a lekérés soha nem kap kartont.
+         */
+        private List<ArKereso.Talalat> visimpexCsomagolasOldalrol(List<ArKereso.Talalat> aktualis,
+                String oldalUrl, List<ArKereso.Talalat> keresesTalalatok) {
+            List<ArKereso.Talalat> cel = aktualis == null ? new ArrayList<>() : new ArrayList<>(aktualis);
+            LinkedHashSet<String> urlok = new LinkedHashSet<>();
+            Set<String> valasztottSku = new HashSet<>();
+            if (!ures(oldalUrl) && hostVege(oldalUrl, "visimpex.hu")) {
+                urlok.add(oldalUrl.trim());
+            }
+            for (ArKereso.Talalat tetel : cel) {
+                if (tetel != null && !ures(tetel.sku)) {
+                    valasztottSku.add(ArKereso.elotag(tetel.sku));
+                }
+                if (tetel != null && !ures(tetel.url) && hostVege(tetel.url, "visimpex.hu")) {
+                    urlok.add(tetel.url.trim());
+                }
+            }
+            if (keresesTalalatok != null) {
+                for (ArKereso.Talalat tetel : keresesTalalatok) {
+                    if (tetel != null && valasztottSku.contains(ArKereso.elotag(tetel.sku))
+                            && !ures(tetel.url) && hostVege(tetel.url, "visimpex.hu")) {
+                        urlok.add(tetel.url.trim());
+                    }
+                }
+            }
+            for (String url : urlok) {
+                if (!visimpexTermekOldalUrl(url)) {
+                    continue;
+                }
+                try {
+                    String html = lap(url);
+                    List<ArKereso.Talalat> valtozatok = ArKereso.termekLista(html, url);
+                    if (valtozatok.isEmpty()) {
+                        continue;
+                    }
+                    cel = ArKereso.visimpexCsomagolasFeltolt(cel, valtozatok);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (Exception ignored) {
+                    // következő családoldal
+                }
+            }
+            return cel;
+        }
+
+        /** Visimpex termék/család oldal (…-p0343835.html), nem kategória/kereső. */
+        private static boolean visimpexTermekOldalUrl(String url) {
+            if (ures(url)) {
+                return false;
+            }
+            String t = url.toLowerCase(Locale.ROOT);
+            if (t.contains("/kereses") || t.contains("/cikk/lista") || t.contains("/kosar")) {
+                return false;
+            }
+            return t.matches(".*-p0*\\d+\\.html(?:[?#].*)?");
         }
 
         private Double visimpexEgyAr(String lekerdezes, String oldalUrl) {
@@ -782,31 +851,12 @@ public final class ArLekero {
     }
 
     /**
-     * Van-e olyan Visimpex tétel, ahol a dobozméret megvan, de a karton db még nem
-     * (pl. csak „1000 db/doboz”, a „16 doboz/karton” a keresőben van).
+     * Hiányzik-e a Visimpex Csomagolás adat. Üres kiszerelés is hiány — a CikkKereses
+     * gyakran csak ME=„doboz”-t ad MESTRING nélkül; korábban ezt „késznek” néztük,
+     * ezért a családoldal HTML soha nem került be a lekérésbe.
      */
-    private static boolean vanHianyzoVisimpexCsomagolas(List<ArKereso.Talalat> tetelek) {
-        if (tetelek == null) {
-            return false;
-        }
-        for (ArKereso.Talalat tetel : tetelek) {
-            if (tetel == null) {
-                continue;
-            }
-            Integer karton = ArKereso.kartonDb(tetel.kiszereles, tetel.nev);
-            if (karton != null && karton > 1) {
-                continue;
-            }
-            Integer doboz = ArKereso.kiszerelesDb(tetel.kiszereles);
-            if (doboz != null && doboz > 1) {
-                return true;
-            }
-            if (tetel.kiszereles != null && tetel.kiszereles.toLowerCase(Locale.ROOT).contains("doboz/karton")
-                    && (doboz == null || doboz <= 1)) {
-                return true;
-            }
-        }
-        return false;
+    static boolean vanHianyzoVisimpexCsomagolas(List<ArKereso.Talalat> tetelek) {
+        return ArKereso.visimpexCsomagolasHianyos(tetelek);
     }
 
     static boolean vanKiemeltAr(String html) {

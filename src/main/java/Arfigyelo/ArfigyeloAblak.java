@@ -3127,6 +3127,14 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                         mentendo.allapot = feladat.meglevo.allapot;
                     }
                     if (eredmeny.kapcsolatIrhato) {
+                        boolean masikTermek = !ures(eredmeny.boltCikkszam) && !ures(mentendo.boltCikkszam)
+                                ? !eredmeny.boltCikkszam.equalsIgnoreCase(mentendo.boltCikkszam)
+                                : !ures(eredmeny.belsoId) && !ures(mentendo.belsoId)
+                                    && !eredmeny.belsoId.equals(mentendo.belsoId);
+                        if (masikTermek) {
+                            mentendo.kiszereles = null;
+                            mentendo.kartonDb = null;
+                        }
                         if (eredmeny.belsoId != null && !eredmeny.belsoId.isBlank()) {
                             mentendo.belsoId = eredmeny.belsoId;
                         }
@@ -3134,6 +3142,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                             mentendo.boltCikkszam = eredmeny.boltCikkszam;
                         }
                         if (eredmeny.kiszereles != null && !eredmeny.kiszereles.isBlank()) {
+                            // Friss Csomagolás mindig felülírja a DB-ben ragadt régi 8e/12e értéket.
                             mentendo.kiszereles = eredmeny.kiszereles;
                         }
                         if (eredmeny.boltNev != null && !eredmeny.boltNev.isBlank()) {
@@ -3151,11 +3160,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                     if (eredmeny.url != null && !eredmeny.url.isBlank()) {
                         mentendo.url = eredmeny.url;
                     }
-                    // Csomagolás mező a forrás: ha van db/doboz vagy karton a kiszerelésben,
-                    // a kartonDb-t ahhoz igazítjuk (stale 8000 ne maradjon másik SKU-ról).
-                    if (ArKereso.vanCsomagolasMennyiseg(mentendo.kiszereles)) {
+                    // Csomagolás mező a forrás: a párosított változat cellája. Ha a friss
+                    // lekérésnek van db/doboz vagy karton adata, a kartonDb-t mindig ahhoz
+                    // igazítjuk — a régi arfigyelo_ar.karton_db ne ragadjon sibling SKU-ról.
+                    if (eredmeny.kapcsolatIrhato && ArKereso.vanCsomagolasMennyiseg(eredmeny.kiszereles)) {
                         mentendo.kartonDb = ArKereso.kartonDbCsomagolasElsodleges(mentendo.kiszereles);
-                    } else if (mentendo.kartonDb == null || mentendo.kartonDb <= 0) {
+                    } else if (eredmeny.kapcsolatIrhato
+                            && eredmeny.kiszereles != null && !eredmeny.kiszereles.isBlank()) {
+                        // Friss, de nem értelmezhető csomagolás → ne őrizzünk stale kartont.
+                        mentendo.kartonDb = null;
+                    } else if (eredmeny.kapcsolatIrhato && (mentendo.kartonDb == null || mentendo.kartonDb <= 0)) {
                         Integer karton = ArKereso.kartonDbCsomagolasElsodleges(
                                 mentendo.kiszereles, mentendo.boltNev, feladat.termek.nev);
                         if (karton != null) {
@@ -3390,7 +3404,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             }
         };
         DefaultTableModel tetelModel = new DefaultTableModel(
-                new Object[]{"Megnevezés", "Bolti cikkszám", "Kiszerelés", "Nettó ár"}, 0) {
+                new Object[]{"Megnevezés", "Bolti cikkszám", "Csomagolás", "Karton db", "Nettó ár"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -3436,10 +3450,12 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 if (tetel.kivalasztva) {
                     kivalasztott++;
                 }
+                Integer karton = ArKereso.kartonDbCsomagolasElsodleges(tetel.kiszereles);
                 tetelModel.addRow(new Object[]{
                     szovegVagy(tetel.nev, "—"),
                     szovegVagy(elsoNemUres(tetel.sku, tetel.belsoId), "—"),
                     szovegVagy(tetel.kiszereles, "—"),
+                    karton == null ? "—" : String.valueOf(karton),
                     penz(tetel.ar)
                 });
                 celok.add(new JovahagyCel(naplo, tetel));
@@ -3451,10 +3467,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         tetelTabla.setAutoCreateRowSorter(true);
         lapTabla.setRowHeight(24);
         tetelTabla.setRowHeight(24);
-        tetelTabla.getColumnModel().getColumn(0).setPreferredWidth(360);
-        tetelTabla.getColumnModel().getColumn(1).setPreferredWidth(150);
-        tetelTabla.getColumnModel().getColumn(2).setPreferredWidth(160);
-        tetelTabla.getColumnModel().getColumn(3).setPreferredWidth(110);
+        tetelTabla.getColumnModel().getColumn(0).setPreferredWidth(320);
+        tetelTabla.getColumnModel().getColumn(1).setPreferredWidth(140);
+        tetelTabla.getColumnModel().getColumn(2).setPreferredWidth(170);
+        tetelTabla.getColumnModel().getColumn(3).setPreferredWidth(90);
+        tetelTabla.getColumnModel().getColumn(4).setPreferredWidth(100);
         tetelTabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus,
@@ -3751,8 +3768,11 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         mentendo.allapot = "JOVAHAGYVA";
         mentendo.hiba = cel.tetel.ar == null ? "A jóváhagyott tételhez nincs nettó egységár." : null;
         ArSor korabbi = arak.get(ArfigyeloTarolo.kulcs(mentendo.termekId, mentendo.webshopId));
+        boolean azonosTetel = korabbi != null && (!ures(boltCikk) && !ures(korabbi.boltCikkszam)
+                ? boltCikk.equalsIgnoreCase(korabbi.boltCikkszam)
+                : !ures(mentendo.belsoId) && mentendo.belsoId.equals(korabbi.belsoId));
         mentendo.kartonDb = kartonDbKerdes(cel.tetel.nev, mentendo.kiszereles, sajatNev,
-                korabbi == null ? null : korabbi.kartonDb);
+                azonosTetel ? korabbi.kartonDb : null);
         try {
             tarolo.mentAr(mentendo);
         } catch (SQLException ex) {
@@ -4451,7 +4471,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         if (ar != null && ar.kartonDb != null && ar.kartonDb > 0) {
             return ar.kartonDb;
         }
-        Integer parsed = ArKereso.kartonDb(
+        Integer parsed = ArKereso.kartonDbCsomagolasElsodleges(
                 ar == null ? null : ar.kiszereles,
                 ar == null ? null : ar.boltNev,
                 termek.nev);

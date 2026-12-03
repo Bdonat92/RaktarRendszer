@@ -448,4 +448,103 @@ class ArKeresoTest {
         assertEquals("1000 db/doboz 16e/karton", kiegeszitett.get(0).kiszereles);
         assertEquals(16000, ArKereso.kartonDb(kiegeszitett.get(0).kiszereles));
     }
+
+    @Test
+    void visimpexFamenetesCsomagolasOszlopValosHtml() {
+        // Élő oldal: gipszkarton-csavar-famenettel-foszfatozott-p0343832 + kis kiszerelés p0344473.
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x25\" id=\"4650\">"
+                + "<span class=\"variant-no\">001-003-002-001</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x35\" id=\"4652\">"
+                + "<span class=\"variant-no\">001-003-002-003</span>"
+                + "<div class=\"variant-size\">3,5x35</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 12 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x25 250db\" id=\"4651\">"
+                + "<span class=\"variant-no\">001-003-002-002</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">250 db/doboz <br /> 36 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Foszfátozott famenetű gipszkarton csavar PH 3,5x45 (200 db/doboz)\" id=\"16386\">"
+                + "<span class=\"variant-no\">001-003-002-014</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">200 db/doboz <br /> 36 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fa");
+        assertEquals(4, lista.size());
+        assertEquals("1000 db/doboz 16e/karton", lista.get(0).kiszereles);
+        assertEquals(16000, ArKereso.kartonDb(lista.get(0).kiszereles));
+        assertEquals("1000 db/doboz 12e/karton", lista.get(1).kiszereles);
+        assertEquals(12000, ArKereso.kartonDb(lista.get(1).kiszereles));
+        assertEquals("250 db/doboz 9e/karton", lista.get(2).kiszereles);
+        assertEquals(9000, ArKereso.kartonDb(lista.get(2).kiszereles));
+        assertEquals("200 db/doboz 7200 db/karton", lista.get(3).kiszereles);
+        assertEquals(7200, ArKereso.kartonDb(lista.get(3).kiszereles));
+    }
+
+    @Test
+    void visimpexFemmenetesCsomagolasOszlopValosHtml() {
+        // Élő oldal: gipszkarton-csavar-femmenetes-foszfatozott-p0343835 — vegyes kartonos / csak dobozos sorok.
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25 (EU)\" id=\"4645\">"
+                + "<span class=\"variant-no\">001-003-001-024</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /></div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25\" id=\"4622\">"
+                + "<span class=\"variant-no\">001-003-001-001</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 16 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x35\" id=\"4624\">"
+                + "<span class=\"variant-no\">001-003-001-003</span>"
+                + "<div class=\"variant-size\">3,5x35</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 12 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x45\" id=\"4627\">"
+                + "<span class=\"variant-no\">001-003-001-006</span>"
+                + "<div class=\"variant-size\">3,5x45</div>"
+                + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fem");
+        assertEquals(4, lista.size());
+        assertEquals("1000 db/doboz", lista.get(0).kiszereles);
+        assertNull(ArKereso.kartonDb(lista.get(0).kiszereles));
+        assertEquals("1000 db/doboz 16e/karton", lista.get(1).kiszereles);
+        assertEquals(16000, ArKereso.kartonDb(lista.get(1).kiszereles));
+        assertEquals("1000 db/doboz 12e/karton", lista.get(2).kiszereles);
+        assertEquals(12000, ArKereso.kartonDb(lista.get(2).kiszereles));
+        assertEquals("500 db/doboz 8e/karton", lista.get(3).kiszereles);
+        assertEquals(8000, ArKereso.kartonDb(lista.get(3).kiszereles));
+    }
+
+    @Test
+    void visimpexCsomagolasOszlopNemCsereledApiMeDobozra() {
+        // Valós CikkKereses: gyakran csak ME=„doboz”, MESTRING/GYUJTOMESTRING nélkül.
+        // Ha a SKU nem egyezik (vagy egyezik), a HTML Csomagolás oszlop akkor is megmarad.
+        String tabla = ""
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. famenetű PH PHO 3,5x25 250db\" id=\"4651\">"
+                + "<span class=\"variant-no\">001-003-002-002</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">250 db/doboz <br /> 36 doboz/karton</div></tr>"
+                + "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25\" id=\"4622\">"
+                + "<span class=\"variant-no\">001-003-001-001</span>"
+                + "<div class=\"variant-size\">3,5x25</div>"
+                + "<div class=\"variant-package\">1000 db/doboz <br /> 16 doboz/karton</div></tr>";
+        List<ArKereso.Talalat> html = ArKereso.termekLista(tabla, "https://visimpex.hu/csavar");
+        List<ArKereso.Talalat> api = ArKereso.visimpexKereses(
+                "{\"Rows\":[{\"CIKKNEV\":\"Gipszkarton\",\"CIKKSZAM\":\"gk_x\",\"CIKKID\":\"-1\","
+                        + "\"KEDVARNETTO\":\"1,97\",\"ME\":\"doboz\",\"KosarbaAdatok\":{\"Table\":[{"
+                        + "\"CIKKNEV\":\"Gipszkarton cs. fémmenetű PH PHO 3,5x25\",\"CIKKSZAM\":\"001-003-001-001\","
+                        + "\"CIKKID\":\"4622\",\"ME\":\"doboz\",\"KEDVARNETTO\":\"1,97\"}]}}]}",
+                "https://visimpex.hu/");
+        assertEquals(1, api.size());
+        assertNull(api.get(0).kiszereles);
+
+        List<ArKereso.Talalat> merged = ArKereso.visimpexArakkal(html, api);
+        assertEquals(2, merged.size());
+        ArKereso.Talalat fa = merged.stream().filter(t -> "001-003-002-002".equals(t.sku)).findFirst().orElseThrow();
+        ArKereso.Talalat fem = merged.stream().filter(t -> "001-003-001-001".equals(t.sku)).findFirst().orElseThrow();
+        assertEquals("250 db/doboz 9e/karton", fa.kiszereles);
+        assertEquals(9000, ArKereso.kartonDb(fa.kiszereles));
+        assertNull(fa.ar);
+        assertEquals("1000 db/doboz 16e/karton", fem.kiszereles);
+        assertEquals(16000, ArKereso.kartonDb(fem.kiszereles));
+        assertEquals(1.97, fem.ar, 0.001);
+    }
 }

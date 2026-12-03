@@ -1536,7 +1536,8 @@ public final class ArKereso {
             kiszer = dobozMezo.trim() + " db/doboz";
         } else if (!ures(meString)) {
             kiszer = meString;
-        } else if (!ures(me) && !me.equalsIgnoreCase("db")) {
+        } else if (!ures(me) && !me.equalsIgnoreCase("db") && !me.equalsIgnoreCase("doboz")) {
+            // ME=„db”/„doboz” önmagában nem csomagolás; a Csomagolás oszlop / MESTRING kell.
             kiszer = me;
         }
         String termekNev = ures(nev) ? sku : nev;
@@ -1604,7 +1605,8 @@ public final class ArKereso {
 
     /**
      * A HTML-ből kiolvasott Visimpex tételekhez a keresőből jövő nettó árakat írja be
-     * a cikkszám alapján. Üres HTML-listánál a kereső találatai maradnak.
+     * a cikkszám alapján. A Csomagolás oszlop (HTML) mindig megmarad; üres HTML-listánál
+     * a kereső találatai maradnak.
      */
     public static List<Talalat> visimpexArakkal(List<Talalat> htmlTetelek, List<Talalat> kereses) {
         List<Talalat> forras = htmlTetelek == null ? List.of() : htmlTetelek;
@@ -1631,9 +1633,13 @@ public final class ArKereso {
         }
         List<Talalat> cel = new ArrayList<>();
         boolean vanAr = false;
+        boolean htmlCsomagolas = false;
         for (Talalat tetel : forras) {
             if (tetel == null) {
                 continue;
+            }
+            if (vanCsomagolasMennyiseg(tetel.kiszereles)) {
+                htmlCsomagolas = true;
             }
             Talalat ar = null;
             if (!ures(tetel.sku)) {
@@ -1643,17 +1649,19 @@ public final class ArKereso {
                 ar = arBelsoMap.get(tetel.belsoId.trim());
             }
             if (ar == null) {
+                // Nincs egyező keresősor: a Csomagolás oszlop HTML-je akkor is megmarad.
                 if (tetel.ar != null) {
                     vanAr = true;
                 }
                 cel.add(tetel);
                 continue;
             }
-            // HTML-ből hiányzó teljes cikkszámot a kereső CIKKSZAM mezőjéből pótoljuk;
-            // a gazdagabb (teljesebb kartonos) kiszerelést tartjuk meg a két forrásból.
+            // HTML-ből hiányzó teljes cikkszámot a kereső CIKKSZAM mezőjéből pótoljuk.
+            // Csomagolás: a termékoldal Csomagolás oszlopa az elsődleges; az API csak
+            // akkor egészíti ki, ha ott tényleg gazdagabb (MESTRING/GYUJTOMESTRING).
             String sku = elsoNemUres(tetel.sku, ar.sku);
             String belso = elsoNemUres(tetel.belsoId, ar.belsoId);
-            String kiszer = leggazdagabbKiszereles(tetel.kiszereles, ar.kiszereles);
+            String kiszer = csomagolasOszlopElsodleges(tetel.kiszereles, ar.kiszereles);
             Double arErtek = tetel.ar != null ? tetel.ar : ar.ar;
             if (arErtek != null) {
                 vanAr = true;
@@ -1662,13 +1670,45 @@ public final class ArKereso {
                     ures(sku) ? null : sku, tetel.atmero, tetel.hossz, kiszer, ures(belso) ? null : belso,
                     arErtek, tetel.egyezes));
         }
-        if (!vanAr) {
+        // Ha a HTML-ben van Csomagolás oszlop (db/doboz vagy karton), soha ne cseréljük
+        // API-only ME=„doboz” sorokra. Üres/csomagolás nélküli HTML-nél marad a kereső.
+        if (!vanAr && !htmlCsomagolas) {
             List<Talalat> arasos = arasosEgyedi(arak);
             if (!arasos.isEmpty()) {
                 return arasos;
             }
         }
         return cel;
+    }
+
+    /**
+     * Visimpex Csomagolás oszlop elsőbbsége: ha a HTML-ben van db/doboz vagy karton adat,
+     * azt tartjuk; az API csak hiányzó karton/doboz pótlására szolgál.
+     */
+    static String csomagolasOszlopElsodleges(String htmlKiszereles, String apiKiszereles) {
+        boolean htmlVan = vanCsomagolasMennyiseg(htmlKiszereles);
+        boolean apiVan = vanCsomagolasMennyiseg(apiKiszereles);
+        if (htmlVan && !apiVan) {
+            return kiszerelesKiegeszit(htmlKiszereles);
+        }
+        if (!htmlVan && apiVan) {
+            return kiszerelesKiegeszit(apiKiszereles);
+        }
+        return leggazdagabbKiszereles(htmlKiszereles, apiKiszereles);
+    }
+
+    /** Van-e kiolvasható db/doboz vagy karton mennyiség a szövegben. */
+    static boolean vanCsomagolasMennyiseg(String kiszereles) {
+        if (ures(kiszereles)) {
+            return false;
+        }
+        if (kiszerelesDb(kiszereles) != null) {
+            return true;
+        }
+        if (kartonDb(kiszereles) != null) {
+            return true;
+        }
+        return dobozPerKarton(kiszereles) != null;
     }
 
     private static List<Talalat> arasosEgyedi(List<Talalat> arak) {
@@ -1751,11 +1791,14 @@ public final class ArKereso {
             if (ures(nev)) {
                 nev = belsoSzoveg(blokk, "variant-name");
             }
+            // Vue sablon-sor (item.CIKKNEV / :title) ne kerüljön a listába.
+            if (!ures(nev) && (nev.contains("item.") || nev.startsWith("{{"))) {
+                continue;
+            }
             String sku = visimpexVariantCikkszam(blokk);
             String meret = belsoSzoveg(blokk, "variant-size");
-            // Csomagolás oszlop: MESTRING (db/doboz) + GYUJTOMESTRING (doboz/karton),
-            // vagy a statikus „1000 db/doboz<br>16 doboz/karton” szöveg.
-            // Több sibling variant-package / package-* elem szövegét is összefűzzük.
+            // Csomagolás oszlop: minden változatnál a teljes cellaszöveg
+            // (db/doboz + doboz/karton, ha ki van írva), Vue-nál package-mestring/gyujtome.
             String kiszer = osszesOsztalySzoveg(blokk, "variant-package");
             String meString = elsoNemUres(
                     osszesOsztalySzoveg(blokk, "package-mestring"),
@@ -1768,6 +1811,9 @@ public final class ArKereso {
             // a plain variant-price mezőben van (dobozár); ezt db-re osztjuk.
             String arSzoveg = visimpexVariantArSzoveg(blokk);
             if (ures(nev) && ures(sku) && ures(meret)) {
+                continue;
+            }
+            if ("-".equals(meret) && ures(sku) && (ures(kiszer) || "-".equals(kiszer.trim()))) {
                 continue;
             }
             String atmero = null;

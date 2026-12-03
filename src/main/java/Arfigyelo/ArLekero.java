@@ -434,8 +434,14 @@ public final class ArLekero {
                 }
                 arasos.add(tetel);
             }
-            if (!arasos.isEmpty() && (aktualis.isEmpty() || arNelkul(aktualis))) {
+            // A Csomagolás oszlop a termékoldal HTML-jében van: ha van változatlista,
+            // soha ne cseréljük le a kereső ME=„doboz” soraira. Árat továbbra is
+            // rámergelünk; üres HTML esetén marad a kereső.
+            if (aktualis.isEmpty() && !arasos.isEmpty()) {
                 return arasos;
+            }
+            if (!arasos.isEmpty() && arNelkul(aktualis)) {
+                return ArKereso.visimpexArakkal(aktualis, arasos);
             }
             return aktualis;
         }

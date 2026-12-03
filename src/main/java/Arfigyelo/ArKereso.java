@@ -1788,7 +1788,7 @@ public final class ArKereso {
         if (htmlVan && (!apiVan || kartonDb(htmlKiszereles) != null
                 || (dobozDb(htmlKiszereles) != null && dobozDb(apiKiszereles) != null
                     && !dobozDb(htmlKiszereles).equals(dobozDb(apiKiszereles))))) {
-            return kiszerelesKiegeszit(htmlKiszereles);
+            return htmlKiszereles;
         }
         if (!htmlVan && apiVan) {
             return kiszerelesKiegeszit(apiKiszereles);
@@ -1958,10 +1958,13 @@ public final class ArKereso {
             }
             String megjeleno = ures(nev) ? meret : nev;
             String belso = elsoNemUres(sorAttr.get("id"), htmlBelsoId(blokk));
-            String kiszerTeljes = kiszerelesKiegeszit(
-                    ures(kiszer) ? null : kiszer,
-                    ures(meString) ? null : meString,
-                    ures(gyujtoMe) ? null : gyujtoMe);
+            // A Csomagolás oszlopban a bolt egységei maradjanak: a 16 doboz/karton
+            // nem „8e/karton”. A darabszámot külön, a Karton db oszlop számítja.
+            String kiszerTeljes = (ures(kiszer) ? osszefuzSzovegek(meString, gyujtoMe) : kiszer)
+                    .replaceAll("(?U)\\s+", " ").trim();
+            if (ures(kiszerTeljes)) {
+                kiszerTeljes = null;
+            }
             lista.add(new Talalat(megjeleno, alapUrl, ures(sku) ? null : sku, atmero, hossz,
                     kiszerTeljes, ures(belso) ? null : belso,
                     visimpexEgysegar(arSzoveg, kiszerTeljes), 0));
@@ -2324,7 +2327,7 @@ public final class ArKereso {
             }
         }
         String csomag = osztalySzoveg(blokk, "pd-package-data");
-        String kiszer = kiszerelesKiegeszit(ures(csomag) ? null : csomag);
+        String kiszer = ures(csomag) ? null : csomag;
         String arSzoveg = osztalySzoveg(blokk, "price", "-netto");
         String atmero = null;
         String hossz = null;

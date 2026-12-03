@@ -161,7 +161,8 @@ class ArKeresoTest {
                 ArKereso.termekLista(tabla, "https://visimpex.hu/csavar"), "Gipszkarton csavar 3,5x25", "FN");
         assertEquals(8.90, valasztas.talalat.ar, 0.001);
         assertEquals("FN-25", valasztas.talalat.sku);
-        assertEquals("1000 db/doboz", valasztas.talalat.kiszereles);
+        assertEquals("1000 db", valasztas.talalat.kiszereles);
+        assertEquals(1000, ArKereso.kiszerelesDb(valasztas.talalat.kiszereles));
 
         // Belépett Visimpex: a -netto mező kötőjel, a dobozár a plain variant-price-ban van.
         String belepett = "<tr class=\"variant-item\" title=\"Gipszkarton cs. fémmenetű PH PHO 3,5x25 (EU)\" id=\"4645\">"
@@ -348,7 +349,7 @@ class ArKeresoTest {
         ArKereso.Talalat sor = ArKereso.termekLista(tabla, "https://visimpex.hu/csavar").get(0);
         assertEquals("001-003-001-001", sor.sku);
         assertEquals("4622", sor.belsoId);
-        assertEquals("1000 db/doboz 16e/karton", sor.kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", sor.kiszereles);
         assertEquals(16000, ArKereso.kartonDb(sor.kiszereles));
     }
 
@@ -419,7 +420,7 @@ class ArKeresoTest {
                 + "</div>"
                 + "<div class=\"variant-price -netto\">1,97 Ft</div></tr>";
         ArKereso.Talalat vueSor = ArKereso.termekLista(vue, "https://visimpex.hu/csavar").get(0);
-        assertEquals("1000 db/doboz 16e/karton", vueSor.kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", vueSor.kiszereles);
         assertEquals(16000, ArKereso.kartonDb(vueSor.kiszereles));
 
         // Sibling variant-package sorok + hex/dec NBSP entitások.
@@ -430,7 +431,7 @@ class ArKeresoTest {
                 + "<div class=\"variant-package\">16&#160;doboz/karton</div>"
                 + "<div class=\"variant-price -netto\">1,97 Ft</div></tr>";
         ArKereso.Talalat siblingSor = ArKereso.termekLista(sibling, "https://visimpex.hu/csavar").get(0);
-        assertEquals("1000 db/doboz 16e/karton", siblingSor.kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", siblingSor.kiszereles);
         assertEquals(16000, ArKereso.kartonDb(siblingSor.kiszereles));
     }
 
@@ -475,13 +476,13 @@ class ArKeresoTest {
                 + "<div class=\"variant-package\">200 db/doboz <br /> 36 doboz/karton</div></tr>";
         List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fa");
         assertEquals(4, lista.size());
-        assertEquals("1000 db/doboz 16e/karton", lista.get(0).kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", lista.get(0).kiszereles);
         assertEquals(16000, ArKereso.kartonDb(lista.get(0).kiszereles));
-        assertEquals("1000 db/doboz 12e/karton", lista.get(1).kiszereles);
+        assertEquals("1000 db/doboz 12 doboz/karton", lista.get(1).kiszereles);
         assertEquals(12000, ArKereso.kartonDb(lista.get(1).kiszereles));
-        assertEquals("250 db/doboz 9e/karton", lista.get(2).kiszereles);
+        assertEquals("250 db/doboz 36 doboz/karton", lista.get(2).kiszereles);
         assertEquals(9000, ArKereso.kartonDb(lista.get(2).kiszereles));
-        assertEquals("200 db/doboz 7200 db/karton", lista.get(3).kiszereles);
+        assertEquals("200 db/doboz 36 doboz/karton", lista.get(3).kiszereles);
         assertEquals(7200, ArKereso.kartonDb(lista.get(3).kiszereles));
     }
 
@@ -509,11 +510,11 @@ class ArKeresoTest {
         assertEquals(4, lista.size());
         assertEquals("1000 db/doboz", lista.get(0).kiszereles);
         assertNull(ArKereso.kartonDb(lista.get(0).kiszereles));
-        assertEquals("1000 db/doboz 16e/karton", lista.get(1).kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", lista.get(1).kiszereles);
         assertEquals(16000, ArKereso.kartonDb(lista.get(1).kiszereles));
-        assertEquals("1000 db/doboz 12e/karton", lista.get(2).kiszereles);
+        assertEquals("1000 db/doboz 12 doboz/karton", lista.get(2).kiszereles);
         assertEquals(12000, ArKereso.kartonDb(lista.get(2).kiszereles));
-        assertEquals("500 db/doboz 8e/karton", lista.get(3).kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", lista.get(3).kiszereles);
         assertEquals(8000, ArKereso.kartonDb(lista.get(3).kiszereles));
     }
 
@@ -550,15 +551,15 @@ class ArKeresoTest {
         ArKereso.Talalat s009 = lista.stream().filter(t -> "001-003-002-009".equals(t.sku)).findFirst().orElseThrow();
         ArKereso.Talalat s010 = lista.stream().filter(t -> "001-003-002-010".equals(t.sku)).findFirst().orElseThrow();
 
-        assertEquals("500 db/doboz 8e/karton", s005.kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", s005.kiszereles);
         assertEquals(8000, ArKereso.kartonDb(s005.kiszereles));
-        assertEquals("500 db/doboz 6e/karton", s007.kiszereles);
+        assertEquals("500 db/doboz 12 doboz/karton", s007.kiszereles);
         assertEquals(6000, ArKereso.kartonDb(s007.kiszereles));
         assertEquals("250 db/doboz", s008.kiszereles);
         assertNull(ArKereso.kartonDb(s008.kiszereles));
-        assertEquals("250 db/doboz 3e/karton", s009.kiszereles);
+        assertEquals("250 db/doboz 12 doboz/karton", s009.kiszereles);
         assertEquals(3000, ArKereso.kartonDb(s009.kiszereles));
-        assertEquals("200 db/doboz 2400 db/karton", s010.kiszereles);
+        assertEquals("200 db/doboz 12 doboz/karton", s010.kiszereles);
         assertEquals(2400, ArKereso.kartonDb(s010.kiszereles));
     }
 
@@ -576,7 +577,7 @@ class ArKeresoTest {
                 + "<div class=\"variant-package\">500 db/doboz <br /> 16 doboz/karton</div></tr>";
         List<ArKereso.Talalat> lista = ArKereso.termekLista(tabla, "https://visimpex.hu/fem");
         ArKereso.Talalat s006 = lista.stream().filter(t -> "001-003-001-006".equals(t.sku)).findFirst().orElseThrow();
-        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", s006.kiszereles);
         assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
         assertEquals(500, ArKereso.kiszerelesDb(s006.kiszereles));
         // Sibling 16000 ne kerüljön a 006-ra.
@@ -627,10 +628,10 @@ class ArKeresoTest {
         assertEquals(2, merged.size());
         ArKereso.Talalat fa = merged.stream().filter(t -> "001-003-002-002".equals(t.sku)).findFirst().orElseThrow();
         ArKereso.Talalat fem = merged.stream().filter(t -> "001-003-001-001".equals(t.sku)).findFirst().orElseThrow();
-        assertEquals("250 db/doboz 9e/karton", fa.kiszereles);
+        assertEquals("250 db/doboz 36 doboz/karton", fa.kiszereles);
         assertEquals(9000, ArKereso.kartonDb(fa.kiszereles));
         assertNull(fa.ar);
-        assertEquals("1000 db/doboz 16e/karton", fem.kiszereles);
+        assertEquals("1000 db/doboz 16 doboz/karton", fem.kiszereles);
         assertEquals(16000, ArKereso.kartonDb(fem.kiszereles));
         assertEquals(1.97, fem.ar, 0.001);
     }
@@ -684,12 +685,12 @@ class ArKeresoTest {
         ArKereso.Talalat s007 = feltoltott.stream().filter(t -> "001-003-002-007".equals(t.sku)).findFirst().orElseThrow();
 
         assertEquals(3.51, s006.ar, 0.001);
-        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", s006.kiszereles);
         assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
         assertEquals(3.51, s005.ar, 0.001);
-        assertEquals("500 db/doboz 8e/karton", s005.kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", s005.kiszereles);
         assertEquals(8000, ArKereso.kartonDb(s005.kiszereles));
-        assertEquals("500 db/doboz 6e/karton", s007.kiszereles);
+        assertEquals("500 db/doboz 12 doboz/karton", s007.kiszereles);
         assertEquals(6000, ArKereso.kartonDb(s007.kiszereles));
         assertNull(s007.ar);
         assertFalse(ArKereso.visimpexCsomagolasHianyos(List.of(s006, s005, s007)));
@@ -739,7 +740,7 @@ class ArKeresoTest {
         List<ArKereso.Talalat> lista = ArKereso.termekLista(html,
                 "https://visimpex.hu/gipszkarton-csavar/gipszkarton-csavar-femmenetes-foszfatozott-p0343835.html");
         ArKereso.Talalat s006 = lista.stream().filter(t -> "001-003-001-006".equals(t.sku)).findFirst().orElseThrow();
-        assertEquals("500 db/doboz 8e/karton", s006.kiszereles);
+        assertEquals("500 db/doboz 16 doboz/karton", s006.kiszereles);
         assertEquals(8000, ArKereso.kartonDb(s006.kiszereles));
         assertEquals(500, ArKereso.kiszerelesDb(s006.kiszereles));
         assertEquals(10, lista.size());

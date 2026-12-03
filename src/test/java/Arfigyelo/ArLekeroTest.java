@@ -58,4 +58,35 @@ class ArLekeroTest {
         assertTrue(ArLekero.vanHianyzoVisimpexCsomagolas(List.of(apiOnly)));
         assertTrue(ArKereso.visimpexCsomagolasHianyos(List.of(apiOnly)));
     }
+
+    @Test
+    void visimpexKartonGombEgyTeljesKartontAdDarabEsDobozModban() {
+        var shop = new ArfigyeloTarolo.Webshop();
+        shop.alapUrl = "https://visimpex.hu/";
+        for (int[] sor : new int[][]{{500, 16}, {500, 12}, {250, 12}, {200, 12}, {1000, 16}}) {
+            int doboz = sor[0], dobozok = sor[1], db = doboz * dobozok;
+            // A helyi termék saját doboza és a Visimpex doboza eltérhet.
+            for (double dbEgyseg : new double[]{1, doboz, 1000}) {
+                double lepes = ArfigyeloAblak.kartonLepes(shop, db, dbEgyseg);
+                assertEquals(db / dbEgyseg, lepes, 0.000001);
+                assertEquals(dobozok, ShopKosarKliens.kosarMennyiseg(shop, lepes * dbEgyseg, (double) doboz), 0.000001);
+            }
+        }
+    }
+
+    @Test
+    void visimpexKeziSkuCsereNemMentiAtARegiKiszerelest() {
+        var regi = new ArfigyeloTarolo.ArSor();
+        regi.boltCikkszam = "001-003-002-005";
+        regi.kiszereles = "500 db/doboz 8e/karton";
+        var uj = new ArfigyeloTarolo.ArSor();
+        uj.boltCikkszam = "001-003-002-007";
+        uj.kiszereles = regi.kiszereles;
+        ArfigyeloAblak.visimpexKeziCsomagolas(uj, regi);
+        assertNull(uj.kiszereles);
+        assertNull(uj.kartonDb);
+        uj.kiszereles = "500 db/doboz 12 doboz/karton";
+        ArfigyeloAblak.visimpexKeziCsomagolas(uj, regi);
+        assertEquals(6000, uj.kartonDb);
+    }
 }

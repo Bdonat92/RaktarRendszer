@@ -974,6 +974,15 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         }
         TermekSor termek = termekById(tetel.termekId);
         Double faktor = null;
+        if (VisimpexKosarKliens.tamogatott(shop)) {
+            ArSor ar = arak.get(ArfigyeloTarolo.kulcs(tetel.termekId, shop.id));
+            if (ar != null && !ures(ar.boltCikkszam) && ar.boltCikkszam.equalsIgnoreCase(tetel.boltCikkszam)) {
+                Integer doboz = ArKereso.kiszerelesDb(ar.kiszereles);
+                if (doboz != null && doboz > 0) {
+                    return ShopKosarKliens.kosarMennyiseg(shop, tetel.mennyiseg, doboz.doubleValue());
+                }
+            }
+        }
         if (termek != null) {
             faktor = atvaltoFaktor(termek, shop == null ? aktivShopok() : List.of(shop));
             if (faktor == null) {
@@ -2919,7 +2928,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 mentendo.belsoId = belsoMezok.get(i).getText().trim();
                 mentendo.kiszereles = kiszerelesMezok.get(i).getText().trim();
                 if (VisimpexKosarKliens.tamogatott(shop)) {
-                    visimpexCsomagolastAtvesz(mentendo, mentendo.kiszereles);
+                    visimpexKeziCsomagolas(mentendo, meglevo);
                 } else {
                     mentendo.kartonDb = parsePozitivEgesz(kartonMezok.get(i).getText());
                 }
@@ -3809,6 +3818,16 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         sor.kartonDb = ArKereso.kartonDb(csomagolas);
     }
 
+    static void visimpexKeziCsomagolas(ArSor uj, ArSor regi) {
+        boolean masik = regi != null && (!ures(regi.boltCikkszam) || !ures(uj.boltCikkszam)
+                ? !szoveg(regi.boltCikkszam).equalsIgnoreCase(szoveg(uj.boltCikkszam))
+                : !szoveg(regi.belsoId).equals(szoveg(uj.belsoId)));
+        // A dialógus előtölti a régi változat kiszerelését. Puszta cikkszámcserével
+        // ezt nem szabad az új SKU-hoz menteni; a következő lekérés hozza a sajátját.
+        visimpexCsomagolastAtvesz(uj, masik && szoveg(regi.kiszereles).trim().equals(szoveg(uj.kiszereles).trim())
+                ? null : uj.kiszereles);
+    }
+
     /** Bolti teljes cikkszám (Visimpex CIKKSZAM / variant-no); nem a belső CIKKID. */
     private static String boltiCikkszam(ArLekero.TetelInfo tetel) {
         if (tetel == null) {
@@ -4113,7 +4132,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
 
             if (vanKarton) {
                 JButton kartonGomb = ujCellaGomb(kartonGombFelirat(q, kartonMegj), "karton", 0, AKCIO_GOMB_MAGAS,
-                        "Karton gomb = ezer/karton lépés a kosár mezőben: +"
+                        "Karton gomb: +"
                                 + formatMennyiseg(kartonMegj)
                                 + " (tárolt karton " + kartonDb
                                 + " db). Többszöri kattintás összeadódik.");
@@ -4162,7 +4181,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 kartonJel.setPreferredSize(null);
                 kartonJel.setMinimumSize(new Dimension(0, AKCIO_GOMB_MAGAS));
                 kartonJel.setFont(kartonJel.getFont().deriveFont(Font.BOLD, 11f));
-                kartonJel.setToolTipText("Karton gomb = ezer/karton lépés: tárolt "
+                kartonJel.setToolTipText("Kartonméret: "
                         + kartonDb + " db → kosár mező: +"
                         + formatMennyiseg(kartonMegj) + " / kattintás");
                 gombSor.add(kartonJel);
@@ -4394,7 +4413,9 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
                 jelen = 0;
             }
             // Alapértelmezett 1: első Karton = egy teljes karton, ne 1+lepes; további kattintások hozzáadnak.
-            if (jelen <= 0 || (Math.abs(jelen - 1.0) < 0.0001 && lepes > 1.0001)) {
+            boolean alapertelmezett = VisimpexKosarKliens.tamogatott(shop)
+                    ? !rendelesMennyiseg.containsKey(mennyisegKulcs(termek.id, shop.id)) : lepes > 1.0001;
+            if (jelen <= 0 || (Math.abs(jelen - 1.0) < 0.0001 && alapertelmezett)) {
                 jelen = 0;
             }
             double q = jelen + lepes;
@@ -4405,7 +4426,7 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
             frissitKartonGombFelirat(q, lepes);
             int kartonDbSzam = kartonDbSzam(q, lepes);
             allapot.setText(kartonDbSzam + " karton (+" + formatMennyiseg(lepes)
-                    + " ezer/karton, tárolt " + karton + " db) → mező: " + formatMennyiseg(q));
+                    + " a mezőben, " + karton + " db/karton) → mező: " + formatMennyiseg(q));
         }
 
         private void frissitKartonGombFelirat() {
@@ -4518,25 +4539,27 @@ public class ArfigyeloAblak extends javax.swing.JInternalFrame {
         return n < 1 ? "Karton" : (n + " karton");
     }
 
-    /**
-     * Karton gomb = ezer/karton lépés a kosár mezőben.
-     * Forrás: a jóváhagyott / tárolt {@code ArSor.kartonDb} (db), pl. 8e/karton → 8000.
-     * Ha a karton ezerben értelmezhető ({@code >= 1000} és osztható 1000-rel),
-     * a lépés az ezer szám: 8000 → +8, +16, +24… — NEM a dobozszám
-     * (pl. 8000/500 db/doboz = 16, amit szándékosan elkerülünk).
-     * DARAB megjelenítésben is ez az ezer-lépés érvényes (felhasználói kérés).
-     */
+    /** A Visimpex rendelési mezője doboz vagy darab; a további boltok régi ezer-lépése változatlan. */
     private double kartonMegjelenitettMennyiseg(TermekSor termek, Webshop shop) {
         Integer karton = kartonDbAr(termek, shop);
         if (karton == null || karton <= 0) {
             return 1;
+        }
+        double dbEgyseg = VisimpexKosarKliens.tamogatott(shop)
+                ? boltMennyisegDarabban(termek, 1, rendelesModTermekhez(termek, shop.id)) : 1;
+        return kartonLepes(shop, karton, dbEgyseg);
+    }
+
+    static double kartonLepes(Webshop shop, int karton, double dbEgyseg) {
+        if (VisimpexKosarKliens.tamogatott(shop)) {
+            return karton / dbEgyseg;
         }
         // Xe/karton → ezer lépés a kosár mezőben (8e → 8, 12e → 12, …).
         if (karton >= 1000 && karton % 1000 == 0) {
             return karton / 1000d;
         }
         // Nem ezer-alapú kartonméret: a rögzített db marad a lépés.
-        return Math.max(1, Math.round(karton.doubleValue()));
+        return karton;
     }
 
     private void mennyisegLepSzerkesztoben(JTextField mezo, int lepes) {

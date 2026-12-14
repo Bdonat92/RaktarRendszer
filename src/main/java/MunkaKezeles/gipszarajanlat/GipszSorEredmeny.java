@@ -40,6 +40,22 @@ public class GipszSorEredmeny {
     public Double munkadijEgysegKezi;
     /** A felület kézi anyag-egységára, ha a felhasználó felülírta. */
     public Double anyagEgysegKezi;
+    /** Igaz, ha a kézi anyagár a végleges egységár, haszonkulcs nélkül. */
+    public boolean anyagEgysegVegleges;
+    /** null = a százalékból számolt kedvezményes anyagár. */
+    public Double kedvezmenyesAnyagKezi;
+    /** null = a százalékból számolt kedvezményes munkadíj. */
+    public Double kedvezmenyesMunkadijKezi;
+    /** Vállalt anyag egységár (görbe után, vagy a kézi végleges ár). */
+    public double vallaltAnyagEgyseg;
+    /** Vállalt munkadíj egységár (norma, vagy a kézi ár). */
+    public double vallaltMunkaEgyseg;
+    /** Kedvezményes anyag egységár. Kézi cella, különben a vállalt ár a százalékkal. */
+    public double kedvezmenyesAnyagEgyseg;
+    /** Kedvezményes munkadíj egységár. */
+    public double kedvezmenyesMunkaEgyseg;
+    /** (kedvezményes anyag + kedvezményes munkadíj) × mennyiség, forintra kerekítve. */
+    public double kedvezmenyesOsszesen;
     /** Anyag egységár, haszonkulcs előtt. A görbe X tengelye; a munkadíj nem része. */
     public double koltsegEgyseg;
     /** A sorra alkalmazott haszonkulcs, százalék. */

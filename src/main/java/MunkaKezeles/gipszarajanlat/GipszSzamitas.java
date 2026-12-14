@@ -31,8 +31,39 @@ public final class GipszSzamitas {
     }
 
     /**
-     * A már megjelenített egységár (anyag + munkadíj, haszonkulcs után) a munka százalékos
-     * kedvezményével. A sorösszeget és az összesítő kedvezményét nem számolja újra.
+     * Igaz, ha a két bontott százalék közül legalább az egyik mentve van.
+     * Különben a régi egyetlen kedvezmény mindkét oldalra szól.
+     */
+    public static boolean kedvezmenyBontott(GipszArajanlat arajanlat) {
+        return arajanlat != null
+                && (arajanlat.anyagKedvezmenySzazalek != null || arajanlat.munkadijKedvezmenySzazalek != null);
+    }
+
+    /** Hatásos anyag kedvezmény százalék. Üres bontásnál a régi közös százalék. */
+    public static double anyagKedvezmenySzazalek(GipszArajanlat arajanlat) {
+        if (arajanlat == null) {
+            return 0;
+        }
+        if (!kedvezmenyBontott(arajanlat)) {
+            return arajanlat.kedvezmenySzazalek;
+        }
+        return arajanlat.anyagKedvezmenySzazalek == null ? 0 : arajanlat.anyagKedvezmenySzazalek;
+    }
+
+    /** Hatásos munkadíj kedvezmény százalék. Üres bontásnál a régi közös százalék. */
+    public static double munkadijKedvezmenySzazalek(GipszArajanlat arajanlat) {
+        if (arajanlat == null) {
+            return 0;
+        }
+        if (!kedvezmenyBontott(arajanlat)) {
+            return arajanlat.kedvezmenySzazalek;
+        }
+        return arajanlat.munkadijKedvezmenySzazalek == null ? 0 : arajanlat.munkadijKedvezmenySzazalek;
+    }
+
+    /**
+     * A már megjelenített egységár a megadott százalékos kedvezménnyel.
+     * Kézi kedvezményes árat nem ír felül: azt a hívó adja be helyette.
      */
     public static double kedvezmenyesEgysegar(double megjelenitettEgysegar, double szazalek) {
         if (!vanKedvezmeny(szazalek) || Double.isNaN(megjelenitettEgysegar) || Double.isInfinite(megjelenitettEgysegar)) {
@@ -43,8 +74,32 @@ public final class GipszSzamitas {
 
     /** Az összesítő kedvezménysora csak valódi, nem nulla forintösszegnél jelenik meg. */
     public static boolean kedvezmenySorLatszik(double szazalek, double osszegFt) {
-        return vanKedvezmeny(szazalek) && !Double.isNaN(osszegFt) && !Double.isInfinite(osszegFt)
-                && Math.abs(osszegFt) >= 0.5d;
+        return vanKedvezmeny(szazalek) && kedvezmenyFtLatszik(osszegFt);
+    }
+
+    /** 0 Ft (fél forint alatt) nem kap összesítő sort. A kézi ár felülírás százaléka lehet 0. */
+    public static boolean kedvezmenyFtLatszik(double osszegFt) {
+        return !Double.isNaN(osszegFt) && !Double.isInfinite(osszegFt) && Math.abs(osszegFt) >= 0.5d;
+    }
+
+    /** Vállalt és kedvezményes sor-egységár (anyag + munkadíj) eltér-e, 1 Ft tűréssel. */
+    public static boolean sorKedvezmenyElter(GipszSorEredmeny sor) {
+        if (sor == null) {
+            return false;
+        }
+        double vallalt = sor.vallaltAnyagEgyseg + sor.vallaltMunkaEgyseg;
+        double kedvezmenyes = sor.kedvezmenyesAnyagEgyseg + sor.kedvezmenyesMunkaEgyseg;
+        return Math.abs(vallalt - kedvezmenyes) >= 1d;
+    }
+
+    /** Az anyag vállalt és kedvezményes egységára eltér-e, 1 Ft tűréssel. */
+    public static boolean anyagKedvezmenyElter(GipszSorEredmeny sor) {
+        return sor != null && Math.abs(sor.vallaltAnyagEgyseg - sor.kedvezmenyesAnyagEgyseg) >= 1d;
+    }
+
+    /** A munkadíj vállalt és kedvezményes egységára eltér-e, 1 Ft tűréssel. */
+    public static boolean munkaKedvezmenyElter(GipszSorEredmeny sor) {
+        return sor != null && Math.abs(sor.vallaltMunkaEgyseg - sor.kedvezmenyesMunkaEgyseg) >= 1d;
     }
 
     /** A tároló hívja normák betöltése és mentése után. */
@@ -103,11 +158,8 @@ public final class GipszSzamitas {
             eredmeny.munkadijNetto += eredmeny.pakolasDij + eredmeny.elszallitasDij;
         }
 
-        double kedvezmenySzazalek = arajanlat == null ? 0 : arajanlat.kedvezmenySzazalek;
+        alkalmazKedvezmeny(eredmeny, arajanlat);
         double afaSzazalek = arajanlat == null ? 0 : arajanlat.afaSzazalek;
-        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto;
-        eredmeny.kedvezmeny = szazalekFt(alap, kedvezmenySzazalek);
-        eredmeny.netto = alap - eredmeny.kedvezmeny;
         eredmeny.afa = szazalekFt(eredmeny.netto, afaSzazalek);
         eredmeny.brutto = eredmeny.netto + eredmeny.afa;
         eredmeny.belsoSorok = belsoSorok(arajanlat, katalogus, beallitas, oradij, eredmeny.sorok);
@@ -379,6 +431,9 @@ public final class GipszSzamitas {
         sor.munkadij = kerekFt(sor.ora * oradij);
         sor.munkadijEgysegKezi = felulet.munkadijEgysegKezi;
         sor.anyagEgysegKezi = felulet.anyagEgysegKezi;
+        sor.anyagEgysegVegleges = felulet.anyagEgysegVegleges && felulet.anyagEgysegKezi != null;
+        sor.kedvezmenyesAnyagKezi = felulet.kedvezmenyesAnyagKezi;
+        sor.kedvezmenyesMunkadijKezi = felulet.kedvezmenyesMunkadijKezi;
         sor.hulladekArany = felulet.hulladek < 0 ? 0 : felulet.hulladek;
         sor.hulladekAMennyisegben = !egyedi;
         sor.anyagSorok = egyedi
@@ -1110,15 +1165,27 @@ public final class GipszSzamitas {
             if (sor == null) {
                 continue;
             }
+            boolean veglegesAnyag = sor.anyagEgysegVegleges && sor.anyagEgysegKezi != null;
             double haszon = hatarozHaszon(sor, arajanlat, beallitas);
             sor.haszonSzazalek = haszon;
-            double szorzo = 1d + haszon / 100d;
+            double szorzo = veglegesAnyag ? 1d : 1d + haszon / 100d;
             String egyseg = sor.egyseg == null || sor.egyseg.isBlank() ? "egység" : sor.egyseg;
             if (sor.munkadijEgysegKezi != null) {
                 sor.munkadij = kerekFt(sor.mennyiseg * sor.munkadijEgysegKezi);
             }
             double hulladek = Math.max(0, sor.hulladekArany);
-            if (sor.anyagEgysegKezi != null) {
+            if (veglegesAnyag) {
+                double ar = sor.anyagEgysegKezi;
+                double cel = kerekFt(sor.mennyiseg * ar);
+                double regi = sor.anyag;
+                if (reszletesAnyagbontas(sor) && regi > 0d) {
+                    szorozAnyag(sor, cel / regi);
+                } else {
+                    sor.anyagSorok = new ArrayList<>();
+                    sor.anyagSorok.add(anyagSor("Anyag", egyseg, sor.mennyiseg, ar));
+                }
+                sor.anyag = cel;
+            } else if (sor.anyagEgysegKezi != null) {
                 double ar = sor.anyagEgysegKezi * (1d + hulladek) * szorzo;
                 sor.anyag = kerekFt(sor.mennyiseg * ar);
                 if (reszletesAnyagbontas(sor)) {
@@ -1139,7 +1206,10 @@ public final class GipszSzamitas {
             if (sor.munkadijEgysegKezi != null) {
                 keplet.append(" munkadíj kézi: ").append(ft(sor.munkadijEgysegKezi)).append(" Ft/").append(egyseg);
             }
-            if (haszon != 0 || sor.haszonSzazalekKezi != null) {
+            if (veglegesAnyag) {
+                keplet.append(" anyag kézi végleges: ").append(ft(sor.anyagEgysegKezi)).append(" Ft/").append(egyseg);
+                keplet.append(" (haszonkulcs nincs rátéve)");
+            } else if (haszon != 0 || sor.haszonSzazalekKezi != null) {
                 keplet.append(" haszonkulcs: ").append(tizedes(haszon, 2)).append('%');
                 if (sor.haszonSzazalekKezi != null) {
                     keplet.append(" kézi");
@@ -1149,9 +1219,9 @@ public final class GipszSzamitas {
                     keplet.append(" (anyag egységár ").append(ft(sor.koltsegEgyseg)).append(" Ft)");
                 }
             }
-            if (sor.anyagEgysegKezi != null) {
+            if (!veglegesAnyag && sor.anyagEgysegKezi != null) {
                 keplet.append(" anyag kézi: ").append(ft(sor.anyagEgysegKezi)).append(" Ft/").append(egyseg);
-            } else if (sor.anyagSorok != null) {
+            } else if (!veglegesAnyag && sor.anyagSorok != null) {
                 for (GipszAnyagSor anyag : sor.anyagSorok) {
                     if (anyag == null) {
                         continue;
@@ -1217,6 +1287,70 @@ public final class GipszSzamitas {
                 + tizedes(egyFordulo, 2) + " óra. Utazás: " + kiszallasok + " × " + tizedes(egyFordulo, 2)
                 + " óra × " + letszam + " fő × " + ft(oradij) + " Ft = " + tizedes(utazasOra, 2)
                 + " óra = " + ft(dij) + " Ft, beépítve a munkadíjba.";
+    }
+
+    /**
+     * Soronkénti kedvezmény: a vállalt egységárak már a haszon és a kiszállás utániak.
+     * A nettó a kedvezményes sorösszegekből áll. A kézi kedvezményes ár a százalék helyett érvényes.
+     */
+    private static void alkalmazKedvezmeny(GipszSzamitasEredmeny eredmeny, GipszArajanlat arajanlat) {
+        double anyagSzazalek = anyagKedvezmenySzazalek(arajanlat);
+        double munkaSzazalek = munkadijKedvezmenySzazalek(arajanlat);
+        double sorAnyag = 0;
+        double sorMunka = 0;
+        double kedvAnyag = 0;
+        double kedvMunka = 0;
+        if (eredmeny.sorok != null) {
+            for (GipszSorEredmeny sor : eredmeny.sorok) {
+                if (sor == null) {
+                    continue;
+                }
+                double vallaltAnyag = sor.mennyiseg > 0 ? sor.anyag / sor.mennyiseg : 0;
+                double vallaltMunka = sor.mennyiseg > 0 ? sor.munkadij / sor.mennyiseg : 0;
+                sor.vallaltAnyagEgyseg = vallaltAnyag;
+                sor.vallaltMunkaEgyseg = vallaltMunka;
+                sor.kedvezmenyesAnyagEgyseg = sor.kedvezmenyesAnyagKezi != null
+                        ? sor.kedvezmenyesAnyagKezi
+                        : kedvezmenyesEgysegar(vallaltAnyag, anyagSzazalek);
+                sor.kedvezmenyesMunkaEgyseg = sor.kedvezmenyesMunkadijKezi != null
+                        ? sor.kedvezmenyesMunkadijKezi
+                        : kedvezmenyesEgysegar(vallaltMunka, munkaSzazalek);
+                double kedvAnyagFt = sor.kedvezmenyesAnyagKezi != null
+                        ? kerekFt(sor.kedvezmenyesAnyagKezi * sor.mennyiseg)
+                        : kedvezmenyesFt(sor.anyag, anyagSzazalek);
+                double kedvMunkaFt = sor.kedvezmenyesMunkadijKezi != null
+                        ? kerekFt(sor.kedvezmenyesMunkadijKezi * sor.mennyiseg)
+                        : kedvezmenyesFt(sor.munkadij, munkaSzazalek);
+                sor.kedvezmenyesOsszesen = kedvAnyagFt + kedvMunkaFt;
+                sorAnyag += sor.anyag;
+                sorMunka += sor.munkadij;
+                kedvAnyag += kedvAnyagFt;
+                kedvMunka += kedvMunkaFt;
+            }
+        }
+        double kontener = eredmeny.hulladekElszallitas ? eredmeny.kontenerDij : 0;
+        double hulladekMunka = eredmeny.hulladekElszallitas ? eredmeny.pakolasDij + eredmeny.elszallitasDij : 0;
+        double utazasKivul = eredmeny.munkadijNetto - sorMunka - hulladekMunka;
+        if (Math.abs(utazasKivul) < 0.5d) {
+            utazasKivul = 0;
+        }
+        double kedvKontener = kedvezmenyesFt(kontener, anyagSzazalek);
+        double kedvHulladekMunka = kedvezmenyesFt(hulladekMunka, munkaSzazalek);
+        double kedvUtazas = kedvezmenyesFt(Math.max(0, utazasKivul), munkaSzazalek);
+        eredmeny.anyagKedvezmeny = (sorAnyag - kedvAnyag) + (kontener - kedvKontener);
+        eredmeny.munkadijKedvezmeny = (sorMunka - kedvMunka) + (hulladekMunka - kedvHulladekMunka)
+                + (Math.max(0, utazasKivul) - kedvUtazas);
+        eredmeny.kedvezmeny = eredmeny.anyagKedvezmeny + eredmeny.munkadijKedvezmeny;
+        double alap = eredmeny.anyagNetto + eredmeny.munkadijNetto;
+        eredmeny.netto = alap - eredmeny.kedvezmeny;
+    }
+
+    /** Százalék nélküli összeg változatlan marad, így a 0% nem kerekít szét egy forintot. */
+    private static double kedvezmenyesFt(double vallaltFt, double szazalek) {
+        if (!vanKedvezmeny(szazalek) || vallaltFt == 0d) {
+            return vallaltFt;
+        }
+        return vallaltFt - szazalekFt(vallaltFt, szazalek);
     }
 
     private static double kerekFt(double ertek) {

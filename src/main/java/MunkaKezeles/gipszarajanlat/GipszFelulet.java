@@ -39,10 +39,20 @@ public class GipszFelulet {
     public Double hordasiTavolsagM;
     /** 0 = a norma alakszorzója, ha az is 0, akkor 1. */
     public double alakSzorzo;
-    /** null = a képlet munkadíja. Beírt szám: végleges Ft/egység, kiszállás nélkül. */
+    /** null = a képlet munkadíja. Beírt szám: végleges Ft/egység, órából nem számolódik újra. */
     public Double munkadijEgysegKezi;
-    /** null = a termékárból számolt anyag. Beírt szám: haszonkulcs előtti anyag Ft/egység. */
+    /**
+     * null = a termékárból számolt anyag.
+     * Ha {@link #anyagEgysegVegleges}: a beírt szám a végleges anyag Ft/egység, haszonkulcs nélkül.
+     * Ha nem végleges: a korábbi jelentés, haszonkulcs előtti alap (már mentett ajánlat).
+     */
     public Double anyagEgysegKezi;
+    /** Igaz, ha az anyag egységárat a sorban végleges árként írták be. A görbe ilyenkor nem kerül rá. */
+    public boolean anyagEgysegVegleges;
+    /** null = az anyag kedvezmény százalékából. Beírt szám: a sor kedvezményes anyag egységára. */
+    public Double kedvezmenyesAnyagKezi;
+    /** null = a munkadíj kedvezmény százalékából. Beírt szám: a sor kedvezményes munkadíj egységára. */
+    public Double kedvezmenyesMunkadijKezi;
     /** null = automatikus haszonkulcs. Beírt szám: kézi százalék, a számítás nem írja felül. */
     public Double haszonSzazalekKezi;
     /** A sor hulladéka. 0,05 = 5%. A mennyiségbe egyszer kerül be. */

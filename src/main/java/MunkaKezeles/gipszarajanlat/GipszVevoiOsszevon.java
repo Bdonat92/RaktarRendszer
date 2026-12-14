@@ -10,7 +10,7 @@ import java.util.Map;
  * Vevői PDF/Excel tábla: azonos helyiségben az azonos megjelenő szövegű tételek
  * összevonása. A szerkesztő tábla és a belső kalkuláció sorait nem érinti.
  * <p>
- * Kulcs: helyiség + megjelenítendő név + egység + anyag egységár + munkadíj egységár.
+ * Kulcs: helyiség + megjelenítendő név + egység + vállalt és kedvezményes egységárak.
  * Eltérő egységárnál nem von össze (nincs csendes átlag).
  */
 public final class GipszVevoiOsszevon {
@@ -53,6 +53,7 @@ public final class GipszVevoiOsszevon {
                 meglevo.anyag += sor.anyag;
                 meglevo.munkadij += sor.munkadij;
                 meglevo.osszesen += sor.osszesen;
+                meglevo.kedvezmenyesOsszesen += sor.kedvezmenyesOsszesen;
                 meglevo.ora += sor.ora;
                 meglevo.egysegar = meglevo.mennyiseg > 0 ? meglevo.osszesen / meglevo.mennyiseg : 0;
             }
@@ -68,7 +69,9 @@ public final class GipszVevoiOsszevon {
                 + nev + '\u0001'
                 + egyseg.toLowerCase(Locale.ROOT) + '\u0001'
                 + arKulcs(anyagEgyseg(sor)) + '\u0001'
-                + arKulcs(munkaEgyseg(sor));
+                + arKulcs(munkaEgyseg(sor)) + '\u0001'
+                + arKulcs(sor.kedvezmenyesAnyagEgyseg) + '\u0001'
+                + arKulcs(sor.kedvezmenyesMunkaEgyseg);
     }
 
     private static String arKulcs(double ar) {
@@ -107,6 +110,14 @@ public final class GipszVevoiOsszevon {
         sor.oradij = forras.oradij;
         sor.munkadijEgysegKezi = forras.munkadijEgysegKezi;
         sor.anyagEgysegKezi = forras.anyagEgysegKezi;
+        sor.anyagEgysegVegleges = forras.anyagEgysegVegleges;
+        sor.kedvezmenyesAnyagKezi = forras.kedvezmenyesAnyagKezi;
+        sor.kedvezmenyesMunkadijKezi = forras.kedvezmenyesMunkadijKezi;
+        sor.vallaltAnyagEgyseg = forras.vallaltAnyagEgyseg;
+        sor.vallaltMunkaEgyseg = forras.vallaltMunkaEgyseg;
+        sor.kedvezmenyesAnyagEgyseg = forras.kedvezmenyesAnyagEgyseg;
+        sor.kedvezmenyesMunkaEgyseg = forras.kedvezmenyesMunkaEgyseg;
+        sor.kedvezmenyesOsszesen = forras.kedvezmenyesOsszesen;
         sor.hulladekArany = forras.hulladekArany;
         sor.hulladekAMennyisegben = forras.hulladekAMennyisegben;
         sor.munkadij = forras.munkadij;

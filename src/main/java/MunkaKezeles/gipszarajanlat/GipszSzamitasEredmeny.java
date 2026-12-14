@@ -3,7 +3,7 @@ package MunkaKezeles.gipszarajanlat;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Teljes árajánlat-számítás. A kedvezmény és az áfa az összesítésen van, nem a sorokon. */
+/** Teljes árajánlat-számítás. Az áfa az összesítésen van. A kedvezmény soronként és összesítve is. */
 public class GipszSzamitasEredmeny {
 
     public List<GipszSorEredmeny> sorok = new ArrayList<>();
@@ -37,6 +37,11 @@ public class GipszSzamitasEredmeny {
     public double kontenerDij;
     public double pakolasDij;
     public double elszallitasDij;
+    /** Anyag kedvezmény forintja (vállalt anyag − kedvezményes anyag). */
+    public double anyagKedvezmeny;
+    /** Munkadíj kedvezmény forintja (vállalt munkadíj − kedvezményes munkadíj). */
+    public double munkadijKedvezmeny;
+    /** A két kedvezmény forintja együtt. */
     public double kedvezmeny;
     public double netto;
     public double afa;

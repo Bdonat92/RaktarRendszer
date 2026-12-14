@@ -109,11 +109,14 @@ public final class GipszExcel {
         XSSFSheet sheet = wb.createSheet("Vevői");
         fulSzin(sheet, NARANCS);
         lap(sheet, true);
-        boolean kedvezmeny = ajanlat != null && GipszSzamitas.vanKedvezmeny(ajanlat.kedvezmenySzazalek);
-        double kedvezmenySzazalek = ajanlat == null ? 0 : ajanlat.kedvezmenySzazalek;
-        int utolso = kedvezmeny ? V_UTOLSO + 1 : V_UTOLSO;
-        if (kedvezmeny) {
-            szelesseg(sheet, 16, 14, 11, 10, 16, 18, 24, 14);
+        boolean anyagOszlop = adat.anyagKedvezmenyOszlop;
+        boolean munkaOszlop = adat.munkaKedvezmenyOszlop;
+        int extra = (anyagOszlop ? 1 : 0) + (munkaOszlop ? 1 : 0);
+        int utolso = V_UTOLSO + extra;
+        if (extra == 2) {
+            szelesseg(sheet, 16, 12, 10, 9, 14, 16, 18, 18, 14);
+        } else if (extra == 1) {
+            szelesseg(sheet, 16, 14, 11, 10, 16, 18, 22, 14);
         } else {
             szelesseg(sheet, 18, 16, 12, 10, 18, 20, 16);
         }
@@ -163,7 +166,7 @@ public final class GipszExcel {
         r += 2;
 
         int fejlecSor = r;
-        r = vevoiFejlec(sheet, r, st, kedvezmeny);
+        r = vevoiFejlec(sheet, r, st, anyagOszlop, munkaOszlop);
 
         Map<String, List<GipszSorEredmeny>> csoportok = csoportosit(adat.sorok);
         boolean feher = true;
@@ -187,11 +190,11 @@ public final class GipszExcel {
                 CellStyle menny = savos ? st.mennySav : st.menny;
                 CellStyle penz = savos ? st.penzSav : st.penz;
                 String vevoiNev = GipszVevoiOsszevon.vevoiNev(sor);
-                double egysegar = sor.mennyiseg > 0 ? sor.osszesen / sor.mennyiseg : sor.egysegar;
                 vevoiSor(sheet, r, vevoiNev, sor.mennyiseg, sor.egyseg,
                         GipszVevoiOsszevon.anyagEgyseg(sor), GipszVevoiOsszevon.munkaEgyseg(sor),
-                        sor.osszesen, GipszSzamitas.kedvezmenyesEgysegar(egysegar, kedvezmenySzazalek),
-                        kedvezmeny, szoveg, kozep, menny, penz);
+                        sor.osszesen, anyagOszlop, munkaOszlop, GipszSzamitas.sorKedvezmenyElter(sor),
+                        sor.kedvezmenyesAnyagEgyseg, sor.kedvezmenyesMunkaEgyseg,
+                        szoveg, kozep, menny, penz);
                 magassag(row, vevoiNev, 46);
                 r++;
             }
@@ -200,12 +203,14 @@ public final class GipszExcel {
             volt = true;
             double munka = adat.pakolasDij + adat.elszallitasDij;
             double osszesen = adat.kontenerDij + munka;
+            double kedvAnyag = GipszSzamitas.kedvezmenyesEgysegar(adat.kontenerDij, GipszSzamitas.anyagKedvezmenySzazalek(ajanlat));
+            double kedvMunka = GipszSzamitas.kedvezmenyesEgysegar(munka, GipszSzamitas.munkadijKedvezmenySzazalek(ajanlat));
+            boolean elter = Math.abs(osszesen - (kedvAnyag + kedvMunka)) >= 1d;
             Row row = sheet.createRow(r);
             row.setHeightInPoints(20f);
             vevoiSor(sheet, r, "Keletkezett hulladék elszállítása", 1, "db",
-                    adat.kontenerDij, munka, osszesen,
-                    GipszSzamitas.kedvezmenyesEgysegar(osszesen, kedvezmenySzazalek), kedvezmeny,
-                    st.szoveg, st.kozep, st.menny, st.penz);
+                    adat.kontenerDij, munka, osszesen, anyagOszlop, munkaOszlop, elter,
+                    kedvAnyag, kedvMunka, st.szoveg, st.kozep, st.menny, st.penz);
             r++;
         }
         if (!volt) {
@@ -218,8 +223,13 @@ public final class GipszExcel {
         r++;
         r = osszegSor(sheet, r, "Anyag nettó", adat.anyagNetto, st.osszegCimke, st.osszegPenz, false, utolso);
         r = osszegSor(sheet, r, "Munkadíj", adat.munkadijNetto, st.osszegCimke, st.osszegPenz, false, utolso);
-        if (GipszSzamitas.kedvezmenySorLatszik(kedvezmenySzazalek, adat.kedvezmeny)) {
-            r = osszegSor(sheet, r, kedvezmenyCimke(ajanlat), adat.kedvezmeny, st.osszegCimke, st.osszegPenz, false, utolso);
+        if (GipszSzamitas.kedvezmenyFtLatszik(adat.anyagKedvezmeny)) {
+            r = osszegSor(sheet, r, kedvezmenyCimke("Anyag kedvezmény", GipszSzamitas.anyagKedvezmenySzazalek(ajanlat)),
+                    adat.anyagKedvezmeny, st.osszegCimke, st.osszegPenz, false, utolso);
+        }
+        if (GipszSzamitas.kedvezmenyFtLatszik(adat.munkadijKedvezmeny)) {
+            r = osszegSor(sheet, r, kedvezmenyCimke("Munkadíj kedvezmény", GipszSzamitas.munkadijKedvezmenySzazalek(ajanlat)),
+                    adat.munkadijKedvezmeny, st.osszegCimke, st.osszegPenz, false, utolso);
         }
         r = osszegSor(sheet, r, "Nettó", adat.netto, st.osszegCimkeVastag, st.osszegPenzVastag, false, utolso);
         r = osszegSor(sheet, r, afaCimke(ajanlat), adat.afa, st.osszegCimkeVastag, st.osszegPenzVastag, false, utolso);
@@ -405,7 +415,8 @@ public final class GipszExcel {
     }
 
     private static void vevoiSor(Sheet sheet, int sor, String nev, double mennyiseg, String egyseg,
-            double anyagAr, double munkaAr, double osszesen, double kedvezmenyesEgysegar, boolean kedvezmeny,
+            double anyagAr, double munkaAr, double osszesen, boolean anyagOszlop, boolean munkaOszlop,
+            boolean sorElter, double kedvAnyag, double kedvMunka,
             CellStyle szoveg, CellStyle kozep, CellStyle menny, CellStyle penz) {
         Row row = sheet.getRow(sor);
         szovegCella(row, 0, nev, szoveg);
@@ -416,16 +427,28 @@ public final class GipszExcel {
         szamCella(row, 4, anyagAr, penz);
         szamCella(row, 5, munkaAr, penz);
         int col = 6;
-        if (kedvezmeny) {
-            szamCella(row, col, kedvezmenyesEgysegar, penz);
+        if (anyagOszlop) {
+            if (sorElter) {
+                szamCella(row, col, kedvAnyag, penz);
+            } else {
+                szovegCella(row, col, "", penz);
+            }
+            col++;
+        }
+        if (munkaOszlop) {
+            if (sorElter) {
+                szamCella(row, col, kedvMunka, penz);
+            } else {
+                szovegCella(row, col, "", penz);
+            }
             col++;
         }
         szamCella(row, col, osszesen, penz);
     }
 
-    private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st, boolean kedvezmeny) {
+    private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st, boolean anyagOszlop, boolean munkaOszlop) {
         Row row = sheet.createRow(rowIdx);
-        row.setHeightInPoints(kedvezmeny ? 32f : 22f);
+        row.setHeightInPoints(anyagOszlop || munkaOszlop ? 32f : 22f);
         szovegCella(row, 0, VEVOI_FEJLEC[0], st.fejBal);
         uresCella(row, 1, st.fejBal);
         osszevon(sheet, rowIdx, 0, 1);
@@ -434,8 +457,12 @@ public final class GipszExcel {
         szovegCella(row, 4, VEVOI_FEJLEC[3], st.fejJobb);
         szovegCella(row, 5, VEVOI_FEJLEC[4], st.fejJobb);
         int col = 6;
-        if (kedvezmeny) {
-            szovegCella(row, col, "Kedvezményes egységár", st.fejJobb);
+        if (anyagOszlop) {
+            szovegCella(row, col, "Kedvezményes anyagár", st.fejJobb);
+            col++;
+        }
+        if (munkaOszlop) {
+            szovegCella(row, col, "Kedvezményes munkadíj", st.fejJobb);
             col++;
         }
         szovegCella(row, col, VEVOI_FEJLEC[5], st.fejJobb);
@@ -642,11 +669,26 @@ public final class GipszExcel {
         return ajanlat.megjegyzes.trim();
     }
 
-    private static String kedvezmenyCimke(GipszArajanlat ajanlat) {
-        if (ajanlat == null || Math.abs(tiszta(ajanlat.kedvezmenySzazalek)) < 0.0005) {
-            return "Kedvezmény";
+    private static String kedvezmenyCimke(String nev, double szazalek) {
+        if (!GipszSzamitas.vanKedvezmeny(szazalek)) {
+            return nev;
         }
-        return "Kedvezmény (" + szazalek(ajanlat.kedvezmenySzazalek) + ")";
+        return nev + " (" + szazalek(szazalek) + ")";
+    }
+
+    private static boolean kedvezmenyOszlop(List<GipszSorEredmeny> sorok, double osszegFt, boolean anyag) {
+        if (GipszSzamitas.kedvezmenyFtLatszik(osszegFt)) {
+            return true;
+        }
+        if (sorok == null) {
+            return false;
+        }
+        for (GipszSorEredmeny sor : sorok) {
+            if (anyag ? GipszSzamitas.anyagKedvezmenyElter(sor) : GipszSzamitas.munkaKedvezmenyElter(sor)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String afaCimke(GipszArajanlat ajanlat) {
@@ -807,6 +849,10 @@ public final class GipszExcel {
         final double utazasOra;
         final double utazasDij;
         final double kedvezmeny;
+        final double anyagKedvezmeny;
+        final double munkadijKedvezmeny;
+        final boolean anyagKedvezmenyOszlop;
+        final boolean munkaKedvezmenyOszlop;
         final double netto;
         final double afa;
         final double brutto;
@@ -827,6 +873,8 @@ public final class GipszExcel {
             double ora = 0;
             double utazas = 0;
             double kedv = 0;
+            double anyagKedv = 0;
+            double munkaKedv = 0;
             double net = 0;
             double ado = 0;
             double bru = 0;
@@ -853,6 +901,8 @@ public final class GipszExcel {
                 ora = tiszta(eredmeny.utazasOra);
                 utazas = tiszta(eredmeny.utazasDij);
                 kedv = tiszta(eredmeny.kedvezmeny);
+                anyagKedv = tiszta(eredmeny.anyagKedvezmeny);
+                munkaKedv = tiszta(eredmeny.munkadijKedvezmeny);
                 net = tiszta(eredmeny.netto);
                 ado = tiszta(eredmeny.afa);
                 bru = tiszta(eredmeny.brutto);
@@ -876,6 +926,10 @@ public final class GipszExcel {
             this.utazasOra = ora;
             this.utazasDij = utazas;
             this.kedvezmeny = kedv;
+            this.anyagKedvezmeny = anyagKedv;
+            this.munkadijKedvezmeny = munkaKedv;
+            this.anyagKedvezmenyOszlop = kedvezmenyOszlop(lista, anyagKedv, true);
+            this.munkaKedvezmenyOszlop = kedvezmenyOszlop(lista, munkaKedv, false);
             this.netto = net;
             this.afa = ado;
             this.brutto = bru;

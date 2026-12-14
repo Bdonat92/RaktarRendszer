@@ -30,7 +30,18 @@ public class GipszArajanlat {
     public double napiOra;
     /** A számítás ezt használja, nem esik vissza a beállításra. */
     public double afaSzazalek;
+    /**
+     * Régi, egyetlen kedvezmény százalék. Ha {@link #anyagKedvezmenySzazalek} és
+     * {@link #munkadijKedvezmenySzazalek} is null, ez vonatkozik anyagra és munkadíjra is.
+     */
     public double kedvezmenySzazalek;
+    /**
+     * Anyag kedvezmény százaléka. null = nincs külön megadva.
+     * Ha mindkét bontott mező null, a régi {@link #kedvezmenySzazalek} érvényes.
+     */
+    public Double anyagKedvezmenySzazalek;
+    /** Munkadíj kedvezmény százaléka. null = nincs külön megadva. */
+    public Double munkadijKedvezmenySzazalek;
     /** Anyagár haszonkulcsa, százalék, ha {@link #haszonKezi}. A hulladékot nem szorozza még egyszer. */
     public double haszonSzazalek;
     /**

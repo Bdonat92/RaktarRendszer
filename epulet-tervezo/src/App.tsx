@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { falJelolt, type FalJelolt } from "./bim/felismeres";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
@@ -50,6 +51,7 @@ import {
   type ButorKind,
 } from "./ui/butor";
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
+import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
@@ -159,6 +161,9 @@ export function App() {
   const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
   const [background, setBackground] = useState<PlanBackground | null>(null);
   const [kalibralas, setKalibralas] = useState<Kalibracio | null>(null);
+  const [kotak, setKotak] = useState(true);
+  const [jeloltek, setJeloltek] = useState<FalJelolt[]>([]);
+  const [jeloltIndex, setJeloltIndex] = useState(0);
   const [lengthText, setLengthText] = useState("");
   const skipSave = useRef(true);
   const hatterForras = useRef<HatterForras>("none");
@@ -746,6 +751,88 @@ export function App() {
     setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
   }
 
+  function vanAlaprajz(): boolean {
+    return background != null && background.mmPerPixel > 0 && kalibralas == null;
+  }
+
+  function keresJelolteket() {
+    if (!vanAlaprajz() || !background) {
+      setStatus(kalibralas ? "Előbb adja meg a rajz méretarányát." : "Nincs betöltött alaprajz.");
+      return;
+    }
+    const pixels = alaprajzPixelek(background.image, background.widthPx, background.heightPx);
+    if (!pixels) {
+      setJeloltek([]);
+      setJeloltIndex(0);
+      setStatus("A rajz képpontjai nem olvashatók.");
+      return;
+    }
+    const { candidates } = falJelolt({
+      width: background.widthPx,
+      height: background.heightPx,
+      pixels,
+      mmPerPixel: background.mmPerPixel,
+    });
+    setJeloltek(candidates);
+    setJeloltIndex(0);
+    if (candidates.length === 0) {
+      setStatus("A rajzon nincs tengelypárhuzamos faljelölt.");
+      return;
+    }
+    setStatus(candidates.length === 1
+      ? "1 faljelölt. Az elfogadás egy falat ír a kiválasztott eszközzel."
+      : `${candidates.length} faljelölt. Az elfogadás a kijelölt jelöltből egy falat ír.`);
+  }
+
+  function torolKijeloltJeloltet(): FalJelolt | null {
+    const jelolt = jeloltek[jeloltIndex];
+    if (!jelolt) return null;
+    const next = jeloltek.filter((_, index) => index !== jeloltIndex);
+    setJeloltek(next);
+    setJeloltIndex(Math.min(jeloltIndex, Math.max(0, next.length - 1)));
+    return jelolt;
+  }
+
+  function elfogadJelolt() {
+    const jelolt = jeloltek[jeloltIndex];
+    if (!jelolt) return;
+    const spec = wallSpec();
+    const dontes = jeloltElfogadas(vanAlaprajz(), spec != null);
+    if (dontes === "nincs-eszkoz") {
+      setStatus(sugo.nincsEszkoz);
+      return;
+    }
+    if (dontes !== "fal" || !spec) return;
+    const before = new Set(detectRooms(model).map((room) => room.id));
+    const next = addPolylineWall(model, [
+      { x: jelolt.x1, y: jelolt.y1 },
+      { x: jelolt.x2, y: jelolt.y2 },
+    ], {
+      discipline: spec.discipline,
+      thicknessMm: spec.thicknessMm,
+      heightMm: 2700,
+      eszkozId,
+    });
+    if (next === model) {
+      setStatus("A pontok egybeesnek.");
+      return;
+    }
+    setModel(next);
+    torolKijeloltJeloltet();
+    const created = detectRooms(next).filter((room) => !before.has(room.id));
+    if (created.length > 0) {
+      const room = created[0];
+      setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
+      return;
+    }
+    setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
+  }
+
+  function elvetJelolt() {
+    if (!torolKijeloltJeloltet()) return;
+    setStatus("A jelölt elvetve.");
+  }
+
   function placeRoof(kind: "LAPOS" | "NYEREG") {
     const pitch = Number(pitchText.trim().replace(",", "."));
     const eave = Number(eaveText.trim().replace(",", "."));
@@ -1056,6 +1143,8 @@ export function App() {
       if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error("kep");
       setLengthText("");
       setDraft([]);
+      setJeloltek([]);
+      setJeloltIndex(0);
       setKalibralas({
         image,
         widthPx: image.naturalWidth,
@@ -1196,6 +1285,8 @@ export function App() {
         aktivSzintId={aktivSzintId}
         retegek={retegek}
         mutat3d={mutat3d}
+        kotak={kotak}
+        alaprajzVan={vanAlaprajz()}
         rajzol={drawing}
         draftHossz={draft.length}
         onKijeloles={() => chooseTool("kijeloles")}
@@ -1219,6 +1310,8 @@ export function App() {
         onSzint={valtsSzint}
         onReteg={valtReteg}
         on3d={() => setMutat3d((value) => !value)}
+        onKotak={() => setKotak((value) => !value)}
+        onFalJelolt={keresJelolteket}
       />
       <PlanCanvas
         model={nezetModell}
@@ -1236,6 +1329,9 @@ export function App() {
         hint={hint}
         background={background}
         calibration={calibrationUi}
+        kotak={kotak}
+        jeloltek={jeloltek}
+        jeloltIndex={jeloltIndex}
         onPrimary={onPrimary}
         onCommit={commitDraft}
         onDragStart={onDragStart}
@@ -1261,6 +1357,29 @@ export function App() {
       ) : null}
 
       <aside className="side">
+        {jeloltek.length > 0 ? (
+          <section className="room" aria-label="Faljelöltek">
+            <h2>Faljelöltek</h2>
+            <ul className="jelolt-lista">
+              {jeloltek.map((jelolt, index) => (
+                <li key={`${jelolt.x1}-${jelolt.y1}-${jelolt.x2}-${jelolt.y2}-${index}`}>
+                  <button
+                    type="button"
+                    className={index === jeloltIndex ? "aktiv" : ""}
+                    aria-pressed={index === jeloltIndex}
+                    onClick={() => setJeloltIndex(index)}
+                  >
+                    {jeloltSor(jelolt)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="room-actions">
+              <button type="button" onClick={elfogadJelolt}>Elfogadás</button>
+              <button type="button" onClick={elvetJelolt}>Elvetés</button>
+            </div>
+          </section>
+        ) : null}
         <h2>Szintek</h2>
         <div className="room-actions">
           {epulet.szintek.map((szint) => (
@@ -1800,6 +1919,23 @@ function readStoredHatter(): HatterDokumentum | null {
     const contentType = typeof row.contentType === "string" && row.contentType ? row.contentType : "image/png";
     const dataUrl = typeof row.dataUrl === "string" && row.dataUrl.startsWith("data:image/") ? row.dataUrl : undefined;
     return dataUrl ? { mmPerPixel: row.mmPerPixel, contentType, dataUrl } : { mmPerPixel: row.mmPerPixel, contentType };
+  } catch {
+    return null;
+  }
+}
+
+function alaprajzPixelek(image: CanvasImageSource, widthPx: number, heightPx: number): Uint8Array | null {
+  if (!Number.isSafeInteger(widthPx) || !Number.isSafeInteger(heightPx) || widthPx <= 0 || heightPx <= 0) return null;
+  const cells = widthPx * heightPx;
+  if (!Number.isSafeInteger(cells) || cells > 40_000_000) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0, widthPx, heightPx);
+    return szurkePixelek(ctx.getImageData(0, 0, widthPx, heightPx).data, cells);
   } catch {
     return null;
   }

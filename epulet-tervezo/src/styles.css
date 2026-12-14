@@ -82,6 +82,7 @@ button, input, select { font: inherit; }
   display: block;
   width: 100%;
   text-align: left;
+  white-space: nowrap;
   background: transparent;
   color: inherit;
   border: 0;
@@ -254,6 +255,24 @@ button, input, select { font: inherit; }
   background: #f7f3ec;
   border-left: 1px solid #d9d0c3;
   padding: 12px 12px 24px;
+}
+
+.jelolt-lista {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.jelolt-lista button {
+  text-align: left;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid #c9bfb2;
+  border-radius: 4px;
+  padding: 4px 6px;
+  cursor: pointer;
 }
 
 .side h2 { font-size: 15px; margin: 14px 0 8px; }

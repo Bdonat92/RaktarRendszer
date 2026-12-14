@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import type { FalJelolt } from "../bim/felismeres";
 import { epiteszOsztaly } from "../bim/stilus/epitesz";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { kotaRajzok, type KotaRajz } from "./lapNezet";
 
 export interface PlanBackground {
   image: CanvasImageSource;
@@ -51,6 +53,9 @@ interface PlanCanvasProps {
   hint: string;
   background: PlanBackground | null;
   calibration: CalibrationUi | null;
+  kotak: boolean;
+  jeloltek: readonly FalJelolt[];
+  jeloltIndex: number;
   onPrimary: (raw: Point, snapped: DraftPoint, shift: boolean) => void;
   onCommit: () => void;
   onDragStart: (hit: DragHit, shift: boolean) => void;
@@ -85,6 +90,9 @@ export function PlanCanvas({
   hint,
   background,
   calibration,
+  kotak,
+  jeloltek,
+  jeloltIndex,
   onPrimary,
   onCommit,
   onDragStart,
@@ -184,6 +192,9 @@ export function PlanCanvas({
       selectedButorIds,
       background,
       opacity,
+      kotak,
+      jeloltek,
+      jeloltIndex,
     );
   }, [
     model,
@@ -200,6 +211,9 @@ export function PlanCanvas({
     size,
     background,
     opacity,
+    kotak,
+    jeloltek,
+    jeloltIndex,
   ]);
 
   const localPoint = (event: ReactPointerEvent<HTMLCanvasElement> | ReactMouseEvent<HTMLCanvasElement>) => {
@@ -390,6 +404,9 @@ function drawPlan(
   selectedButorIds: readonly string[],
   background: PlanBackground | null,
   opacity: number,
+  kotak: boolean,
+  jeloltek: readonly FalJelolt[],
+  jeloltIndex: number,
 ) {
   const selectedWalls = new Set(selectedWallIds);
   const selectedOpenings = new Set(selectedOpeningIds);
@@ -519,6 +536,9 @@ function drawPlan(
     }
   }
 
+  if (jeloltek.length > 0) drawJeloltek(ctx, view, jeloltek, jeloltIndex);
+  if (kotak) drawKotak(ctx, view, kotaRajzok(model));
+
   ctx.fillStyle = "#8b9198";
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.textAlign = "center";
@@ -556,6 +576,72 @@ function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, sele
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(symbol.label.text, 0, 0);
+  ctx.restore();
+}
+
+function drawJeloltek(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  jeloltek: readonly FalJelolt[],
+  selected: number,
+) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.setLineDash([5, 4]);
+  jeloltek.forEach((jelolt, index) => {
+    const a = worldToScreen(view, jelolt.x1, jelolt.y1);
+    const b = worldToScreen(view, jelolt.x2, jelolt.y2);
+    ctx.globalAlpha = index === selected ? 0.85 : 0.32;
+    ctx.strokeStyle = "#1d4e89";
+    ctx.lineWidth = index === selected ? 2.4 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawKotak(ctx: CanvasRenderingContext2D, view: View, rajzok: readonly KotaRajz[]) {
+  if (rajzok.length === 0) return;
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#4d5c6a";
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const rajz of rajzok) {
+    const a = worldToScreen(view, rajz.line.x1, rajz.line.y1);
+    const b = worldToScreen(view, rajz.line.x2, rajz.line.y2);
+    ctx.beginPath();
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+    ctx.stroke();
+    for (const tick of rajz.ticks) {
+      const screen = worldToScreen(view, tick.x, tick.y);
+      ctx.beginPath();
+      if (rajz.orientation === "H") {
+        ctx.moveTo(screen.sx, screen.sy - 6);
+        ctx.lineTo(screen.sx, screen.sy + 6);
+      } else {
+        ctx.moveTo(screen.sx - 6, screen.sy);
+        ctx.lineTo(screen.sx + 6, screen.sy);
+      }
+      ctx.stroke();
+    }
+    for (const label of rajz.labels) {
+      const screen = worldToScreen(view, label.x, label.y);
+      ctx.save();
+      ctx.translate(screen.sx, screen.sy);
+      if (rajz.orientation === "V") ctx.rotate(-Math.PI / 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = SHEET;
+      ctx.strokeText(label.text, 0, 0);
+      ctx.fillStyle = "#24303a";
+      ctx.fillText(label.text, 0, 0);
+      ctx.restore();
+    }
+  }
   ctx.restore();
 }
 

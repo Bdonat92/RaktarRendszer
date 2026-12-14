@@ -57,6 +57,8 @@ export interface MenuSavProps {
   aktivSzintId: string;
   retegek: RetegLathatosag;
   mutat3d: boolean;
+  kotak: boolean;
+  alaprajzVan: boolean;
   rajzol: boolean;
   draftHossz: number;
   onKijeloles: () => void;
@@ -80,6 +82,8 @@ export interface MenuSavProps {
   onSzint: (id: string) => void;
   onReteg: (reteg: Reteg) => void;
   on3d: () => void;
+  onKotak: () => void;
+  onFalJelolt: () => void;
 }
 
 export function MenuSav(props: MenuSavProps) {
@@ -231,6 +235,17 @@ export function MenuSav(props: MenuSavProps) {
                         </ul>
                       ) : null}
                     </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={!props.alaprajzVan}
+                        title={props.alaprajzVan ? "Faljelöltek a betöltött alaprajzról" : "Nincs betöltött alaprajz."}
+                        onClick={() => { props.onFalJelolt(); zar(); }}
+                      >
+                        {menu.tetelek[4]}
+                      </button>
+                    </li>
                   </>
                 ) : null}
                 {menu.id === "berendezes" ? BERENDEZES.map((tetel) => (
@@ -350,6 +365,12 @@ export function MenuSav(props: MenuSavProps) {
                       <button type="button" role="menuitem" className={props.mutat3d ? "aktiv" : ""} aria-pressed={props.mutat3d} onClick={() => { props.on3d(); zar(); }}>
                         {menu.tetelek[3]}
                       </button>
+                    </li>
+                    <li>
+                      <label className="menu-jelolo">
+                        <input type="checkbox" checked={props.kotak} onChange={() => props.onKotak()} />
+                        {menu.tetelek[4]}
+                      </label>
                     </li>
                   </>
                 ) : null}

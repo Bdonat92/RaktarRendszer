@@ -6,10 +6,10 @@ describe("menüsáv", () => {
     expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Építés", "Berendezés", "Szakág", "Nézet"]);
     expect(MENU_SAV.map((menu) => [...menu.tetelek])).toEqual([
       ["Alaprajz betöltése", "Export", "Import"],
-      ["Kijelölés", "Fal", "Nyílászáró", "Felület"],
+      ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],
-      ["Teljes képernyő", "Szint", "Rétegek", "3D"],
+      ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták"],
     ]);
   });
 

@@ -23,6 +23,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import javax.swing.JInternalFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -36,6 +39,8 @@ import javax.swing.SwingUtilities;
  * {@code GET /api/model} a JSON, {@code PUT} vagy {@code POST /api/model} a mentés.
  * {@code GET /api/hatter} a megnyitott rajz kalibrált háttere, {@code GET /api/hatter-kep} a raszter.
  * {@code PUT /api/hatter-kep} a felhasználó alaprajza (PNG, JPG vagy PDF első oldala).
+ * A PDF eredeti bájtja a raszter mellett marad. {@code GET /api/pdf-vonalak} az első oldal
+ * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
  * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
  */
 public final class EpuletTervezoKapu {
@@ -54,6 +59,8 @@ public final class EpuletTervezoKapu {
     private static String memoria = URES;
     private static int rajzId;
     private static byte[] feltoltottPng;
+    /** Az utoljára feltöltött alaprajz PDF bájtja. A PNG tárolót nem írja. */
+    private static byte[] feltoltottPdf;
     private static KezeloFelulet foAblak;
 
     private EpuletTervezoKapu() {
@@ -75,6 +82,7 @@ public final class EpuletTervezoKapu {
             if (rajz.id > 0) {
                 if (rajzId > 0 && rajzId != rajz.id) {
                     feltoltottPng = null;
+                    feltoltottPdf = null;
                 }
                 if (betoltott != null && !betoltott.isBlank()) {
                     memoria = betoltott;
@@ -186,6 +194,10 @@ public final class EpuletTervezoKapu {
             hatterKep(csere, modszer);
             return;
         }
+        if ("/api/pdf-vonalak".equals(ut)) {
+            pdfVonalak(csere, modszer);
+            return;
+        }
         if ("/api/eszkozok".equals(ut)) {
             eszkozok(csere, modszer);
             return;
@@ -294,12 +306,15 @@ public final class EpuletTervezoKapu {
             return;
         }
         String tarol = csere.getRequestHeaders().getFirst("X-Hatter-Tarol");
-        if (tarol == null || !"0".equals(tarol.trim())) {
-            synchronized (ALLAPOT) {
+        boolean pdf = pdfTipus(tipus, adat);
+        synchronized (ALLAPOT) {
+            if (tarol == null || !"0".equals(tarol.trim())) {
                 feltoltottPng = png;
             }
+            if (pdf) {
+                feltoltottPdf = adat.clone();
+            }
         }
-        boolean pdf = tipus != null && tipus.toLowerCase(Locale.ROOT).contains("pdf");
         if (pdf) {
             valasz(csere, 200, EpuletHatterKep.CONTENT_TYPE, png);
             return;
@@ -312,6 +327,85 @@ public final class EpuletTervezoKapu {
         synchronized (ALLAPOT) {
             return feltoltottPng == null ? null : feltoltottPng.clone();
         }
+    }
+
+    private static byte[] taroltPdf() {
+        synchronized (ALLAPOT) {
+            return feltoltottPdf == null ? null : feltoltottPdf.clone();
+        }
+    }
+
+    /** Content-Type vagy a %PDF jel. A PNG választ és a mm/képpontot nem módosítja. */
+    private static boolean pdfTipus(String tipus, byte[] adat) {
+        if (tipus != null && tipus.toLowerCase(Locale.ROOT).contains("pdf")) {
+            return true;
+        }
+        return adat != null
+                && adat.length >= 4
+                && adat[0] == '%'
+                && adat[1] == 'P'
+                && adat[2] == 'D'
+                && adat[3] == 'F';
+    }
+
+    /**
+     * A tárolt PDF első oldalának egyenesei. A PNG háttér ettől független.
+     * Nincs PDF: üres lista, nem hiba.
+     */
+    private static void pdfVonalak(HttpExchange csere, String modszer) throws IOException {
+        if (!"GET".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"vonalak\":[]}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        byte[] pdf = taroltPdf();
+        if (pdf == null) {
+            valasz(csere, 200, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"vonalak\":[]}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        try {
+            String json = pdfVonalJson(pdf);
+            csere.getResponseHeaders().set("Cache-Control", "no-store");
+            valasz(csere, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            valasz(csere, 200, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"vonalak\":[]}".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static String pdfVonalJson(byte[] pdf) throws IOException {
+        double lapMagassag;
+        try (PDDocument dokumentum = Loader.loadPDF(pdf)) {
+            if (dokumentum.getNumberOfPages() < 1) {
+                return "{\"ok\":true,\"lapMagassag\":0,\"pxPerPont\":0,\"vonalak\":[]}";
+            }
+            PDPage oldal = dokumentum.getPage(0);
+            lapMagassag = oldal.getMediaBox().getUpperRightY();
+        }
+        double pxPerPont = EpuletHatterKep.PDF_DPI / 72.0;
+        StringBuilder json = new StringBuilder();
+        json.append("{\"ok\":true,\"lapMagassag\":").append(Double.toString(lapMagassag));
+        json.append(",\"pxPerPont\":").append(Double.toString(pxPerPont));
+        json.append(",\"vonalak\":[");
+        boolean elso = true;
+        for (EpuletPdfVonalak.Vonal vonal : EpuletPdfVonalak.elsoOldal(pdf)) {
+            if (!Double.isFinite(vonal.x1) || !Double.isFinite(vonal.y1)
+                    || !Double.isFinite(vonal.x2) || !Double.isFinite(vonal.y2)) {
+                continue;
+            }
+            if (!elso) {
+                json.append(',');
+            }
+            elso = false;
+            json.append("{\"x1\":").append(Double.toString(vonal.x1));
+            json.append(",\"y1\":").append(Double.toString(vonal.y1));
+            json.append(",\"x2\":").append(Double.toString(vonal.x2));
+            json.append(",\"y2\":").append(Double.toString(vonal.y2));
+            json.append('}');
+        }
+        json.append("]}");
+        return json.toString();
     }
 
     private static void eszkozok(HttpExchange csere, String modszer) throws IOException {

@@ -1,4 +1,7 @@
+import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
+import type { Lepcso } from "../bim/lepcso";
+import type { Piller } from "../bim/piller";
 
 export type Discipline =
   | "FALAZAT"
@@ -22,6 +25,10 @@ export interface BuildingModel {
     thicknessMm: number;
     heightMm: number;
     nodeIds: string[];
+    /**
+     * Optional. Missing means a new wall. schemaVersion stays 1.
+     */
+    allapot?: FalAllapot;
   }[];
   openings: {
     id: string;
@@ -67,6 +74,17 @@ export interface BuildingModel {
    * Sizes are millimetres. Moving a wall does not move these items.
    */
   butorok?: Butor[];
+  /**
+   * Optional stairs. schemaVersion stays 1. A saved model without this
+   * field still loads. Moving a wall does not move these items.
+   */
+  lepcok?: Lepcso[];
+  /**
+   * Optional columns. schemaVersion stays 1. A saved model without this
+   * field still loads. Moving a wall does not move these items.
+   * For a circle, `widthMm` is the diameter.
+   */
+  pillerek?: Piller[];
 }
 
 export interface Roof {

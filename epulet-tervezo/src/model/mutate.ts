@@ -1,4 +1,7 @@
+import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
+import type { Lepcso } from "../bim/lepcso";
+import type { Piller } from "../bim/piller";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -39,14 +42,7 @@ function cloneModel(model: BuildingModel): BuildingModel {
     unit: "mm",
     name: model.name,
     nodes: model.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y })),
-    walls: model.walls.map((wall) => ({
-      id: wall.id,
-      eszkozId: wall.eszkozId,
-      discipline: wall.discipline,
-      thicknessMm: wall.thicknessMm,
-      heightMm: wall.heightMm,
-      nodeIds: [...wall.nodeIds],
-    })),
+    walls: model.walls.map(copyWall),
     openings: model.openings.map((opening) => ({ ...opening })),
     surfaces: model.surfaces.map((surface) => ({ ...surface })),
     electrical: model.electrical.map((device) => ({ ...device })),
@@ -58,7 +54,34 @@ function cloneModel(model: BuildingModel): BuildingModel {
     })),
     ...(model.roofs ? { roofs: model.roofs.map(copyRoof) } : {}),
     ...(model.butorok ? { butorok: model.butorok.map(copyButor) } : {}),
+    ...(model.lepcok ? { lepcok: model.lepcok.map(copyLepcso) } : {}),
+    ...(model.pillerek ? { pillerek: model.pillerek.map(copyPiller) } : {}),
   };
+}
+
+function copyWall(wall: Wall): Wall {
+  return {
+    id: wall.id,
+    eszkozId: wall.eszkozId,
+    discipline: wall.discipline,
+    thicknessMm: wall.thicknessMm,
+    heightMm: wall.heightMm,
+    nodeIds: [...wall.nodeIds],
+    ...(falAllapotMasolat(wall.allapot)),
+  };
+}
+
+function falAllapotMasolat(allapot: FalAllapot | undefined): { allapot: FalAllapot } | Record<string, never> {
+  if (allapot === "UJ" || allapot === "MEGLEVO" || allapot === "BONTANDO") return { allapot };
+  return {};
+}
+
+function copyLepcso(lepcso: Lepcso): Lepcso {
+  return { ...lepcso };
+}
+
+function copyPiller(piller: Piller): Piller {
+  return { ...piller };
 }
 
 function copyButor(butor: Butor): Butor {
@@ -98,6 +121,15 @@ export function addNode(model: BuildingModel, x: number, y: number, id?: string)
   if (id && model.nodes.some((node) => node.id === id)) return model;
   const next = cloneModel(model);
   next.nodes.push({ id: id ?? freshId("n", next.nodes.map((node) => node.id)), x, y });
+  return next;
+}
+
+/** A kijelölt fal állapota. A geometria és a többi fal változatlan. */
+export function setFalAllapot(model: BuildingModel, wallId: string, allapot: FalAllapot): BuildingModel {
+  if (allapot !== "UJ" && allapot !== "MEGLEVO" && allapot !== "BONTANDO") return model;
+  if (!model.walls.some((wall) => wall.id === wallId)) return model;
+  const next = cloneModel(model);
+  next.walls = next.walls.map((wall) => (wall.id === wallId ? { ...wall, allapot } : wall));
   return next;
 }
 

@@ -1,7 +1,7 @@
 /** A felső menüsáv. A tető, a glTF és a JSON nem önálló gombsori társa. */
 export const MENU_SAV = [
   { id: "fajl", cimke: "Fájl", tetelek: ["Alaprajz betöltése", "Export", "Import"] },
-  { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Faljelöltek a rajzról"] },
+  { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Faljelöltek a rajzról"] },
   { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"] },
   { id: "szakag", cimke: "Szakág", tetelek: ["Villamos", "Gépészet"] },
   { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták"] },

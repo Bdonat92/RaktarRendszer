@@ -5,6 +5,7 @@ import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints,
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
+import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
 import { kotaRajzok, type KotaRajz } from "./lapNezet";
 
@@ -48,6 +49,10 @@ interface PlanCanvasProps {
   selectedRoomId: string | null;
   butorok: readonly Butor[];
   selectedButorIds: readonly string[];
+  lepcok: readonly Lepcso[];
+  pillerek: readonly Piller[];
+  selectedLepcsoIds: readonly string[];
+  selectedPillerIds: readonly string[];
   dragEnabled: boolean;
   fitToken: number;
   hint: string;
@@ -64,6 +69,7 @@ interface PlanCanvasProps {
   onNodeDragStart: () => void;
   onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
   onButorPointerDown: (id: string, shift: boolean) => void;
+  onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
 }
 
 interface DragState {
@@ -85,6 +91,10 @@ export function PlanCanvas({
   selectedRoomId,
   butorok,
   selectedButorIds,
+  lepcok,
+  pillerek,
+  selectedLepcsoIds,
+  selectedPillerIds,
   dragEnabled,
   fitToken,
   hint,
@@ -101,6 +111,7 @@ export function PlanCanvas({
   onNodeDragStart,
   onNodeDragMove,
   onButorPointerDown,
+  onSzerkezetPointerDown,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -190,6 +201,10 @@ export function PlanCanvas({
       selectedRoomId,
       butorok,
       selectedButorIds,
+      lepcok,
+      pillerek,
+      selectedLepcsoIds,
+      selectedPillerIds,
       background,
       opacity,
       kotak,
@@ -207,6 +222,10 @@ export function PlanCanvas({
     selectedRoomId,
     butorok,
     selectedButorIds,
+    lepcok,
+    pillerek,
+    selectedLepcsoIds,
+    selectedPillerIds,
     view,
     size,
     background,
@@ -310,6 +329,22 @@ export function PlanCanvas({
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
           }
+          const lepcso = lepcsoTalalat(lepcok, raw.x, raw.y);
+          if (lepcso) {
+            onSzerkezetPointerDown("lepcso", lepcso.id, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          const piller = pillerTalalat(pillerek, raw.x, raw.y);
+          if (piller) {
+            onSzerkezetPointerDown("piller", piller.id, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
           const hit = hitPlan(model, rooms, raw.x, raw.y);
           if (hit && hit.kind !== "room") {
             onDragStart(hit, event.shiftKey);
@@ -402,6 +437,10 @@ function drawPlan(
   selectedRoomId: string | null,
   butorok: readonly Butor[],
   selectedButorIds: readonly string[],
+  lepcok: readonly Lepcso[],
+  pillerek: readonly Piller[],
+  selectedLepcsoIds: readonly string[],
+  selectedPillerIds: readonly string[],
   background: PlanBackground | null,
   opacity: number,
   kotak: boolean,
@@ -501,6 +540,10 @@ function drawPlan(
 
   const selectedButor = new Set(selectedButorIds);
   for (const butor of butorok) drawButor(ctx, view, butor, selectedButor.has(butor.id));
+  const selectedLepcso = new Set(selectedLepcsoIds);
+  for (const lepcso of lepcok) drawLepcso(ctx, view, lepcso, selectedLepcso.has(lepcso.id));
+  const selectedPiller = new Set(selectedPillerIds);
+  for (const piller of pillerek) drawPiller(ctx, view, piller, selectedPiller.has(piller.id));
 
   const handleNodes = new Set<string>();
   for (const wall of model.walls) {
@@ -577,6 +620,50 @@ function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, sele
   ctx.textBaseline = "middle";
   ctx.fillText(symbol.label.text, 0, 0);
   ctx.restore();
+}
+
+function drawLepcso(ctx: CanvasRenderingContext2D, view: View, lepcso: Lepcso, selected: boolean) {
+  const rajz = lepcsoRajz(lepcso);
+  ctx.beginPath();
+  rajz.outline.forEach((point, index) => {
+    const screen = worldToScreen(view, point.x, point.y);
+    if (index === 0) ctx.moveTo(screen.sx, screen.sy);
+    else ctx.lineTo(screen.sx, screen.sy);
+  });
+  ctx.closePath();
+  ctx.strokeStyle = selected ? "#1d4e89" : "#3d4c5c";
+  ctx.lineWidth = selected ? 1.6 : 1;
+  ctx.stroke();
+  ctx.beginPath();
+  for (const lepes of rajz.lepesek) {
+    const a = worldToScreen(view, lepes.x1, lepes.y1);
+    const b = worldToScreen(view, lepes.x2, lepes.y2);
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+  }
+  ctx.stroke();
+}
+
+function drawPiller(ctx: CanvasRenderingContext2D, view: View, piller: Piller, selected: boolean) {
+  const rajz = pillerRajz(piller);
+  ctx.strokeStyle = selected ? "#1d4e89" : "#3d4c5c";
+  ctx.lineWidth = selected ? 1.6 : 1;
+  if (rajz.kind === "KOR") {
+    const screen = worldToScreen(view, rajz.x, rajz.y);
+    const sugar = rajz.sugarMm * view.scale;
+    ctx.beginPath();
+    ctx.arc(screen.sx, screen.sy, Math.max(sugar, 1), 0, Math.PI * 2);
+    ctx.stroke();
+    return;
+  }
+  ctx.beginPath();
+  rajz.outline.forEach((point, index) => {
+    const screen = worldToScreen(view, point.x, point.y);
+    if (index === 0) ctx.moveTo(screen.sx, screen.sy);
+    else ctx.lineTo(screen.sx, screen.sy);
+  });
+  ctx.closePath();
+  ctx.stroke();
 }
 
 function drawJeloltek(

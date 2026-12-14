@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { type FalAllapot } from "./bim/bontas";
 import { falJelolt, type FalJelolt } from "./bim/felismeres";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
@@ -27,6 +28,7 @@ import {
   emptyModel,
   freshId,
   moveNode,
+  setFalAllapot,
   snapCloseNodes,
   translateSelection,
   updateWall,
@@ -51,6 +53,25 @@ import {
   type ButorKind,
 } from "./ui/butor";
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
+import {
+  falAllapotMennyiseg,
+  lepcokAModellen,
+  lepcsoSorok,
+  lepcsoTalalat,
+  mozgatLepcsok,
+  mozgatPillerek,
+  pdfVonalJeloltek,
+  pillerOsszeg,
+  pillerekAModellen,
+  pillerTalalat,
+  ujLepcso,
+  ujPiller,
+  type Lepcso,
+  type PdfVonalValasz,
+  type Piller,
+} from "./ui/szerkezet";
+import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
+import { createPiller, type PillerKind } from "./bim/piller";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
@@ -64,10 +85,12 @@ const HATTER_KEY = "epulet-hatter";
 const SZINTEK_KEY = "epulet-szintek";
 const BUTOR_KEY = "epulet-butorok";
 const API_MODEL = "/api/model";
+const API_PDF_VONALAK = "/api/pdf-vonalak";
+const PDF_HATTER_KEY = "epulet-pdf-hatter";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller";
 
 interface Selection {
   wallIds: string[];
@@ -76,6 +99,8 @@ interface Selection {
   routeIds: string[];
   roomId: string | null;
   butorIds: string[];
+  lepcsoIds: string[];
+  pillerIds: string[];
 }
 
 const URES_KIJELOLES: Selection = {
@@ -85,6 +110,8 @@ const URES_KIJELOLES: Selection = {
   routeIds: [],
   roomId: null,
   butorIds: [],
+  lepcsoIds: [],
+  pillerIds: [],
 };
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
@@ -99,6 +126,7 @@ interface Kalibracio {
   points: Point[];
   previousBackground: PlanBackground | null;
   previousDoc: HatterDokumentum | null;
+  pdf: boolean;
 }
 
 const DISCIPLINE_LABEL: Record<Discipline, string> = {
@@ -140,6 +168,13 @@ export function App() {
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
   const [butorMagassag, setButorMagassag] = useState("");
+  const [lepcsoSzelesseg, setLepcsoSzelesseg] = useState("");
+  const [lepcsoFellepes, setLepcsoFellepes] = useState("");
+  const [lepcsoBelepes, setLepcsoBelepes] = useState("");
+  const [lepcsoFok, setLepcsoFok] = useState("");
+  const [pillerOldal, setPillerOldal] = useState("");
+  const [pillerMagassag, setPillerMagassag] = useState("");
+  const [pillerFajta, setPillerFajta] = useState<PillerKind>("TEGLALAP");
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
@@ -173,6 +208,9 @@ export function App() {
   const selectionRef = useRef(selection);
   const dragBase = useRef<BuildingModel | null>(null);
   const dragButor = useRef<Butor[] | null>(null);
+  const dragLepcso = useRef<Lepcso[] | null>(null);
+  const dragPiller = useRef<Piller[] | null>(null);
+  const pdfHatter = useRef(typeof sessionStorage !== "undefined" && sessionStorage.getItem(PDF_HATTER_KEY) === "1");
   const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
   selectionRef.current = selection;
@@ -196,13 +234,27 @@ export function App() {
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
   const butorok = useMemo(() => model.butorok ?? [], [model.butorok]);
+  const lepcok = useMemo(() => model.lepcok ?? [], [model.lepcok]);
+  const pillerek = useMemo(() => model.pillerek ?? [], [model.pillerek]);
   const berendezes = useMemo(() => berendezesSorok(butorok), [butorok]);
+  const lepcsoMenny = useMemo(() => lepcsoSorok(lepcok), [lepcok]);
+  const pillerMenny = useMemo(() => pillerOsszeg(pillerek), [pillerek]);
+  const falAllapotok = useMemo(() => falAllapotMennyiseg(model), [model]);
   const nyilaszarok = useMemo(() => nyilaszaroPanelSorok(model.openings), [model.openings]);
   butorRef.current = butorok;
-  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
+  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
+  const egyebKijeloles = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
   const selectedButor = selection.butorIds.length === 1
-    && selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length === 0
+    && egyebKijeloles + selection.lepcsoIds.length + selection.pillerIds.length === 0
     ? butorok.find((item) => item.id === selection.butorIds[0]) ?? null
+    : null;
+  const selectedLepcso = selection.lepcsoIds.length === 1
+    && egyebKijeloles + selection.butorIds.length + selection.pillerIds.length === 0
+    ? lepcok.find((item) => item.id === selection.lepcsoIds[0]) ?? null
+    : null;
+  const selectedPiller = selection.pillerIds.length === 1
+    && egyebKijeloles + selection.butorIds.length + selection.lepcsoIds.length === 0
+    ? pillerek.find((item) => item.id === selection.pillerIds[0]) ?? null
     : null;
   const selectedWall = objectCount === 1 && selection.wallIds.length === 1
     ? model.walls.find((wall) => wall.id === selection.wallIds[0]) ?? null
@@ -246,6 +298,21 @@ export function App() {
     setButorMelyseg(String(selectedButor.depthMm));
     setButorMagassag(String(selectedButor.heightMm));
   }, [selectedButor]);
+
+  useEffect(() => {
+    if (!selectedLepcso) return;
+    setLepcsoSzelesseg(String(selectedLepcso.widthMm));
+    setLepcsoFellepes(String(selectedLepcso.riseMm));
+    setLepcsoBelepes(String(selectedLepcso.runMm));
+    setLepcsoFok(String(selectedLepcso.stepCount));
+  }, [selectedLepcso]);
+
+  useEffect(() => {
+    if (!selectedPiller) return;
+    setPillerOldal(String(selectedPiller.widthMm));
+    setPillerMagassag(String(selectedPiller.heightMm));
+    setPillerFajta(selectedPiller.kind);
+  }, [selectedPiller]);
 
   useEffect(() => {
     if (!hatterDoc) {
@@ -467,15 +534,7 @@ export function App() {
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
         const current = selectionRef.current;
-        setModel((live) => {
-          const withoutSelection = deleteSelection(live, current);
-          if (current.butorIds.length === 0) return withoutSelection;
-          const drop = new Set(current.butorIds);
-          return butorokAModellen(
-            withoutSelection,
-            (withoutSelection.butorok ?? []).filter((item) => !drop.has(item.id)),
-          );
-        });
+        setModel((live) => listaNelkul(deleteSelection(live, current), current));
         const cleared = URES_KIJELOLES;
         selectionRef.current = cleared;
         setSelection(cleared);
@@ -576,17 +635,24 @@ export function App() {
     setModel((current) => butorokAModellen(current, next));
   }
 
+  function setAktivLepcsok(next: readonly Lepcso[]) {
+    setModel((current) => lepcokAModellen(current, next));
+  }
+
+  function setAktivPillerek(next: readonly Piller[]) {
+    setModel((current) => pillerekAModellen(current, next));
+  }
+
+  function kezdoHuzas() {
+    dragBase.current = modelRef.current;
+    dragButor.current = butorRef.current.map((item) => ({ ...item }));
+    dragLepcso.current = (modelRef.current.lepcok ?? []).map((item) => ({ ...item }));
+    dragPiller.current = (modelRef.current.pillerek ?? []).map((item) => ({ ...item }));
+  }
+
   function removeSelection() {
     const current = selectionRef.current;
-    const drop = new Set(current.butorIds);
-    setModel((live) => {
-      const withoutSelection = deleteSelection(live, current);
-      if (drop.size === 0) return withoutSelection;
-      return butorokAModellen(
-        withoutSelection,
-        (withoutSelection.butorok ?? []).filter((item) => !drop.has(item.id)),
-      );
-    });
+    setModel((live) => listaNelkul(deleteSelection(live, current), current));
     applySelection(URES_KIJELOLES, "Kijelölés törölve.");
   }
 
@@ -597,8 +663,7 @@ export function App() {
     else if (hit && hit.kind !== "room" && !hasHit(current, hit)) next = onlyHit(hit);
     selectionRef.current = next;
     setSelection(next);
-    dragBase.current = modelRef.current;
-    dragButor.current = butorRef.current.map((item) => ({ ...item }));
+    kezdoHuzas();
     if (kijelolesSzam(next) > 0) setStatus("Húzd a kijelölt elemet.");
   }
 
@@ -615,18 +680,52 @@ export function App() {
       : { ...URES_KIJELOLES, butorIds: [id] };
     selectionRef.current = next;
     setSelection(next);
-    dragBase.current = modelRef.current;
-    dragButor.current = butorRef.current.map((item) => ({ ...item }));
+    kezdoHuzas();
     if (next.butorIds.length > 0) setStatus(sugo.butorKijelolve);
+  }
+
+  function onSzerkezetPointerDown(kind: "lepcso" | "piller", id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = kind === "lepcso"
+      ? shift
+        ? {
+          ...current,
+          roomId: null,
+          lepcsoIds: current.lepcsoIds.includes(id)
+            ? current.lepcsoIds.filter((item) => item !== id)
+            : [...current.lepcsoIds, id],
+        }
+        : { ...URES_KIJELOLES, lepcsoIds: [id] }
+      : shift
+        ? {
+          ...current,
+          roomId: null,
+          pillerIds: current.pillerIds.includes(id)
+            ? current.pillerIds.filter((item) => item !== id)
+            : [...current.pillerIds, id],
+        }
+        : { ...URES_KIJELOLES, pillerIds: [id] };
+    selectionRef.current = next;
+    setSelection(next);
+    kezdoHuzas();
+    setStatus(kind === "lepcso" ? "Lépcső kijelölve." : "Pillér kijelölve.");
   }
 
   function onDragMove(dx: number, dy: number) {
     const base = dragBase.current;
-    if (base) setModel(translateSelection(base, selectionRef.current, dx, dy));
-    const butorBase = dragButor.current;
-    const ids = selectionRef.current.butorIds;
-    if (!butorBase || ids.length === 0) return;
-    setAktivButorok(mozgatButorok(butorBase, ids, dx, dy));
+    if (!base) return;
+    const sel = selectionRef.current;
+    let next = translateSelection(base, sel, dx, dy);
+    if (dragButor.current && sel.butorIds.length > 0) {
+      next = butorokAModellen(next, mozgatButorok(dragButor.current, sel.butorIds, dx, dy));
+    }
+    if (dragLepcso.current && sel.lepcsoIds.length > 0) {
+      next = lepcokAModellen(next, mozgatLepcsok(dragLepcso.current, sel.lepcsoIds, dx, dy));
+    }
+    if (dragPiller.current && sel.pillerIds.length > 0) {
+      next = pillerekAModellen(next, mozgatPillerek(dragPiller.current, sel.pillerIds, dx, dy));
+    }
+    setModel(next);
   }
 
   function onDragEnd() {
@@ -667,6 +766,13 @@ export function App() {
     setStatus("A fal mérete frissült. A többi fal nem mozdult.");
   }
 
+  function commitFalAllapot(allapot: FalAllapot) {
+    if (!selectedWall) return;
+    setModel((current) => setFalAllapot(current, selectedWall.id, allapot));
+    const cimke = allapot === "BONTANDO" ? "Bontandó" : allapot === "MEGLEVO" ? "Meglévő" : "Új";
+    setStatus(`A fal állapota: ${cimke}.`);
+  }
+
   function commitButorMeret() {
     if (!selectedButor) return;
     const widthMm = Number(butorSzelesseg.trim().replace(",", "."));
@@ -677,11 +783,63 @@ export function App() {
     setStatus(`${butorCimke(next.kind)}: ${next.widthMm} × ${next.depthMm} × ${next.heightMm} mm.`);
   }
 
+  function commitLepcsoMeret() {
+    if (!selectedLepcso) return;
+    const next = createLepcso({
+      ...selectedLepcso,
+      widthMm: szam(lepcsoSzelesseg),
+      riseMm: szam(lepcsoFellepes),
+      runMm: szam(lepcsoBelepes),
+      stepCount: szam(lepcsoFok),
+    });
+    if (!next) {
+      setStatus("A lépcső mérete szám legyen.");
+      return;
+    }
+    setAktivLepcsok(lepcok.map((item) => (item.id === next.id ? next : item)));
+    const menny = lepcsoMennyiseg(next);
+    setStatus(menny.warning ?? `Lépcső: ${next.widthMm} mm széles, ${next.stepCount} fok.`);
+  }
+
+  function commitPillerMeret(kind: PillerKind = pillerFajta) {
+    if (!selectedPiller) return;
+    const oldal = szam(pillerOldal);
+    const next = createPiller({
+      id: selectedPiller.id,
+      x: selectedPiller.x,
+      y: selectedPiller.y,
+      rotationDeg: selectedPiller.rotationDeg,
+      kind,
+      widthMm: oldal,
+      depthMm: kind === "KOR" ? oldal : oldal,
+      heightMm: szam(pillerMagassag),
+    });
+    if (!next) {
+      setStatus("A pillér mérete szám legyen.");
+      return;
+    }
+    setAktivPillerek(pillerek.map((item) => (item.id === next.id ? next : item)));
+    setPillerFajta(next.kind);
+    setStatus(next.kind === "KOR"
+      ? `Pillér: Ø${next.widthMm} mm, ${next.heightMm} mm magas.`
+      : `Pillér: ${next.widthMm} mm oldal, ${next.heightMm} mm magas.`);
+  }
+
   function chooseButor(kind: ButorKind) {
     setButorKind(kind);
     setTool("butor");
     setDraft([]);
     setStatus(`${butorCimke(kind)}: kattintson a helyére.`);
+  }
+
+  function chooseLepcso() {
+    chooseTool("lepcso");
+    setStatus("Lépcső: kattintson a közepére.");
+  }
+
+  function choosePiller() {
+    chooseTool("piller");
+    setStatus("Pillér: kattintson a közepére.");
   }
 
   function placeButorAt(x: number, y: number) {
@@ -697,6 +855,35 @@ export function App() {
     applySelection(
       { ...URES_KIJELOLES, butorIds: [butor.id] },
       `${butorCimke(butor.kind)} elhelyezve. A szélesség, a mélység és a magasság milliméterben szerkeszthető.`,
+    );
+  }
+
+  function placeLepcsoAt(x: number, y: number) {
+    const ids = epulet.szintek.flatMap((szint) => {
+      const forras = szint.id === aktivSzintId ? model : szint.model;
+      return (forras.lepcok ?? []).map((item) => item.id);
+    });
+    const lepcso = ujLepcso(freshId("lc", ids), x, y);
+    if (!lepcso) return;
+    setAktivLepcsok([...lepcok, lepcso]);
+    const menny = lepcsoMennyiseg(lepcso);
+    applySelection(
+      { ...URES_KIJELOLES, lepcsoIds: [lepcso.id] },
+      menny.warning ?? "Lépcső elhelyezve. A szélesség, a fellépés, a belépés és a fokszám szerkeszthető.",
+    );
+  }
+
+  function placePillerAt(x: number, y: number) {
+    const ids = epulet.szintek.flatMap((szint) => {
+      const forras = szint.id === aktivSzintId ? model : szint.model;
+      return (forras.pillerek ?? []).map((item) => item.id);
+    });
+    const piller = ujPiller(freshId("pl", ids), x, y);
+    if (!piller) return;
+    setAktivPillerek([...pillerek, piller]);
+    applySelection(
+      { ...URES_KIJELOLES, pillerIds: [piller.id] },
+      "Pillér elhelyezve. Az oldal vagy az átmérő, a magasság és a forma szerkeszthető.",
     );
   }
 
@@ -757,24 +944,28 @@ export function App() {
     return background != null && background.mmPerPixel > 0 && kalibralas == null;
   }
 
-  function keresJelolteket() {
+  async function keresJelolteket() {
     if (!vanAlaprajz() || !background) {
       setStatus(kalibralas ? "Előbb adja meg a rajz méretarányát." : "Nincs betöltött alaprajz.");
       return;
     }
     const pixels = alaprajzPixelek(background.image, background.widthPx, background.heightPx);
-    if (!pixels) {
+    const raster = pixels
+      ? falJelolt({
+        width: background.widthPx,
+        height: background.heightPx,
+        pixels,
+        mmPerPixel: background.mmPerPixel,
+      }).candidates
+      : [];
+    const pdf = pdfHatter.current ? await pdfFalJeloltek(background.mmPerPixel) : [];
+    if (!pixels && pdf.length === 0) {
       setJeloltek([]);
       setJeloltIndex(0);
       setStatus("A rajz képpontjai nem olvashatók.");
       return;
     }
-    const { candidates } = falJelolt({
-      width: background.widthPx,
-      height: background.heightPx,
-      pixels,
-      mmPerPixel: background.mmPerPixel,
-    });
+    const candidates = [...raster, ...pdf];
     setJeloltek(candidates);
     setJeloltIndex(0);
     if (candidates.length === 0) {
@@ -965,6 +1156,14 @@ export function App() {
       placeButorAt(raw.x, raw.y);
       return;
     }
+    if (tool === "lepcso") {
+      placeLepcsoAt(raw.x, raw.y);
+      return;
+    }
+    if (tool === "piller") {
+      placePillerAt(raw.x, raw.y);
+      return;
+    }
     if (tool === "kijeloles") {
       const butor = butorTalalat(butorok, raw.x, raw.y);
       if (butor) {
@@ -976,6 +1175,30 @@ export function App() {
           return;
         }
         applySelection({ ...URES_KIJELOLES, butorIds: [butor.id] }, sugo.butorKijelolve);
+        return;
+      }
+      const lepcso = lepcsoTalalat(lepcok, raw.x, raw.y);
+      if (lepcso) {
+        if (shift) {
+          const ids = selection.lepcsoIds.includes(lepcso.id)
+            ? selection.lepcsoIds.filter((id) => id !== lepcso.id)
+            : [...selection.lepcsoIds, lepcso.id];
+          applySelection({ ...selection, lepcsoIds: ids, roomId: null }, "Lépcső kijelölve.");
+          return;
+        }
+        applySelection({ ...URES_KIJELOLES, lepcsoIds: [lepcso.id] }, "Lépcső kijelölve.");
+        return;
+      }
+      const piller = pillerTalalat(pillerek, raw.x, raw.y);
+      if (piller) {
+        if (shift) {
+          const ids = selection.pillerIds.includes(piller.id)
+            ? selection.pillerIds.filter((id) => id !== piller.id)
+            : [...selection.pillerIds, piller.id];
+          applySelection({ ...selection, pillerIds: ids, roomId: null }, "Pillér kijelölve.");
+          return;
+        }
+        applySelection({ ...URES_KIJELOLES, pillerIds: [piller.id] }, "Pillér kijelölve.");
         return;
       }
       const hit = hitPlan(nezetModell, nezetSzobak, raw.x, raw.y);
@@ -1109,6 +1332,8 @@ export function App() {
       heightPx: kalibralas.heightPx,
       mmPerPixel: mm,
     });
+    pdfHatter.current = kalibralas.pdf;
+    pdfHatterMent(kalibralas.pdf);
     setKalibralas(null);
     setFitToken((value) => value + 1);
     setStatus("Alaprajz a falak alatt. A bal felső sarok a (0, 0), a +Y lefelé mutat.");
@@ -1156,6 +1381,7 @@ export function App() {
         points: [],
         previousBackground: background,
         previousDoc: hatterDoc,
+        pdf,
       });
       setBackground({
         image,
@@ -1215,6 +1441,8 @@ export function App() {
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
         hatterForras.current = "dokumentum";
+        pdfHatter.current = false;
+        pdfHatterMent(false);
         const image = await imageFromHatter(parsed.hatter);
         if (image) {
           setHatterDoc(parsed.hatter);
@@ -1244,6 +1472,10 @@ export function App() {
     ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
     : tool === "butor"
       ? "Kattintson a bútor helyére. A kijelölt darab szélessége, mélysége és magassága milliméterben szerkeszthető."
+      : tool === "lepcso"
+        ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a jobb panelen szerkeszthető."
+        : tool === "piller"
+          ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a jobb panelen szerkeszthető."
       : tool === "kijeloles" && selection.butorIds.length > 0
         ? sugo.butorKijelolve
       : tool === "fal" && !wallSpec()
@@ -1296,6 +1528,8 @@ export function App() {
         onNyilaszaro={(id) => chooseTool(id)}
         onFelulet={(id) => chooseTool(id)}
         onButor={chooseButor}
+        onLepcso={chooseLepcso}
+        onPiller={choosePiller}
         onVillamos={(kind) => { setElectricalKind(kind); chooseTool("dugalj"); }}
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
@@ -1326,6 +1560,10 @@ export function App() {
         selectedRoomId={selection.roomId}
         butorok={butorok}
         selectedButorIds={selection.butorIds}
+        lepcok={lepcok}
+        pillerek={pillerek}
+        selectedLepcsoIds={selection.lepcsoIds}
+        selectedPillerIds={selection.pillerIds}
         dragEnabled={tool === "kijeloles" && !kalibralas}
         fitToken={fitToken}
         hint={hint}
@@ -1342,6 +1580,7 @@ export function App() {
         onNodeDragStart={onNodeDragStart}
         onNodeDragMove={onNodeDragMove}
         onButorPointerDown={onButorPointerDown}
+        onSzerkezetPointerDown={onSzerkezetPointerDown}
       />
 
       {mutat3d ? (
@@ -1436,6 +1675,20 @@ export function App() {
           <section className="room">
             <p>Fal {selectedWall.id} · {DISCIPLINE_LABEL[selectedWall.discipline]}</p>
             <p className="muted">{selectedWall.eszkozId != null ? eszkozCimke(selectedWall.eszkozId) : "Nincs eszköz"}</p>
+            <fieldset className="opening-form">
+              <legend>Állapot</legend>
+              {(["UJ", "MEGLEVO", "BONTANDO"] as const).map((allapot) => (
+                <label key={allapot}>
+                  <input
+                    type="radio"
+                    name={`fal-allapot-${selectedWall.id}`}
+                    checked={(selectedWall.allapot ?? "UJ") === allapot}
+                    onChange={() => commitFalAllapot(allapot)}
+                  />
+                  {allapot === "UJ" ? "Új" : allapot === "MEGLEVO" ? "Meglévő" : "Bontandó"}
+                </label>
+              ))}
+            </fieldset>
             <div className="opening-form">
               <label>
                 Vastagság (mm)
@@ -1517,6 +1770,56 @@ export function App() {
               <button type="button" onClick={removeSelection}>Bútor törlése</button>
             </div>
             <p className="muted">{sugo.butorKijelolve}</p>
+          </section>
+        ) : selectedLepcso ? (
+          <section className="room selected">
+            <p>Lépcső</p>
+            <div className="opening-form">
+              <label>
+                Szélesség (mm)
+                <input aria-label="Lépcső szélessége milliméterben" value={lepcsoSzelesseg} onChange={(event) => setLepcsoSzelesseg(event.target.value)} onBlur={commitLepcsoMeret} />
+              </label>
+              <label>
+                Fellépés (mm)
+                <input aria-label="Fellépés milliméterben" value={lepcsoFellepes} onChange={(event) => setLepcsoFellepes(event.target.value)} onBlur={commitLepcsoMeret} />
+              </label>
+              <label>
+                Belépés (mm)
+                <input aria-label="Belépés milliméterben" value={lepcsoBelepes} onChange={(event) => setLepcsoBelepes(event.target.value)} onBlur={commitLepcsoMeret} />
+              </label>
+              <label>
+                Fokszám
+                <input aria-label="Fokszám" value={lepcsoFok} onChange={(event) => setLepcsoFok(event.target.value)} onBlur={commitLepcsoMeret} />
+              </label>
+              <button type="button" onClick={removeSelection}>Lépcső törlése</button>
+            </div>
+            {lepcsoMennyiseg(selectedLepcso).warning ? <p className="muted">{lepcsoMennyiseg(selectedLepcso).warning}</p> : null}
+          </section>
+        ) : selectedPiller ? (
+          <section className="room selected">
+            <p>Pillér</p>
+            <div className="opening-form">
+              <label>
+                {pillerFajta === "KOR" ? "Átmérő (mm)" : "Oldal (mm)"}
+                <input aria-label={pillerFajta === "KOR" ? "Átmérő milliméterben" : "Oldal milliméterben"} value={pillerOldal} onChange={(event) => setPillerOldal(event.target.value)} onBlur={() => commitPillerMeret()} />
+              </label>
+              <label>
+                Magasság (mm)
+                <input aria-label="Pillér magassága milliméterben" value={pillerMagassag} onChange={(event) => setPillerMagassag(event.target.value)} onBlur={() => commitPillerMeret()} />
+              </label>
+              <label>
+                Forma
+                <select
+                  aria-label="Pillér formája"
+                  value={pillerFajta}
+                  onChange={(event) => commitPillerMeret(event.target.value as PillerKind)}
+                >
+                  <option value="TEGLALAP">Téglalap</option>
+                  <option value="KOR">Kör</option>
+                </select>
+              </label>
+              <button type="button" onClick={removeSelection}>Pillér törlése</button>
+            </div>
           </section>
         ) : selectedRoom ? (
           <section className="room selected">
@@ -1615,7 +1918,7 @@ export function App() {
         </div>
 
         <h2>Mennyiségek</h2>
-        {kimutatas.szakagok.length === 0 && berendezes.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
+        {kimutatas.szakagok.length === 0 && berendezes.length === 0 && lepcsoMenny.length === 0 && pillerMenny.db === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
         {kimutatas.szakagok.length === 0 ? null : (
           <table>
             <thead>
@@ -1677,6 +1980,60 @@ export function App() {
             </table>
           </section>
         )}
+        {falAllapotok.length === 0 ? null : (
+          <section className="berendezes-blokk" aria-label="Falállapot">
+            <h3>Falállapot</h3>
+            <table>
+              <tbody>
+                {falAllapotok.map((sor) => (
+                  <tr key={sor.allapot}>
+                    <td>{sor.label}</td>
+                    <td className="num">{mennyisegSzoveg(sor.areaM2, "m2")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {lepcsoMenny.length === 0 && pillerMenny.db === 0 ? null : (
+          <section className="berendezes-blokk" aria-label="Lépcsők és pillérek">
+            {lepcsoMenny.length === 0 ? null : (
+              <>
+                <h3>Lépcsők</h3>
+                <table>
+                  <tbody>
+                    {lepcsoMenny.map((sor) => (
+                      <tr key={sor.id}>
+                        <td>
+                          {sor.label}
+                          {sor.warning ? <span className="muted"> · {sor.warning}</span> : null}
+                        </td>
+                        <td className="num">{mennyisegSzoveg(sor.areaM2, "m2")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            {pillerMenny.db === 0 ? null : (
+              <>
+                <h3>Pillérek</h3>
+                <table>
+                  <tbody>
+                    <tr>
+                      <td>Pillér</td>
+                      <td className="num">{pillerMenny.db} db</td>
+                    </tr>
+                    <tr>
+                      <td>Beton</td>
+                      <td className="num">{pillerMenny.volumeM3.toFixed(3)} m³</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
+        )}
         {berendezes.length === 0 ? null : (
           <section className="berendezes-blokk" aria-label="Berendezés">
             <h3>Berendezés</h3>
@@ -1729,7 +2086,43 @@ function valtTeljesKepernyo(muvelet: "be" | "ki" | "valt") {
 }
 
 function kijelolesSzam(selection: Selection): number {
-  return selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
+  return selection.wallIds.length
+    + selection.openingIds.length
+    + selection.electricalIds.length
+    + selection.routeIds.length
+    + selection.butorIds.length
+    + selection.lepcsoIds.length
+    + selection.pillerIds.length;
+}
+
+function szam(value: string): number {
+  return Number(value.trim().replace(",", "."));
+}
+
+function listaNelkul(model: BuildingModel, selection: Selection): BuildingModel {
+  let next = model;
+  if (selection.butorIds.length > 0) {
+    const drop = new Set(selection.butorIds);
+    next = butorokAModellen(next, (next.butorok ?? []).filter((item) => !drop.has(item.id)));
+  }
+  if (selection.lepcsoIds.length > 0) {
+    const drop = new Set(selection.lepcsoIds);
+    next = lepcokAModellen(next, (next.lepcok ?? []).filter((item) => !drop.has(item.id)));
+  }
+  if (selection.pillerIds.length > 0) {
+    const drop = new Set(selection.pillerIds);
+    next = pillerekAModellen(next, (next.pillerek ?? []).filter((item) => !drop.has(item.id)));
+  }
+  return next;
+}
+
+function pdfHatterMent(pdf: boolean) {
+  try {
+    if (pdf) sessionStorage.setItem(PDF_HATTER_KEY, "1");
+    else sessionStorage.removeItem(PDF_HATTER_KEY);
+  } catch {
+    /* a böngésző nem engedi a sessionStorage-t */
+  }
 }
 
 function onlyHit(hit: DragHit): Selection {
@@ -1982,6 +2375,17 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error("fajl"));
     reader.readAsDataURL(file);
   });
+}
+
+async function pdfFalJeloltek(mmPerPixel: number): Promise<FalJelolt[]> {
+  try {
+    const response = await fetch(API_PDF_VONALAK, { cache: "no-store" });
+    if (!response.ok) return [];
+    const body = await response.json() as PdfVonalValasz;
+    return pdfVonalJeloltek(body, mmPerPixel);
+  } catch {
+    return [];
+  }
 }
 
 async function pdfToDataUrl(file: File): Promise<string> {

@@ -34,7 +34,7 @@ const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
   { kind: "SZEK", cimke: butorCimke("SZEK") },
 ];
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller";
 type DeviceKind = ElectricalDevice["kind"];
 type RouteSystem = Route["system"];
 
@@ -66,6 +66,8 @@ export interface MenuSavProps {
   onNyilaszaro: (id: "ajto" | "ablak") => void;
   onFelulet: (id: "festes" | "burkolat") => void;
   onButor: (kind: ButorKind) => void;
+  onLepcso: () => void;
+  onPiller: () => void;
   onVillamos: (kind: DeviceKind) => void;
   onVillamosNyomvonal: () => void;
   onGepeszet: (system: "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES") => void;
@@ -239,11 +241,31 @@ export function MenuSav(props: MenuSavProps) {
                       <button
                         type="button"
                         role="menuitem"
+                        className={props.tool === "lepcso" ? "aktiv" : ""}
+                        onClick={() => { props.onLepcso(); zar(); }}
+                      >
+                        {menu.tetelek[4]}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={props.tool === "piller" ? "aktiv" : ""}
+                        onClick={() => { props.onPiller(); zar(); }}
+                      >
+                        {menu.tetelek[5]}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
                         disabled={!props.alaprajzVan}
                         title={props.alaprajzVan ? "Faljelöltek a betöltött alaprajzról" : "Nincs betöltött alaprajz."}
                         onClick={() => { props.onFalJelolt(); zar(); }}
                       >
-                        {menu.tetelek[4]}
+                        {menu.tetelek[6]}
                       </button>
                     </li>
                   </>

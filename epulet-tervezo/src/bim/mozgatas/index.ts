@@ -329,6 +329,9 @@ function cloneModel(model: BuildingModel): BuildingModel {
       thicknessMm: wall.thicknessMm,
       heightMm: wall.heightMm,
       nodeIds: [...wall.nodeIds],
+      ...(wall.allapot === "UJ" || wall.allapot === "MEGLEVO" || wall.allapot === "BONTANDO"
+        ? { allapot: wall.allapot }
+        : {}),
     })),
     openings: model.openings.map((opening) => ({ ...opening })),
     surfaces: model.surfaces.map((surface) => ({ ...surface })),
@@ -362,6 +365,12 @@ function cloneModel(model: BuildingModel): BuildingModel {
       heightMm: butor.heightMm,
       rotationDeg: butor.rotationDeg,
     }));
+  }
+  if (model.lepcok) {
+    next.lepcok = model.lepcok.map((lepcso) => ({ ...lepcso }));
+  }
+  if (model.pillerek) {
+    next.pillerek = model.pillerek.map((piller) => ({ ...piller }));
   }
   return next;
 }

@@ -1,4 +1,7 @@
+import { FAL_ALLAPOTOK, type FalAllapot } from "../bim/bontas";
 import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
+import { createLepcso, type Lepcso } from "../bim/lepcso";
+import { createPiller, type Piller } from "../bim/piller";
 import type { BuildingModel, QuantityLine, Roof } from "./types";
 
 /**
@@ -34,6 +37,13 @@ export interface HatterDokumentum {
  * id, an unknown kind or a non-finite number is dropped. Side lengths are
  * clamped to 50..6000 mm. Wall edits do not move the list.
  *
+ * `lepcok` and `pillerek` are optional the same way. A model without them
+ * still loads. A bad item is dropped; sizes are clamped by the stair and
+ * column libraries. Moving a wall does not move either list.
+ *
+ * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
+ * `UJ` and the field stays on the wall.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -63,7 +73,10 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
     if (roofs === undefined) delete record.roofs;
     else record.roofs = roofs;
   }
+  if (Array.isArray(record.walls)) normalizeFalAllapotok(record.walls);
   assignButorok(record, record);
+  assignLepcsok(record, record);
+  assignPillerek(record, record);
   return { ok: true, model: record };
 }
 
@@ -122,6 +135,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   if (!nodes || !walls || !openings || !surfaces || !electrical || !routes) {
     return { ok: false, error: "Hiányos modell." };
   }
+  normalizeFalAllapotok(walls);
   const model: BuildingModel = {
     schemaVersion: 1,
     unit: "mm",
@@ -138,7 +152,105 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
     if (roofs !== undefined) model.roofs = roofs;
   }
   assignButorok(model, source);
+  assignLepcsok(model, source);
+  assignPillerek(model, source);
   return { ok: true, model };
+}
+
+const FAL_ALLAPOT_HALMAZ: ReadonlySet<string> = new Set(FAL_ALLAPOTOK);
+
+/** Hiányzó állapot marad hiányzó. Ismeretlen érték Új, a mező megmarad. */
+function normalizeFalAllapotok(walls: unknown[]): void {
+  for (const item of walls) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const wall = item as Record<string, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(wall, "allapot")) continue;
+    if (typeof wall.allapot === "string" && FAL_ALLAPOT_HALMAZ.has(wall.allapot)) continue;
+    wall.allapot = "UJ" satisfies FalAllapot;
+  }
+}
+
+function assignLepcsok(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "lepcok")) return;
+  const lepcok = normalizeLepcsok((source as { lepcok?: unknown }).lepcok);
+  if (lepcok === undefined) delete model.lepcok;
+  else model.lepcok = lepcok;
+}
+
+function assignPillerek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "pillerek")) return;
+  const pillerek = normalizePillerek((source as { pillerek?: unknown }).pillerek);
+  if (pillerek === undefined) delete model.pillerek;
+  else model.pillerek = pillerek;
+}
+
+function normalizeLepcsok(value: unknown): Lepcso[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lepcok: Lepcso[] = [];
+  for (const item of value) {
+    const lepcso = normalizeLepcso(item);
+    if (lepcso) lepcok.push(lepcso);
+  }
+  return lepcok;
+}
+
+function normalizeLepcso(value: unknown): Lepcso | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  const x = finiteNumber(raw.x);
+  const y = finiteNumber(raw.y);
+  const widthMm = storedNumber(raw.widthMm);
+  const riseMm = storedNumber(raw.riseMm);
+  const runMm = storedNumber(raw.runMm);
+  const stepCount = storedNumber(raw.stepCount);
+  const rotationDeg = storedNumber(raw.rotationDeg);
+  if (
+    x === null
+    || y === null
+    || widthMm === null
+    || riseMm === null
+    || runMm === null
+    || stepCount === null
+    || rotationDeg === null
+  ) {
+    return null;
+  }
+  return createLepcso({ id: raw.id, x, y, widthMm, riseMm, runMm, stepCount, rotationDeg });
+}
+
+function normalizePillerek(value: unknown): Piller[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const pillerek: Piller[] = [];
+  for (const item of value) {
+    const piller = normalizePiller(item);
+    if (piller) pillerek.push(piller);
+  }
+  return pillerek;
+}
+
+function normalizePiller(value: unknown): Piller | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  const x = finiteNumber(raw.x);
+  const y = finiteNumber(raw.y);
+  const widthMm = storedNumber(raw.widthMm);
+  const depthMm = storedNumber(raw.depthMm);
+  const heightMm = storedNumber(raw.heightMm);
+  const rotationDeg = storedNumber(raw.rotationDeg);
+  if (x === null || y === null || widthMm === null || depthMm === null || heightMm === null || rotationDeg === null) {
+    return null;
+  }
+  const kind = raw.kind === "TEGLALAP" || raw.kind === "KOR" ? raw.kind : raw.kind === undefined ? undefined : null;
+  if (kind === null) return null;
+  return createPiller({ id: raw.id, x, y, widthMm, depthMm, heightMm, rotationDeg, kind });
+}
+
+/** Hiányzó mező az alapérték. Jelen lévő, nem véges szám kiejti az elemet. */
+function storedNumber(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  return finiteNumber(value);
 }
 
 function assignButorok(model: BuildingModel, source: object): void {

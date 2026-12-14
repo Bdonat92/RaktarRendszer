@@ -2,6 +2,7 @@ import { FAL_ALLAPOTOK, type FalAllapot } from "../bim/bontas";
 import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
 import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
+import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import type { BuildingModel, QuantityLine, Roof } from "./types";
 
 /**
@@ -44,6 +45,11 @@ export interface HatterDokumentum {
  * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
  * `UJ` and the field stays on the wall.
  *
+ * `retegek` is optional on a wall. schemaVersion stays 1. A model without
+ * the field still loads. A bad layer is dropped. Thickness is clamped to
+ * 1..600 mm by the layer library. An empty name becomes the Hungarian
+ * material name. A mismatch with the wall thickness does not reject the save.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -73,7 +79,10 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
     if (roofs === undefined) delete record.roofs;
     else record.roofs = roofs;
   }
-  if (Array.isArray(record.walls)) normalizeFalAllapotok(record.walls);
+  if (Array.isArray(record.walls)) {
+    normalizeFalAllapotok(record.walls);
+    normalizeFalRetegsorok(record.walls);
+  }
   assignButorok(record, record);
   assignLepcsok(record, record);
   assignPillerek(record, record);
@@ -136,6 +145,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
     return { ok: false, error: "Hiányos modell." };
   }
   normalizeFalAllapotok(walls);
+  normalizeFalRetegsorok(walls);
   const model: BuildingModel = {
     schemaVersion: 1,
     unit: "mm",
@@ -168,6 +178,41 @@ function normalizeFalAllapotok(walls: unknown[]): void {
     if (typeof wall.allapot === "string" && FAL_ALLAPOT_HALMAZ.has(wall.allapot)) continue;
     wall.allapot = "UJ" satisfies FalAllapot;
   }
+}
+
+/** Hibás réteg kiesik. A vastagság 1..600 mm. Nem tömb mező törlődik. */
+function normalizeFalRetegsorok(walls: unknown[]): void {
+  for (const item of walls) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const wall = item as Record<string, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(wall, "retegek")) continue;
+    const retegek = normalizeRetegLista(wall.retegek);
+    if (retegek === undefined) delete wall.retegek;
+    else wall.retegek = retegek;
+  }
+}
+
+function normalizeRetegLista(value: unknown): Reteg[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const retegek: Reteg[] = [];
+  for (const item of value) {
+    const reteg = normalizeReteg(item);
+    if (reteg) retegek.push(reteg);
+  }
+  return retegek;
+}
+
+function normalizeReteg(value: unknown): Reteg | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || typeof raw.thicknessMm !== "number") return null;
+  const nev = typeof raw.nev === "string" ? raw.nev : undefined;
+  return createReteg({
+    id: raw.id,
+    anyag: raw.anyag as RetegAnyag,
+    thicknessMm: raw.thicknessMm,
+    nev,
+  });
 }
 
 function assignLepcsok(model: BuildingModel, source: object): void {

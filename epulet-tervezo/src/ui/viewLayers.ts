@@ -18,7 +18,7 @@ export const DEFAULT_SHELL_VISIBILITY: ShellVisibility = {
 };
 
 export function shellLayer(name: string): ShellLayer | null {
-  if (name.startsWith("fal-")) return "falak";
+  if (name.startsWith("fal-") || name.startsWith("lepcso-") || name.startsWith("piller-")) return "falak";
   if (name.startsWith("teto-")) return "teto";
   if (name.startsWith("padlo-")) return "padlo";
   if (name.startsWith("nyilas-")) return "nyilasok";

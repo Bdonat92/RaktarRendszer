@@ -6,8 +6,9 @@
 import { falAllapotSorok, type FalAllapot, type FalAllapotSor } from "../bim/bontas";
 import { createLepcso, lepcsoMennyiseg, type Lepcso } from "../bim/lepcso";
 import { createPiller, pillerOsszes, type Piller, type PillerKind, type PillerOsszeg } from "../bim/piller";
+import { retegradEllenorzes, retegradMennyiseg, type Reteg, type RetegMennyisegSor } from "../bim/retegrad";
 import { netWallAreaM2, round2 } from "../model/geometry";
-import type { BuildingModel, Point } from "../model/types";
+import type { BuildingModel, Point, Wall } from "../model/types";
 
 export type { Lepcso, Piller, PillerKind };
 
@@ -150,6 +151,46 @@ export function lepcsoSorok(lepcok: readonly Lepcso[]): LepcsoSor[] {
 /** A mennyiségpanel Pillérek blokkja: darab és m³. */
 export function pillerOsszeg(pillerek: readonly Piller[]): PillerOsszeg {
   return pillerOsszes(pillerek);
+}
+
+export interface FalRetegPanelAdat {
+  retegek: Reteg[];
+  osszegMm: number;
+  elteresMm: number;
+  rendben: boolean;
+}
+
+export interface FalRetegSor extends RetegMennyisegSor {
+  id: string;
+}
+
+/**
+ * A kijelölt fal jobb panelje. Az eltérés a retegradEllenorzes mezője.
+ * A rendben hamis sor attól még menthető: ez az adat csak kiírja.
+ */
+export function falRetegPanel(wall: Pick<Wall, "thicknessMm" | "retegek">): FalRetegPanelAdat {
+  const retegek = (wall.retegek ?? []).map((reteg) => ({ ...reteg }));
+  const ellenorzes = retegradEllenorzes(retegek, wall.thicknessMm);
+  return { retegek, osszegMm: ellenorzes.osszegMm, elteresMm: ellenorzes.elteresMm, rendben: ellenorzes.rendben };
+}
+
+/**
+ * A kijelölt szint falainak rétegei. A felület a nettó falfelület
+ * (a nyílás már le van vonva). A térfogat areaM2 × vastagság.
+ * A falazat m² összegét nem számolja újra.
+ */
+export function falRetegMennyiseg(model: BuildingModel): FalRetegSor[] {
+  const rows: FalRetegSor[] = [];
+  for (const wall of model.walls) {
+    if (!wall.retegek || wall.retegek.length === 0) continue;
+    const areaM2 = netWallAreaM2(model, wall);
+    for (const reteg of wall.retegek) {
+      const sor = retegradMennyiseg([reteg], areaM2)[0];
+      if (!sor) continue;
+      rows.push({ id: `${wall.id}:${reteg.id}`, ...sor });
+    }
+  }
+  return rows;
 }
 
 /**

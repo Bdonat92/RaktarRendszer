@@ -332,6 +332,7 @@ function cloneModel(model: BuildingModel): BuildingModel {
       ...(wall.allapot === "UJ" || wall.allapot === "MEGLEVO" || wall.allapot === "BONTANDO"
         ? { allapot: wall.allapot }
         : {}),
+      ...(wall.retegek ? { retegek: wall.retegek.map((reteg) => ({ ...reteg })) } : {}),
     })),
     openings: model.openings.map((opening) => ({ ...opening })),
     surfaces: model.surfaces.map((surface) => ({ ...surface })),

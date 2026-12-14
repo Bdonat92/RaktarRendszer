@@ -29,6 +29,7 @@ import {
   freshId,
   moveNode,
   setFalAllapot,
+  setFalRetegsorok,
   snapCloseNodes,
   translateSelection,
   updateWall,
@@ -55,6 +56,8 @@ import {
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
 import {
   falAllapotMennyiseg,
+  falRetegMennyiseg,
+  falRetegPanel,
   lepcokAModellen,
   lepcsoSorok,
   lepcsoTalalat,
@@ -72,6 +75,7 @@ import {
 } from "./ui/szerkezet";
 import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
 import { createPiller, type PillerKind } from "./bim/piller";
+import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
@@ -175,6 +179,8 @@ export function App() {
   const [pillerOldal, setPillerOldal] = useState("");
   const [pillerMagassag, setPillerMagassag] = useState("");
   const [pillerFajta, setPillerFajta] = useState<PillerKind>("TEGLALAP");
+  const [ujRetegAnyag, setUjRetegAnyag] = useState<RetegAnyag>("VAKOLAT");
+  const [ujRetegMm, setUjRetegMm] = useState("");
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
@@ -240,6 +246,7 @@ export function App() {
   const lepcsoMenny = useMemo(() => lepcsoSorok(lepcok), [lepcok]);
   const pillerMenny = useMemo(() => pillerOsszeg(pillerek), [pillerek]);
   const falAllapotok = useMemo(() => falAllapotMennyiseg(model), [model]);
+  const falRetegek = useMemo(() => falRetegMennyiseg(model), [model]);
   const nyilaszarok = useMemo(() => nyilaszaroPanelSorok(model.openings), [model.openings]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
@@ -259,6 +266,7 @@ export function App() {
   const selectedWall = objectCount === 1 && selection.wallIds.length === 1
     ? model.walls.find((wall) => wall.id === selection.wallIds[0]) ?? null
     : null;
+  const falRetegAdat = selectedWall ? falRetegPanel(selectedWall) : null;
   const selectedRoom = objectCount === 0
     ? namedRooms.find((room) => room.id === selection.roomId) ?? null
     : null;
@@ -771,6 +779,30 @@ export function App() {
     setModel((current) => setFalAllapot(current, selectedWall.id, allapot));
     const cimke = allapot === "BONTANDO" ? "Bontandó" : allapot === "MEGLEVO" ? "Meglévő" : "Új";
     setStatus(`A fal állapota: ${cimke}.`);
+  }
+
+  function hozzaadFalReteg() {
+    if (!selectedWall) return;
+    const wallId = selectedWall.id;
+    const thicknessMm = Number(ujRetegMm.trim().replace(",", "."));
+    setModel((current) => {
+      const wall = current.walls.find((item) => item.id === wallId);
+      if (!wall) return current;
+      const ids = current.walls.flatMap((item) => (item.retegek ?? []).map((reteg) => reteg.id));
+      const reteg = createReteg({ id: freshId("rt", ids), anyag: ujRetegAnyag, thicknessMm, nev: "" });
+      if (!reteg) return current;
+      return setFalRetegsorok(current, wallId, [...(wall.retegek ?? []), reteg]);
+    });
+  }
+
+  function torolFalReteg(retegId: string) {
+    if (!selectedWall) return;
+    const wallId = selectedWall.id;
+    setModel((current) => {
+      const wall = current.walls.find((item) => item.id === wallId);
+      if (!wall) return current;
+      return setFalRetegsorok(current, wallId, (wall.retegek ?? []).filter((reteg) => reteg.id !== retegId));
+    });
   }
 
   function commitButorMeret() {
@@ -1699,6 +1731,41 @@ export function App() {
                 <input value={wallHeightText} onChange={(event) => setWallHeightText(event.target.value)} onBlur={commitWallSize} />
               </label>
               <button type="button" onClick={removeSelection}>Fal törlése</button>
+              {falRetegAdat ? (
+                <fieldset className="opening-form">
+                  <legend>Rétegrend</legend>
+                  <label>
+                    Anyag
+                    <select
+                      aria-label="Réteg anyaga"
+                      value={ujRetegAnyag}
+                      onChange={(event) => setUjRetegAnyag(event.target.value as RetegAnyag)}
+                    >
+                      {RETEG_ANYAGOK.map((anyag) => (
+                        <option key={anyag} value={anyag}>{RETEG_ANYAG_NEV[anyag]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Vastagság (mm)
+                    <input
+                      aria-label="Réteg vastagsága milliméterben"
+                      value={ujRetegMm}
+                      onChange={(event) => setUjRetegMm(event.target.value)}
+                    />
+                  </label>
+                  <button type="button" onClick={hozzaadFalReteg}>Réteg hozzáadása</button>
+                  {falRetegAdat.retegek.map((reteg) => (
+                    <div className="inline" key={reteg.id}>
+                      <span>{reteg.nev} · {reteg.thicknessMm} mm</span>
+                      <button type="button" onClick={() => torolFalReteg(reteg.id)}>Törlés</button>
+                    </div>
+                  ))}
+                  {falRetegAdat.retegek.length > 0 && !falRetegAdat.rendben ? (
+                    <p>Eltérés: {falRetegAdat.elteresMm} mm</p>
+                  ) : null}
+                </fieldset>
+              ) : null}
               {masikSzintek.map((szint) => (
                 <button key={szint.id} type="button" onClick={() => falakAthelyez([selectedWall.id], szint.id)}>
                   Áthelyezés: {szint.name}
@@ -1974,6 +2041,21 @@ export function App() {
                     <td>{sor.jel}</td>
                     <td>{sor.label}</td>
                     <td className="num">{mennyisegSzoveg(sor.db, "db")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {falRetegek.length === 0 ? null : (
+          <section className="berendezes-blokk" aria-label="Falrétegek">
+            <h3>Falrétegek</h3>
+            <table>
+              <tbody>
+                {falRetegek.map((sor) => (
+                  <tr key={sor.id}>
+                    <td>{sor.nev} · {sor.thicknessMm} mm</td>
+                    <td className="num">{sor.volumeM3.toFixed(3)} m³</td>
                   </tr>
                 ))}
               </tbody>

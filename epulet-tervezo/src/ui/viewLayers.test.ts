@@ -50,5 +50,10 @@ describe("3d view layers", () => {
     expect(layerVisible("szerelveny-e1", hidden("falak"))).toBe(true);
     expect(layerVisible("nyomvonal-p1", hidden("nyilasok"))).toBe(true);
     expect(layerVisible("fal-w1-0", DEFAULT_SHELL_VISIBILITY)).toBe(true);
+    expect(layerVisible("lepcso-lc1", hidden("falak"))).toBe(false);
+    expect(layerVisible("lepcso-lc1-fok-0", hidden("falak"))).toBe(false);
+    expect(layerVisible("piller-pl1-henger", hidden("falak"))).toBe(false);
+    expect(layerVisible("lepcso-lc1", DEFAULT_SHELL_VISIBILITY)).toBe(true);
+    expect(layerVisible("piller-pl1", hidden("teto"))).toBe(true);
   });
 });

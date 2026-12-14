@@ -2,6 +2,7 @@ import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
+import type { Reteg } from "../bim/retegrad";
 
 export type Discipline =
   | "FALAZAT"
@@ -29,6 +30,12 @@ export interface BuildingModel {
      * Optional. Missing means a new wall. schemaVersion stays 1.
      */
     allapot?: FalAllapot;
+    /**
+     * Optional layer build-up. schemaVersion stays 1, so a saved model
+     * without this field still loads. A bad layer is dropped on load.
+     * Thickness is clamped to 1..600 mm.
+     */
+    retegek?: Reteg[];
   }[];
   openings: {
     id: string;

@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import type { Lepcso } from "../bim/lepcso";
+import type { Piller } from "../bim/piller";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
@@ -118,6 +120,84 @@ export function addButorok(group: THREE.Group, butorok: readonly Butor[]): void 
     mesh.userData.butorId = butor.id;
     group.add(mesh);
   }
+}
+
+const JELENET_METER = 1000;
+const LEPCSO_SZIN = 0xc4a574;
+const PILLER_SZIN = 0x9aa0a6;
+
+/**
+ * Lépcső és pillér a falakkal egy nézetben. A háló méter (mm/1000),
+ * a csoport skálája 1000, hogy a falak milliméteres terébe essen.
+ * A terv y a Z, Y felfelé, a talp y = 0. A rotationDeg az alaprajz iránya.
+ * A lépcső stepCount külön fellépés, nem egy doboz. Körpillérnél a widthMm az átmérő.
+ */
+export function addSzerkezet3d(
+  group: THREE.Group,
+  lepcok: readonly Lepcso[] | undefined,
+  pillerek: readonly Piller[] | undefined,
+): void {
+  for (const lepcso of lepcok ?? []) addLepcsoMesh(group, lepcso);
+  for (const piller of pillerek ?? []) addPillerMesh(group, piller);
+}
+
+function addLepcsoMesh(group: THREE.Group, lepcso: Lepcso): void {
+  const width = lepcso.widthMm / JELENET_METER;
+  const rise = lepcso.riseMm / JELENET_METER;
+  const run = lepcso.runMm / JELENET_METER;
+  if (!(lepcso.stepCount >= 1) || !(width > 0) || !(rise > 0) || !(run > 0)) return;
+  const holder = new THREE.Group();
+  holder.name = `lepcso-${lepcso.id}`;
+  holder.position.set(finiteOrZero(lepcso.x), 0, finiteOrZero(lepcso.y));
+  holder.rotation.y = planYaw(lepcso.rotationDeg);
+  holder.scale.setScalar(JELENET_METER);
+  const halfLength = (run * lepcso.stepCount) / 2;
+  for (let index = 0; index < lepcso.stepCount; index += 1) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, rise, run), standardMaterial(LEPCSO_SZIN));
+    mesh.position.set(0, (index + 0.5) * rise, -halfLength + (index + 0.5) * run);
+    mesh.name = `lepcso-${lepcso.id}-fok-${index}`;
+    holder.add(mesh);
+  }
+  group.add(holder);
+}
+
+function addPillerMesh(group: THREE.Group, piller: Piller): void {
+  const height = piller.heightMm / JELENET_METER;
+  if (!(height > 0)) return;
+  const holder = new THREE.Group();
+  holder.name = `piller-${piller.id}`;
+  holder.position.set(finiteOrZero(piller.x), 0, finiteOrZero(piller.y));
+  holder.rotation.y = planYaw(piller.rotationDeg);
+  holder.scale.setScalar(JELENET_METER);
+  if (piller.kind === "KOR") {
+    const radius = piller.widthMm / 2 / JELENET_METER;
+    if (!(radius > 0)) return;
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 32), standardMaterial(PILLER_SZIN));
+    mesh.position.y = height / 2;
+    mesh.name = `piller-${piller.id}-henger`;
+    holder.add(mesh);
+  } else {
+    const width = piller.widthMm / JELENET_METER;
+    const depth = piller.depthMm / JELENET_METER;
+    if (!(width > 0) || !(depth > 0)) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), standardMaterial(PILLER_SZIN));
+    mesh.position.y = height / 2;
+    mesh.name = `piller-${piller.id}-hasab`;
+    holder.add(mesh);
+  }
+  group.add(holder);
+}
+
+function finiteOrZero(value: number): number {
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** Óramutató járásával ellentétes alaprajzi szög → negatív Y-forgás, radián. */
+function planYaw(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const turns = ((deg % 360) + 360) % 360;
+  if (turns < 1e-8 || 360 - turns < 1e-8) return 0;
+  return (-turns * Math.PI) / 180;
 }
 
 export function disposeObject(object: THREE.Object3D): void {

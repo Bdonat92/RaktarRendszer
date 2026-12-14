@@ -5,7 +5,7 @@ import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from ".
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
 import type { Butor } from "./butor";
-import { addBuildingServices, addBuildingShell, addButorok, addOpenings, disposeObject } from "./buildingScene";
+import { addBuildingServices, addBuildingShell, addButorok, addOpenings, addSzerkezet3d, disposeObject } from "./buildingScene";
 import {
   clampClipHeightMm,
   DEFAULT_SHELL_VISIBILITY,
@@ -156,6 +156,7 @@ export function View3D({
     addOpenings(current.content, model);
     addBuildingServices(current.content, model);
     addButorok(current.content, butorok);
+    addSzerkezet3d(current.content, model.lepcok, model.pillerek);
     const drawn = drawnView3d(model, visibility);
     applyVisibility(current.content, visibility, new Set(drawn.ids));
     paintSelection(current.content, selectedWallId, butorSelection.current);

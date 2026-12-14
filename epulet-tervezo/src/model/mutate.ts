@@ -2,6 +2,7 @@ import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
+import type { Reteg } from "../bim/retegrad";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -68,7 +69,13 @@ function copyWall(wall: Wall): Wall {
     heightMm: wall.heightMm,
     nodeIds: [...wall.nodeIds],
     ...(falAllapotMasolat(wall.allapot)),
+    ...(falRetegMasolat(wall.retegek)),
   };
+}
+
+function falRetegMasolat(retegek: readonly Reteg[] | undefined): { retegek: Reteg[] } | Record<string, never> {
+  if (!retegek) return {};
+  return { retegek: retegek.map((reteg) => ({ ...reteg })) };
 }
 
 function falAllapotMasolat(allapot: FalAllapot | undefined): { allapot: FalAllapot } | Record<string, never> {
@@ -130,6 +137,23 @@ export function setFalAllapot(model: BuildingModel, wallId: string, allapot: Fal
   if (!model.walls.some((wall) => wall.id === wallId)) return model;
   const next = cloneModel(model);
   next.walls = next.walls.map((wall) => (wall.id === wallId ? { ...wall, allapot } : wall));
+  return next;
+}
+
+/** A fal rétegrendje. Üres lista leveszi a mezőt. A geometria nem változik. */
+export function setFalRetegsorok(model: BuildingModel, wallId: string, retegek: readonly Reteg[]): BuildingModel {
+  if (!model.walls.some((wall) => wall.id === wallId)) return model;
+  const next = cloneModel(model);
+  const stored = retegek.map((reteg) => ({ ...reteg }));
+  next.walls = next.walls.map((wall) => {
+    if (wall.id !== wallId) return wall;
+    if (stored.length === 0) {
+      const cleared = { ...wall };
+      delete cleared.retegek;
+      return cleared;
+    }
+    return { ...wall, retegek: stored };
+  });
   return next;
 }
 

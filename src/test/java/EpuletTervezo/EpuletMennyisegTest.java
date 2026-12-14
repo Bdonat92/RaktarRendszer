@@ -432,6 +432,77 @@ class EpuletMennyisegTest {
         assertFalse(osszegzes.szoveg().contains("40,23"));
     }
 
+    @Test
+    void meretesAjtoQuantityLinesMellettEgyNyilas() {
+        String json = """
+                {
+                  "schemaVersion": 1,
+                  "model": %s,
+                  "quantityLines": [
+                    {"discipline": "SZARAZEPITES", "unit": "m2", "quantity": 8.91, "label": "Szárazépítés w1"},
+                    {"discipline": "SZARAZEPITES", "unit": "m2", "quantity": 8.10, "label": "Szárazépítés w2"},
+                    {"discipline": "SZARAZEPITES", "unit": "m2", "quantity": 10.80, "label": "Szárazépítés w3"},
+                    {"discipline": "SZARAZEPITES", "unit": "m2", "quantity": 8.10, "label": "Szárazépítés w4"},
+                    {"discipline": "NYILASZARO", "unit": "db", "quantity": 1, "label": "Ajtó o1"},
+                    {"discipline": "KONSZIGNACIO", "unit": "db", "quantity": 1, "label": "Ajtó 900×2100", "widthMm": 900, "heightMm": 2100}
+                  ]
+                }
+                """.formatted(teglalapAjtoJson());
+        assertEquals(35.91, osszeg(mind(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2")), 0.001);
+        List<EpuletMennyisegSor> be = EpuletMennyiseg.importSorok(json);
+        assertEquals(35.91, osszeg(mind(be, "SZARAZEPITES", "m2")), 0.001);
+        assertEquals(4, mind(be, "SZARAZEPITES", "m2").size());
+        List<EpuletMennyisegSor> ajtok = mind(be, "NYILASZARO", "db");
+        assertEquals(1, ajtok.size());
+        assertEquals("Ajtó o1", ajtok.get(0).label);
+        assertEquals(1, ajtok.get(0).quantity, 0.001);
+        assertEquals(0.9, ajtok.get(0).szelessegM, 0.001);
+        assertEquals(2.1, ajtok.get(0).magassagM, 0.001);
+        assertEquals("w1", ajtok.get(0).falId);
+        EpuletMennyisegSor konszig = keres(be, "KONSZIGNACIO", "db");
+        assertNotNull(konszig);
+        assertEquals("Ajtó 900×2100", konszig.label);
+        assertEquals(0.9, konszig.szelessegM, 0.001);
+        assertEquals(2.1, konszig.magassagM, 0.001);
+
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        ajanlat.haszonSzazalek = 12;
+        ajanlat.haszonKezi = true;
+        EpuletAjanlatBeemel.Osszegzes osszegzes = EpuletAjanlatBeemel.beemel(ajanlat, be, List.of(), 0.05);
+        assertEquals(12, ajanlat.haszonSzazalek, 0.001);
+        assertTrue(ajanlat.haszonKezi);
+        assertEquals(35.91, osszegzes.szarazM2, 0.001);
+        assertEquals(1, osszegzes.nyilasDb, 0.001);
+        assertEquals(1, osszegzes.nyilasBeirva);
+        assertEquals(1, ajanlat.helyisegek.size());
+        List<GipszFelulet> feluletek = ajanlat.helyisegek.get(0).feluletek;
+        assertEquals(4, feluletek.size());
+        int nyilas = 0;
+        double kezi = 0;
+        for (GipszFelulet felulet : feluletek) {
+            kezi += felulet.mennyisegKezi;
+            nyilas += felulet.nyilasok.size();
+            assertFalse(felulet.nev.contains("Konszignáció"));
+            assertFalse(felulet.nev.contains("900×2100"));
+            for (var egy : felulet.nyilasok) {
+                assertEquals("Ajtó o1", egy.nev);
+                assertEquals(0.9, egy.szelessegM, 0.001);
+                assertEquals(2.1, egy.magassagM, 0.001);
+                assertFalse(egy.nev.contains("900×2100"));
+            }
+        }
+        assertEquals(35.91, kezi, 0.001);
+        assertEquals(1, nyilas);
+        assertEquals(8.91, feluletek.get(0).mennyisegKezi, 0.001);
+        assertTrue(feluletek.get(0).nev.contains("w1"));
+        assertEquals(1, feluletek.get(0).nyilasok.size());
+        assertTrue(feluletek.get(1).nyilasok.isEmpty());
+        assertTrue(tartalmaz(osszegzes.egyeb, "Konszignáció", "Ajtó 900×2100", "1 db"));
+        assertTrue(osszegzes.szoveg().contains("Nyílászáró: 1 db, 1 nyílás mérettel rögzítve."));
+        assertTrue(osszegzes.szoveg().startsWith("Szárazépítés: 35,91 m²"));
+    }
+
     private static String teglalapAjtoJson() {
         return """
                 {

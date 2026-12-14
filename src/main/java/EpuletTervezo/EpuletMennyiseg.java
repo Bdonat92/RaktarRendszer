@@ -7,10 +7,12 @@ import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A tervező modelljének mennyisége, schemaVersion 1.
@@ -24,7 +26,10 @@ import java.util.Map;
  * ha a JSON tartalmaz {@code quantityLines} tömböt. Ha a tömb hiányzik,
  * {@link #szamol} és {@link #importSorok} a fal-, nyílás- és nyomvonal-mennyiséget adja.
  * Ha a tömb megvan (a gyökéren vagy a {@code model} alatt), az ajánlatba
- * {@link #importSorok} ezeket a sorokat viszi, nem az újraszámolt geometriát.
+ * {@link #importSorok} ezeket a sorokat viszi, a fal m² nem számolódik újra.
+ * A modell ismert szélességű és magasságú nyílása ilyenkor is egy nyílászáró
+ * tétel: a méret a mentett, azonosító szerinti sorra kerül, ha azon nincs méret.
+ * A {@code KONSZIGNACIO} nem lesz belőle második nyílás.
  *
  * <p>Elfogadott alak a BuildingModel, és a bővített
  * {@code { "model": { ... }, "roomNames": { }, "quantityLines": [ ... ] }}.
@@ -48,14 +53,19 @@ public final class EpuletMennyiseg {
     }
 
     /**
-     * Ajánlati beolvasás. Ha van {@code quantityLines}, az a forrás.
-     * Ha nincs, ugyanaz, mint {@link #szamol}.
+     * Ajánlati beolvasás. Ha van {@code quantityLines}, az a forrás, a fal m² nem számolódik újra.
+     * A modell méretes nyílása ilyenkor is egy nyílászáró tétel marad; a konszignáció nem második tétel.
+     * Ha a tömb hiányzik, ugyanaz, mint {@link #szamol}.
      */
     public static List<EpuletMennyisegSor> importSorok(String json) {
         JsonNode root = fa(json);
         JsonNode kesz = mennyisegTomb(root);
         if (kesz != null) {
-            return quantitySorok(kesz);
+            List<EpuletMennyisegSor> sorok = quantitySorok(kesz);
+            // A mentett nyílászáró azonosító szerint, méret nélkül jön. A modell mérete
+            // erre az egy sorra kerül. A konszignáció nem lesz második nyílás.
+            nyilasMeretAModellbol(modellCsomop(root), sorok);
+            return sorok;
         }
         return szamolFa(modellCsomop(root));
     }
@@ -216,6 +226,156 @@ public final class EpuletMennyiseg {
             sorok.add(sor);
         }
         return sorok;
+    }
+
+    /**
+     * A mentett mennyiség mellett a modell ismert méretű nyílása adja az egyetlen nyílászárót.
+     * Üres mennyiséglistán a geometria nem jön vissza. A konszignáció sorhoz nem nyúl.
+     */
+    private static void nyilasMeretAModellbol(JsonNode modell, List<EpuletMennyisegSor> sorok) {
+        if (sorok == null || sorok.isEmpty()) {
+            return;
+        }
+        List<ModellNyilas> nyilasok = modellNyilasok(modell);
+        if (nyilasok.isEmpty()) {
+            return;
+        }
+        List<EpuletMennyisegSor> nyilaszaro = new ArrayList<>();
+        for (EpuletMennyisegSor sor : sorok) {
+            if (sor != null && "NYILASZARO".equals(sor.discipline) && "db".equals(sor.unit)) {
+                nyilaszaro.add(sor);
+            }
+        }
+        boolean[] sorKesz = new boolean[nyilaszaro.size()];
+        boolean[] nyilasKesz = new boolean[nyilasok.size()];
+        for (int i = 0; i < nyilasok.size(); i++) {
+            String id = nyilasok.get(i).nyilas.id;
+            if (id == null || id.isBlank()) {
+                continue;
+            }
+            for (int j = 0; j < nyilaszaro.size(); j++) {
+                if (sorKesz[j] || !cimkeAzonosito(nyilaszaro.get(j).label, id)) {
+                    continue;
+                }
+                meretetAtvesz(nyilaszaro.get(j), nyilasok.get(i));
+                sorKesz[j] = true;
+                nyilasKesz[i] = true;
+                break;
+            }
+        }
+        parositMeretNelkul(nyilasok, nyilasKesz, nyilaszaro, sorKesz);
+        parositMarMeretes(nyilasok, nyilasKesz, nyilaszaro, sorKesz);
+        for (int i = 0; i < nyilasok.size(); i++) {
+            if (!nyilasKesz[i]) {
+                sorok.add(nyilasSor(nyilasok.get(i)));
+            }
+        }
+    }
+
+    private static void parositMeretNelkul(List<ModellNyilas> nyilasok, boolean[] nyilasKesz,
+            List<EpuletMennyisegSor> nyilaszaro, boolean[] sorKesz) {
+        int j = 0;
+        for (int i = 0; i < nyilasok.size(); i++) {
+            if (nyilasKesz[i]) {
+                continue;
+            }
+            while (j < nyilaszaro.size() && (sorKesz[j] || vanMeret(nyilaszaro.get(j)))) {
+                j++;
+            }
+            if (j >= nyilaszaro.size()) {
+                return;
+            }
+            meretetAtvesz(nyilaszaro.get(j), nyilasok.get(i));
+            sorKesz[j] = true;
+            nyilasKesz[i] = true;
+            j++;
+        }
+    }
+
+    /** A már méretes sor lefoglal egy modellnyílást, a beírt méret marad, második tétel nem keletkezik. */
+    private static void parositMarMeretes(List<ModellNyilas> nyilasok, boolean[] nyilasKesz,
+            List<EpuletMennyisegSor> nyilaszaro, boolean[] sorKesz) {
+        int j = 0;
+        for (int i = 0; i < nyilasok.size(); i++) {
+            if (nyilasKesz[i]) {
+                continue;
+            }
+            while (j < nyilaszaro.size() && (sorKesz[j] || !vanMeret(nyilaszaro.get(j)))) {
+                j++;
+            }
+            if (j >= nyilaszaro.size()) {
+                return;
+            }
+            sorKesz[j] = true;
+            nyilasKesz[i] = true;
+            j++;
+        }
+    }
+
+    private static void meretetAtvesz(EpuletMennyisegSor sor, ModellNyilas hely) {
+        if (!vanMeret(sor)) {
+            sor.szelessegM = hely.nyilas.szelessegM;
+            sor.magassagM = hely.nyilas.magassagM;
+        }
+        if (sor.falId == null || sor.falId.isBlank()) {
+            sor.falId = ures(hely.fal.id);
+        }
+    }
+
+    private static boolean vanMeret(EpuletMennyisegSor sor) {
+        return sor.szelessegM != null && sor.magassagM != null && sor.szelessegM > 0 && sor.magassagM > 0;
+    }
+
+    private static boolean cimkeAzonosito(String cimke, String id) {
+        if (cimke == null || id == null || id.isBlank()) {
+            return false;
+        }
+        String keres = id.trim().toLowerCase(Locale.ROOT);
+        for (String token : cimke.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (keres.equals(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static EpuletMennyisegSor nyilasSor(ModellNyilas hely) {
+        Nyilas ny = hely.nyilas;
+        EpuletMennyisegSor sor = new EpuletMennyisegSor();
+        sor.discipline = ny.discipline == null || ny.discipline.isBlank() ? "NYILASZARO" : ny.discipline;
+        sor.unit = "db";
+        sor.quantity = 1;
+        String szoba = ures(ny.roomName);
+        sor.roomName = szoba.isEmpty() ? ures(hely.fal.roomName) : szoba;
+        sor.falId = ures(hely.fal.id);
+        sor.label = ny.cimke();
+        sor.eszkozId = ny.eszkozId;
+        sor.szelessegM = ny.szelessegM;
+        sor.magassagM = ny.magassagM;
+        return sor;
+    }
+
+    private static List<ModellNyilas> modellNyilasok(JsonNode modell) {
+        List<ModellNyilas> lista = new ArrayList<>();
+        if (modell == null || !modell.isObject()) {
+            return lista;
+        }
+        List<Fal> falak = new ArrayList<>();
+        falakat(modell, falak);
+        nyilasKotes(modell, falak);
+        Set<String> latott = new HashSet<>();
+        for (Fal fal : falak) {
+            for (Nyilas ny : fal.nyilasok) {
+                if (ny.szelessegM == null || ny.magassagM == null || ny.szelessegM <= 0 || ny.magassagM <= 0) {
+                    continue;
+                }
+                if (ny.id != null && !ny.id.isBlank() && !latott.add(ny.id)) {
+                    continue;
+                }
+                lista.add(new ModellNyilas(fal, ny));
+            }
+        }
+        return lista;
     }
 
     private static String alapEgyseg(String szak) {
@@ -853,5 +1013,8 @@ public final class EpuletMennyiseg {
             }
             return "Nyílás" + azonosito;
         }
+    }
+
+    private record ModellNyilas(Fal fal, Nyilas nyilas) {
     }
 }

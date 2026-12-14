@@ -5,15 +5,19 @@ import java.awt.BorderLayout;
 import java.awt.Canvas;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
+import java.awt.IllegalComponentStateException;
 import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
 import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.ComponentListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -27,16 +31,22 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
+import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTError;
 import org.eclipse.swt.awt.SWT_AWT;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.BrowserFunction;
+import org.eclipse.swt.events.ControlAdapter;
+import org.eclipse.swt.events.ControlEvent;
 import org.eclipse.swt.graphics.Point;
-import org.eclipse.swt.internal.DPIUtil;
 import org.eclipse.swt.internal.Win32DPIUtils;
+import org.eclipse.swt.internal.win32.POINT;
+import org.eclipse.swt.internal.win32.OS;
+import org.eclipse.swt.internal.win32.RECT;
 import org.eclipse.swt.layout.FillLayout;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
@@ -65,10 +75,11 @@ public final class EpuletTervezoAblak {
     private static volatile BrowserFunction kepernyoFuggveny;
     private static volatile int betoltottRajz = -1;
     private static volatile boolean teljes;
-    private static volatile Rectangle ablakHely;
     private static volatile long utolsoValtas;
     private static boolean foFigyelve;
     private static boolean billentyuSzuro;
+    private static int illesztKor;
+    private static long illesztIdo;
 
     static {
         System.setProperty(WEBVIEW_HIBA_TILTAS, "true");
@@ -88,36 +99,44 @@ public final class EpuletTervezoAblak {
             return;
         }
         foBezaras(fo);
+        GraphicsConfiguration gc = kepernyo(fo);
         JFrame meglevo = keret;
         if (meglevo != null && meglevo.isDisplayable()) {
             elore(meglevo);
-            kepernyoAllapot("be");
+            belepTeljes(meglevo, gc);
             if (rajzId != betoltottRajz) {
                 betolt(url, rajzId);
             }
             return;
         }
-        JFrame ablak = new JFrame("Épülettervező");
+        Rectangle kepernyo = gc.getBounds();
+        JFrame ablak = new JFrame("Épülettervező", gc);
         ablak.setName("EpuletTervezo");
         ablak.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        ablak.setUndecorated(true);
+        ablak.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
         if (fo != null && fo.getIconImages() != null && !fo.getIconImages().isEmpty()) {
             ablak.setIconImages(fo.getIconImages());
         }
         Canvas vaszon = new Canvas();
         vaszon.setBackground(Color.WHITE);
-        vaszon.addComponentListener(new ComponentAdapter() {
+        ComponentAdapter meretFigyelo = new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                illesztKeres();
+                illesztUtan();
             }
-        });
+
+            @Override
+            public void componentShown(ComponentEvent e) {
+                illesztUtan();
+            }
+        };
+        vaszon.addComponentListener(meretFigyelo);
+        ablak.addComponentListener(meretFigyelo);
         vaszonRef = vaszon;
+        ablak.getContentPane().setLayout(new BorderLayout());
         ablak.getContentPane().add(vaszon, BorderLayout.CENTER);
-        Rectangle kepernyo = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        int szeles = Math.min(kepernyo.width, Math.max(640, (int) Math.round(kepernyo.width * 0.92)));
-        int magas = Math.min(kepernyo.height, Math.max(480, (int) Math.round(kepernyo.height * 0.92)));
-        ablak.setMinimumSize(new Dimension(Math.min(800, kepernyo.width), Math.min(600, kepernyo.height)));
-        ablak.setBounds(kepernyo.x + (kepernyo.width - szeles) / 2, kepernyo.y + (kepernyo.height - magas) / 2, szeles, magas);
+        ablak.setBounds(kepernyo);
         ablak.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -126,7 +145,8 @@ public final class EpuletTervezoAblak {
         });
         keret = ablak;
         ablak.setVisible(true);
-        kepernyoAllapot("be");
+        belepTeljes(ablak, gc);
+        Toolkit.getDefaultToolkit().sync();
         kijelzo.asyncExec(() -> beagyaz(fo, ablak, vaszon, url, rajzId, kulsoBongeszo));
     }
 
@@ -142,16 +162,19 @@ public final class EpuletTervezoAblak {
         Shell shell = null;
         try {
             shell = SWT_AWT.new_Shell(kijelzo, vaszon);
+            hej = shell;
+            swtMeretFigyeloLe(vaszon);
             shell.setLayout(new FillLayout());
             Browser browser = new Browser(shell, SWT.EDGE);
-            browser.setUrl(url);
-            try {
-                illeszt(shell, vaszon);
-            } catch (Throwable meretHiba) {
-                NAPLO.log(Level.WARNING, "Épülettervező méretezés", meretHiba);
-            }
-            hej = shell;
             nezet = browser;
+            browser.setUrl(url);
+            Shell beagyazott = shell;
+            beagyazott.addControlListener(new ControlAdapter() {
+                @Override
+                public void controlResized(ControlEvent e) {
+                    bongeszoKitolt(beagyazott);
+                }
+            });
             kepernyoFuggveny = new BrowserFunction(browser, "epuletTeljesKepernyo") {
                 @Override
                 public Object function(Object[] arguments) {
@@ -165,11 +188,7 @@ public final class EpuletTervezoAblak {
                 }
             };
             betoltottRajz = rajzId;
-            SwingUtilities.invokeLater(() -> {
-                if (vaszon.isDisplayable()) {
-                    vaszon.dispatchEvent(new ComponentEvent(vaszon, ComponentEvent.COMPONENT_RESIZED));
-                }
-            });
+            SwingUtilities.invokeLater(EpuletTervezoAblak::illesztUtan);
         } catch (Throwable ex) {
             NAPLO.log(Level.SEVERE, "Épülettervező WebView2", ex);
             if (shell != null && !shell.isDisposed()) {
@@ -187,16 +206,208 @@ public final class EpuletTervezoAblak {
         }
     }
 
-    private static void illeszt(Shell shell, Canvas vaszon) {
-        if (shell.isDisposed()) {
+    /**
+     * A SWT héj a Swing vászon natív ablaka. A beépített SWT_AWT figyelő a
+     * főmonitor zoomjával számol, és kisebbre húzza a vezérlőt. A saját figyelő
+     * a Swing elrendezés és a natív kliens téglalap arányával tölti ki a szülőt.
+     */
+    private static void swtMeretFigyeloLe(Canvas vaszon) {
+        for (ComponentListener figyel : vaszon.getComponentListeners()) {
+            if (figyel.getClass().getName().startsWith("org.eclipse.swt.awt.SWT_AWT")) {
+                vaszon.removeComponentListener(figyel);
+            }
+        }
+    }
+
+    private static void illesztUtan() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(EpuletTervezoAblak::illesztUtan);
             return;
         }
-        Dimension meret = vaszon.getSize();
-        if (meret.width <= 0 || meret.height <= 0) {
+        illesztKeres();
+        SwingUtilities.invokeLater(EpuletTervezoAblak::illesztKeres);
+    }
+
+    private static void illesztKeres() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(EpuletTervezoAblak::illesztKeres);
             return;
         }
-        shell.setSize(Win32DPIUtils.pixelToPointAsSize(new Point(meret.width, meret.height), DPIUtil.getDeviceZoom()));
+        Canvas vaszon = vaszonRef;
+        JFrame ablak = keret;
+        Display d = kijelzo;
+        if (vaszon == null || ablak == null || !vaszon.isShowing() || d == null || d.isDisposed()) {
+            return;
+        }
+        java.awt.Point vaszonHely;
+        java.awt.Point ablakHely;
+        try {
+            vaszonHely = vaszon.getLocationOnScreen();
+            ablakHely = ablak.getLocationOnScreen();
+        } catch (IllegalComponentStateException ex) {
+            return;
+        }
+        int x = vaszonHely.x - ablakHely.x;
+        int y = vaszonHely.y - ablakHely.y;
+        int w = vaszon.getWidth();
+        int h = vaszon.getHeight();
+        int keretW = ablak.getWidth();
+        int keretH = ablak.getHeight();
+        if (w <= 0 || h <= 0 || keretW <= 0 || keretH <= 0) {
+            return;
+        }
+        d.asyncExec(() -> {
+            Shell shell = hej;
+            if (shell != null && !shell.isDisposed()) {
+                try {
+                    illeszt(shell, x, y, w, h, keretW, keretH);
+                } catch (Throwable meretHiba) {
+                    NAPLO.log(Level.WARNING, "Épülettervező méretezés", meretHiba);
+                }
+            }
+        });
+    }
+
+    private static void illeszt(Shell shell, int javaX, int javaY, int javaW, int javaH, int keretW, int keretH) {
+        if (shell.isDisposed() || javaW <= 0 || javaH <= 0) {
+            return;
+        }
+        long mostIdo = System.currentTimeMillis();
+        if (mostIdo - illesztIdo > 500) {
+            illesztKor = 0;
+        }
+        illesztIdo = mostIdo;
+        if (illesztKor++ > 6) {
+            bongeszoKitolt(shell);
+            return;
+        }
+        long hwnd = shell.handle;
+        long szulo = OS.GetParent(hwnd);
+        if (szulo == 0) {
+            bongeszoKitolt(shell);
+            return;
+        }
+        RECT kliens = new RECT();
+        RECT kulso = new RECT();
+        if (!OS.GetClientRect(szulo, kliens) || !OS.GetWindowRect(szulo, kulso)) {
+            bongeszoKitolt(shell);
+            return;
+        }
+        int natKliensW = kliens.right - kliens.left;
+        int natKliensH = kliens.bottom - kliens.top;
+        int natKulsoW = kulso.right - kulso.left;
+        int natKulsoH = kulso.bottom - kulso.top;
+        if (natKliensW <= 0 || natKliensH <= 0 || natKulsoW <= 0 || natKulsoH <= 0) {
+            return;
+        }
+        boolean kitolti = teljes || (Math.abs(javaX) <= 2 && Math.abs(javaY) <= 2
+                && javaW >= keretW - 4 && javaH >= keretH - 4);
+        int celX;
+        int celY;
+        int celW;
+        int celH;
+        if (kitolti) {
+            celX = 0;
+            celY = 0;
+            celW = natKliensW;
+            celH = natKliensH;
+        } else {
+            double sx = natKulsoW / (double) keretW;
+            double sy = natKulsoH / (double) keretH;
+            POINT eredet = new POINT();
+            eredet.x = 0;
+            eredet.y = 0;
+            int eltolX = 0;
+            int eltolY = 0;
+            if (OS.ClientToScreen(szulo, eredet)) {
+                eltolX = eredet.x - kulso.left;
+                eltolY = eredet.y - kulso.top;
+            }
+            celX = (int) Math.round(javaX * sx) - eltolX;
+            celY = (int) Math.round(javaY * sy) - eltolY;
+            celW = Math.max(1, (int) Math.round(javaW * sx));
+            celH = Math.max(1, (int) Math.round(javaH * sy));
+        }
+        RECT most = new RECT();
+        if (OS.GetWindowRect(hwnd, most)) {
+            OS.MapWindowPoints(0, szulo, most, 2);
+            int mostW = most.right - most.left;
+            int mostH = most.bottom - most.top;
+            if (Math.abs(most.left - celX) > 1 || Math.abs(most.top - celY) > 1
+                    || Math.abs(mostW - celW) > 1 || Math.abs(mostH - celH) > 1) {
+                OS.SetWindowPos(hwnd, 0, celX, celY, celW, celH, OS.SWP_NOZORDER | OS.SWP_NOACTIVATE);
+            }
+        } else {
+            OS.SetWindowPos(hwnd, 0, celX, celY, celW, celH, OS.SWP_NOZORDER | OS.SWP_NOACTIVATE);
+        }
         shell.layout(true, true);
+        bongeszoKitolt(shell);
+    }
+
+    private static void bongeszoKitolt(Shell shell) {
+        Browser browser = nezet;
+        if (browser == null || browser.isDisposed() || shell == null || shell.isDisposed()) {
+            return;
+        }
+        RECT kliens = new RECT();
+        if (!OS.GetClientRect(shell.handle, kliens)) {
+            return;
+        }
+        int w = kliens.right - kliens.left;
+        int h = kliens.bottom - kliens.top;
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        RECT most = new RECT();
+        if (OS.GetWindowRect(browser.handle, most)) {
+            OS.MapWindowPoints(0, shell.handle, most, 2);
+            int mostW = most.right - most.left;
+            int mostH = most.bottom - most.top;
+            if (Math.abs(most.left) <= 1 && Math.abs(most.top) <= 1 && Math.abs(mostW - w) <= 1 && Math.abs(mostH - h) <= 1) {
+                return;
+            }
+        }
+        pontMeret(browser, w, h, true);
+        OS.SetWindowPos(browser.handle, 0, 0, 0, w, h, OS.SWP_NOZORDER | OS.SWP_NOACTIVATE);
+    }
+
+    /** A SWT pontméretét úgy állítja, hogy a natív ablak a kért pixeleket töltse ki. */
+    private static void pontMeret(Control vezerlo, int pixelW, int pixelH, boolean hely) {
+        if (vezerlo.isDisposed() || pixelW <= 0 || pixelH <= 0) {
+            return;
+        }
+        int zoom = 100;
+        Shell shell = vezerlo instanceof Shell sajat ? sajat : vezerlo.getShell();
+        if (shell != null && !shell.isDisposed()) {
+            int z = shell.getZoom();
+            if (z > 0) {
+                zoom = z;
+            }
+        }
+        Point pont = Win32DPIUtils.pixelToPointAsSize(new Point(pixelW, pixelH), zoom);
+        int pontW = Math.max(1, pont.x);
+        int pontH = Math.max(1, pont.y);
+        if (hely) {
+            vezerlo.setBounds(0, 0, pontW, pontH);
+        } else {
+            vezerlo.setSize(pontW, pontH);
+        }
+        RECT nat = new RECT();
+        if (!OS.GetWindowRect(vezerlo.handle, nat)) {
+            return;
+        }
+        int kapottW = nat.right - nat.left;
+        int kapottH = nat.bottom - nat.top;
+        if (kapottW <= 1 || kapottH <= 1 || (Math.abs(kapottW - pixelW) <= 2 && Math.abs(kapottH - pixelH) <= 2)) {
+            return;
+        }
+        int javW = Math.max(1, (int) Math.round(pontW * (pixelW / (double) kapottW)));
+        int javH = Math.max(1, (int) Math.round(pontH * (pixelH / (double) kapottH)));
+        if (hely) {
+            vezerlo.setBounds(0, 0, javW, javH);
+        } else {
+            vezerlo.setSize(javW, javH);
+        }
     }
 
     private static void betolt(String url, int rajzId) {
@@ -228,6 +439,7 @@ public final class EpuletTervezoAblak {
         kepernyoFuggveny = null;
         betoltottRajz = -1;
         teljes = false;
+        illesztKor = 0;
         Display d = kijelzo;
         if (d != null && !d.isDisposed()) {
             d.asyncExec(() -> {
@@ -245,10 +457,15 @@ public final class EpuletTervezoAblak {
     }
 
     /**
-     * A tervező ablaka nyitáskor teljes képernyő. Az F11 vált, az Esc csak kilép
-     * a teljes képernyőből, az ablakot nem zárja be.
+     * Nyitáskor a raktárablak monitorának teljes téglalapja, címsor nélkül.
+     * Az F11 és a felületi kapcsoló a maximalizált állapotra vált, az Esc csak
+     * kilép a teljes képernyőből, az ablakot nem zárja be.
      */
     private static void kepernyoAllapot(String muvelet) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> kepernyoAllapot(muvelet));
+            return;
+        }
         JFrame ablak = keret;
         if (ablak == null || !ablak.isDisplayable()) {
             return;
@@ -262,64 +479,97 @@ public final class EpuletTervezoAblak {
             utolsoValtas = most;
             kert = teljes ? "ki" : "be";
         }
-        if ("ki".equals(kert) && !teljes) {
+        if ("ki".equals(kert)) {
+            if (!teljes) {
+                return;
+            }
+            kilepMaximalizalt(ablak);
             return;
         }
-        if ("be".equals(kert) && teljes) {
-            illesztKeres();
-            return;
-        }
-        GraphicsDevice device = ablak.getGraphicsConfiguration() == null
-                ? GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
-                : ablak.getGraphicsConfiguration().getDevice();
-        try {
-            if ("be".equals(kert)) {
-                if (ablakHely == null) {
-                    ablakHely = ablak.getBounds();
-                }
-                if (device.isFullScreenSupported()) {
-                    device.setFullScreenWindow(ablak);
-                } else {
-                    ablak.setBounds(device.getDefaultConfiguration().getBounds());
-                }
-                teljes = true;
-            } else {
-                if (device.getFullScreenWindow() == ablak) {
-                    device.setFullScreenWindow(null);
-                }
-                teljes = false;
-                if (ablakHely != null) {
-                    ablak.setBounds(ablakHely);
-                }
-            }
-        } catch (RuntimeException ex) {
-            NAPLO.log(Level.WARNING, "Teljes képernyő", ex);
-            if ("be".equals(kert)) {
-                ablak.setExtendedState(JFrame.MAXIMIZED_BOTH);
-                teljes = true;
-            } else {
-                ablak.setExtendedState(JFrame.NORMAL);
-                if (ablakHely != null) {
-                    ablak.setBounds(ablakHely);
-                }
-                teljes = false;
-            }
-        }
-        illesztKeres();
+        GraphicsConfiguration gc = ablak.getGraphicsConfiguration();
+        belepTeljes(ablak, gc);
     }
 
-    private static void illesztKeres() {
-        Canvas vaszon = vaszonRef;
-        Display d = kijelzo;
-        if (vaszon == null || d == null || d.isDisposed()) {
-            return;
+    private static void belepTeljes(JFrame ablak, GraphicsConfiguration cel) {
+        GraphicsConfiguration gc = cel != null ? cel : ablak.getGraphicsConfiguration();
+        if (gc == null) {
+            gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
         }
-        d.asyncExec(() -> {
-            Shell shell = hej;
-            if (shell != null && !shell.isDisposed() && vaszon.isDisplayable()) {
-                illeszt(shell, vaszon);
+        Rectangle screen = gc.getBounds();
+        diszites(ablak, true);
+        int allapot = ablak.getExtendedState();
+        if ((allapot & Frame.ICONIFIED) != 0 || (allapot & Frame.MAXIMIZED_BOTH) != 0) {
+            ablak.setExtendedState(Frame.NORMAL);
+        }
+        ablak.setBounds(screen);
+        teljes = true;
+        ablak.toFront();
+        illesztUtan();
+    }
+
+    private static void kilepMaximalizalt(JFrame ablak) {
+        GraphicsConfiguration gc = ablak.getGraphicsConfiguration();
+        if (gc == null) {
+            gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+        }
+        Rectangle munka = munkaterulet(gc);
+        int allapot = ablak.getExtendedState();
+        if ((allapot & Frame.ICONIFIED) != 0 || (allapot & Frame.MAXIMIZED_BOTH) != 0) {
+            ablak.setExtendedState(Frame.NORMAL);
+        }
+        ablak.setBounds(munka);
+        diszites(ablak, false);
+        ablak.setExtendedState(Frame.MAXIMIZED_BOTH);
+        teljes = false;
+        illesztUtan();
+    }
+
+    private static void diszites(JFrame ablak, boolean teljesKepernyo) {
+        try {
+            ablak.getRootPane().setWindowDecorationStyle(teljesKepernyo ? JRootPane.NONE : JRootPane.FRAME);
+        } catch (RuntimeException ex) {
+            NAPLO.log(Level.FINE, "Ablakdísz", ex);
+        }
+    }
+
+    private static GraphicsConfiguration kepernyo(Window fo) {
+        GraphicsEnvironment kornyezet = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        if (fo != null) {
+            Rectangle hely = fo.getBounds();
+            int kozepX = hely.x + Math.max(hely.width, 1) / 2;
+            int kozepY = hely.y + Math.max(hely.height, 1) / 2;
+            GraphicsDevice erinto = null;
+            for (GraphicsDevice eszkoz : kornyezet.getScreenDevices()) {
+                GraphicsConfiguration gc = eszkoz.getDefaultConfiguration();
+                if (gc == null) {
+                    continue;
+                }
+                Rectangle teglalap = gc.getBounds();
+                if (teglalap.contains(kozepX, kozepY)) {
+                    return gc;
+                }
+                if (teglalap.intersects(hely)) {
+                    erinto = eszkoz;
+                }
             }
-        });
+            if (erinto != null) {
+                return erinto.getDefaultConfiguration();
+            }
+            if (fo.getGraphicsConfiguration() != null) {
+                return fo.getGraphicsConfiguration();
+            }
+        }
+        return kornyezet.getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    private static Rectangle munkaterulet(GraphicsConfiguration gc) {
+        Rectangle screen = gc.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        int x = screen.x + in.left;
+        int y = screen.y + in.top;
+        int w = Math.max(1, screen.width - in.left - in.right);
+        int h = Math.max(1, screen.height - in.top - in.bottom);
+        return new Rectangle(x, y, w, h);
     }
 
     private static void elore(JFrame ablak) {

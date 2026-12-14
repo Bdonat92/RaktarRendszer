@@ -35,7 +35,8 @@ import javax.swing.SwingUtilities;
  * <p>A beágyazott nézet ugyanerről a portról éri el a modellt:
  * {@code GET /api/model} a JSON, {@code PUT} vagy {@code POST /api/model} a mentés.
  * {@code GET /api/hatter} a megnyitott rajz kalibrált háttere, {@code GET /api/hatter-kep} a raszter.
- * Rajz nélkül a modell a memóriában marad.
+ * {@code PUT /api/hatter-kep} a felhasználó alaprajza (PNG, JPG vagy PDF első oldala).
+ * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
  */
 public final class EpuletTervezoKapu {
 
@@ -52,6 +53,7 @@ public final class EpuletTervezoKapu {
     private static int port;
     private static String memoria = URES;
     private static int rajzId;
+    private static byte[] feltoltottPng;
     private static KezeloFelulet foAblak;
 
     private EpuletTervezoKapu() {
@@ -71,6 +73,9 @@ public final class EpuletTervezoKapu {
         }
         synchronized (ALLAPOT) {
             if (rajz.id > 0) {
+                if (rajzId > 0 && rajzId != rajz.id) {
+                    feltoltottPng = null;
+                }
                 if (betoltott != null && !betoltott.isBlank()) {
                     memoria = betoltott;
                 } else if (rajzId > 0 && rajzId != rajz.id) {
@@ -181,6 +186,10 @@ public final class EpuletTervezoKapu {
             hatterKep(csere, modszer);
             return;
         }
+        if ("/api/eszkozok".equals(ut)) {
+            eszkozok(csere, modszer);
+            return;
+        }
         if (!"/api/model".equals(ut)) {
             valasz(csere, 404, "application/json; charset=utf-8",
                     "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
@@ -242,12 +251,19 @@ public final class EpuletTervezoKapu {
     }
 
     private static void hatterKep(HttpExchange csere, String modszer) throws IOException {
+        if ("PUT".equals(modszer) || "POST".equals(modszer)) {
+            hatterKepMentes(csere);
+            return;
+        }
         if (!"GET".equals(modszer) && !"HEAD".equals(modszer)) {
             valasz(csere, 405, "application/json; charset=utf-8",
                     "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
             return;
         }
-        byte[] png = EpuletHatter.png(hatterAllapot());
+        byte[] png = taroltPng();
+        if (png == null) {
+            png = EpuletHatter.png(hatterAllapot());
+        }
         if (png == null) {
             valasz(csere, 404, "application/json; charset=utf-8",
                     "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
@@ -259,6 +275,55 @@ public final class EpuletTervezoKapu {
             return;
         }
         valasz(csere, 200, EpuletHatter.CONTENT_TYPE, png);
+    }
+
+    private static void hatterKepMentes(HttpExchange csere) throws IOException {
+        String tipus = csere.getRequestHeaders().getFirst("Content-Type");
+        byte[] adat;
+        try {
+            adat = olvasBajt(csere, 32_000_000);
+        } catch (IllegalArgumentException ex) {
+            valasz(csere, 400, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"message\":\"A kép túl nagy.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        byte[] png = EpuletHatterKep.pngga(adat, tipus);
+        if (png == null) {
+            valasz(csere, 400, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"message\":\"A fájl nem PNG, JPG vagy PDF.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String tarol = csere.getRequestHeaders().getFirst("X-Hatter-Tarol");
+        if (tarol == null || !"0".equals(tarol.trim())) {
+            synchronized (ALLAPOT) {
+                feltoltottPng = png;
+            }
+        }
+        boolean pdf = tipus != null && tipus.toLowerCase(Locale.ROOT).contains("pdf");
+        if (pdf) {
+            valasz(csere, 200, EpuletHatterKep.CONTENT_TYPE, png);
+            return;
+        }
+        valasz(csere, 200, "application/json; charset=utf-8",
+                "{\"ok\":true,\"contentType\":\"image/png\"}".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] taroltPng() {
+        synchronized (ALLAPOT) {
+            return feltoltottPng == null ? null : feltoltottPng.clone();
+        }
+    }
+
+    private static void eszkozok(HttpExchange csere, String modszer) throws IOException {
+        if (!"GET".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    "{\"eszkozok\":[]}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        KezeloFelulet fo = foAblak;
+        String json = EpuletEszkozLista.jsonValasz(fo == null ? null : fo.mysql);
+        csere.getResponseHeaders().set("Cache-Control", "no-store");
+        valasz(csere, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static EpuletHatter.Allapot hatterAllapot() {
@@ -389,7 +454,7 @@ public final class EpuletTervezoKapu {
         csere.getResponseHeaders().set("Content-Type", mime);
         csere.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         csere.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
-        csere.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+        csere.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, X-Hatter-Tarol");
         if (test == null || test.length == 0) {
             csere.sendResponseHeaders(status, -1);
             csere.close();
@@ -402,12 +467,16 @@ public final class EpuletTervezoKapu {
     }
 
     private static String olvas(HttpExchange csere) throws IOException {
+        return new String(olvasBajt(csere, 5_000_000), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] olvasBajt(HttpExchange csere, int max) throws IOException {
         try (InputStream be = csere.getRequestBody()) {
-            byte[] adat = be.readNBytes(5_000_001);
-            if (adat.length > 5_000_000) {
+            byte[] adat = be.readNBytes(max + 1);
+            if (adat.length > max) {
                 throw new IllegalArgumentException("A modell túl nagy.");
             }
-            return new String(adat, StandardCharsets.UTF_8);
+            return adat;
         }
     }
 

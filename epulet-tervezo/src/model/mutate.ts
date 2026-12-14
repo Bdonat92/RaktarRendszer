@@ -7,6 +7,7 @@ import type {
   Roof,
   Route,
   Surface,
+  Wall,
   WallDraft,
 } from "./types";
 
@@ -81,6 +82,40 @@ export function addNode(model: BuildingModel, x: number, y: number, id?: string)
   if (id && model.nodes.some((node) => node.id === id)) return model;
   const next = cloneModel(model);
   next.nodes.push({ id: id ?? freshId("n", next.nodes.map((node) => node.id)), x, y });
+  return next;
+}
+
+/** One wall's device, discipline and size. Shared nodes and other walls stay put. */
+export function updateWall(
+  model: BuildingModel,
+  wallId: string,
+  patch: Partial<Pick<Wall, "eszkozId" | "discipline" | "thicknessMm" | "heightMm">>,
+): BuildingModel {
+  const wall = model.walls.find((item) => item.id === wallId);
+  if (!wall) return model;
+  const thicknessMm = patch.thicknessMm ?? wall.thicknessMm;
+  const heightMm = patch.heightMm ?? wall.heightMm;
+  if (!(thicknessMm > 0) || !(heightMm > 0)) return model;
+  const next = cloneModel(model);
+  next.walls = next.walls.map((item) => item.id === wallId
+    ? {
+      ...item,
+      eszkozId: patch.eszkozId === undefined ? item.eszkozId : patch.eszkozId,
+      discipline: patch.discipline ?? item.discipline,
+      thicknessMm,
+      heightMm,
+    }
+    : item);
+  return next;
+}
+
+/** Drops one wall, its openings and its wall surfaces. Other walls and nodes remain. */
+export function deleteWall(model: BuildingModel, wallId: string): BuildingModel {
+  if (!model.walls.some((wall) => wall.id === wallId)) return model;
+  const next = cloneModel(model);
+  next.walls = next.walls.filter((wall) => wall.id !== wallId);
+  next.openings = next.openings.filter((opening) => opening.wallId !== wallId);
+  next.surfaces = next.surfaces.filter((surface) => surface.wallId !== wallId);
   return next;
 }
 

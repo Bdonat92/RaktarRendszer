@@ -1,33 +1,54 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { nearestWall } from "./model/geometry";
-import { buildingDocument, parseApiDocument, parseBuildingModel } from "./model/io";
+import { thicknessMmOf, parseEszkozLista, wallDisciplineOf, type EszkozSor } from "./model/eszkoz";
+import { buildingDocument, parseApiDocument, parseBuildingModel, type HatterDokumentum } from "./model/io";
 import {
   addElectrical,
   addOpening,
   addPolylineWall,
   addRoute,
   assignSurface,
+  deleteWall,
   emptyModel,
   freshId,
+  moveNode,
   snapCloseNodes,
+  updateWall,
   withRoofs,
 } from "./model/mutate";
 import { quantities } from "./model/quantities";
 import { detectRooms, roomAtPoint } from "./model/rooms";
+import { selectAtPoint } from "./model/selection";
 import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
-import { PlanCanvas, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
+import { EszkozValaszto } from "./ui/EszkozValaszto";
+import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
+import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
 const MODEL_KEY = "epulet-modell";
 const NAMES_KEY = "epulet-helyiseg-nevek";
+const HATTER_KEY = "epulet-hatter";
 const API_MODEL = "/api/model";
+/** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
+const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "falazat" | "szaraz" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
+type Tool = "kijeloles" | "falazat" | "szaraz" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
-type Eszkoz = number | null | "bad";
+type HatterForras = "none" | "desktop" | "dokumentum" | "fajl";
+
+interface Kalibracio {
+  image: HTMLImageElement;
+  widthPx: number;
+  heightPx: number;
+  dataUrl: string;
+  contentType: string;
+  points: Point[];
+  previousBackground: PlanBackground | null;
+  previousDoc: HatterDokumentum | null;
+}
 
 const DISCIPLINE_LABEL: Record<Discipline, string> = {
   FALAZAT: "Falazat",
@@ -40,13 +61,25 @@ const DISCIPLINE_LABEL: Record<Discipline, string> = {
   TETO: "Tető",
 };
 
+const SURFACE_KIND: Record<Surface["kind"], string> = {
+  FAL: "Fal",
+  PADLO: "Padló",
+  MENNYEZET: "Mennyezet",
+};
+
 export function App() {
   const [model, setModel] = useState<BuildingModel>(() => readStoredModel());
   const [roomNames, setRoomNames] = useState<Record<string, string>>(() => readStoredNames());
-  const [tool, setTool] = useState<Tool>("falazat");
+  const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
+  const [tool, setTool] = useState<Tool>("kijeloles");
   const [draft, setDraft] = useState<DraftPoint[]>([]);
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
-  const [eszkozText, setEszkozText] = useState("");
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [eszkozId, setEszkozId] = useState<number | null>(null);
+  const [eszkozok, setEszkozok] = useState<EszkozSor[]>([]);
+  const [wallThickness, setWallThickness] = useState<number | null>(null);
+  const [thicknessText, setThicknessText] = useState("");
+  const [wallHeightText, setWallHeightText] = useState("");
   const [openingKind, setOpeningKind] = useState<BuildingModel["openings"][number]["kind"]>("AJTO");
   const [offsetText, setOffsetText] = useState("300");
   const [widthText, setWidthText] = useState("900");
@@ -56,11 +89,15 @@ export function App() {
   const [routeSystem, setRouteSystem] = useState<RouteSystem>("VILLAMOS");
   const [pitchText, setPitchText] = useState("300");
   const [eaveText, setEaveText] = useState("0");
-  const [status, setStatus] = useState("Falazott fal: kattintson a sarkokra, majd a Fal kész gombra.");
+  const [status, setStatus] = useState("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
   const [fitToken, setFitToken] = useState(0);
   const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
   const [background, setBackground] = useState<PlanBackground | null>(null);
+  const [kalibralas, setKalibralas] = useState<Kalibracio | null>(null);
+  const [lengthText, setLengthText] = useState("");
   const skipSave = useRef(true);
+  const hatterForras = useRef<HatterForras>("none");
+  const uploadedKey = useRef("");
 
   const rooms = useMemo(() => detectRooms(model), [model]);
   const namedRooms = useMemo(
@@ -68,6 +105,8 @@ export function App() {
     [rooms, roomNames],
   );
   const lines = useMemo(() => quantities(model, roomNames), [model, roomNames]);
+  const selectedWall = model.walls.find((wall) => wall.id === selectedWallId) ?? null;
+  const selectedRoom = namedRooms.find((room) => room.id === selectedRoomId) ?? null;
 
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
@@ -76,6 +115,47 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
   }, [roomNames]);
+
+  useEffect(() => {
+    if (!hatterDoc) {
+      localStorage.removeItem(HATTER_KEY);
+      return;
+    }
+    try {
+      localStorage.setItem(HATTER_KEY, JSON.stringify(hatterDoc));
+    } catch {
+      const meta = { mmPerPixel: hatterDoc.mmPerPixel, contentType: hatterDoc.contentType };
+      try {
+        localStorage.setItem(HATTER_KEY, JSON.stringify(meta));
+      } catch {
+        /* a böngésző kvótája megtelt */
+      }
+    }
+  }, [hatterDoc]);
+
+  useEffect(() => {
+    const stored = readStoredHatter();
+    if (!stored?.dataUrl) return;
+    let cancelled = false;
+    void loadHtmlImage(stored.dataUrl).then((image) => {
+      if (cancelled || hatterForras.current !== "none") return;
+      if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+      setBackground({
+        image,
+        widthPx: image.naturalWidth,
+        heightPx: image.naturalHeight,
+        mmPerPixel: stored.mmPerPixel,
+      });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setThicknessText(selectedWall ? String(selectedWall.thicknessMm) : "");
+    setWallHeightText(selectedWall ? String(selectedWall.heightMm) : "");
+  }, [selectedWallId, selectedWall?.thicknessMm, selectedWall?.heightMm]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -97,6 +177,14 @@ export function App() {
         setRoomNames(parsed.roomNames);
         setFitToken((value) => value + 1);
         setApiReady("on");
+        if (parsed.hatter && hatterForras.current !== "fajl") {
+          hatterForras.current = "dokumentum";
+          const image = await imageFromHatter(parsed.hatter, controller.signal);
+          if (!cancelled && image && hatterForras.current === "dokumentum") {
+            setHatterDoc(parsed.hatter);
+            setBackground(image);
+          }
+        }
       } catch {
         if (!cancelled) setApiReady("off");
       } finally {
@@ -112,22 +200,59 @@ export function App() {
 
   useEffect(() => {
     if (apiReady !== "on") return;
+    let cancelled = false;
+    void fetch("/api/eszkozok", { cache: "no-store", headers: { Accept: "application/json" } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (!cancelled && body) setEszkozok(parseEszkozLista(body));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiReady]);
+
+  useEffect(() => {
+    if (apiReady !== "on" || kalibralas) return;
     if (skipSave.current) {
       skipSave.current = false;
       return;
     }
+    const snapshot = hatterDoc;
     const timer = window.setTimeout(() => {
-      const body = JSON.stringify(buildingDocument(model, roomNames, quantities(model, roomNames)));
-      void fetch(API_MODEL, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body,
-      }).catch(() => undefined);
+      void (async () => {
+        let stored = snapshot;
+        if (stored?.dataUrl && stored.dataUrl.length > HATTER_INLINE_LIMIT) {
+          const key = hatterKulcs(stored);
+          if (uploadedKey.current !== key) {
+            try {
+              const blob = await (await fetch(stored.dataUrl)).blob();
+              const response = await fetch("/api/hatter-kep", {
+                method: "PUT",
+                headers: { "Content-Type": blob.type || stored.contentType || "application/octet-stream" },
+                body: blob,
+              });
+              if (!response.ok) return;
+              uploadedKey.current = key;
+            } catch {
+              return;
+            }
+          }
+          stored = { mmPerPixel: stored.mmPerPixel, contentType: "image/png" };
+        }
+        const body = JSON.stringify(buildingDocument(model, roomNames, quantities(model, roomNames), stored));
+        await fetch(API_MODEL, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body,
+        }).catch(() => undefined);
+      })();
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [apiReady, model, roomNames]);
+  }, [apiReady, model, roomNames, hatterDoc, kalibralas]);
 
   useEffect(() => {
+    if (hatterForras.current === "dokumentum" || hatterForras.current === "fajl") return;
     const controller = new AbortController();
     let cancelled = false;
     let objectUrl = "";
@@ -148,32 +273,26 @@ export function App() {
         if (!imageResponse.ok) return;
         const blob = await imageResponse.blob();
         objectUrl = URL.createObjectURL(blob);
-        const image = new Image();
-        await new Promise<void>((resolve, reject) => {
-          image.onload = () => resolve();
-          image.onerror = () => reject(new Error("hatter"));
-          image.src = objectUrl;
-        });
-        if (cancelled || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
-          URL.revokeObjectURL(objectUrl);
-          objectUrl = "";
-          return;
-        }
+        const image = await loadHtmlImage(objectUrl);
+        if (cancelled || hatterForras.current === "dokumentum" || hatterForras.current === "fajl") return;
+        if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+        hatterForras.current = "desktop";
         setBackground({
           image,
           widthPx: image.naturalWidth,
           heightPx: image.naturalHeight,
           mmPerPixel: body.mmPerPixel,
         });
+        setHatterDoc({ mmPerPixel: body.mmPerPixel, contentType: "image/png" });
       } catch {
+        /* nincs asztali háttér */
+      } finally {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
-        objectUrl = "";
       }
     })();
     return () => {
       cancelled = true;
       controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, []);
 
@@ -182,17 +301,52 @@ export function App() {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (event.key === "Enter") commitDraft();
-      if (event.key === "Escape") setDraft([]);
+      if (event.key === "Escape") {
+        setDraft([]);
+        if (kalibralas) cancelCalibration();
+      }
+      if (event.key === "Delete" && selectedWallId && !kalibralas) {
+        event.preventDefault();
+        removeWall(selectedWallId);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  function readEszkoz(): Eszkoz {
-    const text = eszkozText.trim();
-    if (!text) return null;
-    if (!/^-?\d+$/.test(text)) return "bad";
-    return Number(text);
+  function eszkozCimke(id: number | null): string {
+    if (id == null) return "";
+    return eszkozok.find((item) => item.id === id)?.name ?? `eszköz ${id}`;
+  }
+
+  function onEszkoz(id: number | null) {
+    setEszkozId(id);
+    const eszkoz = id == null ? undefined : eszkozok.find((item) => item.id === id);
+    const discipline = eszkoz ? wallDisciplineOf(eszkoz) : null;
+    const thickness = eszkoz && discipline ? thicknessMmOf(eszkoz) : null;
+    if (id == null) setWallThickness(null);
+    if (thickness) setWallThickness(thickness);
+    if (discipline && (tool === "falazat" || tool === "szaraz")) {
+      setTool(discipline === "FALAZAT" ? "falazat" : "szaraz");
+      setDraft([]);
+    }
+    if (selectedWallId) {
+      setModel((current) => updateWall(current, selectedWallId, {
+        eszkozId: id,
+        ...(discipline ? { discipline } : {}),
+        ...(thickness ? { thicknessMm: thickness } : {}),
+      }));
+      setStatus(discipline
+        ? `A fal eszköze: ${eszkoz?.name ?? id}. A többi fal nem változott.`
+        : "Az eszköz a kijelölt falra került.");
+      return;
+    }
+    if (discipline) {
+      const mm = thickness ? `, ${thickness} mm` : "";
+      setStatus(discipline === "FALAZAT"
+        ? `Falazat eszköz${mm}. A Falazott fal eszközzel rajzolható.`
+        : `Szárazépítés eszköz${mm}. A Szárazépítés fal eszközzel rajzolható.`);
+    }
   }
 
   function chooseTool(next: Tool) {
@@ -212,17 +366,54 @@ export function App() {
       setHeightText("1500");
       setSillText("900");
     }
+    if (next === "kijeloles") {
+      setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
+    }
+  }
+
+  function selectWall(id: string) {
+    setSelectedWallId(id);
+    setSelectedRoomId(null);
+    const wall = model.walls.find((item) => item.id === id);
+    if (wall) setEszkozId(wall.eszkozId);
+    setStatus(`Fal kijelölve: ${id}. A vastagság és a magasság csak ezt a falat módosítja.`);
+  }
+
+  function selectRoom(id: string) {
+    const room = namedRooms.find((item) => item.id === id);
+    setSelectedRoomId(id);
+    setSelectedWallId(null);
+    setStatus(room ? `Terület kijelölve: ${room.name}.` : "Terület kijelölve.");
+  }
+
+  function clearSelection() {
+    setSelectedWallId(null);
+    setSelectedRoomId(null);
+    setStatus("Nincs kijelölés.");
+  }
+
+  function removeWall(id: string) {
+    setModel((current) => deleteWall(current, id));
+    setSelectedWallId(null);
+    setStatus("Fal törölve. A többi fal a helyén maradt.");
+  }
+
+  function commitWallSize() {
+    if (!selectedWallId) return;
+    const thickness = Number(thicknessText.trim().replace(",", "."));
+    const height = Number(wallHeightText.trim().replace(",", "."));
+    if (!(thickness > 0) || !(height > 0)) {
+      setStatus("A vastagság és a magasság legyen pozitív.");
+      return;
+    }
+    setModel((current) => updateWall(current, selectedWallId, { thicknessMm: thickness, heightMm: height }));
+    setStatus("A fal mérete frissült. A többi fal nem mozdult.");
   }
 
   function commitDraft() {
     if (tool !== "falazat" && tool !== "szaraz" && tool !== "nyomvonal") return;
     if (draft.length < 2) {
       setStatus(tool === "nyomvonal" ? "A nyomvonalhoz legalább két pont kell." : "A falhoz legalább két pont kell.");
-      return;
-    }
-    const eszkozId = readEszkoz();
-    if (eszkozId === "bad") {
-      setStatus("Az eszközazonosító egész szám legyen.");
       return;
     }
     if (tool === "nyomvonal") {
@@ -236,7 +427,9 @@ export function App() {
       return;
     }
     const discipline = tool === "szaraz" ? "SZARAZEPITES" as const : "FALAZAT" as const;
-    const thicknessMm = tool === "szaraz" ? 75 : 300;
+    const thicknessMm = wallThickness && wallThickness > 0
+      ? wallThickness
+      : discipline === "SZARAZEPITES" ? 75 : 300;
     const next = addPolylineWall(model, draft, {
       discipline,
       thicknessMm,
@@ -257,11 +450,6 @@ export function App() {
     const eave = Number(eaveText.trim().replace(",", "."));
     if (!Number.isFinite(pitch) || pitch < 0 || !Number.isFinite(eave) || eave < 0) {
       setStatus("A lejtés és az eresz nem lehet negatív szám.");
-      return;
-    }
-    const eszkozId = readEszkoz();
-    if (eszkozId === "bad") {
-      setStatus("Az eszközazonosító egész szám legyen.");
       return;
     }
     const id = freshId("t", []);
@@ -289,11 +477,6 @@ export function App() {
       setStatus("Először jelöljön ki egy falat.");
       return;
     }
-    const eszkozId = readEszkoz();
-    if (eszkozId === "bad") {
-      setStatus("Az eszközazonosító egész szám legyen.");
-      return;
-    }
     const result = addOpening(model, {
       wallId: selectedWallId,
       eszkozId,
@@ -317,16 +500,27 @@ export function App() {
     wallId: string | null,
     discipline: "FESTES" | "BURKOLAS",
   ) {
-    const eszkozId = readEszkoz();
-    if (eszkozId === "bad") {
-      setStatus("Az eszközazonosító egész szám legyen.");
-      return;
-    }
     setModel(assignSurface(model, { roomId, kind, wallId, eszkozId, discipline }));
     setStatus("Felület hozzárendelve.");
   }
 
   function onPrimary(raw: Point, snapped: DraftPoint) {
+    if (kalibralas) {
+      if (kalibralas.points.length >= 2) return;
+      const points = [...kalibralas.points, { x: raw.x, y: raw.y }];
+      setKalibralas({ ...kalibralas, points });
+      setStatus(points.length < 2
+        ? "Első pont megvan. Kattintson a másodikra."
+        : "Adja meg a két pont távolságát centiméterben.");
+      return;
+    }
+    if (tool === "kijeloles") {
+      const hit = selectAtPoint(model, rooms, raw.x, raw.y);
+      if (!hit) clearSelection();
+      else if (hit.kind === "wall") selectWall(hit.id);
+      else selectRoom(hit.id);
+      return;
+    }
     if (tool === "falazat" || tool === "szaraz" || tool === "nyomvonal") {
       setDraft((current) => {
         const last = current[current.length - 1];
@@ -335,18 +529,13 @@ export function App() {
       });
       return;
     }
-    const eszkozId = readEszkoz();
-    if (eszkozId === "bad") {
-      setStatus("Az eszközazonosító egész szám legyen.");
-      return;
-    }
     if (tool === "ajto" || tool === "ablak") {
-      const hit = nearestWall(model, raw.x, raw.y, 160);
-      if (!hit) {
+      const hit = selectAtPoint(model, rooms, raw.x, raw.y);
+      if (!hit || hit.kind !== "wall") {
         setStatus("Kattintson egy falra.");
         return;
       }
-      setSelectedWallId(hit.id);
+      selectWall(hit.id);
       setStatus(`Fal kijelölve: ${hit.id}. Adja meg az eltolást és a méretet.`);
       return;
     }
@@ -385,11 +574,98 @@ export function App() {
     setStatus("Villamos pont elhelyezve.");
   }
 
+  function applyScale() {
+    if (!kalibralas || kalibralas.points.length < 2) {
+      setStatus("Kattintson két pontra az alaprajzon.");
+      return;
+    }
+    const cm = Number(lengthText.trim().replace(",", "."));
+    const [a, b] = kalibralas.points;
+    const pixels = Math.hypot(b.x - a.x, b.y - a.y);
+    const mm = mmPerPixelFromCentimeterSpan(cm, pixels);
+    if (!(mm > 0)) {
+      setStatus("A hossz legyen pozitív centiméter.");
+      return;
+    }
+    const doc: HatterDokumentum = {
+      mmPerPixel: mm,
+      contentType: kalibralas.contentType,
+      dataUrl: kalibralas.dataUrl,
+    };
+    hatterForras.current = "fajl";
+    setHatterDoc(doc);
+    setBackground({
+      image: kalibralas.image,
+      widthPx: kalibralas.widthPx,
+      heightPx: kalibralas.heightPx,
+      mmPerPixel: mm,
+    });
+    setKalibralas(null);
+    setFitToken((value) => value + 1);
+    setStatus("Alaprajz a falak alatt. A bal felső sarok a (0, 0), a +Y lefelé mutat.");
+  }
+
+  function cancelCalibration() {
+    if (!kalibralas) return;
+    hatterForras.current = kalibralas.previousBackground ? "fajl" : "none";
+    setBackground(kalibralas.previousBackground);
+    setHatterDoc(kalibralas.previousDoc);
+    setKalibralas(null);
+    setFitToken((value) => value + 1);
+    setStatus("Az alaprajz betöltése megszakítva.");
+  }
+
+  async function onAlaprajz(file: File) {
+    const name = file.name.toLowerCase();
+    const pdf = file.type === "application/pdf" || name.endsWith(".pdf");
+    const raster = file.type === "image/png"
+      || file.type === "image/jpeg"
+      || name.endsWith(".png")
+      || name.endsWith(".jpg")
+      || name.endsWith(".jpeg");
+    if (!pdf && !raster) {
+      setStatus("PNG, JPG vagy PDF tölthető be.");
+      return;
+    }
+    const before = hatterForras.current;
+    hatterForras.current = "fajl";
+    try {
+      const dataUrl = pdf ? await pdfToDataUrl(file) : await readFileAsDataUrl(file);
+      const contentType = pdf ? "image/png" : (file.type || (name.endsWith(".png") ? "image/png" : "image/jpeg"));
+      const image = await loadHtmlImage(dataUrl);
+      if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error("kep");
+      setLengthText("");
+      setDraft([]);
+      setKalibralas({
+        image,
+        widthPx: image.naturalWidth,
+        heightPx: image.naturalHeight,
+        dataUrl,
+        contentType,
+        points: [],
+        previousBackground: background,
+        previousDoc: hatterDoc,
+      });
+      setBackground({
+        image,
+        widthPx: image.naturalWidth,
+        heightPx: image.naturalHeight,
+        mmPerPixel: 1,
+      });
+      setFitToken((value) => value + 1);
+      setStatus("Kattintson két pontra az alaprajzon, majd adja meg a távolságot centiméterben.");
+    } catch {
+      hatterForras.current = before;
+      setStatus(pdf ? "A PDF első oldala nem lett kép." : "Az alaprajz nem olvasható.");
+    }
+  }
+
   function loadSample() {
     setModel(sampleModel());
     setRoomNames({});
     setDraft([]);
     setSelectedWallId("w1");
+    setSelectedRoomId(null);
     setFitToken((value) => value + 1);
     setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
   }
@@ -399,12 +675,13 @@ export function App() {
     setRoomNames({});
     setDraft([]);
     setSelectedWallId(null);
+    setSelectedRoomId(null);
     setFitToken((value) => value + 1);
     setStatus("Üres modell.");
   }
 
   function exportJson() {
-    const body = JSON.stringify(buildingDocument(model, roomNames, lines), null, 2);
+    const body = JSON.stringify(buildingDocument(model, roomNames, lines, hatterDoc), null, 2);
     const blob = new Blob([body], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -426,7 +703,16 @@ export function App() {
       setRoomNames(parsed.roomNames);
       setDraft([]);
       setSelectedWallId(null);
+      setSelectedRoomId(null);
       setFitToken((value) => value + 1);
+      if (parsed.hatter) {
+        hatterForras.current = "dokumentum";
+        const image = await imageFromHatter(parsed.hatter);
+        if (image) {
+          setHatterDoc(parsed.hatter);
+          setBackground(image);
+        }
+      }
       setStatus("Modell betöltve.");
     } catch {
       setStatus("A JSON nem olvasható.");
@@ -445,14 +731,34 @@ export function App() {
   }
 
   const drawing = tool === "falazat" || tool === "szaraz" || tool === "nyomvonal";
-  const hint = drawing
-    ? "100 mm rács, csomóponthoz 150 mm. Jobb gomb: mozgatás. Dupla kattintás vagy Enter: kész."
-    : "Jobb gombbal mozgatható a rajz, görgővel nagyítható.";
+  const hint = kalibralas
+    ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
+    : drawing
+      ? "100 mm rács, csomóponthoz 150 mm. Jobb gomb: mozgatás. Dupla kattintás vagy Enter: kész."
+      : tool === "kijeloles"
+        ? "Fal: a középvonal 150 mm-es sávja. Helyiség: a belseje. Üres kattintás törli a kijelölést."
+        : "Jobb gombbal mozgatható a rajz, görgővel nagyítható.";
+  const canvasDraft = kalibralas
+    ? kalibralas.points.map((point) => ({ x: point.x, y: point.y, nodeId: null }))
+    : draft;
+  const calibrationUi: CalibrationUi | null = kalibralas
+    ? {
+      pointCount: kalibralas.points.length,
+      lengthText,
+      onLength: setLengthText,
+      onApply: applyScale,
+      onCancel: cancelCalibration,
+    }
+    : null;
+  const roomSurfaces = selectedRoom
+    ? model.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
+    : [];
 
   return (
     <div className="app">
       <header className="toolbar">
         <span className="brand">Épület tervező</span>
+        <button className={tool === "kijeloles" ? "active" : ""} onClick={() => chooseTool("kijeloles")}>Kijelölés</button>
         <button className={tool === "falazat" ? "active" : ""} onClick={() => chooseTool("falazat")}>Falazott fal</button>
         <button className={tool === "szaraz" ? "active" : ""} onClick={() => chooseTool("szaraz")}>Szárazépítés fal</button>
         <button className={tool === "ajto" ? "active" : ""} onClick={() => chooseTool("ajto")}>Ajtó</button>
@@ -488,15 +794,7 @@ export function App() {
             <option value="SZEKRENY">Szekrény</option>
           </select>
         </label>
-        <label className="field">
-          Eszköz
-          <input
-            inputMode="numeric"
-            placeholder="azonosító"
-            value={eszkozText}
-            onChange={(event) => setEszkozText(event.target.value)}
-          />
-        </label>
+        <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
         <button onClick={commitDraft} disabled={!drawing || draft.length < 2}>{tool === "nyomvonal" ? "Nyomvonal kész" : "Fal kész"}</button>
         <button onClick={() => setDraft([])} disabled={draft.length === 0}>Mégse</button>
         <button onClick={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}>Illesztés 1 mm</button>
@@ -532,18 +830,21 @@ export function App() {
       <PlanCanvas
         model={model}
         rooms={namedRooms}
-        draft={draft}
+        draft={canvasDraft}
         selectedWallId={selectedWallId}
+        selectedRoomId={selectedRoomId}
         fitToken={fitToken}
         hint={hint}
         background={background}
+        calibration={calibrationUi}
+        onLoadPlan={(file) => void onAlaprajz(file)}
         onPrimary={onPrimary}
         onCommit={commitDraft}
       />
 
       <div className="view-wrap">
-        <View3D model={model} fitToken={fitToken} />
-        <div className="hint">3D nézet — forgatás húzással, nagyítás görgővel</div>
+        <View3D model={model} fitToken={fitToken} selectedWallId={selectedWallId} onSelectWall={selectWall} />
+        <div className="hint">3D nézet — falra kattintás kijelöli a 2D falat. Forgatás húzással, nagyítás görgővel</div>
       </div>
 
       <aside className="side">
@@ -554,6 +855,82 @@ export function App() {
             onChange={(event) => setModel({ ...model, name: event.target.value })}
           />
         </label>
+        {apiReady === "on" && eszkozok.length === 0 ? (
+          <p className="muted">Az eszközlista üres, vagy a program katalógusa nem érhető el.</p>
+        ) : null}
+
+        <h2>Kijelölés</h2>
+        {selectedWall ? (
+          <section className="room">
+            <p>Fal {selectedWall.id} · {DISCIPLINE_LABEL[selectedWall.discipline]}</p>
+            <p className="muted">{selectedWall.eszkozId != null ? eszkozCimke(selectedWall.eszkozId) : "Nincs eszköz"}</p>
+            <div className="opening-form">
+              <label>
+                Vastagság (mm)
+                <input value={thicknessText} onChange={(event) => setThicknessText(event.target.value)} onBlur={commitWallSize} />
+              </label>
+              <label>
+                Magasság (mm)
+                <input value={wallHeightText} onChange={(event) => setWallHeightText(event.target.value)} onBlur={commitWallSize} />
+              </label>
+              <button type="button" onClick={() => removeWall(selectedWall.id)}>Fal törlése</button>
+            </div>
+            {selectedWall.nodeIds.map((nodeId) => {
+              const node = model.nodes.find((item) => item.id === nodeId);
+              if (!node) return null;
+              return (
+                <div className="inline" key={nodeId}>
+                  <span>{nodeId}</span>
+                  <input
+                    key={`${nodeId}-x-${node.x}`}
+                    aria-label={`${nodeId} X`}
+                    defaultValue={node.x}
+                    onBlur={(event) => {
+                      const x = Number(event.target.value.replace(",", "."));
+                      if (!Number.isFinite(x)) return;
+                      setModel((current) => {
+                        const live = current.nodes.find((item) => item.id === nodeId);
+                        return live ? moveNode(current, nodeId, x, live.y) : current;
+                      });
+                    }}
+                  />
+                  <input
+                    key={`${nodeId}-y-${node.y}`}
+                    aria-label={`${nodeId} Y`}
+                    defaultValue={node.y}
+                    onBlur={(event) => {
+                      const y = Number(event.target.value.replace(",", "."));
+                      if (!Number.isFinite(y)) return;
+                      setModel((current) => {
+                        const live = current.nodes.find((item) => item.id === nodeId);
+                        return live ? moveNode(current, nodeId, live.x, y) : current;
+                      });
+                    }}
+                  />
+                </div>
+              );
+            })}
+            <p className="muted">A csomópont mozgatása minden olyan falat elmozdít, amelyik ugyanazt a csomópontot használja.</p>
+          </section>
+        ) : selectedRoom ? (
+          <section className="room selected">
+            <p>{selectedRoom.name}</p>
+            <p className="muted">{selectedRoom.areaM2.toFixed(2)} m² · kerület {selectedRoom.perimeterM.toFixed(2)} m</p>
+            <h3>Felületek</h3>
+            {roomSurfaces.length === 0 ? <p className="muted">Nincs hozzárendelt felület.</p> : roomSurfaces.map((surface) => (
+              <p key={surface.id} className="muted">
+                {SURFACE_KIND[surface.kind]} · {DISCIPLINE_LABEL[surface.discipline]}
+                {surface.wallId ? ` · ${surface.wallId}` : ""}
+                {surface.eszkozId != null ? ` · ${eszkozCimke(surface.eszkozId)}` : ""}
+              </p>
+            ))}
+          </section>
+        ) : (
+          <p className="muted">
+            Kattintson egy falra, vagy egy zárt helyiség belsejébe. Üres helyre kattintva a kijelölés törlődik.
+            A csomópont mozgatása minden olyan falat elmozdít, amelyik ugyanazt a csomópontot használja.
+          </p>
+        )}
 
         <h2>Nyílászáró</h2>
         <p className="muted">{selectedWallId ? `Kijelölt fal: ${selectedWallId}` : "Ajtó vagy ablak eszközzel kattintson egy falra."}</p>
@@ -588,7 +965,7 @@ export function App() {
         {namedRooms.length === 0 ? (
           <p className="muted">Nincs zárt helyiség. A falaknak közös csomóponttal kell körbezárniuk; rés esetén nem keletkezik helyiség.</p>
         ) : namedRooms.map((room) => (
-          <section className="room" key={room.id}>
+          <section className={room.id === selectedRoomId ? "room selected" : "room"} key={room.id}>
             <input
               aria-label="Helyiség neve"
               value={roomNames[room.id] ?? room.name}
@@ -626,7 +1003,7 @@ export function App() {
               {lines.map((line, index) => (
                 <tr key={`${line.label}-${index}`}>
                   <td>{DISCIPLINE_LABEL[line.discipline]}</td>
-                  <td>{line.label}{line.eszkozId !== null ? ` · eszköz ${line.eszkozId}` : ""}</td>
+                  <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
                   <td>{line.roomName}</td>
                   <td className="num">{line.unit === "db" ? line.quantity.toFixed(0) : line.quantity.toFixed(2)} {line.unit}</td>
                 </tr>
@@ -638,6 +1015,10 @@ export function App() {
       </aside>
     </div>
   );
+}
+
+function hatterKulcs(hatter: HatterDokumentum): string {
+  return `${hatter.mmPerPixel}:${hatter.dataUrl?.length ?? 0}:${hatter.contentType}`;
 }
 
 function readStoredModel(): BuildingModel {
@@ -664,5 +1045,76 @@ function readStoredNames(): Record<string, string> {
     return names;
   } catch {
     return {};
+  }
+}
+
+function readStoredHatter(): HatterDokumentum | null {
+  try {
+    const raw = localStorage.getItem(HATTER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const row = parsed as Partial<HatterDokumentum>;
+    if (typeof row.mmPerPixel !== "number" || !(row.mmPerPixel > 0)) return null;
+    const contentType = typeof row.contentType === "string" && row.contentType ? row.contentType : "image/png";
+    const dataUrl = typeof row.dataUrl === "string" && row.dataUrl.startsWith("data:image/") ? row.dataUrl : undefined;
+    return dataUrl ? { mmPerPixel: row.mmPerPixel, contentType, dataUrl } : { mmPerPixel: row.mmPerPixel, contentType };
+  } catch {
+    return null;
+  }
+}
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("kep"));
+    image.src = src;
+  });
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("fajl"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function pdfToDataUrl(file: File): Promise<string> {
+  const response = await fetch("/api/hatter-kep", {
+    method: "PUT",
+    headers: { "Content-Type": "application/pdf", "X-Hatter-Tarol": "0" },
+    body: await file.arrayBuffer(),
+  });
+  if (!response.ok) throw new Error("pdf");
+  const blob = await response.blob();
+  if (blob.size < 8) throw new Error("pdf");
+  return readFileAsDataUrl(new File([blob], "alaprajz.png", { type: "image/png" }));
+}
+
+async function imageFromHatter(doc: HatterDokumentum, signal?: AbortSignal): Promise<PlanBackground | null> {
+  let revoke = "";
+  try {
+    let src = doc.dataUrl ?? "";
+    if (!src) {
+      const response = await fetch("/api/hatter-kep", { cache: "no-store", signal });
+      if (!response.ok) return null;
+      revoke = URL.createObjectURL(await response.blob());
+      src = revoke;
+    }
+    const image = await loadHtmlImage(src);
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return null;
+    return {
+      image,
+      widthPx: image.naturalWidth,
+      heightPx: image.naturalHeight,
+      mmPerPixel: doc.mmPerPixel,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (revoke) URL.revokeObjectURL(revoke);
   }
 }

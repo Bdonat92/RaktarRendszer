@@ -54,6 +54,7 @@ export function addOpenings(group: THREE.Group, model: BuildingModel): void {
       mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
       mesh.rotation.y = -Math.atan2(dz, dx);
       mesh.name = part === 0 ? `nyilas-${opening.id}` : `nyilas-${opening.id}-${part}`;
+      mesh.userData.wallId = opening.wallId;
       part += 1;
       group.add(mesh);
     }
@@ -126,6 +127,7 @@ function addWalls(group: THREE.Group, model: BuildingModel): void {
     mesh.position.set(piece.cx, piece.cy, piece.cz);
     mesh.rotation.y = piece.rotY;
     mesh.name = `fal-${piece.wallId}-${index}`;
+    mesh.userData.wallId = piece.wallId;
     index += 1;
     group.add(mesh);
   }

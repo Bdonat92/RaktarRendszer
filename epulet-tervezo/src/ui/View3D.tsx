@@ -17,6 +17,8 @@ import {
 interface View3DProps {
   model: BuildingModel;
   fitToken: number;
+  selectedWallId?: string | null;
+  onSelectWall?: (wallId: string) => void;
 }
 
 const LAYERS: { id: ShellLayer; label: string }[] = [
@@ -26,9 +28,11 @@ const LAYERS: { id: ShellLayer; label: string }[] = [
   { id: "nyilasok", label: "Nyílások" },
 ];
 
-export function View3D({ model, fitToken }: View3DProps) {
+export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }: View3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<SceneApi | null>(null);
+  const selectRef = useRef(onSelectWall);
+  selectRef.current = onSelectWall;
   const [visibility, setVisibility] = useState<ShellVisibility>(DEFAULT_SHELL_VISIBILITY);
   const [clipOn, setClipOn] = useState(false);
   const [clipHeight, setClipHeight] = useState<number | null>(null);
@@ -83,8 +87,38 @@ export function View3D({ model, fitToken }: View3DProps) {
     loop();
     api.current = { renderer, scene, camera, controls, content, clipPlane };
 
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    const onDown = (event: PointerEvent) => {
+      downX = event.clientX;
+      downY = event.clientY;
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(content.children, true);
+      for (const hit of hits) {
+        const wallId = hit.object.userData.wallId;
+        if (typeof wallId === "string" && wallId) {
+          selectRef.current?.(wallId);
+          return;
+        }
+      }
+    };
+    renderer.domElement.addEventListener("pointerdown", onDown);
+    renderer.domElement.addEventListener("pointerup", onUp);
+
     return () => {
       cancelAnimationFrame(frame);
+      renderer.domElement.removeEventListener("pointerdown", onDown);
+      renderer.domElement.removeEventListener("pointerup", onUp);
       observer.disconnect();
       controls.dispose();
       clearGroup(content);
@@ -102,7 +136,14 @@ export function View3D({ model, fitToken }: View3DProps) {
     addOpenings(current.content, model);
     addBuildingServices(current.content, model);
     applyVisibility(current.content, visibility);
+    paintSelection(current.content, selectedWallId);
   }, [model, visibility]);
+
+  useEffect(() => {
+    const current = api.current;
+    if (!current) return;
+    paintSelection(current.content, selectedWallId);
+  }, [selectedWallId, model]);
 
   useEffect(() => {
     const current = api.current;
@@ -183,6 +224,18 @@ interface SceneApi {
   controls: OrbitControls;
   content: THREE.Group;
   clipPlane: THREE.Plane;
+}
+
+function paintSelection(group: THREE.Object3D, wallId: string | null) {
+  group.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    const material = mesh.material;
+    if (!material || Array.isArray(material) || !("emissive" in material)) return;
+    const selected = Boolean(wallId) && mesh.userData.wallId === wallId;
+    const standard = material as THREE.MeshStandardMaterial;
+    standard.emissive.set(selected ? 0x1d4e89 : 0x000000);
+    standard.emissiveIntensity = selected ? 0.55 : 0;
+  });
 }
 
 function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility) {

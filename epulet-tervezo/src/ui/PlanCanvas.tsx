@@ -24,19 +24,43 @@ interface View {
   yDown: boolean;
 }
 
+export interface CalibrationUi {
+  pointCount: number;
+  lengthText: string;
+  onLength: (value: string) => void;
+  onApply: () => void;
+  onCancel: () => void;
+}
+
 interface PlanCanvasProps {
   model: BuildingModel;
   rooms: Room[];
   draft: DraftPoint[];
   selectedWallId: string | null;
+  selectedRoomId: string | null;
   fitToken: number;
   hint: string;
   background: PlanBackground | null;
+  calibration: CalibrationUi | null;
+  onLoadPlan: (file: File) => void;
   onPrimary: (raw: Point, snapped: DraftPoint) => void;
   onCommit: () => void;
 }
 
-export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint, background, onPrimary, onCommit }: PlanCanvasProps) {
+export function PlanCanvas({
+  model,
+  rooms,
+  draft,
+  selectedWallId,
+  selectedRoomId,
+  fitToken,
+  hint,
+  background,
+  calibration,
+  onLoadPlan,
+  onPrimary,
+  onCommit,
+}: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View>({ scale: 0.08, ox: 48, oy: 520, yDown: false });
@@ -101,8 +125,8 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
     canvas.width = Math.floor(size.w * dpr);
     canvas.height = Math.floor(size.h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawPlan(ctx, size.w, size.h, view, model, rooms, draft, selectedWallId, background, opacity);
-  }, [model, rooms, draft, selectedWallId, view, size, background, opacity]);
+    drawPlan(ctx, size.w, size.h, view, model, rooms, draft, selectedWallId, selectedRoomId, background, opacity);
+  }, [model, rooms, draft, selectedWallId, selectedRoomId, view, size, background, opacity]);
 
   const eventPoint = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -115,20 +139,48 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
 
   return (
     <div className="plan-wrap">
-      {background ? (
-        <label className="plan-hatter">
-          Háttér
+      <div className="plan-hatter">
+        <label className="file-button">
+          Alaprajz betöltése
           <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={opacity}
-            aria-label="Háttér"
-            onChange={(event) => setOpacity(Number(event.target.value))}
+            type="file"
+            accept="image/png,image/jpeg,.png,.jpg,.jpeg,application/pdf,.pdf"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) onLoadPlan(file);
+            }}
           />
         </label>
-      ) : null}
+        {background ? (
+          <label>
+            Háttér
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={opacity}
+              aria-label="Háttér"
+              onChange={(event) => setOpacity(Number(event.target.value))}
+            />
+          </label>
+        ) : null}
+        {calibration ? (
+          <div className="plan-kalibral">
+            <span>{calibration.pointCount < 2 ? "Két pont, majd a hossz cm-ben." : "Távolság (cm)"}</span>
+            <input
+              inputMode="decimal"
+              aria-label="Távolság centiméterben"
+              value={calibration.lengthText}
+              disabled={calibration.pointCount < 2}
+              onChange={(event) => calibration.onLength(event.target.value)}
+            />
+            <button type="button" onClick={calibration.onApply} disabled={calibration.pointCount < 2}>Skála</button>
+            <button type="button" onClick={calibration.onCancel}>Mégsem</button>
+          </div>
+        ) : null}
+      </div>
       <canvas
         ref={canvasRef}
         className="plan-canvas"
@@ -197,6 +249,7 @@ function drawPlan(
   rooms: Room[],
   draft: DraftPoint[],
   selectedWallId: string | null,
+  selectedRoomId: string | null,
   background: PlanBackground | null,
   opacity: number,
 ) {
@@ -208,8 +261,13 @@ function drawPlan(
 
   for (const room of rooms) {
     tracePolygon(ctx, view, room.polygon);
-    ctx.fillStyle = "rgba(120, 144, 110, 0.16)";
+    ctx.fillStyle = room.id === selectedRoomId ? "rgba(29, 78, 137, 0.28)" : "rgba(120, 144, 110, 0.16)";
     ctx.fill();
+    if (room.id === selectedRoomId) {
+      ctx.strokeStyle = "#1d4e89";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
   }
 
   for (const wall of model.walls) {

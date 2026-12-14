@@ -1,6 +1,17 @@
 import type { BuildingModel, QuantityLine, Roof } from "./types";
 
 /**
+ * Background stored beside the model. Java keeps the raw JSON, so this key
+ * survives a round-trip and does not change schemaVersion.
+ * A large image omits `dataUrl`; the bytes live at `PUT /api/hatter-kep`.
+ */
+export interface HatterDokumentum {
+  mmPerPixel: number;
+  contentType: string;
+  dataUrl?: string;
+}
+
+/**
  * PUT `/api/model` body.
  *
  * `EpuletTervezoKapu` keeps the raw JSON text after `EpuletMennyiseg.ellenoriz`
@@ -16,11 +27,16 @@ import type { BuildingModel, QuantityLine, Roof } from "./types";
  * `roofs` is optional on the model. schemaVersion stays 1. A model without
  * the field still loads. Roof quantity lines use discipline `TETO`, which the
  * Java importer skips so they are not priced as masonry.
+ *
+ * `hatter` is optional and sits on the wrapper, not inside the model.
+ * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
+ * raster was stored with `PUT /api/hatter-kep`.
  */
 export interface BuildingDocument {
   model: BuildingModel;
   roomNames: Record<string, string>;
   quantityLines: QuantityLine[];
+  hatter?: HatterDokumentum;
 }
 
 export function parseBuildingModel(data: unknown): { ok: true; model: BuildingModel } | { ok: false; error: string } {
@@ -48,18 +64,22 @@ export function buildingDocument(
   model: BuildingModel,
   roomNames: Readonly<Record<string, string>>,
   quantityLines: readonly QuantityLine[],
+  hatter?: HatterDokumentum | null,
 ): BuildingDocument {
-  return {
+  const document: BuildingDocument = {
     model,
     roomNames: { ...roomNames },
     quantityLines: quantityLines.map((line) => ({ ...line })),
   };
+  const stored = cleanHatter(hatter);
+  if (stored) document.hatter = stored;
+  return document;
 }
 
 /** Accepts the wrapper we PUT and a bare BuildingModel from GET. */
 export function parseApiDocument(
   data: unknown,
-): { ok: true; model: BuildingModel; roomNames: Record<string, string> } | { ok: false; error: string } {
+): { ok: true; model: BuildingModel; roomNames: Record<string, string>; hatter: HatterDokumentum | null } | { ok: false; error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "A fájl nem objektum." };
   }
@@ -72,7 +92,8 @@ export function parseApiDocument(
     ...readNameMap(source.roomNames),
     ...(wrapped ? readNameMap(root.roomNames) : {}),
   };
-  return { ok: true, model: coerced.model, roomNames };
+  const hatter = cleanHatter(wrapped ? root.hatter : source.hatter);
+  return { ok: true, model: coerced.model, roomNames, hatter };
 }
 
 function isModelRecord(value: unknown): value is Record<string, unknown> {
@@ -138,6 +159,20 @@ function arrayOrEmpty(value: unknown): unknown[] | null {
   if (value === undefined) return [];
   if (Array.isArray(value)) return value;
   return null;
+}
+
+export function cleanHatter(value: unknown): HatterDokumentum | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const mmPerPixel = typeof raw.mmPerPixel === "number" ? raw.mmPerPixel : Number.NaN;
+  if (!Number.isFinite(mmPerPixel) || mmPerPixel <= 0) return null;
+  const contentType = typeof raw.contentType === "string" && raw.contentType.trim()
+    ? raw.contentType.trim()
+    : "image/png";
+  const dataUrl = typeof raw.dataUrl === "string" && raw.dataUrl.startsWith("data:image/")
+    ? raw.dataUrl
+    : undefined;
+  return dataUrl ? { mmPerPixel, contentType, dataUrl } : { mmPerPixel, contentType };
 }
 
 function readNameMap(value: unknown): Record<string, string> {

@@ -4,6 +4,15 @@ export function mmPerPixelFromMarany(maranyCmPerPixel: number): number {
   return maranyCmPerPixel * 10;
 }
 
+/**
+ * Két kattintás és egy hossz centiméterben.
+ * mm/képpont = cm / képpontTávolság × 10.
+ */
+export function mmPerPixelFromCentimeterSpan(lengthCm: number, pixelDistance: number): number {
+  if (!Number.isFinite(lengthCm) || !Number.isFinite(pixelDistance) || lengthCm <= 0 || pixelDistance <= 0) return 0;
+  return (lengthCm / pixelDistance) * 10;
+}
+
 export interface HatterKeret {
   minX: number;
   minY: number;

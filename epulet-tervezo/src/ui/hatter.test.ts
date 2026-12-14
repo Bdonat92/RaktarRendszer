@@ -5,6 +5,7 @@ import {
   kepernyoYModellbol,
   modellbolKeppont,
   hatterModellKerete,
+  mmPerPixelFromCentimeterSpan,
   mmPerPixelFromMarany,
 } from "./hatter";
 
@@ -13,6 +14,13 @@ describe("drawing background scale", () => {
     expect(mmPerPixelFromMarany(0.05)).toBe(0.5);
     expect(mmPerPixelFromMarany(0)).toBe(0);
     expect(mmPerPixelFromMarany(Number.NaN)).toBe(0);
+  });
+
+  it("scales two clicks and a centimetre length to millimetres per pixel", () => {
+    expect(mmPerPixelFromCentimeterSpan(100, 200)).toBe(5);
+    expect(mmPerPixelFromCentimeterSpan(50, 100)).toBe(5);
+    expect(mmPerPixelFromCentimeterSpan(0, 100)).toBe(0);
+    expect(mmPerPixelFromCentimeterSpan(100, 0)).toBe(0);
   });
 
   it("places the image top-left at the origin and extends downward in +Y", () => {

@@ -479,6 +479,24 @@ describe("api document", () => {
     expect(empty.model.walls).toEqual([]);
     expect(empty.model.routes).toEqual([]);
     expect(empty.model.electrical).toEqual([]);
+    expect(empty.hatter).toBeNull();
+  });
+
+  it("keeps a background beside schemaVersion 1", () => {
+    const model = emptyModel();
+    const doc = buildingDocument(model, {}, [], {
+      mmPerPixel: 2.5,
+      contentType: "image/png",
+      dataUrl: "data:image/png;base64,aaaa",
+    });
+    expect(doc.model.schemaVersion).toBe(1);
+    expect(doc.model).not.toHaveProperty("hatter");
+    expect(doc.hatter?.mmPerPixel).toBe(2.5);
+    const parsed = parseApiDocument(doc);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model.schemaVersion).toBe(1);
+    expect(parsed.hatter).toEqual(doc.hatter);
   });
 });
 

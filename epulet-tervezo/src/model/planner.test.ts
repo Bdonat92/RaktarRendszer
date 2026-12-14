@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { signedAreaMm2, wallPieces } from "./geometry";
+import { round2, signedAreaMm2, wallPieces } from "./geometry";
 import { buildingDocument, parseApiDocument, parseBuildingModel } from "./io";
 import {
   addElectrical,
@@ -12,11 +12,14 @@ import {
   emptyModel,
   moveNode,
   snapCloseNodes,
+  withRoofs,
 } from "./mutate";
 import { quantities } from "./quantities";
 import { detectRooms, roomIdForWalls } from "./rooms";
 import { sampleModel } from "./sample";
-import type { BuildingModel, Discipline, QuantityLine, WallDraft } from "./types";
+import type { BuildingModel, Discipline, QuantityLine, Roof, WallDraft } from "./types";
+import { disposeObject, shellGroup } from "../ui/buildingScene";
+import { buildingGlb } from "../ui/gltfExport";
 
 const MASONRY: WallDraft = {
   discipline: "FALAZAT",
@@ -476,6 +479,110 @@ describe("api document", () => {
     expect(empty.model.walls).toEqual([]);
     expect(empty.model.routes).toEqual([]);
     expect(empty.model.electrical).toEqual([]);
+  });
+});
+
+const GABLE: Roof = {
+  id: "t1",
+  kind: "NYEREG",
+  eszkozId: null,
+  roomIds: [],
+  pitchPermille: 300,
+  eaveMm: 0,
+};
+
+describe("roofs", () => {
+  it("loads schemaVersion 1 without roofs and keeps a roof on the model", () => {
+    const bare = sampleModel();
+    expect(bare.roofs).toBeUndefined();
+    expect(bare.schemaVersion).toBe(1);
+    const parsedBare = parseBuildingModel(JSON.parse(JSON.stringify(bare)));
+    expect(parsedBare.ok).toBe(true);
+    if (!parsedBare.ok) return;
+    expect(parsedBare.model).toEqual(bare);
+    expect(parsedBare.model.roofs).toBeUndefined();
+
+    const roofed = withRoofs(bare, [GABLE]);
+    const parsed = parseBuildingModel(JSON.parse(JSON.stringify(roofed)));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model.schemaVersion).toBe(1);
+    expect(parsed.model.roofs).toEqual([GABLE]);
+    const api = parseApiDocument({ model: roofed, roomNames: { r1: "Konyha" }, quantityLines: [] });
+    expect(api.ok).toBe(true);
+    if (!api.ok) return;
+    expect(api.model.roofs).toEqual([GABLE]);
+    expect(api.model).not.toHaveProperty("roomNames");
+
+    const broken = parseBuildingModel(JSON.parse(JSON.stringify({ ...bare, roofs: "rossz" })));
+    expect(broken.ok).toBe(true);
+    if (!broken.ok) return;
+    expect(broken.model.roofs).toBeUndefined();
+    expect(broken.model.walls).toHaveLength(bare.walls.length);
+  });
+
+  it("uses 12 / cos(atan(0.3)) for a 4×3 m gable at 300‰ and 0 eave", () => {
+    const model = withRoofs(sampleModel(), [GABLE]);
+    const lines = quantities(model);
+    const roof = lines.find((line) => line.label.startsWith("Tető"));
+    const expected = 12 / Math.cos(Math.atan(0.3));
+    expect(roof).toMatchObject({ discipline: "TETO", unit: "m2", quantity: round2(expected), eszkozId: null, label: "Tető t1" });
+    expect(roof?.quantity).toBeCloseTo(expected, 2);
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3591);
+    expect(lines.find((line) => line.discipline === "NYILASZARO")).toMatchObject({ quantity: 1, unit: "db" });
+    expect(cents(lines.find((line) => line.discipline === "FESTES")?.quantity ?? 0)).toBe(891);
+    expect(cents(lines.find((line) => line.discipline === "BURKOLAS")?.quantity ?? 0)).toBe(1200);
+    expect(lines.find((line) => line.label.includes("e1"))).toMatchObject({ quantity: 1, unit: "db" });
+    expect(lines.find((line) => line.label.includes("p1"))).toMatchObject({ quantity: 2, unit: "m" });
+  });
+
+  it("treats a flat roof and a zero-pitch gable as the floor area, and expands the eave rectangle", () => {
+    const sample = sampleModel();
+    const flat = quantities(withRoofs(sample, [{ ...GABLE, kind: "LAPOS", pitchPermille: 0 }]));
+    expect(flat.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(12, 2);
+    const zeroPitch = quantities(withRoofs(sample, [{ ...GABLE, pitchPermille: 0 }]));
+    expect(zeroPitch.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(12, 2);
+    const overhang = quantities(withRoofs(sample, [{ ...GABLE, kind: "LAPOS", eaveMm: 500 }]));
+    expect(overhang.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(20, 2);
+    const slopedEave = quantities(withRoofs(sample, [{ ...GABLE, eaveMm: 500 }]));
+    expect(slopedEave.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(20 / Math.cos(Math.atan(0.3)), 2);
+
+    const roomId = detectRooms(sample)[0].id;
+    const named = quantities(withRoofs(sample, [{ ...GABLE, roomIds: [roomId] }]));
+    expect(named.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(12 / Math.cos(Math.atan(0.3)), 2);
+    const missing = quantities(withRoofs(sample, [{ ...GABLE, roomIds: ["nincs"] }]));
+    expect(missing.find((line) => line.discipline === "TETO")?.quantity).toBe(0);
+
+    let lRoom = emptyModel("L");
+    const points = [[0, 0], [4000, 0], [4000, 2000], [2000, 2000], [2000, 4000], [0, 4000]];
+    points.forEach(([x, y], index) => {
+      lRoom = addNode(lRoom, x, y, `n${index + 1}`);
+    });
+    for (let i = 0; i < points.length; i++) {
+      lRoom = addWall(lRoom, [`n${i + 1}`, `n${((i + 1) % points.length) + 1}`], { ...MASONRY, id: `w${i + 1}` });
+    }
+    const lFlat = quantities(withRoofs(lRoom, [{ ...GABLE, kind: "LAPOS", pitchPermille: 0, eaveMm: 0 }]));
+    expect(lFlat.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(12, 2);
+    const moved = moveNode(withRoofs(sample, [GABLE]), "n2", 4000, 0);
+    expect(moved.roofs).toEqual([GABLE]);
+  });
+});
+
+describe("gltf", () => {
+  it("writes a glb of wall boxes, the floor and the roof", async () => {
+    const model = withRoofs(sampleModel(), [GABLE]);
+    const group = shellGroup(model);
+    const names: string[] = [];
+    group.traverse((node) => {
+      if (node.name) names.push(node.name);
+    });
+    disposeObject(group);
+    expect(names.some((name) => name.startsWith("padlo-"))).toBe(true);
+    expect(names.some((name) => name.startsWith("teto-"))).toBe(true);
+    expect(names.filter((name) => name.startsWith("fal-")).length).toBeGreaterThan(model.walls.length);
+    const buffer = await buildingGlb(model);
+    expect(buffer.byteLength).toBeGreaterThan(200);
+    expect(String.fromCharCode(...new Uint8Array(buffer.slice(0, 4)))).toBe("glTF");
   });
 });
 

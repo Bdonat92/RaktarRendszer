@@ -1,0 +1,222 @@
+import * as THREE from "three";
+import { wallPieces } from "../model/geometry";
+import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
+import { detectRooms } from "../model/rooms";
+import type { BuildingModel, Roof, Room } from "../model/types";
+
+const SLAB_MM = 160;
+
+export function shellGroup(model: BuildingModel): THREE.Group {
+  const group = new THREE.Group();
+  group.name = model.name || "epulet";
+  addBuildingShell(group, model);
+  return group;
+}
+
+/** Walls with opening gaps, room floors, and roofs. No maps, no service routes. */
+export function addBuildingShell(group: THREE.Group, model: BuildingModel): void {
+  const rooms = detectRooms(model);
+  addFloors(group, rooms);
+  addWalls(group, model);
+  addRoofs(group, model, rooms);
+}
+
+/** Devices and routes stay in the live view. The glTF file is the building shell only. */
+export function addBuildingServices(group: THREE.Group, model: BuildingModel): void {
+  for (const device of model.electrical) {
+    const geometry = new THREE.BoxGeometry(90, 90, 90);
+    const material = standardMaterial(device.kind === "LAMPA" ? 0xf0d36a : 0x2b2926);
+    const mesh = new THREE.Mesh(geometry, material);
+    const height = device.kind === "LAMPA" ? 2500 : device.kind === "SZEKRENY" ? 1400 : 300;
+    mesh.position.set(device.x, height, device.y);
+    mesh.name = `szerelveny-${device.id}`;
+    group.add(mesh);
+  }
+
+  const routeColor: Record<BuildingModel["routes"][number]["system"], number> = {
+    VILLAMOS: 0xd0892a,
+    VIZ: 0x2c7fb8,
+    LEFOLYO: 0x5c6b4a,
+    FUTES: 0xb3392a,
+    SZELLOZES: 0x7d8d99,
+  };
+  for (const route of model.routes) {
+    if (route.points.length < 2) continue;
+    const height = route.system === "VILLAMOS" || route.system === "SZELLOZES" ? 2400 : 250;
+    const points = route.points.map((point) => new THREE.Vector3(point.x, height, point.y));
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: routeColor[route.system] }));
+    line.name = `nyomvonal-${route.id}`;
+    group.add(line);
+  }
+}
+
+export function disposeObject(object: THREE.Object3D): void {
+  object.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material?.dispose();
+  });
+}
+
+function addFloors(group: THREE.Group, rooms: readonly Room[]): void {
+  for (const room of rooms) {
+    if (room.polygon.length < 3) continue;
+    const shape = new THREE.Shape();
+    shape.moveTo(room.polygon[0].x, room.polygon[0].y);
+    for (const point of room.polygon.slice(1)) shape.lineTo(point.x, point.y);
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, standardMaterial(0xe4d3ae));
+    mesh.position.y = 8;
+    mesh.name = `padlo-${room.id}`;
+    group.add(mesh);
+  }
+}
+
+function addWalls(group: THREE.Group, model: BuildingModel): void {
+  let index = 0;
+  for (const piece of wallPieces(model)) {
+    const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm);
+    const mesh = new THREE.Mesh(
+      geometry,
+      standardMaterial(piece.discipline === "FALAZAT" ? 0xb4633a : 0xd5dde3),
+    );
+    mesh.position.set(piece.cx, piece.cy, piece.cz);
+    mesh.rotation.y = piece.rotY;
+    mesh.name = `fal-${piece.wallId}-${index}`;
+    index += 1;
+    group.add(mesh);
+  }
+}
+
+function addRoofs(group: THREE.Group, model: BuildingModel, rooms: readonly Room[]): void {
+  for (const roof of model.roofs ?? []) {
+    if (roof.kind !== "LAPOS" && roof.kind !== "NYEREG") continue;
+    const selected = roomsForRoof(rooms, roof.roomIds);
+    if (selected.length === 0) continue;
+    const flat = roof.kind === "LAPOS" || !(roof.pitchPermille > 0);
+    if (flat) addFlatRoof(group, model, roof, selected);
+    else addGableRoof(group, model, roof, selected);
+  }
+}
+
+function addFlatRoof(group: THREE.Group, model: BuildingModel, roof: Roof, rooms: readonly Room[]): void {
+  const base = roofBaseMm(model, rooms) + 2;
+  if (roof.eaveMm > 0) {
+    const rect = roofPlanRect(rooms, roof.eaveMm);
+    if (!rect) return;
+    const width = rect.maxX - rect.minX;
+    const depth = rect.maxY - rect.minY;
+    if (width < 1 || depth < 1) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, SLAB_MM, depth), standardMaterial(0x8d5a3c));
+    mesh.position.set((rect.minX + rect.maxX) / 2, base + SLAB_MM / 2, (rect.minY + rect.maxY) / 2);
+    mesh.name = `teto-${roof.id}`;
+    group.add(mesh);
+    return;
+  }
+  rooms.forEach((room, index) => {
+    const geometry = shapeSlab(room.polygon, SLAB_MM);
+    if (!geometry) return;
+    geometry.translate(0, base, 0);
+    const mesh = new THREE.Mesh(geometry, standardMaterial(0x8d5a3c));
+    mesh.name = index === 0 ? `teto-${roof.id}` : `teto-${roof.id}-${index}`;
+    group.add(mesh);
+  });
+}
+
+function addGableRoof(group: THREE.Group, model: BuildingModel, roof: Roof, rooms: readonly Room[]): void {
+  const rect = roofPlanRect(rooms, roof.eaveMm);
+  if (!rect) return;
+  const spanX = rect.maxX - rect.minX;
+  const spanZ = rect.maxY - rect.minY;
+  if (spanX < 1 || spanZ < 1) return;
+  const ridgeAlongX = spanX >= spanZ;
+  const run = (ridgeAlongX ? spanZ : spanX) / 2;
+  const rise = run * (roof.pitchPermille / 1000);
+  const y0 = roofBaseMm(model, rooms) + 2;
+  const geometry = gableGeometry(rect.minX, rect.maxX, rect.minY, rect.maxY, y0, y0 + rise, ridgeAlongX);
+  const mesh = new THREE.Mesh(geometry, standardMaterial(0x8d5a3c));
+  mesh.name = `teto-${roof.id}`;
+  group.add(mesh);
+}
+
+/**
+ * Triangular prism. The ridge runs along the longer plan side.
+ * Plan Y is the 3D Z axis, matching the wall boxes.
+ */
+function gableGeometry(
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  y0: number,
+  y1: number,
+  ridgeAlongX: boolean,
+): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  let vertices: number[];
+  let indices: number[];
+  if (ridgeAlongX) {
+    const midZ = (minZ + maxZ) / 2;
+    vertices = [
+      minX, y0, minZ,
+      maxX, y0, minZ,
+      minX, y0, maxZ,
+      maxX, y0, maxZ,
+      minX, y1, midZ,
+      maxX, y1, midZ,
+    ];
+    indices = [
+      0, 5, 1, 0, 4, 5,
+      2, 3, 5, 2, 5, 4,
+      0, 2, 4,
+      1, 5, 3,
+      0, 1, 3, 0, 3, 2,
+    ];
+  } else {
+    const midX = (minX + maxX) / 2;
+    vertices = [
+      minX, y0, minZ,
+      maxX, y0, minZ,
+      minX, y0, maxZ,
+      maxX, y0, maxZ,
+      midX, y1, minZ,
+      midX, y1, maxZ,
+    ];
+    indices = [
+      0, 4, 2, 2, 4, 5,
+      1, 3, 5, 1, 5, 4,
+      0, 1, 4,
+      2, 5, 3,
+      0, 2, 3, 0, 3, 1,
+    ];
+  }
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Horizontal slab. After rotateX, the solid occupies y in [-depth, 0], then we lift it. */
+function shapeSlab(polygon: readonly { x: number; y: number }[], depth: number): THREE.BufferGeometry | null {
+  if (polygon.length < 3 || depth <= 0) return null;
+  const shape = new THREE.Shape();
+  shape.moveTo(polygon[0].x, polygon[0].y);
+  for (const point of polygon.slice(1)) shape.lineTo(point.x, point.y);
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+  geometry.rotateX(Math.PI / 2);
+  geometry.translate(0, depth, 0);
+  return geometry;
+}
+
+function standardMaterial(color: number): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.86,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+}

@@ -4,6 +4,7 @@ import type {
   BuildingModel,
   ElectricalDevice,
   OpeningDraft,
+  Roof,
   Route,
   Surface,
   WallDraft,
@@ -53,7 +54,26 @@ function cloneModel(model: BuildingModel): BuildingModel {
       system: route.system,
       points: route.points.map((point) => ({ x: point.x, y: point.y })),
     })),
+    ...(model.roofs ? { roofs: model.roofs.map(copyRoof) } : {}),
   };
+}
+
+function copyRoof(roof: Roof): Roof {
+  return {
+    id: roof.id,
+    kind: roof.kind,
+    eszkozId: roof.eszkozId,
+    roomIds: [...roof.roomIds],
+    pitchPermille: roof.pitchPermille,
+    eaveMm: roof.eaveMm,
+  };
+}
+
+/** Replaces the roof list. An empty list clears roofs without touching schemaVersion. */
+export function withRoofs(model: BuildingModel, roofs: readonly Roof[]): BuildingModel {
+  const next = cloneModel(model);
+  next.roofs = roofs.map(copyRoof);
+  return next;
 }
 
 export function addNode(model: BuildingModel, x: number, y: number, id?: string): BuildingModel {

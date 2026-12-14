@@ -1,4 +1,5 @@
 import { netWallAreaM2, polylineLengthMm, round2 } from "./geometry";
+import { roofSurfaceM2, roomsForRoof } from "./roof";
 import { detectRooms } from "./rooms";
 import type { BuildingModel, QuantityLine, Room } from "./types";
 
@@ -109,6 +110,19 @@ export function quantities(model: BuildingModel, names?: Readonly<Record<string,
       unit: "m",
       quantity: round2(polylineLengthMm(route.points) / 1000),
       label: `${ROUTE_LABEL[route.system]} ${route.id}`,
+    });
+  }
+
+  for (const roof of model.roofs ?? []) {
+    if (roof.kind !== "LAPOS" && roof.kind !== "NYEREG") continue;
+    const selected = roomsForRoof(rooms, roof.roomIds);
+    lines.push({
+      discipline: "TETO",
+      roomName: selected.map((room) => roomLabel(room, names)).join(", "),
+      eszkozId: roof.eszkozId,
+      unit: "m2",
+      quantity: round2(roofSurfaceM2(rooms, roof)),
+      label: `Tető ${roof.id}`,
     });
   }
 

@@ -8,7 +8,9 @@ import {
   addRoute,
   assignSurface,
   emptyModel,
+  freshId,
   snapCloseNodes,
+  withRoofs,
 } from "./model/mutate";
 import { quantities } from "./model/quantities";
 import { detectRooms, roomAtPoint } from "./model/rooms";
@@ -16,6 +18,7 @@ import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
 import { PlanCanvas, type DraftPoint } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
+import { downloadBuildingGlb } from "./ui/gltfExport";
 
 const MODEL_KEY = "epulet-modell";
 const NAMES_KEY = "epulet-helyiseg-nevek";
@@ -34,6 +37,7 @@ const DISCIPLINE_LABEL: Record<Discipline, string> = {
   BURKOLAS: "Burkolás",
   VILLAMOS: "Villamos",
   GEPESZET: "Gépészet",
+  TETO: "Tető",
 };
 
 export function App() {
@@ -50,6 +54,8 @@ export function App() {
   const [sillText, setSillText] = useState("0");
   const [electricalKind, setElectricalKind] = useState<DeviceKind>("DUGALJ");
   const [routeSystem, setRouteSystem] = useState<RouteSystem>("VILLAMOS");
+  const [pitchText, setPitchText] = useState("300");
+  const [eaveText, setEaveText] = useState("0");
   const [status, setStatus] = useState("Falazott fal: kattintson a sarkokra, majd a Fal kész gombra.");
   const [fitToken, setFitToken] = useState(0);
   const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
@@ -193,6 +199,38 @@ export function App() {
     setModel(next);
     setDraft([]);
     setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
+  }
+
+  function placeRoof(kind: "LAPOS" | "NYEREG") {
+    const pitch = Number(pitchText.trim().replace(",", "."));
+    const eave = Number(eaveText.trim().replace(",", "."));
+    if (!Number.isFinite(pitch) || pitch < 0 || !Number.isFinite(eave) || eave < 0) {
+      setStatus("A lejtés és az eresz nem lehet negatív szám.");
+      return;
+    }
+    const eszkozId = readEszkoz();
+    if (eszkozId === "bad") {
+      setStatus("Az eszközazonosító egész szám legyen.");
+      return;
+    }
+    const id = freshId("t", []);
+    setModel(withRoofs(model, [{
+      id,
+      kind,
+      eszkozId,
+      roomIds: [],
+      pitchPermille: pitch,
+      eaveMm: eave,
+    }]));
+    const empty = rooms.length === 0 ? " Nincs zárt helyiség, a felület 0 m²." : "";
+    setStatus(kind === "LAPOS" ? `Lapostető rögzítve.${empty}` : `Nyeregtető rögzítve.${empty}`);
+  }
+
+  function downloadGltf() {
+    void downloadBuildingGlb(model).then(
+      () => setStatus("glTF letöltve."),
+      () => setStatus("A glTF export nem sikerült."),
+    );
   }
 
   function placeOpening() {
@@ -426,6 +464,17 @@ export function App() {
             }}
           />
         </label>
+        <label className="field">
+          Lejtés ‰
+          <input inputMode="decimal" value={pitchText} onChange={(event) => setPitchText(event.target.value)} />
+        </label>
+        <label className="field">
+          Eresz mm
+          <input inputMode="decimal" value={eaveText} onChange={(event) => setEaveText(event.target.value)} />
+        </label>
+        <button className={model.roofs?.some((roof) => roof.kind === "LAPOS") ? "active" : ""} onClick={() => placeRoof("LAPOS")}>Lapostető</button>
+        <button className={model.roofs?.some((roof) => roof.kind === "NYEREG") ? "active" : ""} onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
+        <button onClick={downloadGltf}>glTF letöltés</button>
         <span className="status">{status}</span>
       </header>
 

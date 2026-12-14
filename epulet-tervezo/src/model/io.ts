@@ -1,4 +1,4 @@
-import type { BuildingModel, QuantityLine } from "./types";
+import type { BuildingModel, QuantityLine, Roof } from "./types";
 
 /**
  * PUT `/api/model` body.
@@ -12,6 +12,10 @@ import type { BuildingModel, QuantityLine } from "./types";
  * (see `roomIdForWalls`) to the name typed in the planner. Java does not
  * re-serialize the body, so the field survives a round-trip. The same names
  * are copied onto each quantity line's `roomName` for the quote.
+ *
+ * `roofs` is optional on the model. schemaVersion stays 1. A model without
+ * the field still loads. Roof quantity lines use discipline `TETO`, which the
+ * Java importer skips so they are not priced as masonry.
  */
 export interface BuildingDocument {
   model: BuildingModel;
@@ -31,7 +35,13 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   if (!Array.isArray(model.surfaces) || !Array.isArray(model.electrical) || !Array.isArray(model.routes)) {
     return { ok: false, error: "Hiányos modell." };
   }
-  return { ok: true, model: model as BuildingModel };
+  const record = data as BuildingModel;
+  if (Object.prototype.hasOwnProperty.call(record, "roofs")) {
+    const roofs = normalizeRoofs((record as { roofs?: unknown }).roofs);
+    if (roofs === undefined) delete record.roofs;
+    else record.roofs = roofs;
+  }
+  return { ok: true, model: record };
 }
 
 export function buildingDocument(
@@ -84,20 +94,44 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   if (!nodes || !walls || !openings || !surfaces || !electrical || !routes) {
     return { ok: false, error: "Hiányos modell." };
   }
-  return {
-    ok: true,
-    model: {
-      schemaVersion: 1,
-      unit: "mm",
-      name: typeof source.name === "string" ? source.name : "Új épület",
-      nodes: nodes as BuildingModel["nodes"],
-      walls: walls as BuildingModel["walls"],
-      openings: openings as BuildingModel["openings"],
-      surfaces: surfaces as BuildingModel["surfaces"],
-      electrical: electrical as BuildingModel["electrical"],
-      routes: routes as BuildingModel["routes"],
-    },
+  const model: BuildingModel = {
+    schemaVersion: 1,
+    unit: "mm",
+    name: typeof source.name === "string" ? source.name : "Új épület",
+    nodes: nodes as BuildingModel["nodes"],
+    walls: walls as BuildingModel["walls"],
+    openings: openings as BuildingModel["openings"],
+    surfaces: surfaces as BuildingModel["surfaces"],
+    electrical: electrical as BuildingModel["electrical"],
+    routes: routes as BuildingModel["routes"],
   };
+  if (Object.prototype.hasOwnProperty.call(source, "roofs")) {
+    const roofs = normalizeRoofs(source.roofs);
+    if (roofs !== undefined) model.roofs = roofs;
+  }
+  return { ok: true, model };
+}
+
+function normalizeRoofs(value: unknown): Roof[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const roofs: Roof[] = [];
+  for (const item of value) {
+    const roof = normalizeRoof(item);
+    if (roof) roofs.push(roof);
+  }
+  return roofs;
+}
+
+function normalizeRoof(value: unknown): Roof | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const roof = value as Partial<Roof>;
+  if (typeof roof.id !== "string" || roof.id.trim() === "") return null;
+  if (roof.kind !== "LAPOS" && roof.kind !== "NYEREG") return null;
+  const eszkozId = typeof roof.eszkozId === "number" && Number.isFinite(roof.eszkozId) ? roof.eszkozId : null;
+  const roomIds = Array.isArray(roof.roomIds) ? roof.roomIds.filter((id): id is string => typeof id === "string") : [];
+  const pitchPermille = typeof roof.pitchPermille === "number" && Number.isFinite(roof.pitchPermille) ? roof.pitchPermille : 0;
+  const eaveMm = typeof roof.eaveMm === "number" && Number.isFinite(roof.eaveMm) ? roof.eaveMm : 0;
+  return { id: roof.id, kind: roof.kind, eszkozId, roomIds, pitchPermille, eaveMm };
 }
 
 function arrayOrEmpty(value: unknown): unknown[] | null {

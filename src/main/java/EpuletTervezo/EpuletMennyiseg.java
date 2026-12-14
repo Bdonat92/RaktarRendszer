@@ -27,8 +27,10 @@ import java.util.Map;
  * {@link #importSorok} ezeket a sorokat viszi, nem az újraszámolt geometriát.
  *
  * <p>Elfogadott alak a BuildingModel, és a bővített
- * {@code { "model": { ... }, "quantityLines": [ {discipline, roomName, eszkozId, unit, quantity, label} ] }}.
- * A nyílás soron a {@code widthMm}/{@code heightMm} (vagy méteres párja) opcionális.
+ * {@code { "model": { ... }, "roomNames": { }, "quantityLines": [ ... ] }}.
+ * A {@code roofs} és a {@code roomNames} mező nem számít bele az ajánlatba.
+ * A {@code quantityLines} ismeretlen szakága (például {@code TETO}) kimarad, nem dob hibát,
+ * és nem növeli a kőműves m²-t. A nyílás soron a {@code widthMm}/{@code heightMm} opcionális.
  */
 public final class EpuletMennyiseg {
 
@@ -187,8 +189,13 @@ public final class EpuletMennyiseg {
             if (node == null || !node.isObject()) {
                 continue;
             }
+            String nyersSzak = szoveg(elso(node, "discipline", "szakag", "trade"));
+            String szak = szakag(nyersSzak);
+            if (!nyersSzak.isEmpty() && !ismertMennyisegSzakag(szak)) {
+                continue;
+            }
             EpuletMennyisegSor sor = new EpuletMennyisegSor();
-            sor.discipline = szakag(szoveg(elso(node, "discipline", "szakag", "trade")));
+            sor.discipline = szak;
             sor.roomName = szoveg(elso(node, "roomName", "room", "helyiseg", "helyisegNev"));
             sor.eszkozId = eszkoz(node);
             sor.unit = egyseg(szoveg(elso(node, "unit", "egyseg")));
@@ -651,6 +658,14 @@ public final class EpuletMennyiseg {
 
     private static String ures(String szoveg) {
         return szoveg == null ? "" : szoveg.trim();
+    }
+
+    /** A quantityLines hét ismert szakága. A többi, például a tető TETO sora, kimarad. */
+    private static boolean ismertMennyisegSzakag(String szak) {
+        return switch (szak) {
+            case "SZARAZEPITES", "FALAZAT", "FESTES", "BURKOLAS", "VILLAMOS", "GEPESZET", "NYILASZARO" -> true;
+            default -> false;
+        };
     }
 
     static String szakag(String raw) {

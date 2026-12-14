@@ -5,7 +5,8 @@ export type Discipline =
   | "FESTES"
   | "BURKOLAS"
   | "VILLAMOS"
-  | "GEPESZET";
+  | "GEPESZET"
+  | "TETO";
 
 export interface BuildingModel {
   schemaVersion: 1;
@@ -52,6 +53,21 @@ export interface BuildingModel {
     system: "VILLAMOS" | "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES";
     points: { x: number; y: number }[];
   }[];
+  /**
+   * Optional. schemaVersion stays 1, so a saved model without this field still loads.
+   * `pitchPermille` is rise per 1000 of run (300 = 30%). `eaveMm` is the plan overhang.
+   * Empty `roomIds` means every detected room.
+   */
+  roofs?: Roof[];
+}
+
+export interface Roof {
+  id: string;
+  kind: "LAPOS" | "NYEREG";
+  eszkozId: number | null;
+  roomIds: string[];
+  pitchPermille: number;
+  eaveMm: number;
 }
 
 export interface QuantityLine {

@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { modelBounds, wallPieces } from "../model/geometry";
-import { detectRooms } from "../model/rooms";
+import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
+import { addBuildingServices, addBuildingShell, disposeObject } from "./buildingScene";
 
 interface View3DProps {
   model: BuildingModel;
@@ -76,7 +76,8 @@ export function View3D({ model, fitToken }: View3DProps) {
     const current = api.current;
     if (!current) return;
     clearGroup(current.content);
-    buildContent(current.content, model);
+    addBuildingShell(current.content, model);
+    addBuildingServices(current.content, model);
   }, [model]);
 
   useEffect(() => {
@@ -93,56 +94,6 @@ interface SceneApi {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   content: THREE.Group;
-}
-
-function buildContent(group: THREE.Group, model: BuildingModel) {
-  for (const room of detectRooms(model)) {
-    if (room.polygon.length < 3) continue;
-    const shape = new THREE.Shape();
-    shape.moveTo(room.polygon[0].x, room.polygon[0].y);
-    for (const point of room.polygon.slice(1)) shape.lineTo(point.x, point.y);
-    const geometry = new THREE.ShapeGeometry(shape);
-    geometry.rotateX(Math.PI / 2);
-    const material = new THREE.MeshLambertMaterial({ color: 0xe4d3ae, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.y = 8;
-    group.add(mesh);
-  }
-
-  for (const piece of wallPieces(model)) {
-    const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm);
-    const material = new THREE.MeshLambertMaterial({
-      color: piece.discipline === "FALAZAT" ? 0xb4633a : 0xd5dde3,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(piece.cx, piece.cy, piece.cz);
-    mesh.rotation.y = piece.rotY;
-    group.add(mesh);
-  }
-
-  for (const device of model.electrical) {
-    const geometry = new THREE.BoxGeometry(90, 90, 90);
-    const material = new THREE.MeshLambertMaterial({ color: device.kind === "LAMPA" ? 0xf0d36a : 0x2b2926 });
-    const mesh = new THREE.Mesh(geometry, material);
-    const height = device.kind === "LAMPA" ? 2500 : device.kind === "SZEKRENY" ? 1400 : 300;
-    mesh.position.set(device.x, height, device.y);
-    group.add(mesh);
-  }
-
-  const routeColor: Record<BuildingModel["routes"][number]["system"], number> = {
-    VILLAMOS: 0xd0892a,
-    VIZ: 0x2c7fb8,
-    LEFOLYO: 0x5c6b4a,
-    FUTES: 0xb3392a,
-    SZELLOZES: 0x7d8d99,
-  };
-  for (const route of model.routes) {
-    if (route.points.length < 2) continue;
-    const height = route.system === "VILLAMOS" || route.system === "SZELLOZES" ? 2400 : 250;
-    const points = route.points.map((point) => new THREE.Vector3(point.x, height, point.y));
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: routeColor[route.system] })));
-  }
 }
 
 function frameCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, model: BuildingModel) {
@@ -167,12 +118,6 @@ function frameCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, m
 function clearGroup(group: THREE.Group) {
   for (const child of [...group.children]) {
     group.remove(child);
-    child.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(material)) material.forEach((item) => item.dispose());
-      else material?.dispose();
-    });
+    disposeObject(child);
   }
 }

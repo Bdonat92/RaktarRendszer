@@ -277,6 +277,58 @@ class EpuletMennyisegTest {
         assertTrue(felulet.egyedi);
     }
 
+    @Test
+    void burkoltDokumentumTetovelEsIsmeretlenSzakaggalNemDob() {
+        String json = """
+                {
+                  "model": {
+                    "schemaVersion": 1,
+                    "unit": "mm",
+                    "name": "minta",
+                    "roofs": [{
+                      "id": "t1",
+                      "kind": "NYEREG",
+                      "eszkozId": null,
+                      "roomIds": [],
+                      "pitchPermille": 300,
+                      "eaveMm": 0
+                    }],
+                    "walls": [
+                      {"id": "w1", "discipline": "SZARAZEPITES", "lengthMm": 4000, "heightMm": 2700},
+                      {"id": "w2", "discipline": "FALAZAT", "lengthMm": 3000, "heightMm": 2700}
+                    ]
+                  },
+                  "roomNames": {"r1": "Konyha"},
+                  "quantityLines": [
+                    {"discipline": "SZARAZEPITES", "roomName": "Konyha", "unit": "m2", "quantity": 8.91, "label": "Szárazépítés w1"},
+                    {"discipline": "FALAZAT", "roomName": "Konyha", "unit": "m2", "quantity": 8.10, "label": "Falazat w2"},
+                    {"discipline": "TETO", "roomName": "Konyha", "unit": "m2", "quantity": 12.53, "label": "Tető t1"},
+                    {"discipline": "NEMLETEZO", "unit": "m2", "quantity": 99, "label": "ismeretlen"}
+                  ]
+                }
+                """;
+        EpuletMennyiseg.ellenoriz(json);
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.importSorok(json);
+        assertEquals(2, sorok.size());
+        EpuletMennyisegSor szaraz = keres(sorok, "SZARAZEPITES", "m2");
+        EpuletMennyisegSor falazat = keres(sorok, "FALAZAT", "m2");
+        assertNotNull(szaraz);
+        assertNotNull(falazat);
+        assertEquals(8.91, szaraz.quantity, 0.001);
+        assertEquals("Konyha", szaraz.roomName);
+        assertEquals(8.10, falazat.quantity, 0.001);
+        assertNull(keres(sorok, "TETO", "m2"));
+        assertEquals(10.80, keres(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2").quantity, 0.001);
+        assertEquals(8.10, keres(EpuletMennyiseg.szamol(json), "FALAZAT", "m2").quantity, 0.001);
+
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        EpuletAjanlatBeemel.Osszegzes osszeg = EpuletAjanlatBeemel.beemel(ajanlat, sorok, List.of(), 0.05);
+        assertEquals(8.91, osszeg.szarazM2, 0.001);
+        assertEquals(8.10, osszeg.komuvesM2, 0.001);
+        assertTrue(osszeg.egyeb.isEmpty());
+    }
+
     private static String teglalapAjtoJson() {
         return """
                 {

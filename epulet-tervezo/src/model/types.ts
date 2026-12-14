@@ -1,0 +1,106 @@
+export type Discipline =
+  | "FALAZAT"
+  | "SZARAZEPITES"
+  | "NYILASZARO"
+  | "FESTES"
+  | "BURKOLAS"
+  | "VILLAMOS"
+  | "GEPESZET";
+
+export interface BuildingModel {
+  schemaVersion: 1;
+  unit: "mm";
+  name: string;
+  nodes: { id: string; x: number; y: number }[];
+  walls: {
+    id: string;
+    eszkozId: number | null;
+    discipline: "FALAZAT" | "SZARAZEPITES";
+    thicknessMm: number;
+    heightMm: number;
+    nodeIds: string[];
+  }[];
+  openings: {
+    id: string;
+    wallId: string;
+    eszkozId: number | null;
+    kind: "AJTO" | "ABLAK";
+    offsetMm: number;
+    widthMm: number;
+    heightMm: number;
+    sillMm: number;
+  }[];
+  surfaces: {
+    id: string;
+    roomId: string;
+    kind: "FAL" | "PADLO" | "MENNYEZET";
+    wallId: string | null;
+    eszkozId: number | null;
+    discipline: "FESTES" | "BURKOLAS" | "SZARAZEPITES";
+  }[];
+  electrical: {
+    id: string;
+    roomId: string | null;
+    eszkozId: number | null;
+    kind: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY";
+    x: number;
+    y: number;
+  }[];
+  routes: {
+    id: string;
+    eszkozId: number | null;
+    system: "VILLAMOS" | "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES";
+    points: { x: number; y: number }[];
+  }[];
+}
+
+export interface QuantityLine {
+  discipline: Discipline;
+  roomName: string;
+  eszkozId: number | null;
+  unit: "m2" | "m" | "db";
+  quantity: number;
+  label: string;
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  heightMm: number;
+  areaM2: number;
+  perimeterM: number;
+  polygon: { x: number; y: number }[];
+  wallIds: string[];
+}
+
+export type Point = { x: number; y: number };
+
+export type Wall = BuildingModel["walls"][number];
+export type Opening = BuildingModel["openings"][number];
+export type Surface = BuildingModel["surfaces"][number];
+export type ElectricalDevice = BuildingModel["electrical"][number];
+export type Route = BuildingModel["routes"][number];
+export type Node = BuildingModel["nodes"][number];
+
+export type AddOpeningResult =
+  | { ok: true; model: BuildingModel }
+  | { ok: false; error: string };
+
+export interface WallDraft {
+  id?: string;
+  eszkozId: number | null;
+  discipline: Wall["discipline"];
+  thicknessMm: number;
+  heightMm: number;
+}
+
+export interface OpeningDraft {
+  id?: string;
+  wallId: string;
+  eszkozId: number | null;
+  kind: Opening["kind"];
+  offsetMm: number;
+  widthMm: number;
+  heightMm: number;
+  sillMm: number;
+}

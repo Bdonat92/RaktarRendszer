@@ -1,0 +1,378 @@
+import { describe, expect, it } from "vitest";
+import { signedAreaMm2, wallPieces } from "./geometry";
+import { parseBuildingModel } from "./io";
+import {
+  addElectrical,
+  addNode,
+  addOpening,
+  addRoute,
+  addWall,
+  assignSurface,
+  emptyModel,
+  moveNode,
+  snapCloseNodes,
+} from "./mutate";
+import { quantities } from "./quantities";
+import { detectRooms, roomIdForWalls } from "./rooms";
+import { sampleModel } from "./sample";
+import type { BuildingModel, Discipline, QuantityLine, WallDraft } from "./types";
+
+const MASONRY: WallDraft = {
+  discipline: "FALAZAT",
+  thicknessMm: 300,
+  heightMm: 2700,
+  eszkozId: null,
+};
+
+function cents(value: number): number {
+  return Math.round(value * 100);
+}
+
+function sumDiscipline(lines: QuantityLine[], discipline: Discipline): number {
+  return lines.filter((line) => line.discipline === discipline).reduce((sum, line) => sum + line.quantity, 0);
+}
+
+function rectangle(close = true): BuildingModel {
+  let model = emptyModel("téglalap");
+  model = addNode(model, 0, 0, "n1");
+  model = addNode(model, 4000, 0, "n2");
+  model = addNode(model, 4000, 3000, "n3");
+  model = addNode(model, 0, 3000, "n4");
+  model = addWall(model, ["n1", "n2"], { ...MASONRY, id: "w1" });
+  model = addWall(model, ["n2", "n3"], { ...MASONRY, id: "w2" });
+  model = addWall(model, ["n3", "n4"], { ...MASONRY, id: "w3" });
+  if (close) {
+    model = addWall(model, ["n4", "n1"], { ...MASONRY, id: "w4" });
+  } else {
+    model = addNode(model, 0, 50, "n5");
+    model = addWall(model, ["n4", "n5"], { ...MASONRY, id: "w4" });
+  }
+  return model;
+}
+
+function withDoor(model: BuildingModel, offsetMm = 500, widthMm = 900) {
+  return addOpening(model, {
+    id: "o1",
+    wallId: "w1",
+    eszkozId: null,
+    kind: "AJTO",
+    offsetMm,
+    widthMm,
+    heightMm: 2100,
+    sillMm: 0,
+  });
+}
+
+describe("wall quantities", () => {
+  it("sums a 4000×3000 rectangle to 37.8 m2 without openings", () => {
+    const lines = quantities(rectangle());
+    const walls = lines.filter((line) => line.discipline === "FALAZAT");
+    expect(walls).toHaveLength(4);
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3780);
+    expect(walls.map((line) => cents(line.quantity)).sort((a, b) => a - b)).toEqual([810, 810, 1080, 1080]);
+  });
+
+  it("subtracts a 900×2100 door to 35.91 m2 net", () => {
+    const placed = withDoor(rectangle());
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const lines = quantities(placed.model);
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3591);
+    const doorWall = lines.find((line) => line.label.includes("w1"));
+    expect(doorWall?.quantity).toBeCloseTo(8.91, 2);
+    expect(cents(doorWall?.quantity ?? 0)).toBe(891);
+    const opening = lines.find((line) => line.discipline === "NYILASZARO");
+    expect(opening).toMatchObject({ unit: "db", quantity: 1, label: "Ajtó o1" });
+  });
+
+  it("treats one closed polyline as the same gross area and one room", () => {
+    let model = emptyModel("hurok");
+    model = addNode(model, 0, 0, "n1");
+    model = addNode(model, 4000, 0, "n2");
+    model = addNode(model, 4000, 3000, "n3");
+    model = addNode(model, 0, 3000, "n4");
+    model = addWall(model, ["n1", "n2", "n3", "n4", "n1"], { ...MASONRY, id: "w1" });
+    const lines = quantities(model);
+    expect(lines).toHaveLength(1);
+    expect(cents(lines[0].quantity)).toBe(3780);
+    expect(detectRooms(model)).toHaveLength(1);
+  });
+
+  it("uses the same centreline area for drywall", () => {
+    let model = rectangle();
+    model = {
+      ...model,
+      walls: model.walls.map((wall) => ({ ...wall, discipline: "SZARAZEPITES" as const, thicknessMm: 75 })),
+    };
+    const lines = quantities(model);
+    expect(lines.every((line) => line.discipline === "SZARAZEPITES")).toBe(true);
+    expect(cents(sumDiscipline(lines, "SZARAZEPITES"))).toBe(3780);
+  });
+});
+
+describe("openings", () => {
+  it("rejects an opening that sticks out and leaves the model unchanged", () => {
+    const model = rectangle();
+    const snapshot = JSON.stringify(model);
+    const past = withDoor(model, 3500, 900);
+    expect(past.ok).toBe(false);
+    if (!past.ok) expect(past.error.length).toBeGreaterThan(0);
+    expect(JSON.stringify(model)).toBe(snapshot);
+    expect(model.openings).toHaveLength(0);
+
+    const before = withDoor(model, 0, 900);
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const overlap = addOpening(before.model, {
+      wallId: "w1",
+      eszkozId: null,
+      kind: "ABLAK",
+      offsetMm: 800,
+      widthMm: 900,
+      heightMm: 1200,
+      sillMm: 900,
+    });
+    expect(overlap.ok).toBe(false);
+    expect(before.model.openings).toHaveLength(1);
+  });
+
+  it("accepts an opening that ends exactly on the wall", () => {
+    const placed = withDoor(rectangle(), 3100, 900);
+    expect(placed.ok).toBe(true);
+  });
+});
+
+describe("rooms", () => {
+  it("detects one rectangle and ignores the outer boundary", () => {
+    const rooms = detectRooms(rectangle());
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].areaM2).toBeCloseTo(12, 6);
+    expect(rooms[0].areaM2).toBeCloseTo(Math.abs(signedAreaMm2(rooms[0].polygon)) / 1e6, 6);
+    expect(rooms[0].perimeterM).toBeCloseTo(14, 6);
+    expect(rooms[0].heightMm).toBe(2700);
+    expect(rooms[0].id).toBe(roomIdForWalls(rooms[0].wallIds));
+    expect(detectRooms(rectangle())[0].id).toBe(rooms[0].id);
+  });
+
+  it("detects the rectangle when walls are stored clockwise", () => {
+    let model = emptyModel("óra");
+    model = addNode(model, 0, 0, "n1");
+    model = addNode(model, 4000, 0, "n2");
+    model = addNode(model, 4000, 3000, "n3");
+    model = addNode(model, 0, 3000, "n4");
+    model = addWall(model, ["n1", "n4"], { ...MASONRY, id: "w4" });
+    model = addWall(model, ["n4", "n3"], { ...MASONRY, id: "w3" });
+    model = addWall(model, ["n3", "n2"], { ...MASONRY, id: "w2" });
+    model = addWall(model, ["n2", "n1"], { ...MASONRY, id: "w1" });
+    const rooms = detectRooms(model);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].areaM2).toBeCloseTo(12, 6);
+  });
+
+  it("detects an L room once with the polygon area", () => {
+    let model = emptyModel("L");
+    const points = [
+      [0, 0],
+      [4000, 0],
+      [4000, 2000],
+      [2000, 2000],
+      [2000, 4000],
+      [0, 4000],
+    ];
+    points.forEach(([x, y], index) => {
+      model = addNode(model, x, y, `n${index + 1}`);
+    });
+    for (let i = 0; i < points.length; i++) {
+      const a = `n${i + 1}`;
+      const b = `n${((i + 1) % points.length) + 1}`;
+      model = addWall(model, [a, b], { ...MASONRY, id: `w${i + 1}` });
+    }
+    const rooms = detectRooms(model);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].areaM2).toBeCloseTo(12, 6);
+    expect(rooms[0].areaM2).toBeCloseTo(Math.abs(signedAreaMm2(rooms[0].polygon)) / 1e6, 6);
+    expect(rooms[0].polygon).toHaveLength(6);
+  });
+
+  it("detects an L with one diagonal wall", () => {
+    let model = emptyModel("L-átló");
+    const points = [
+      [0, 0],
+      [4000, 0],
+      [4000, 2000],
+      [2000, 4000],
+      [0, 4000],
+    ];
+    points.forEach(([x, y], index) => {
+      model = addNode(model, x, y, `n${index + 1}`);
+    });
+    for (let i = 0; i < points.length; i++) {
+      model = addWall(model, [`n${i + 1}`, `n${((i + 1) % points.length) + 1}`], { ...MASONRY, id: `w${i + 1}` });
+    }
+    const rooms = detectRooms(model);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].areaM2).toBeCloseTo(14, 6);
+    expect(rooms[0].areaM2).toBeCloseTo(signedAreaMm2(rooms[0].polygon) / 1e6, 6);
+  });
+
+  it("does not invent a room across a 50 mm gap", () => {
+    expect(detectRooms(rectangle(false))).toHaveLength(0);
+    expect(detectRooms(snapCloseNodes(rectangle(false), 1))).toHaveLength(0);
+  });
+
+  it("keeps a 0.5 mm gap open until an explicit 1 mm snap", () => {
+    let model = emptyModel("rés");
+    model = addNode(model, 0, 0, "n1");
+    model = addNode(model, 4000, 0, "n2");
+    model = addNode(model, 4000, 3000, "n3");
+    model = addNode(model, 0, 3000, "n4");
+    model = addNode(model, 0, 0.5, "n5");
+    model = addWall(model, ["n1", "n2"], { ...MASONRY, id: "w1" });
+    model = addWall(model, ["n2", "n3"], { ...MASONRY, id: "w2" });
+    model = addWall(model, ["n3", "n4"], { ...MASONRY, id: "w3" });
+    model = addWall(model, ["n4", "n5"], { ...MASONRY, id: "w4" });
+    expect(detectRooms(model)).toHaveLength(0);
+    const snapped = snapCloseNodes(model, 1);
+    expect(snapped).not.toBe(model);
+    const rooms = detectRooms(snapped);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].areaM2).toBeCloseTo(12, 4);
+  });
+
+  it("splits two rooms and does not keep the outer boundary", () => {
+    let model = emptyModel("kettő");
+    const coords: [string, number, number][] = [
+      ["n1", 0, 0],
+      ["n2", 4000, 0],
+      ["n3", 4000, 1500],
+      ["n4", 4000, 3000],
+      ["n5", 0, 3000],
+      ["n6", 0, 1500],
+    ];
+    for (const [id, x, y] of coords) model = addNode(model, x, y, id);
+    const walls: [string, string, string][] = [
+      ["w1", "n1", "n2"],
+      ["w2", "n2", "n3"],
+      ["w3", "n3", "n4"],
+      ["w4", "n4", "n5"],
+      ["w5", "n5", "n6"],
+      ["w6", "n6", "n1"],
+      ["w7", "n6", "n3"],
+    ];
+    for (const [id, a, b] of walls) model = addWall(model, [a, b], { ...MASONRY, id });
+    const rooms = detectRooms(model);
+    expect(rooms).toHaveLength(2);
+    expect(rooms.map((room) => cents(room.areaM2)).sort((a, b) => a - b)).toEqual([600, 600]);
+  });
+});
+
+describe("surfaces, devices and routes", () => {
+  it("paints only the net area of the assigned wall", () => {
+    const placed = withDoor(rectangle());
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const rooms = detectRooms(placed.model);
+    const painted = assignSurface(placed.model, {
+      id: "s1",
+      roomId: rooms[0].id,
+      kind: "FAL",
+      wallId: "w1",
+      eszkozId: 5,
+      discipline: "FESTES",
+    });
+    const paint = quantities(painted).filter((line) => line.discipline === "FESTES");
+    expect(paint).toHaveLength(1);
+    expect(cents(paint[0].quantity)).toBe(891);
+    expect(paint[0].unit).toBe("m2");
+    expect(paint[0].eszkozId).toBe(5);
+    expect(paint[0].label).toContain("w1");
+    expect(cents(paint[0].quantity)).not.toBe(3780);
+  });
+
+  it("measures a 2000 mm route as 2.00 m", () => {
+    let model = emptyModel("nyomvonal");
+    model = addRoute(model, {
+      id: "p1",
+      eszkozId: null,
+      system: "VIZ",
+      points: [
+        { x: 0, y: 0 },
+        { x: 2000, y: 0 },
+      ],
+    });
+    model = addRoute(model, {
+      id: "p2",
+      eszkozId: 9,
+      system: "VILLAMOS",
+      points: [
+        { x: 0, y: 0 },
+        { x: 0, y: 1500 },
+      ],
+    });
+    const lines = quantities(model);
+    const water = lines.find((line) => line.label.includes("p1"));
+    const power = lines.find((line) => line.label.includes("p2"));
+    expect(water).toMatchObject({ discipline: "GEPESZET", unit: "m", quantity: 2, eszkozId: null });
+    expect(power).toMatchObject({ discipline: "VILLAMOS", unit: "m", quantity: 1.5, eszkozId: 9 });
+  });
+
+  it("counts electrical devices per piece", () => {
+    let model = emptyModel("villany");
+    model = addElectrical(model, { id: "e1", roomId: null, eszkozId: null, kind: "DUGALJ", x: 100, y: 200 });
+    const lines = quantities(model);
+    expect(lines).toEqual([
+      expect.objectContaining({ discipline: "VILLAMOS", unit: "db", quantity: 1, label: "Dugalj e1" }),
+    ]);
+  });
+});
+
+describe("sample fixture and json", () => {
+  it("roundtrips schemaVersion 1", () => {
+    const model = sampleModel();
+    const json = JSON.stringify(model);
+    const parsed = parseBuildingModel(JSON.parse(json));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model.schemaVersion).toBe(1);
+    expect(parsed.model.unit).toBe("mm");
+    expect(parsed.model).toEqual(model);
+  });
+
+  it("exposes the sample quantities", () => {
+    const lines = quantities(sampleModel());
+    const byLabel = (part: string) => lines.find((line) => line.label.includes(part));
+    expect(cents(byLabel("w1")?.quantity ?? 0)).toBe(891);
+    expect(cents(byLabel("w2")?.quantity ?? 0)).toBe(810);
+    expect(cents(byLabel("w3")?.quantity ?? 0)).toBe(1080);
+    expect(cents(byLabel("w4")?.quantity ?? 0)).toBe(810);
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3591);
+    expect(byLabel("o1")).toMatchObject({ discipline: "NYILASZARO", quantity: 1, unit: "db" });
+    expect(cents(lines.find((line) => line.discipline === "FESTES")?.quantity ?? 0)).toBe(891);
+    expect(cents(lines.find((line) => line.discipline === "BURKOLAS")?.quantity ?? 0)).toBe(1200);
+    expect(lines.find((line) => line.label.includes("e1"))).toMatchObject({ discipline: "VILLAMOS", quantity: 1, unit: "db" });
+    expect(lines.find((line) => line.label.includes("p1"))).toMatchObject({ discipline: "GEPESZET", quantity: 2, unit: "m" });
+  });
+});
+
+describe("wall solids", () => {
+  it("splits the door wall into side pieces and a piece above the opening", () => {
+    const placed = withDoor(rectangle());
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const pieces = wallPieces(placed.model).filter((piece) => piece.wallId === "w1");
+    const full = pieces.filter((piece) => piece.heightMm === 2700);
+    const above = pieces.filter((piece) => Math.abs(piece.heightMm - 600) < 0.01);
+    expect(full.reduce((sum, piece) => sum + piece.lengthMm, 0)).toBeCloseTo(3100, 3);
+    expect(above.reduce((sum, piece) => sum + piece.lengthMm, 0)).toBeCloseTo(900, 3);
+    expect(above[0]?.cy).toBeCloseTo(2400, 3);
+  });
+});
+
+describe("mutators", () => {
+  it("moves a node without changing the previous model", () => {
+    const model = addNode(emptyModel(), 0, 0, "n1");
+    const moved = moveNode(model, "n1", 10, 20);
+    expect(model.nodes[0]).toEqual({ id: "n1", x: 0, y: 0 });
+    expect(moved.nodes[0]).toEqual({ id: "n1", x: 10, y: 20 });
+  });
+});

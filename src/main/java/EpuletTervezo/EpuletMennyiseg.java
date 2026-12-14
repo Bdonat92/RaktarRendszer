@@ -16,7 +16,7 @@ import java.util.Map;
  * A tervező modelljének mennyisége, schemaVersion 1.
  *
  * <p>A fal hossza a {@code nodes} és a fal {@code nodeIds} töröttvonalából jön
- * (milliméter). A nettó m² szakáganként összeadva: bruttó hossz×magasság,
+ * (milliméter). Minden fal saját nettó m² sora: bruttó hossz×magasság,
  * mínusz a falra felférő nyílás. Ami kilóg a falból, nem vonódik le, és nem dob hibát.
  * A nyílás darab, a nyomvonal ({@code routes}, a {@code system} szerint) méter,
  * a {@code electrical} szerelvény darab.
@@ -88,18 +88,28 @@ public final class EpuletMennyiseg {
         falakat(modell, falak);
         nyilasKotes(modell, falak);
 
-        Map<String, Gyar> falNettok = new LinkedHashMap<>();
         List<EpuletMennyisegSor> nyilasok = new ArrayList<>();
         for (Fal fal : falak) {
-            BigDecimal netto = fal.nettoM2();
-            String szak = fal.discipline.isBlank() ? "SZARAZEPITES" : fal.discipline;
-            falNettok.computeIfAbsent(szak, k -> new Gyar()).add(netto, fal.eszkozId);
+            double m2 = kerekit(fal.nettoM2());
+            if (m2 != 0) {
+                String szak = fal.discipline.isBlank() ? "SZARAZEPITES" : fal.discipline;
+                EpuletMennyisegSor sor = new EpuletMennyisegSor();
+                sor.discipline = szak;
+                sor.unit = "m2";
+                sor.quantity = m2;
+                sor.roomName = ures(fal.roomName);
+                sor.falId = ures(fal.id);
+                sor.label = falCimke(szak, fal.id);
+                sor.eszkozId = fal.eszkozId;
+                sorok.add(sor);
+            }
             for (Nyilas ny : fal.nyilasok) {
                 EpuletMennyisegSor sor = new EpuletMennyisegSor();
                 sor.discipline = ny.discipline.isBlank() ? "NYILASZARO" : ny.discipline;
                 sor.unit = "db";
                 sor.quantity = 1;
                 sor.roomName = ures(ny.roomName).isEmpty() ? ures(fal.roomName) : ny.roomName;
+                sor.falId = ures(fal.id);
                 sor.label = ny.cimke();
                 sor.eszkozId = ny.eszkozId;
                 if (ny.szelessegM != null && ny.magassagM != null) {
@@ -108,19 +118,6 @@ public final class EpuletMennyiseg {
                 }
                 nyilasok.add(sor);
             }
-        }
-        for (Map.Entry<String, Gyar> be : falNettok.entrySet()) {
-            double m2 = kerekit(be.getValue().osszeg);
-            if (m2 == 0) {
-                continue;
-            }
-            EpuletMennyisegSor sor = new EpuletMennyisegSor();
-            sor.discipline = be.getKey();
-            sor.unit = "m2";
-            sor.quantity = m2;
-            sor.label = szakagCimke(be.getKey()) + " nettó fal";
-            sor.eszkozId = be.getValue().eszkozTiszta ? be.getValue().eszkoz : null;
-            sorok.add(sor);
         }
         sorok.addAll(nyilasok);
 
@@ -689,6 +686,12 @@ public final class EpuletMennyiseg {
             return "m";
         }
         return kod;
+    }
+
+    private static String falCimke(String szak, String id) {
+        String alap = szakagCimke(szak) + " nettó fal";
+        String fal = ures(id);
+        return fal.isEmpty() ? alap : alap + " " + fal;
     }
 
     static String szakagCimke(String kod) {

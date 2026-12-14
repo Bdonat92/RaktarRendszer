@@ -4460,9 +4460,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         Integer rajz = ajanlat.forrasRajzId;
         if (rajz == null || rajz <= 0) {
+            int nyitott = EpuletTervezoKapu.nyitottRajzId();
+            rajz = nyitott > 0 ? nyitott : null;
+        }
+        if (rajz == null || rajz <= 0) {
             info(EpuletTervezoKapu.RAJZ_KELL);
             return;
         }
+        ajanlat.forrasRajzId = rajz;
         String json = null;
         try {
             if (foAblak != null && foAblak.mysql != null) {

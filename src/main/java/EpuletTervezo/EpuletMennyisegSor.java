@@ -15,6 +15,8 @@ public class EpuletMennyisegSor {
     public String unit = "";
     public double quantity;
     public String label = "";
+    /** A fal azonosítója, ha a sor egy fal vagy egy falhoz kötött nyílás. */
+    public String falId = "";
     /** Nyílás mérete méterben. Null, ha a sor nem nyílás vagy a méret hiányzik. */
     public Double szelessegM;
     public Double magassagM;

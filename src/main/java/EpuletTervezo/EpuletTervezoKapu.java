@@ -102,6 +102,13 @@ public final class EpuletTervezoKapu {
         }
     }
 
+    /** A tervező munkamenetének rajza. 0, ha nincs rajz, amihez az épületmodell tartozik. */
+    public static int nyitottRajzId() {
+        synchronized (ALLAPOT) {
+            return rajzId;
+        }
+    }
+
     /** A rajzhoz tartozó, még csak memóriában lévő modell. Más rajzra null. */
     public static String memoriaHa(int rajz) {
         synchronized (ALLAPOT) {

@@ -10,8 +10,9 @@ public class GipszArajanlat {
     /** Kapcsolt munka, ha van. A számítás nem használja. */
     public Integer munkaid;
     /**
-     * A rajz ({@code rajzok.id}), amelyből az ajánlat nyílt. Nincs külön oszlop:
-     * a tervező mennyisége ezt a nyitott munkamenetet használja.
+     * A rajz ({@code rajzok.id}), amelyből az ajánlat nyílt, vagy amelynek
+     * épületmodelljéből a mennyiség bekerült. A {@code gipsz_arajanlat.forras_rajz_id}
+     * oszlopban él, hogy a mentett ajánlat újra megtalálja az {@code epulet_modell} sort.
      */
     public Integer forrasRajzId;
     public String nev = "";

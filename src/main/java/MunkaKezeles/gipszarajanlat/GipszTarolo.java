@@ -39,7 +39,7 @@ public class GipszTarolo {
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek";
+            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id";
 
     private static volatile boolean semaKesz;
     /** A kész katalógus karbantartása folyamatonként egyszer fut. */
@@ -759,6 +759,7 @@ public class GipszTarolo {
             + "haszon_kezi TINYINT(1) NOT NULL DEFAULT 0, "
             + "anyag_kedvezmeny_szazalek DOUBLE NULL, "
             + "munkadij_kedvezmeny_szazalek DOUBLE NULL, "
+            + "forras_rajz_id INT NULL, "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -942,6 +943,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "haszon_szazalek_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "anyag_kedvezmeny_szazalek", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "munkadij_kedvezmeny_szazalek", "DOUBLE NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "forras_rajz_id", "INT NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "anyag_egysegar_vegleges", "TINYINT(1) NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_anyag_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_munkadij_kezi", "DOUBLE NULL");
@@ -1305,10 +1307,10 @@ public class GipszTarolo {
                     + "ervenyes_nap=?, utazas_km=?, oradij=?, afa_szazalek=?, kedvezmeny_szazalek=?, megjegyzes=?, "
                     + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
                     + "vizszintes_hordas_m=?, emelet=?, tipus=?, haszon_kezi=?, "
-                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=? WHERE id=?";
+                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(22, arajanlat.id);
+                ps.setInt(23, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -1317,8 +1319,8 @@ public class GipszTarolo {
         String sql = "INSERT INTO gipsz_arajanlat (munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, "
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
                 + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -1358,6 +1360,11 @@ public class GipszTarolo {
         ps.setBoolean(19, arajanlat.haszonKezi);
         setNullableDouble(ps, 20, arajanlat.anyagKedvezmenySzazalek);
         setNullableDouble(ps, 21, arajanlat.munkadijKedvezmenySzazalek);
+        if (arajanlat.forrasRajzId == null || arajanlat.forrasRajzId <= 0) {
+            ps.setNull(22, Types.INTEGER);
+        } else {
+            ps.setInt(22, arajanlat.forrasRajzId);
+        }
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1518,6 +1525,8 @@ public class GipszTarolo {
         arajanlat.tipus = "Felmérési napló".equals(tipus) ? tipus : "Árajánlat";
         arajanlat.anyagKedvezmenySzazalek = nullableDouble(rs, "anyag_kedvezmeny_szazalek");
         arajanlat.munkadijKedvezmenySzazalek = nullableDouble(rs, "munkadij_kedvezmeny_szazalek");
+        int rajz = rs.getInt("forras_rajz_id");
+        arajanlat.forrasRajzId = rs.wasNull() || rajz <= 0 ? null : rajz;
         return arajanlat;
     }
 

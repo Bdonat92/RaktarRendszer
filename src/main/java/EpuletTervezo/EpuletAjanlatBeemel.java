@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * A szárazépítés m² sorok kézi mennyiséggel kerülnek az ajánlatra.
+ * A szárazépítés m² sorok kézi mennyiséggel kerülnek az ajánlatra, falanként külön tétel.
  * A nyílászáró csak akkor lesz {@link GipszNyilas}, ha a szélesség és a magasság ismert:
  * a fal m² már nettó, a nyílás nem vonódik le még egyszer, mert a kézi mennyiség megvan.
  * A többi szakág csak az összesítőbe kerül.
@@ -78,6 +78,7 @@ public final class EpuletAjanlatBeemel {
             return osszeg;
         }
         Map<String, GipszFelulet> szarazCel = new LinkedHashMap<>();
+        Map<String, GipszFelulet> falSzerint = new LinkedHashMap<>();
         List<EpuletMennyisegSor> nyilasSorok = new ArrayList<>();
         for (EpuletMennyisegSor sor : sorok) {
             if (sor == null || !Double.isFinite(sor.quantity)) {
@@ -92,6 +93,10 @@ public final class EpuletAjanlatBeemel {
                 osszeg.szarazTetel++;
                 osszeg.szarazM2 += sor.quantity;
                 szarazCel.putIfAbsent(kulcs(hely.nev), felulet);
+                String fal = sor.falId == null ? "" : sor.falId.trim();
+                if (!fal.isEmpty()) {
+                    falSzerint.putIfAbsent(fal, felulet);
+                }
             } else if ("NYILASZARO".equals(szak) && "db".equals(egyseg)) {
                 osszeg.nyilasDb += sor.quantity;
                 nyilasSorok.add(sor);
@@ -114,7 +119,11 @@ public final class EpuletAjanlatBeemel {
                 continue;
             }
             GipszHelyiseg hely = helyiseg(ajanlat, sor.roomName);
-            GipszFelulet cel = szarazCel.get(kulcs(hely.nev));
+            String fal = sor.falId == null ? "" : sor.falId.trim();
+            GipszFelulet cel = fal.isEmpty() ? null : falSzerint.get(fal);
+            if (cel == null) {
+                cel = szarazCel.get(kulcs(hely.nev));
+            }
             if (cel == null) {
                 cel = hordozo(hely, alapHulladek);
                 szarazCel.put(kulcs(hely.nev), cel);

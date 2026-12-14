@@ -1,0 +1,64 @@
+/*
+ * Építészeti alaprajz osztályai.
+ * A fal színei megegyeznek az epitesz.ts `falStilus` tokenjeivel.
+ * Barna, vastag kontúr nincs: a fal kitöltött poligon, vékony sötét éllel.
+ *
+ * .epitesz-lap
+ *     Közel fehér rajzlap. A rács, a fal és a felirat ezen belül örökli a tokeneket.
+ * .epitesz-racs
+ *     Világosszürke rácsvonal. Kitöltés nincs.
+ * .epitesz-fal
+ *     Kitöltött falpoligon, vékony sötét kontúrral.
+ * .epitesz-fal-kijelolt
+ *     Kijelölt fal kiemelése. Az .epitesz-fal osztály mellé kerül.
+ * .epitesz-helyiseg-felirat
+ *     Helyiség felirata, a poligon közepére igazítva.
+ */
+
+.epitesz-lap {
+  --epitesz-lap: #f7f7f5;
+  --epitesz-racs: #d4d4d0;
+  --epitesz-fal-kitoltes: #dde1e6;
+  --epitesz-fal-kontur: #24292f;
+  --epitesz-fal-kontur-px: 1px;
+  --epitesz-fal-kijelolt-kitoltes: #c5d0e0;
+  --epitesz-fal-kijelolt: #1d4e89;
+  --epitesz-fal-kijelolt-px: 1.5px;
+  --epitesz-felirat: #2c3238;
+
+  background-color: var(--epitesz-lap);
+  color: var(--epitesz-felirat);
+}
+
+.epitesz-racs {
+  stroke: var(--epitesz-racs, #d4d4d0);
+  stroke-width: 1px;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.epitesz-fal {
+  fill: var(--epitesz-fal-kitoltes, #dde1e6);
+  stroke: var(--epitesz-fal-kontur, #24292f);
+  stroke-width: var(--epitesz-fal-kontur-px, 1px);
+  stroke-linejoin: miter;
+  stroke-linecap: butt;
+  vector-effect: non-scaling-stroke;
+}
+
+.epitesz-fal.epitesz-fal-kijelolt {
+  fill: var(--epitesz-fal-kijelolt-kitoltes, #c5d0e0);
+  stroke: var(--epitesz-fal-kijelolt, #1d4e89);
+  stroke-width: var(--epitesz-fal-kijelolt-px, 1.5px);
+}
+
+.epitesz-helyiseg-felirat {
+  fill: var(--epitesz-felirat, #2c3238);
+  font-family: "Segoe UI", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}

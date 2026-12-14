@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { epiteszOsztaly } from "../bim/stilus/epitesz";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
@@ -52,6 +53,7 @@ interface PlanCanvasProps {
   onCommit: () => void;
   onDragStart: (hit: DragHit, shift: boolean) => void;
   onDragMove: (dx: number, dy: number) => void;
+  onDragEnd: () => void;
   onNodeDragStart: () => void;
   onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
 }
@@ -83,6 +85,7 @@ export function PlanCanvas({
   onCommit,
   onDragStart,
   onDragMove,
+  onDragEnd,
   onNodeDragStart,
   onNodeDragMove,
 }: PlanCanvasProps) {
@@ -216,7 +219,7 @@ export function PlanCanvas({
   };
 
   return (
-    <div className="plan-wrap">
+    <div className={`plan-wrap ${epiteszOsztaly.lap}`}>
       <div className="plan-hatter">
         <label className="file-button">
           Alaprajz betöltése
@@ -317,7 +320,10 @@ export function PlanCanvas({
           else onDragMove(now.x - origin.x, now.y - origin.y);
         }}
         onPointerUp={() => {
+          const kind = drag.current?.kind;
+          const didMove = moved.current;
           drag.current = null;
+          if (kind === "selection" && didMove) onDragEnd();
         }}
         onClick={(event) => {
           if (event.button !== 0 || moved.current || skipClick.current) return;

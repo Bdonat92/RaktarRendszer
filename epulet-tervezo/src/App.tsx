@@ -1,13 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { assignFinish as feluletHozzarendel } from "./bim/felulet";
+import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
+import { bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
+import {
+  addLevel,
+  MINDEN_RETEG_LATHATO,
+  moveElementToLevel,
+  RETEGEK,
+  visibleElements,
+  type Reteg,
+  type RetegLathatosag,
+  type Szint,
+  type SzintesEpulet,
+} from "./bim/szint";
+import { moveDevice, placeDevice } from "./bim/villamos/villamos";
 import { nearestWall } from "./model/geometry";
 import { thicknessMmOf, parseEszkozLista, wallDisciplineOf, type EszkozSor } from "./model/eszkoz";
 import { buildingDocument, parseApiDocument, parseBuildingModel, type HatterDokumentum } from "./model/io";
 import {
-  addElectrical,
   addOpening,
   addPolylineWall,
   addRoute,
-  assignSurface,
   deleteSelection,
   emptyModel,
   freshId,
@@ -17,7 +30,6 @@ import {
   updateWall,
   withRoofs,
 } from "./model/mutate";
-import { quantities } from "./model/quantities";
 import { detectRooms, roomAtPoint } from "./model/rooms";
 import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
@@ -31,6 +43,7 @@ import { downloadBuildingGlb } from "./ui/gltfExport";
 const MODEL_KEY = "epulet-modell";
 const NAMES_KEY = "epulet-helyiseg-nevek";
 const HATTER_KEY = "epulet-hatter";
+const SZINTEK_KEY = "epulet-szintek";
 const API_MODEL = "/api/model";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
@@ -84,8 +97,21 @@ const SURFACE_KIND: Record<Surface["kind"], string> = {
   MENNYEZET: "Mennyezet",
 };
 
+const RETEG_CIMKE: Record<Reteg, string> = {
+  FAL: "Fal",
+  NYILAS: "Nyílás",
+  FELULET: "Felület",
+  VILLAMOS: "Villamos",
+  GEPESZET: "Gépészet",
+  TETO: "Tető",
+};
+
 export function App() {
-  const [model, setModel] = useState<BuildingModel>(() => readStoredModel());
+  const [kezdet] = useState(beolvasKezdet);
+  const [model, setModel] = useState<BuildingModel>(kezdet.model);
+  const [epulet, setEpulet] = useState<SzintesEpulet>(kezdet.epulet);
+  const [aktivSzintId, setAktivSzintId] = useState(kezdet.aktivId);
+  const [retegek, setRetegek] = useState<RetegLathatosag>(kezdet.retegek);
   const [roomNames, setRoomNames] = useState<Record<string, string>>(() => readStoredNames());
   const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
   const [tool, setTool] = useState<Tool>("kijeloles");
@@ -124,7 +150,16 @@ export function App() {
     () => rooms.map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
     [rooms, roomNames],
   );
-  const lines = useMemo(() => quantities(model, roomNames), [model, roomNames]);
+  const kimutatas = useMemo(() => bimKimutatas(model, roomNames), [model, roomNames]);
+  const nezetModell = useMemo(
+    () => visibleElements({ szintek: [{ id: aktivSzintId, name: "", elevationMm: 0, model }] }, aktivSzintId, retegek),
+    [model, aktivSzintId, retegek],
+  );
+  const nezetSzobak = useMemo(
+    () => detectRooms(nezetModell).map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
+    [nezetModell, roomNames],
+  );
+  const masikSzintek = epulet.szintek.filter((szint) => szint.id !== aktivSzintId);
   const selectedOpening = selection.openingIds.length === 1
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
@@ -139,6 +174,27 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
   }, [model]);
+
+  useEffect(() => {
+    setEpulet((current) => {
+      const index = current.szintek.findIndex((szint) => szint.id === aktivSzintId);
+      if (index < 0 || current.szintek[index].model === model) return current;
+      const szintek = current.szintek.slice();
+      szintek[index] = { ...szintek[index], model };
+      return { szintek };
+    });
+  }, [model, aktivSzintId]);
+
+  useEffect(() => {
+    const szintek = epulet.szintek.map((szint) => (
+      szint.id === aktivSzintId ? { ...szint, model } : szint
+    ));
+    try {
+      localStorage.setItem(SZINTEK_KEY, JSON.stringify({ aktivId: aktivSzintId, retegek, szintek }));
+    } catch {
+      /* a böngésző kvótája megtelt */
+    }
+  }, [epulet, aktivSzintId, retegek, model]);
 
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
@@ -281,7 +337,7 @@ export function App() {
           }
           stored = { mmPerPixel: stored.mmPerPixel, contentType: "image/png" };
         }
-        const body = JSON.stringify(buildingDocument(model, roomNames, quantities(model, roomNames), stored));
+        const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, stored));
         await fetch(API_MODEL, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -290,7 +346,7 @@ export function App() {
       })();
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [apiReady, model, roomNames, hatterDoc, kalibralas]);
+  }, [apiReady, model, roomNames, hatterDoc, kalibralas, kimutatas]);
 
   useEffect(() => {
     if (hatterForras.current === "dokumentum" || hatterForras.current === "fajl") return;
@@ -483,6 +539,20 @@ export function App() {
     setModel(translateSelection(base, selectionRef.current, dx, dy));
   }
 
+  function onDragEnd() {
+    const ids = selectionRef.current.electricalIds;
+    if (ids.length === 0) return;
+    setModel((current) => {
+      let next = current;
+      for (const id of ids) {
+        const device = next.electrical.find((item) => item.id === id);
+        if (!device) continue;
+        next = moveDevice(next, id, device.x, device.y);
+      }
+      return next;
+    });
+  }
+
   function onNodeDragStart() {
     dragBase.current = modelRef.current;
   }
@@ -515,13 +585,22 @@ export function App() {
       return;
     }
     if (tool === "nyomvonal") {
-      setModel(addRoute(model, {
-        eszkozId,
-        system: routeSystem,
-        points: source.map((point) => ({ x: point.x, y: point.y })),
-      }));
+      const points = source.map((point) => ({ x: point.x, y: point.y }));
+      if (isMepSystem(routeSystem)) {
+        const route = mepRoute({
+          id: freshId("p", model.routes.map((item) => item.id)),
+          eszkozId,
+          system: routeSystem,
+          points,
+        });
+        setModel(withMepRoute(model, route));
+        setDraft([]);
+        setStatus(`Nyomvonal rögzítve, ${routeLengthM(route).toFixed(2)} m.`);
+        return;
+      }
+      setModel(addRoute(model, { eszkozId, system: routeSystem, points }));
       setDraft([]);
-      setStatus("Nyomvonal rögzítve.");
+      setStatus(`Nyomvonal rögzítve, ${routeLengthM({ points }).toFixed(2)} m.`);
       return;
     }
     const spec = wallSpec();
@@ -607,8 +686,64 @@ export function App() {
     wallId: string | null,
     discipline: "FESTES" | "BURKOLAS",
   ) {
-    setModel(assignSurface(model, { roomId, kind, wallId, eszkozId, discipline }));
-    setStatus("Felület hozzárendelve.");
+    const room = rooms.find((item) => item.id === roomId);
+    if (!room) return;
+    if (kind === "FAL") {
+      if (!wallId) return;
+      setModel(feluletHozzarendel(model, room, { kind: "FAL", wallId }, { eszkozId, discipline }));
+    } else {
+      setModel(feluletHozzarendel(model, room, { kind }, { eszkozId, discipline }));
+    }
+    setStatus("Felület hozzárendelve. A többi oldal megmaradt.");
+  }
+
+  function valtsSzint(id: string) {
+    if (id === aktivSzintId) return;
+    const szintek = epulet.szintek.map((szint) => (
+      szint.id === aktivSzintId ? { ...szint, model: modelRef.current } : szint
+    ));
+    const cel = szintek.find((szint) => szint.id === id);
+    if (!cel) return;
+    setEpulet({ szintek });
+    setAktivSzintId(id);
+    setModel(cel.model);
+    setDraft([]);
+    applySelection(URES_KIJELOLES, `${cel.name} szint.`);
+    setFitToken((value) => value + 1);
+  }
+
+  function valtReteg(reteg: Reteg) {
+    setRetegek((current) => ({ ...current, [reteg]: !current[reteg] }));
+  }
+
+  function falakAthelyez(ids: readonly string[], celId: string) {
+    if (ids.length === 0 || celId === aktivSzintId) return;
+    const cel = epulet.szintek.find((szint) => szint.id === celId);
+    if (!cel) return;
+    let building: SzintesEpulet = {
+      szintek: epulet.szintek.map((szint) => (
+        szint.id === aktivSzintId ? { ...szint, model: modelRef.current } : szint
+      )),
+    };
+    for (const id of ids) {
+      const moved = moveElementToLevel(building, id, celId);
+      if (moved !== building) building = moved;
+    }
+    const aktiv = building.szintek.find((szint) => szint.id === aktivSzintId);
+    if (!aktiv) return;
+    const maradt = ids.filter((id) => aktiv.model.walls.some((wall) => wall.id === id));
+    if (maradt.length === ids.length) {
+      setStatus("A fal maradt ezen a szinten.");
+      return;
+    }
+    setEpulet(building);
+    setModel(aktiv.model);
+    applySelection(
+      URES_KIJELOLES,
+      ids.length === 1
+        ? `A fal átkerült: ${cel.name}.`
+        : `${ids.length - maradt.length} fal átkerült: ${cel.name}.`,
+    );
   }
 
   function onPrimary(raw: Point, snapped: DraftPoint, shift = false) {
@@ -622,7 +757,7 @@ export function App() {
       return;
     }
     if (tool === "kijeloles") {
-      const hit = hitPlan(model, rooms, raw.x, raw.y);
+      const hit = hitPlan(nezetModell, nezetSzobak, raw.x, raw.y);
       if (shift && hit && hit.kind !== "room") {
         applySelection(toggleHit(selection, hit), "Húzd a kijelölt elemet.");
         return;
@@ -674,7 +809,7 @@ export function App() {
       return;
     }
     if (tool === "ajto" || tool === "ablak") {
-      const hit = hitPlan(model, rooms, raw.x, raw.y);
+      const hit = hitPlan(nezetModell, nezetSzobak, raw.x, raw.y);
       const wallId = hit?.kind === "wall"
         ? hit.id
         : hit?.kind === "opening"
@@ -690,37 +825,41 @@ export function App() {
     }
     if (tool === "festes" || tool === "burkolat") {
       const discipline = tool === "festes" ? "FESTES" : "BURKOLAS";
-      const hit = nearestWall(model, raw.x, raw.y, 80);
-      const room = roomAtPoint(rooms, raw.x, raw.y);
+      const hit = nearestWall(nezetModell, raw.x, raw.y, 80);
+      const lathatoSzobak = detectRooms(nezetModell);
+      const room = roomAtPoint(lathatoSzobak, raw.x, raw.y);
       const wall = hit ? model.walls.find((item) => item.id === hit.id) : undefined;
       const onWall = Boolean(hit && wall && hit.distanceMm <= wall.thicknessMm / 2 + 40);
       if (onWall && hit) {
-        const host = room && room.wallIds.includes(hit.id) ? room : rooms.find((item) => item.wallIds.includes(hit.id));
+        const seen = room && room.wallIds.includes(hit.id) ? room : lathatoSzobak.find((item) => item.wallIds.includes(hit.id));
+        const host = seen ? rooms.find((item) => item.id === seen.id) ?? seen : undefined;
         if (!host) {
           setStatus("Ehhez a falhoz nincs zárt helyiség.");
           return;
         }
-        setModel(assignSurface(model, { roomId: host.id, kind: "FAL", wallId: hit.id, eszkozId, discipline }));
-        setStatus("Falfelület hozzárendelve.");
+        setModel(feluletHozzarendel(model, host, { kind: "FAL", wallId: hit.id }, { eszkozId, discipline }));
+        setStatus("Falfelület hozzárendelve. A többi oldal megmaradt.");
         return;
       }
       if (room) {
-        setModel(assignSurface(model, { roomId: room.id, kind: "PADLO", wallId: null, eszkozId, discipline }));
+        const host = rooms.find((item) => item.id === room.id) ?? room;
+        setModel(feluletHozzarendel(model, host, { kind: "PADLO" }, { eszkozId, discipline }));
         setStatus(discipline === "FESTES" ? "Padló festése hozzárendelve." : "Padló burkolata hozzárendelve.");
         return;
       }
       setStatus("Kattintson egy zárt helyiségbe vagy annak falára.");
       return;
     }
-    const room = roomAtPoint(rooms, snapped.x, snapped.y);
-    setModel(addElectrical(model, {
-      roomId: room?.id ?? null,
-      eszkozId,
+    const next = placeDevice(model, {
       kind: electricalKind,
-      x: snapped.x,
-      y: snapped.y,
-    }));
-    setStatus("Villamos pont elhelyezve.");
+      x: raw.x,
+      y: raw.y,
+      eszkozId,
+    });
+    setModel(next);
+    const placed = next.electrical[next.electrical.length - 1];
+    const snappedToWall = Boolean(placed && (placed.x !== raw.x || placed.y !== raw.y));
+    setStatus(snappedToWall ? "Villamos pont a fal síkjára illesztve." : "Villamos pont elhelyezve.");
   }
 
   function applyScale() {
@@ -828,7 +967,7 @@ export function App() {
   }
 
   function exportJson() {
-    const body = JSON.stringify(buildingDocument(model, roomNames, lines, hatterDoc), null, 2);
+    const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, hatterDoc), null, 2);
     const blob = new Blob([body], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -902,7 +1041,7 @@ export function App() {
     }
     : null;
   const roomSurfaces = selectedRoom
-    ? model.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
+    ? nezetModell.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
     : [];
 
   return (
@@ -970,6 +1109,18 @@ export function App() {
           <button className={model.roofs?.some((roof) => roof.kind === "NYEREG") ? "active" : ""} onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
         </div>
         <div className="tool-group">
+          <span className="tool-label">Szint</span>
+          {epulet.szintek.map((szint) => (
+            <button
+              key={szint.id}
+              className={szint.id === aktivSzintId ? "active" : ""}
+              onClick={() => valtsSzint(szint.id)}
+            >
+              {szint.name}
+            </button>
+          ))}
+        </div>
+        <div className="tool-group">
           <span className="tool-label">Fájl</span>
           <button onClick={loadSample}>Minta</button>
           <button onClick={newModel}>Új modell</button>
@@ -994,8 +1145,8 @@ export function App() {
       </header>
 
       <PlanCanvas
-        model={model}
-        rooms={namedRooms}
+        model={nezetModell}
+        rooms={nezetSzobak}
         draft={canvasDraft}
         selectedWallIds={selection.wallIds}
         selectedOpeningIds={selection.openingIds}
@@ -1012,16 +1163,44 @@ export function App() {
         onCommit={commitDraft}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
         onNodeDragStart={onNodeDragStart}
         onNodeDragMove={onNodeDragMove}
       />
 
       <div className="view-wrap">
-        <View3D model={model} fitToken={fitToken} selectedWallId={selection.wallIds[0] ?? null} onSelectWall={selectWall} />
+        <View3D model={nezetModell} fitToken={fitToken} selectedWallId={selection.wallIds[0] ?? null} onSelectWall={selectWall} />
         <div className="hint">3D nézet — falra kattintás kijelöli a 2D falat. Forgatás húzással, nagyítás görgővel</div>
       </div>
 
       <aside className="side">
+        <h2>Szintek</h2>
+        <div className="room-actions">
+          {epulet.szintek.map((szint) => (
+            <button
+              key={szint.id}
+              type="button"
+              className={szint.id === aktivSzintId ? "aktiv" : ""}
+              onClick={() => valtsSzint(szint.id)}
+            >
+              {szint.name}
+              {szint.elevationMm ? ` · ${szint.elevationMm} mm` : ""}
+            </button>
+          ))}
+        </div>
+        <h3>Rétegek</h3>
+        <div className="reteg-sor">
+          {RETEGEK.map((reteg) => (
+            <label key={reteg}>
+              <input
+                type="checkbox"
+                checked={retegek[reteg]}
+                onChange={() => valtReteg(reteg)}
+              />
+              {RETEG_CIMKE[reteg]}
+            </label>
+          ))}
+        </div>
         <label className="field">
           Modellnév
           <input
@@ -1038,6 +1217,11 @@ export function App() {
           <section className="room">
             <p>{objectCount} elem kijelölve</p>
             <p className="muted">Húzd a kijelölt elemet. A Shift hozzáad a kijelöléshez.</p>
+            {selection.wallIds.length > 0 ? masikSzintek.map((szint) => (
+              <button key={szint.id} type="button" onClick={() => falakAthelyez(selection.wallIds, szint.id)}>
+                Áthelyezés: {szint.name}
+              </button>
+            )) : null}
             <button type="button" onClick={removeSelection}>Kijelölés törlése</button>
           </section>
         ) : selectedWall ? (
@@ -1054,6 +1238,11 @@ export function App() {
                 <input value={wallHeightText} onChange={(event) => setWallHeightText(event.target.value)} onBlur={commitWallSize} />
               </label>
               <button type="button" onClick={removeSelection}>Fal törlése</button>
+              {masikSzintek.map((szint) => (
+                <button key={szint.id} type="button" onClick={() => falakAthelyez([selectedWall.id], szint.id)}>
+                  Áthelyezés: {szint.name}
+                </button>
+              ))}
             </div>
             {selectedWall.nodeIds.map((nodeId) => {
               const node = model.nodes.find((item) => item.id === nodeId);
@@ -1175,26 +1364,42 @@ export function App() {
         ))}
 
         <h2>Mennyiségek</h2>
-        {lines.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : (
+        {kimutatas.szakagok.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : (
           <table>
             <thead>
               <tr>
                 <th>Szakág</th>
-                <th>Megnevezés</th>
                 <th>Helyiség</th>
+                <th>Megnevezés</th>
                 <th className="num">Mennyiség</th>
               </tr>
             </thead>
-            <tbody>
-              {lines.map((line, index) => (
-                <tr key={`${line.label}-${index}`}>
-                  <td>{DISCIPLINE_LABEL[line.discipline]}</td>
-                  <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
-                  <td>{line.roomName}</td>
-                  <td className="num">{line.unit === "db" ? line.quantity.toFixed(0) : line.quantity.toFixed(2)} {line.unit}</td>
+            {kimutatas.szakagok.map((szakag) => (
+              <tbody key={szakag.discipline}>
+                <tr className="kimutatas-szakag">
+                  <td>{DISCIPLINE_LABEL[szakag.discipline]}</td>
+                  <td />
+                  <td />
+                  <td className="num">{szakag.mertekek.map((mertek) => mennyisegSzoveg(mertek.quantity, mertek.unit)).join(", ")}</td>
                 </tr>
-              ))}
-            </tbody>
+                {helyisegekSzerint(szakag.csoportok).map((helyiseg) => (
+                  <Fragment key={`${szakag.discipline}-${helyiseg.roomName}`}>
+                    <tr className="kimutatas-helyiseg">
+                      <td />
+                      <td colSpan={3}>{helyiseg.roomName || "Helyiség nélkül"}</td>
+                    </tr>
+                    {helyiseg.csoportok.flatMap((csoport) => csoport.lines.map((line, index) => (
+                      <tr key={`${szakag.discipline}-${helyiseg.roomName}-${line.label}-${index}`}>
+                        <td />
+                        <td>{line.roomName || "—"}</td>
+                        <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
+                        <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
+                      </tr>
+                    )))}
+                  </Fragment>
+                ))}
+              </tbody>
+            ))}
           </table>
         )}
         <p className="muted">Csomópont: {model.nodes.length} · Fal: {model.walls.length}</p>
@@ -1264,6 +1469,110 @@ function toggleHit(selection: Selection, hit: DragHit): Selection {
 
 function hatterKulcs(hatter: HatterDokumentum): string {
   return `${hatter.mmPerPixel}:${hatter.dataUrl?.length ?? 0}:${hatter.contentType}`;
+}
+
+interface Kezdet {
+  model: BuildingModel;
+  epulet: SzintesEpulet;
+  aktivId: string;
+  retegek: RetegLathatosag;
+}
+
+function beolvasKezdet(): Kezdet {
+  const mentett = readStoredLevels();
+  if (mentett) return mentett;
+  const model = readStoredModel();
+  const epulet = ketAlapSzint(model);
+  const elso = epulet.szintek[0];
+  return {
+    model: elso.model,
+    epulet,
+    aktivId: elso.id,
+    retegek: { ...MINDEN_RETEG_LATHATO },
+  };
+}
+
+function ketAlapSzint(foldszint: BuildingModel): SzintesEpulet {
+  return addLevel(addLevel({ szintek: [] }, "Földszint", 0, foldszint), "Emelet", 3000);
+}
+
+function readStoredLevels(): Kezdet | null {
+  try {
+    const raw = localStorage.getItem(SZINTEK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const row = parsed as { aktivId?: unknown; retegek?: unknown; szintek?: unknown };
+    if (!Array.isArray(row.szintek)) return null;
+    const szintek: Szint[] = [];
+    for (const item of row.szintek) {
+      const szint = szintFromStored(item);
+      if (szint) szintek.push(szint);
+    }
+    let epulet: SzintesEpulet = { szintek };
+    if (!epulet.szintek.some((szint) => szint.name === "Földszint")) {
+      const minta = epulet.szintek.length === 0 ? readStoredModel() : undefined;
+      epulet = addLevel(epulet, "Földszint", 0, minta);
+    }
+    if (!epulet.szintek.some((szint) => szint.name === "Emelet")) {
+      epulet = addLevel(epulet, "Emelet", 3000);
+    }
+    if (epulet.szintek.length < 2) return null;
+    const aktiv = epulet.szintek.find((szint) => szint.id === row.aktivId) ?? epulet.szintek[0];
+    return {
+      model: aktiv.model,
+      epulet,
+      aktivId: aktiv.id,
+      retegek: retegekOrDefault(row.retegek),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function szintFromStored(item: unknown): Szint | null {
+  if (!item || typeof item !== "object") return null;
+  const row = item as { id?: unknown; name?: unknown; elevationMm?: unknown; model?: unknown };
+  if (typeof row.id !== "string" || !row.id.trim()) return null;
+  if (typeof row.name !== "string" || !row.name.trim()) return null;
+  if (typeof row.elevationMm !== "number" || !Number.isFinite(row.elevationMm)) return null;
+  const parsed = parseBuildingModel(row.model);
+  if (!parsed.ok || parsed.model.schemaVersion !== 1) return null;
+  return {
+    id: row.id,
+    name: row.name.trim(),
+    elevationMm: row.elevationMm,
+    model: parsed.model,
+  };
+}
+
+function retegekOrDefault(value: unknown): RetegLathatosag {
+  const next: RetegLathatosag = { ...MINDEN_RETEG_LATHATO };
+  if (!value || typeof value !== "object") return next;
+  const row = value as Partial<Record<Reteg, unknown>>;
+  for (const reteg of RETEGEK) {
+    if (typeof row[reteg] === "boolean") next[reteg] = row[reteg];
+  }
+  return next;
+}
+
+function helyisegekSzerint(csoportok: readonly KimutatasCsoport[]) {
+  const order: string[] = [];
+  const grouped = new Map<string, KimutatasCsoport[]>();
+  for (const csoport of csoportok) {
+    const list = grouped.get(csoport.roomName);
+    if (list) list.push(csoport);
+    else {
+      grouped.set(csoport.roomName, [csoport]);
+      order.push(csoport.roomName);
+    }
+  }
+  return order.map((roomName) => ({ roomName, csoportok: grouped.get(roomName) ?? [] }));
+}
+
+function mennyisegSzoveg(quantity: number, unit: string): string {
+  const text = unit === "db" ? quantity.toFixed(0) : quantity.toFixed(2);
+  return `${text} ${unit}`;
 }
 
 function readStoredModel(): BuildingModel {

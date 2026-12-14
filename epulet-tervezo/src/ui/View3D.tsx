@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from "../bim/nezet3d";
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
 import { addBuildingServices, addBuildingShell, addOpenings, disposeObject } from "./buildingScene";
@@ -10,7 +11,6 @@ import {
   layerVisible,
   maxWallHeightMm,
   sectionPlane,
-  type ShellLayer,
   type ShellVisibility,
 } from "./viewLayers";
 
@@ -21,11 +21,15 @@ interface View3DProps {
   onSelectWall?: (wallId: string) => void;
 }
 
-const LAYERS: { id: ShellLayer; label: string }[] = [
+type SceneVisibility = ShellVisibility & Pick<View3dVisibility, "villamos" | "gepeszet">;
+
+const LAYERS: { id: keyof SceneVisibility; label: string }[] = [
   { id: "falak", label: "Falak" },
   { id: "teto", label: "Tető" },
   { id: "padlo", label: "Padló" },
   { id: "nyilasok", label: "Nyílások" },
+  { id: "villamos", label: "Villamos" },
+  { id: "gepeszet", label: "Gépészet" },
 ];
 
 export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }: View3DProps) {
@@ -33,7 +37,11 @@ export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }:
   const api = useRef<SceneApi | null>(null);
   const selectRef = useRef(onSelectWall);
   selectRef.current = onSelectWall;
-  const [visibility, setVisibility] = useState<ShellVisibility>(DEFAULT_SHELL_VISIBILITY);
+  const [visibility, setVisibility] = useState<SceneVisibility>({
+    ...DEFAULT_SHELL_VISIBILITY,
+    villamos: DEFAULT_VIEW3D_VISIBILITY.villamos,
+    gepeszet: DEFAULT_VIEW3D_VISIBILITY.gepeszet,
+  });
   const [clipOn, setClipOn] = useState(false);
   const [clipHeight, setClipHeight] = useState<number | null>(null);
   const wallHeight = maxWallHeightMm(model);
@@ -135,7 +143,8 @@ export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }:
     addBuildingShell(current.content, model);
     addOpenings(current.content, model);
     addBuildingServices(current.content, model);
-    applyVisibility(current.content, visibility);
+    const drawn = drawnView3d(model, visibility);
+    applyVisibility(current.content, visibility, new Set(drawn.ids));
     paintSelection(current.content, selectedWallId);
   }, [model, visibility]);
 
@@ -238,11 +247,22 @@ function paintSelection(group: THREE.Object3D, wallId: string | null) {
   });
 }
 
-function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility) {
+function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility, drawnIds: ReadonlySet<string>) {
   group.traverse((node) => {
     if (!node.name) return;
+    const serviceId = serviceElementId(node.name);
+    if (serviceId !== null) {
+      node.visible = drawnIds.has(serviceId);
+      return;
+    }
     node.visible = layerVisible(node.name, visibility);
   });
+}
+
+function serviceElementId(name: string): string | null {
+  if (name.startsWith("szerelveny-")) return name.slice("szerelveny-".length);
+  if (name.startsWith("nyomvonal-")) return name.slice("nyomvonal-".length);
+  return null;
 }
 
 function frameCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, model: BuildingModel) {

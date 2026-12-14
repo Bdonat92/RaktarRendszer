@@ -1,24 +1,45 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
-import { addBuildingServices, addBuildingShell, disposeObject } from "./buildingScene";
+import { addBuildingServices, addBuildingShell, addOpenings, disposeObject } from "./buildingScene";
+import {
+  clampClipHeightMm,
+  DEFAULT_SHELL_VISIBILITY,
+  layerVisible,
+  maxWallHeightMm,
+  sectionPlane,
+  type ShellLayer,
+  type ShellVisibility,
+} from "./viewLayers";
 
 interface View3DProps {
   model: BuildingModel;
   fitToken: number;
 }
 
+const LAYERS: { id: ShellLayer; label: string }[] = [
+  { id: "falak", label: "Falak" },
+  { id: "teto", label: "Tető" },
+  { id: "padlo", label: "Padló" },
+  { id: "nyilasok", label: "Nyílások" },
+];
+
 export function View3D({ model, fitToken }: View3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<SceneApi | null>(null);
+  const [visibility, setVisibility] = useState<ShellVisibility>(DEFAULT_SHELL_VISIBILITY);
+  const [clipOn, setClipOn] = useState(false);
+  const [clipHeight, setClipHeight] = useState<number | null>(null);
+  const wallHeight = maxWallHeightMm(model);
+  const shownHeight = clipHeight === null ? wallHeight : clampClipHeightMm(clipHeight, wallHeight);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setSize(host.clientWidth || 1, host.clientHeight || 1, false);
@@ -40,6 +61,7 @@ export function View3D({ model, fitToken }: View3DProps) {
 
     const content = new THREE.Group();
     scene.add(content);
+    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
 
     const resize = () => {
       const width = host.clientWidth || 1;
@@ -59,7 +81,7 @@ export function View3D({ model, fitToken }: View3DProps) {
       renderer.render(scene, camera);
     };
     loop();
-    api.current = { renderer, camera, controls, content };
+    api.current = { renderer, scene, camera, controls, content, clipPlane };
 
     return () => {
       cancelAnimationFrame(frame);
@@ -77,8 +99,25 @@ export function View3D({ model, fitToken }: View3DProps) {
     if (!current) return;
     clearGroup(current.content);
     addBuildingShell(current.content, model);
+    addOpenings(current.content, model);
     addBuildingServices(current.content, model);
-  }, [model]);
+    applyVisibility(current.content, visibility);
+  }, [model, visibility]);
+
+  useEffect(() => {
+    const current = api.current;
+    if (!current) return;
+    if (!clipOn) {
+      current.renderer.clippingPlanes = [];
+      return;
+    }
+    const spec = sectionPlane(shownHeight);
+    current.clipPlane.normal.set(spec.nx, spec.ny, spec.nz);
+    current.clipPlane.constant = spec.constant;
+    if (current.renderer.clippingPlanes[0] !== current.clipPlane) {
+      current.renderer.clippingPlanes = [current.clipPlane];
+    }
+  }, [clipOn, shownHeight]);
 
   useEffect(() => {
     const current = api.current;
@@ -86,14 +125,71 @@ export function View3D({ model, fitToken }: View3DProps) {
     frameCamera(current.camera, current.controls, model);
   }, [fitToken]);
 
-  return <div ref={hostRef} className="view3d" />;
+  function downloadClay() {
+    const current = api.current;
+    if (!current) return;
+    current.controls.update();
+    current.renderer.render(current.scene, current.camera);
+    const link = document.createElement("a");
+    link.href = current.renderer.domElement.toDataURL("image/png");
+    link.download = clayPngName(model.name);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  return (
+    <>
+      <div ref={hostRef} className="view3d" />
+      <div className="view-tools">
+        {LAYERS.map((layer) => (
+          <label key={layer.id}>
+            <input
+              type="checkbox"
+              checked={visibility[layer.id]}
+              onChange={() => setVisibility((current) => ({ ...current, [layer.id]: !current[layer.id] }))}
+            />
+            {layer.label}
+          </label>
+        ))}
+        <label>
+          <input type="checkbox" checked={clipOn} onChange={(event) => setClipOn(event.target.checked)} />
+          Metszet
+        </label>
+        <label>
+          Magasság
+          <input
+            type="range"
+            min={0}
+            max={wallHeight > 0 ? wallHeight : 0}
+            step={1}
+            value={shownHeight}
+            disabled={!clipOn || wallHeight <= 0}
+            aria-label="Metszet magassága"
+            onChange={(event) => setClipHeight(Number(event.target.value))}
+          />
+          <span>{Math.round(shownHeight)} mm</span>
+        </label>
+        <button type="button" onClick={downloadClay}>Agyagkép</button>
+      </div>
+    </>
+  );
 }
 
 interface SceneApi {
   renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   content: THREE.Group;
+  clipPlane: THREE.Plane;
+}
+
+function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility) {
+  group.traverse((node) => {
+    if (!node.name) return;
+    node.visible = layerVisible(node.name, visibility);
+  });
 }
 
 function frameCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, model: BuildingModel) {
@@ -120,4 +216,9 @@ function clearGroup(group: THREE.Group) {
     group.remove(child);
     disposeObject(child);
   }
+}
+
+function clayPngName(name: string): string {
+  const stem = name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "epulet";
+  return `${stem}-agyag.png`;
 }

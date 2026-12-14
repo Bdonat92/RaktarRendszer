@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { wallPieces } from "../model/geometry";
+import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Roof, Room } from "../model/types";
@@ -19,6 +19,45 @@ export function addBuildingShell(group: THREE.Group, model: BuildingModel): void
   addFloors(group, rooms);
   addWalls(group, model);
   addRoofs(group, model, rooms);
+}
+
+/**
+ * Door and window panels in the opening gaps. View only: the glTF shell keeps the gaps,
+ * and hiding these meshes does not remove the openings from the model.
+ */
+export function addOpenings(group: THREE.Group, model: BuildingModel): void {
+  for (const opening of model.openings) {
+    const wall = model.walls.find((item) => item.id === opening.wallId);
+    if (!wall || !openingFitsOnWall(model, wall, opening)) continue;
+    const start = opening.offsetMm;
+    const end = opening.offsetMm + opening.widthMm;
+    const sill = Math.max(0, opening.sillMm);
+    const head = sill + opening.heightMm;
+    const height = head - sill;
+    if (!(height > 0.5)) continue;
+    let part = 0;
+    for (const segment of wallSegments(model, wall)) {
+      const segEnd = segment.startMm + segment.lengthMm;
+      const localStart = Math.max(start, segment.startMm);
+      const localEnd = Math.min(end, segEnd);
+      const length = localEnd - localStart;
+      if (length <= 0.5) continue;
+      const mid = (localStart + localEnd) / 2 - segment.startMm;
+      const t = mid / segment.lengthMm;
+      const dx = segment.bx - segment.ax;
+      const dz = segment.by - segment.ay;
+      const thickness = Math.max(24, wall.thicknessMm - 40);
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(length, height, thickness),
+        standardMaterial(opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2),
+      );
+      mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
+      mesh.rotation.y = -Math.atan2(dz, dx);
+      mesh.name = part === 0 ? `nyilas-${opening.id}` : `nyilas-${opening.id}-${part}`;
+      part += 1;
+      group.add(mesh);
+    }
+  }
 }
 
 /** Devices and routes stay in the live view. The glTF file is the building shell only. */

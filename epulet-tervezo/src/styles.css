@@ -66,6 +66,47 @@ button, input, select { font: inherit; }
 .view-wrap { grid-column: 1; grid-row: 3; background: #d9d2c5; border-top: 1px solid #c9bfb2; }
 .view3d { position: absolute; inset: 0; }
 
+.view-tools {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(44, 40, 36, 0.82);
+  color: #f6efe6;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.view-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.view-tools button {
+  background: #4a433c;
+  color: inherit;
+  border: 1px solid #6d645b;
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.view-tools input[type="range"] {
+  width: 110px;
+  accent-color: #d37a3e;
+}
+
+.view-tools input[type="range"]:disabled { opacity: 0.45; }
+
 .plan-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 .hint {
   position: absolute;

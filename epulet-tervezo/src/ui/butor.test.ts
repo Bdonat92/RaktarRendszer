@@ -3,6 +3,7 @@ import { BUTOR_MAX_MM, BUTOR_MIN_MM } from "../bim/butor/model/butor";
 import { butorHalo } from "../bim/butor/test3d";
 import { bimKimutatas, szakagMennyiseg } from "../bim/kimutatas/kimutatas";
 import { sugo } from "../bim/sugo";
+import { buildingDocument, parseBuildingModel } from "../model/io";
 import { emptyModel } from "../model/mutate";
 import { sampleModel } from "../model/sample";
 import {
@@ -13,6 +14,8 @@ import {
   butorTalalat,
   butorUjMeret,
   butorVonalrajz,
+  butorokAModellen,
+  butorokHaHianyzik,
   lerakButor,
   mozgatButorok,
   readButorSzint,
@@ -146,6 +149,26 @@ describe("butor", () => {
     expect(fal.szakagok.some((szakag) => szakag.discipline === "FALAZAT")).toBe(true);
     expect(sugo.butorKijelolve).toBe("A bútor mérete szerkeszthető, húzással mozgatható.");
     expect(sugo.uresTerv).toBe("Üres terv.");
+  });
+
+  it("a lerakott ágy a mentett modell butorok mezőjében marad, a fal 35.91 m2", () => {
+    const minta = sampleModel();
+    const agy = lerakButor(minta, ujButor("a1", "AGY", 2000, 1500, null), false);
+    const mentett = butorokAModellen(minta, [agy]);
+    const dokumentum = JSON.parse(JSON.stringify(buildingDocument(mentett, {}, []))) as {
+      model: { butorok?: unknown };
+    };
+    expect(dokumentum.model.butorok).toEqual([agy]);
+    const vissza = parseBuildingModel(dokumentum.model);
+    expect(vissza.ok).toBe(true);
+    if (vissza.ok) expect(vissza.model.butorok).toEqual([agy]);
+    expect(szakagMennyiseg(bimKimutatas(mentett), "FALAZAT", "m2")).toBe(35.91);
+
+    const regi = sampleModel();
+    expect(butorokHaHianyzik(regi, [agy]).butorok).toEqual([agy]);
+    expect(butorokHaHianyzik(mentett, [ujButor("b2", "SZEK", 0, 0, null)])).toBe(mentett);
+    expect(butorokHaHianyzik(regi, [])).toBe(regi);
+    expect(szakagMennyiseg(bimKimutatas(butorokHaHianyzik(minta, [agy])), "FALAZAT", "m2")).toBe(35.91);
   });
 });
 

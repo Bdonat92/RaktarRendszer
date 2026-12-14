@@ -40,6 +40,8 @@ import {
   butorCimke,
   butorTalalat,
   butorUjMeret,
+  butorokAModellen,
+  butorokHaHianyzik,
   lerakButor,
   mozgatButorok,
   readButorSzint,
@@ -132,7 +134,6 @@ export function App() {
   const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
   const [tool, setTool] = useState<Tool>("kijeloles");
   const [butorKind, setButorKind] = useState<ButorKind | null>(null);
-  const [butorSzint, setButorSzint] = useState<Record<string, Butor[]>>(readStoredButor);
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
   const [butorMagassag, setButorMagassag] = useState("");
@@ -188,7 +189,7 @@ export function App() {
   const selectedOpening = selection.openingIds.length === 1
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
-  const butorok = useMemo(() => butorSzint[aktivSzintId] ?? [], [butorSzint, aktivSzintId]);
+  const butorok = useMemo(() => model.butorok ?? [], [model.butorok]);
   const berendezes = useMemo(() => berendezesSorok(butorok), [butorok]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
@@ -231,14 +232,6 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
   }, [roomNames]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(BUTOR_KEY, JSON.stringify(butorSzint));
-    } catch {
-      /* a böngésző kvótája megtelt */
-    }
-  }, [butorSzint]);
 
   useEffect(() => {
     if (!selectedButor) return;
@@ -316,8 +309,9 @@ export function App() {
         const parsed = parseApiDocument(await response.json());
         if (!parsed.ok) throw new Error(parsed.error);
         if (cancelled) return;
-        skipSave.current = true;
-        setModel(parsed.model);
+        const betoltott = butorokHaHianyzik(parsed.model, modelRef.current.butorok);
+        if (betoltott === parsed.model) skipSave.current = true;
+        setModel(betoltott);
         setRoomNames(parsed.roomNames);
         setFitToken((value) => value + 1);
         setApiReady("on");
@@ -466,14 +460,15 @@ export function App() {
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
         const current = selectionRef.current;
-        setModel((live) => deleteSelection(live, current));
-        if (current.butorIds.length > 0) {
+        setModel((live) => {
+          const withoutSelection = deleteSelection(live, current);
+          if (current.butorIds.length === 0) return withoutSelection;
           const drop = new Set(current.butorIds);
-          setButorSzint((stored) => {
-            const list = stored[aktivSzintId] ?? [];
-            return { ...stored, [aktivSzintId]: list.filter((item) => !drop.has(item.id)) };
-          });
-        }
+          return butorokAModellen(
+            withoutSelection,
+            (withoutSelection.butorok ?? []).filter((item) => !drop.has(item.id)),
+          );
+        });
         const cleared = URES_KIJELOLES;
         selectionRef.current = cleared;
         setSelection(cleared);
@@ -570,17 +565,21 @@ export function App() {
     applySelection(URES_KIJELOLES, "Nincs kijelölés.");
   }
 
-  function setAktivButorok(next: Butor[]) {
-    setButorSzint((current) => ({ ...current, [aktivSzintId]: next }));
+  function setAktivButorok(next: readonly Butor[]) {
+    setModel((current) => butorokAModellen(current, next));
   }
 
   function removeSelection() {
     const current = selectionRef.current;
-    setModel((live) => deleteSelection(live, current));
-    if (current.butorIds.length > 0) {
-      const drop = new Set(current.butorIds);
-      setAktivButorok(butorRef.current.filter((item) => !drop.has(item.id)));
-    }
+    const drop = new Set(current.butorIds);
+    setModel((live) => {
+      const withoutSelection = deleteSelection(live, current);
+      if (drop.size === 0) return withoutSelection;
+      return butorokAModellen(
+        withoutSelection,
+        (withoutSelection.butorok ?? []).filter((item) => !drop.has(item.id)),
+      );
+    });
     applySelection(URES_KIJELOLES, "Kijelölés törölve.");
   }
 
@@ -680,7 +679,10 @@ export function App() {
 
   function placeButorAt(x: number, y: number) {
     if (!butorKind) return;
-    const ids = Object.values(butorSzint).flat().map((item) => item.id);
+    const ids = epulet.szintek.flatMap((szint) => {
+      const forras = szint.id === aktivSzintId ? model : szint.model;
+      return (forras.butorok ?? []).map((item) => item.id);
+    });
     const draft = ujButor(freshId("b", ids), butorKind, x, y, eszkozId);
     const snap = falhozIllesztes && model.walls.length > 0;
     const butor = lerakButor(model, draft, snap);
@@ -1084,7 +1086,6 @@ export function App() {
     setDraft([]);
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
-    setAktivButorok([]);
     setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
   }
 
@@ -1093,7 +1094,6 @@ export function App() {
     setRoomNames({});
     setDraft([]);
     applySelection(URES_KIJELOLES);
-    setAktivButorok([]);
     setFitToken((value) => value + 1);
     setStatus(sugo.uresTerv);
   }
@@ -1121,7 +1121,6 @@ export function App() {
       setRoomNames(parsed.roomNames);
       setDraft([]);
       applySelection(URES_KIJELOLES);
-      setAktivButorok([]);
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
         hatterForras.current = "dokumentum";
@@ -1632,9 +1631,13 @@ interface Kezdet {
 }
 
 function beolvasKezdet(): Kezdet {
+  const legacy = takeLegacyButor();
   const mentett = readStoredLevels();
-  if (mentett) return mentett;
-  const model = readStoredModel();
+  const kezdet = mentett ?? alapKezdet(readStoredModel());
+  return legacyButorAModellbe(kezdet, legacy);
+}
+
+function alapKezdet(model: BuildingModel): Kezdet {
   const epulet = ketAlapSzint(model);
   const elso = epulet.szintek[0];
   return {
@@ -1642,6 +1645,37 @@ function beolvasKezdet(): Kezdet {
     epulet,
     aktivId: elso.id,
     retegek: { ...MINDEN_RETEG_LATHATO },
+  };
+}
+
+function takeLegacyButor(): Record<string, Butor[]> {
+  try {
+    const raw = localStorage.getItem(BUTOR_KEY);
+    if (!raw) return {};
+    localStorage.removeItem(BUTOR_KEY);
+    return readButorSzint(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+function legacyButorAModellbe(kezdet: Kezdet, legacy: Record<string, Butor[]>): Kezdet {
+  if (Object.keys(legacy).length === 0) return kezdet;
+  let changed = false;
+  const szintek = kezdet.epulet.szintek.map((szint) => {
+    if (Object.prototype.hasOwnProperty.call(szint.model, "butorok")) return szint;
+    const list = legacy[szint.id];
+    if (!list || list.length === 0) return szint;
+    changed = true;
+    return { ...szint, model: butorokAModellen(szint.model, list) };
+  });
+  if (!changed) return kezdet;
+  const aktiv = szintek.find((szint) => szint.id === kezdet.aktivId) ?? szintek[0];
+  return {
+    model: aktiv.model,
+    epulet: { szintek },
+    aktivId: aktiv.id,
+    retegek: kezdet.retegek,
   };
 }
 
@@ -1726,16 +1760,6 @@ function helyisegekSzerint(csoportok: readonly KimutatasCsoport[]) {
 function mennyisegSzoveg(quantity: number, unit: string): string {
   const text = unit === "db" ? quantity.toFixed(0) : quantity.toFixed(2);
   return `${text} ${unit}`;
-}
-
-function readStoredButor(): Record<string, Butor[]> {
-  try {
-    const raw = localStorage.getItem(BUTOR_KEY);
-    if (!raw) return {};
-    return readButorSzint(JSON.parse(raw));
-  } catch {
-    return {};
-  }
 }
 
 function readStoredModel(): BuildingModel {

@@ -144,6 +144,24 @@ export function lerakButor<T extends Butor>(model: BuildingModel, butor: T, snap
   return illesztButor(model, butor, { snap });
 }
 
+/** A bútorlista a modell `butorok` mezője. A fal és a többi mező változatlan marad. */
+export function butorokAModellen(model: BuildingModel, butorok: readonly Butor[]): BuildingModel {
+  return {
+    ...model,
+    butorok: butorok.map(masolButor),
+  };
+}
+
+/**
+ * Betöltéskor a kész `butorok` mező érvényes, az üres lista is.
+ * Ha a mező hiányzik, a már lerakott bútor kerül a modellre.
+ */
+export function butorokHaHianyzik(model: BuildingModel, meglevo: readonly Butor[] | undefined): BuildingModel {
+  if (Object.prototype.hasOwnProperty.call(model, "butorok")) return model;
+  if (!meglevo || meglevo.length === 0) return model;
+  return butorokAModellen(model, meglevo);
+}
+
 /** A mennyiségpanel Berendezés blokkja. A fal- és burkolatmennyiséget nem számolja. */
 export function berendezesSorok(butorok: readonly Butor[]): ButorMennyisegSor[] {
   return butorMennyisegek({
@@ -159,6 +177,20 @@ export function berendezesSorok(butorok: readonly Butor[]): ButorMennyisegSor[] 
       rotationDeg: butor.rotationDeg,
     })),
   });
+}
+
+function masolButor(butor: Butor): Butor {
+  return {
+    id: butor.id,
+    kind: butor.kind,
+    eszkozId: butor.eszkozId,
+    x: butor.x,
+    y: butor.y,
+    widthMm: butor.widthMm,
+    depthMm: butor.depthMm,
+    heightMm: butor.heightMm,
+    rotationDeg: butor.rotationDeg,
+  };
 }
 
 function finiteOrZero(value: number): number {

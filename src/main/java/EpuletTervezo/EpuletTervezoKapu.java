@@ -4,12 +4,8 @@ import FoSzal.KezeloFelulet;
 import RajzKezeles.Tervezo;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Desktop;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -27,22 +23,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import javax.swing.JButton;
-import javax.swing.JDialog;
-import javax.swing.JFrame;
 import javax.swing.JInternalFrame;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
 /**
- * A Kalkuláció menü belépése. Statikus fájlt ad az {@code epulet-tervezo/dist} mappából,
- * a modellt a nyitott rajzhoz menti. Árat nem számol.
+ * A Kalkuláció menü belépése. A React felület a program saját ablakában, a gépre
+ * telepített Edge WebView2 motorral jelenik meg. Statikus fájlt ad az
+ * {@code epulet-tervezo/dist} mappából, a modellt a nyitott rajzhoz menti. Árat nem számol.
  *
- * <p>A böngésző ugyanerről a portról éri el a modellt:
+ * <p>A beágyazott nézet ugyanerről a portról éri el a modellt:
  * {@code GET /api/model} a JSON, {@code PUT} vagy {@code POST /api/model} a mentés.
  * {@code GET /api/hatter} a megnyitott rajz kalibrált háttere, {@code GET /api/hatter-kep} a raszter.
  * Rajz nélkül a modell a memóriában marad.
@@ -62,9 +52,6 @@ public final class EpuletTervezoKapu {
     private static int port;
     private static String memoria = URES;
     private static int rajzId;
-    private static JDialog dialog;
-    private static JTextArea szerkeszto;
-    private static JLabel rajzCimke;
     private static KezeloFelulet foAblak;
 
     private EpuletTervezoKapu() {
@@ -94,8 +81,8 @@ public final class EpuletTervezoKapu {
             }
         }
         int cimPort = szerverIndit();
-        ablak(fo, rajz, aktualisModell());
-        bongeszo(fo, cimPort);
+        EpuletTervezoAblak.megjelenit(fo, "http://127.0.0.1:" + cimPort + "/", aktualisRajz(),
+                () -> bongeszo(fo, cimPort));
         if (!vanFelulet()) {
             JOptionPane.showMessageDialog(fo, NINCS_FELULET, "Épülettervező", JOptionPane.INFORMATION_MESSAGE);
         }
@@ -221,7 +208,6 @@ public final class EpuletTervezoKapu {
             return;
         }
         int rajz = aktualisRajz();
-        frissitSzerkeszto(test);
         if (rajz <= 0) {
             synchronized (ALLAPOT) {
                 memoria = test;
@@ -305,7 +291,7 @@ public final class EpuletTervezoKapu {
             return;
         }
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                dialog != null && dialog.isDisplayable() ? dialog : foAblak,
+                EpuletTervezoAblak.uzenetSzulo(foAblak),
                 RAJZ_KELL, "Épülettervező", JOptionPane.INFORMATION_MESSAGE));
     }
 
@@ -474,7 +460,7 @@ public final class EpuletTervezoKapu {
     }
 
     private static void bongeszo(Component szulo, int cimPort) {
-        String cim = "http://localhost:" + cimPort + "/";
+        String cim = "http://127.0.0.1:" + cimPort + "/";
         try {
             if (Desktop.isDesktopSupported()) {
                 Desktop.getDesktop().browse(URI.create(cim));
@@ -487,98 +473,6 @@ public final class EpuletTervezoKapu {
         }
         JOptionPane.showMessageDialog(szulo, "A böngésző nem nyitható. Cím: " + cim,
                 "Épülettervező", JOptionPane.INFORMATION_MESSAGE);
-    }
-
-    private static void ablak(KezeloFelulet fo, RajzValasztas rajz, String modell) {
-        if (dialog != null && dialog.isDisplayable()) {
-            rajzCimke.setText(rajzFelirat(rajz));
-            szerkeszto.setText(modell);
-            szerkeszto.setCaretPosition(0);
-            dialog.toFront();
-            return;
-        }
-        JDialog ablak = new JDialog(fo, "Épülettervező", false);
-        ablak.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        JLabel cimke = new JLabel(rajzFelirat(rajz));
-        cimke.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 8, 4, 8));
-        JTextArea terulet = new JTextArea(modell);
-        terulet.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        terulet.setLineWrap(true);
-        terulet.setWrapStyleWord(false);
-        JScrollPane gorgeto = new JScrollPane(terulet);
-        JPanel gombok = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JButton mentes = new JButton("Mentés");
-        mentes.addActionListener(e -> mentesGomb(fo, terulet));
-        JButton bongeszo = new JButton("Megnyitás böngészőben");
-        bongeszo.addActionListener(e -> {
-            int cimPort = szerverIndit();
-            bongeszo(ablak, cimPort);
-            if (!vanFelulet()) {
-                JOptionPane.showMessageDialog(ablak, NINCS_FELULET, "Épülettervező", JOptionPane.INFORMATION_MESSAGE);
-            }
-        });
-        gombok.add(mentes);
-        gombok.add(bongeszo);
-        JPanel keret = new JPanel(new BorderLayout());
-        keret.add(cimke, BorderLayout.NORTH);
-        keret.add(gorgeto, BorderLayout.CENTER);
-        keret.add(gombok, BorderLayout.SOUTH);
-        ablak.setContentPane(keret);
-        ablak.setSize(new Dimension(720, 480));
-        ablak.setLocationRelativeTo(fo);
-        dialog = ablak;
-        szerkeszto = terulet;
-        rajzCimke = cimke;
-        ablak.setVisible(true);
-    }
-
-    private static String rajzFelirat(RajzValasztas rajz) {
-        if (rajz == null || rajz.id <= 0) {
-            return "Nincs nyitott rajz. A modell a memóriában marad.";
-        }
-        String nev = rajz.nev == null || rajz.nev.isBlank() ? "Rajz" : rajz.nev;
-        return "Rajz: " + nev + " (#" + rajz.id + ")";
-    }
-
-    private static void mentesGomb(KezeloFelulet fo, JTextArea terulet) {
-        String test = terulet.getText();
-        try {
-            EpuletMennyiseg.ellenoriz(test);
-        } catch (IllegalArgumentException ex) {
-            JOptionPane.showMessageDialog(dialog, ex.getMessage(), "Épülettervező", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        int rajz = aktualisRajz();
-        if (rajz <= 0) {
-            RajzValasztas uj = kivalasztottRajz(fo, true);
-            rajz = uj.id;
-        }
-        if (rajz <= 0) {
-            synchronized (ALLAPOT) {
-                memoria = test;
-            }
-            JOptionPane.showMessageDialog(dialog, RAJZ_KELL, "Épülettervező", JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-        try {
-            mentes(rajz, test);
-            HIANYZO_RAJZ_UZENET.set(false);
-            if (rajzCimke != null) {
-                rajzCimke.setText("Rajz #" + rajz + " — mentve");
-            }
-            JOptionPane.showMessageDialog(dialog, "Az épületmodell mentve.", "Épülettervező", JOptionPane.INFORMATION_MESSAGE);
-        } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(dialog, ex.getMessage(), "Épülettervező", JOptionPane.WARNING_MESSAGE);
-        }
-    }
-
-    private static void frissitSzerkeszto(String test) {
-        SwingUtilities.invokeLater(() -> {
-            if (szerkeszto != null && dialog != null && dialog.isDisplayable()) {
-                szerkeszto.setText(test);
-                szerkeszto.setCaretPosition(0);
-            }
-        });
     }
 
     private static RajzValasztas kivalasztottRajz(KezeloFelulet fo, boolean kerdez) {

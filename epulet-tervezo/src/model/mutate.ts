@@ -1,4 +1,4 @@
-import { openingFitsOnWall, openingsOverlap, wallLengthMm } from "./geometry";
+import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm } from "./geometry";
 import type {
   AddOpeningResult,
   BuildingModel,
@@ -91,7 +91,113 @@ export function addWall(model: BuildingModel, nodeIds: string[], draft: WallDraf
     heightMm: draft.heightMm,
     nodeIds: compact,
   });
-  return next;
+  return splitTJunctions(next);
+}
+
+/**
+ * One drawn polyline is one wall. Nodes are reused when the point already
+ * carries a node id or sits on an existing node. addWall then splits any
+ * host wall whose interior contains an endpoint.
+ */
+export function addPolylineWall(
+  model: BuildingModel,
+  points: readonly { x: number; y: number; nodeId?: string | null }[],
+  draft: WallDraft,
+): BuildingModel {
+  let next = model;
+  const ids: string[] = [];
+  for (const point of points) {
+    if (point.nodeId && next.nodes.some((node) => node.id === point.nodeId)) {
+      ids.push(point.nodeId);
+      continue;
+    }
+    const same = next.nodes.find((node) => node.x === point.x && node.y === point.y);
+    if (same) {
+      ids.push(same.id);
+      continue;
+    }
+    const id = freshId("n", next.nodes.map((node) => node.id));
+    next = addNode(next, point.x, point.y, id);
+    ids.push(id);
+  }
+  const compact = ids.filter((id, index) => index === 0 || id !== ids[index - 1]);
+  if (compact.length < 2) return model;
+  return addWall(next, compact, draft);
+}
+
+/** An endpoint within this distance (mm) of a segment, and not of its ends, splits the host. */
+const JUNCTION_MM = 1;
+
+/**
+ * When a wall endpoint lies on another wall's interior, insert that node into
+ * the host centreline. Shared endpoints are already graph joints and are left
+ * alone. The host keeps its id so openings and surfaces stay attached.
+ */
+function splitTJunctions(model: BuildingModel): BuildingModel {
+  const nodes = nodeMap(model);
+  let changed = false;
+  const walls = model.walls.map((wall) => {
+    const nodeIds = spliceJunctionNodes(wall, model.walls, nodes);
+    if (nodeIds.length === wall.nodeIds.length && nodeIds.every((id, index) => id === wall.nodeIds[index])) {
+      return wall;
+    }
+    changed = true;
+    return { ...wall, nodeIds };
+  });
+  if (!changed) return model;
+  return { ...model, walls };
+}
+
+function spliceJunctionNodes(
+  wall: BuildingModel["walls"][number],
+  walls: readonly BuildingModel["walls"][number][],
+  nodes: ReturnType<typeof nodeMap>,
+): string[] {
+  const hits: string[] = [];
+  for (const other of walls) {
+    if (other.id === wall.id || other.nodeIds.length < 2) continue;
+    for (const endpoint of [other.nodeIds[0], other.nodeIds[other.nodeIds.length - 1]]) {
+      if (wall.nodeIds.includes(endpoint) || hits.includes(endpoint)) continue;
+      hits.push(endpoint);
+    }
+  }
+  if (hits.length === 0 || wall.nodeIds.length < 2) return wall.nodeIds;
+
+  const result: string[] = [];
+  for (let i = 1; i < wall.nodeIds.length; i++) {
+    const fromId = wall.nodeIds[i - 1];
+    const toId = wall.nodeIds[i];
+    if (result.length === 0) result.push(fromId);
+    const a = nodes.get(fromId);
+    const b = nodes.get(toId);
+    const placed: { t: number; id: string }[] = [];
+    if (a && b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      const len = Math.sqrt(len2);
+      if (len > JUNCTION_MM * 2) {
+        for (const id of hits) {
+          if (id === fromId || id === toId || result.includes(id)) continue;
+          const point = nodes.get(id);
+          if (!point) continue;
+          const t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / len2;
+          if (!(t > 0 && t < 1)) continue;
+          const along = t * len;
+          if (along <= JUNCTION_MM || len - along <= JUNCTION_MM) continue;
+          const dist = Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
+          if (dist > JUNCTION_MM) continue;
+          placed.push({ t, id });
+        }
+      }
+    }
+    placed.sort((left, right) => left.t - right.t || left.id.localeCompare(right.id));
+    for (const point of placed) {
+      if (result[result.length - 1] !== point.id) result.push(point.id);
+    }
+    if (result[result.length - 1] !== toId) result.push(toId);
+  }
+  return result.length >= 2 ? result : wall.nodeIds;
 }
 
 export function openingError(model: BuildingModel, draft: OpeningDraft, ignoreId?: string): string | null {
@@ -105,6 +211,7 @@ export function openingError(model: BuildingModel, draft: OpeningDraft, ignoreId
   if (draft.offsetMm < -1e-3) return "A nyílás a fal eleje elé esik.";
   const length = wallLengthMm(model, wall);
   if (draft.offsetMm + draft.widthMm > length + 1e-3) return "A nyílás túlnyúlik a falon.";
+  if (draft.sillMm + draft.heightMm > wall.heightMm + 1e-3) return "A nyílás túlnyúlik a falon.";
   for (const other of model.openings) {
     if (other.wallId !== wall.id) continue;
     if (ignoreId && other.id === ignoreId) continue;

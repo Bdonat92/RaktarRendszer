@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { nearestWall } from "./model/geometry";
-import { parseBuildingModel } from "./model/io";
+import { buildingDocument, parseApiDocument, parseBuildingModel } from "./model/io";
 import {
   addElectrical,
-  addNode,
   addOpening,
+  addPolylineWall,
   addRoute,
-  addWall,
   assignSurface,
   emptyModel,
-  freshId,
   snapCloseNodes,
 } from "./model/mutate";
 import { quantities } from "./model/quantities";
@@ -21,6 +19,7 @@ import { View3D } from "./ui/View3D";
 
 const MODEL_KEY = "epulet-modell";
 const NAMES_KEY = "epulet-helyiseg-nevek";
+const API_MODEL = "/api/model";
 
 type Tool = "falazat" | "szaraz" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
 type RouteSystem = Route["system"];
@@ -53,6 +52,8 @@ export function App() {
   const [routeSystem, setRouteSystem] = useState<RouteSystem>("VILLAMOS");
   const [status, setStatus] = useState("Falazott fal: kattintson a sarkokra, majd a Fal kész gombra.");
   const [fitToken, setFitToken] = useState(0);
+  const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
+  const skipSave = useRef(true);
 
   const rooms = useMemo(() => detectRooms(model), [model]);
   const namedRooms = useMemo(
@@ -68,6 +69,56 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
   }, [roomNames]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch(API_MODEL, {
+          signal: controller.signal,
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) throw new Error(String(response.status));
+        const parsed = parseApiDocument(await response.json());
+        if (!parsed.ok) throw new Error(parsed.error);
+        if (cancelled) return;
+        skipSave.current = true;
+        setModel(parsed.model);
+        setRoomNames(parsed.roomNames);
+        setFitToken((value) => value + 1);
+        setApiReady("on");
+      } catch {
+        if (!cancelled) setApiReady("off");
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (apiReady !== "on") return;
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const body = JSON.stringify(buildingDocument(model, roomNames, quantities(model, roomNames)));
+      void fetch(API_MODEL, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body,
+      }).catch(() => undefined);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [apiReady, model, roomNames]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -127,40 +178,21 @@ export function App() {
       setStatus("Nyomvonal rögzítve.");
       return;
     }
-    let next = model;
-    const ids: string[] = [];
-    for (const point of draft) {
-      if (point.nodeId && next.nodes.some((node) => node.id === point.nodeId)) {
-        ids.push(point.nodeId);
-        continue;
-      }
-      const same = next.nodes.find((node) => node.x === point.x && node.y === point.y);
-      if (same) {
-        ids.push(same.id);
-        continue;
-      }
-      const id = freshId("n", next.nodes.map((node) => node.id));
-      next = addNode(next, point.x, point.y, id);
-      ids.push(id);
-    }
-    const compact = ids.filter((id, index) => index === 0 || id !== ids[index - 1]);
-    if (compact.length < 2) {
+    const discipline = tool === "szaraz" ? "SZARAZEPITES" as const : "FALAZAT" as const;
+    const thicknessMm = tool === "szaraz" ? 75 : 300;
+    const next = addPolylineWall(model, draft, {
+      discipline,
+      thicknessMm,
+      heightMm: 2700,
+      eszkozId,
+    });
+    if (next === model) {
       setStatus("A pontok egybeesnek.");
       return;
     }
-    const discipline = tool === "szaraz" ? "SZARAZEPITES" as const : "FALAZAT" as const;
-    const thicknessMm = tool === "szaraz" ? 75 : 300;
-    for (let i = 1; i < compact.length; i++) {
-      next = addWall(next, [compact[i - 1], compact[i]], {
-        discipline,
-        thicknessMm,
-        heightMm: 2700,
-        eszkozId,
-      });
-    }
     setModel(next);
     setDraft([]);
-    setStatus("Fal rögzítve. A helyiség a közös sarokcsomópontokból záródik.");
+    setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
   }
 
   function placeOpening() {
@@ -283,25 +315,26 @@ export function App() {
   }
 
   function exportJson() {
-    const blob = new Blob([JSON.stringify(model, null, 2)], { type: "application/json" });
+    const body = JSON.stringify(buildingDocument(model, roomNames, lines), null, 2);
+    const blob = new Blob([body], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = "epulet-modell.json";
     link.click();
     URL.revokeObjectURL(url);
-    setStatus("JSON letöltve.");
+    setStatus("JSON letöltve: modell, helyiségnevek és mennyiségek.");
   }
 
   async function importJson(file: File) {
     try {
-      const parsed = parseBuildingModel(JSON.parse(await file.text()));
+      const parsed = parseApiDocument(JSON.parse(await file.text()));
       if (!parsed.ok) {
         setStatus(parsed.error);
         return;
       }
       setModel(parsed.model);
-      setRoomNames({});
+      setRoomNames(parsed.roomNames);
       setDraft([]);
       setSelectedWallId(null);
       setFitToken((value) => value + 1);
@@ -309,6 +342,17 @@ export function App() {
     } catch {
       setStatus("A JSON nem olvasható.");
     }
+  }
+
+  if (apiReady === "unknown") {
+    return (
+      <div className="app">
+        <header className="toolbar">
+          <span className="brand">Épület tervező</span>
+          <span className="status">Modell betöltése…</span>
+        </header>
+      </div>
+    );
   }
 
   const drawing = tool === "falazat" || tool === "szaraz" || tool === "nyomvonal";

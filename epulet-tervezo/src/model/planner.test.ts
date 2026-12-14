@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { signedAreaMm2, wallPieces } from "./geometry";
-import { parseBuildingModel } from "./io";
+import { buildingDocument, parseApiDocument, parseBuildingModel } from "./io";
 import {
   addElectrical,
   addNode,
   addOpening,
+  addPolylineWall,
   addRoute,
   addWall,
   assignSurface,
@@ -140,6 +141,35 @@ describe("openings", () => {
     const placed = withDoor(rectangle(), 3100, 900);
     expect(placed.ok).toBe(true);
   });
+
+  it("rejects an opening whose sill and height pass the wall top", () => {
+    const model = rectangle();
+    const snapshot = JSON.stringify(model);
+    const tooTall = addOpening(model, {
+      wallId: "w1",
+      eszkozId: null,
+      kind: "ABLAK",
+      offsetMm: 300,
+      widthMm: 900,
+      heightMm: 2100,
+      sillMm: 700,
+    });
+    expect(tooTall.ok).toBe(false);
+    if (!tooTall.ok) expect(tooTall.error).toBe("A nyílás túlnyúlik a falon.");
+    expect(JSON.stringify(model)).toBe(snapshot);
+    expect(model.openings).toHaveLength(0);
+
+    const exact = addOpening(model, {
+      wallId: "w1",
+      eszkozId: null,
+      kind: "AJTO",
+      offsetMm: 300,
+      widthMm: 900,
+      heightMm: 2700,
+      sillMm: 0,
+    });
+    expect(exact.ok).toBe(true);
+  });
 });
 
 describe("rooms", () => {
@@ -237,6 +267,30 @@ describe("rooms", () => {
     const rooms = detectRooms(snapped);
     expect(rooms).toHaveLength(1);
     expect(rooms[0].areaM2).toBeCloseTo(12, 4);
+  });
+
+  it("splits a mid-edge wall into two rooms whose areas sum to the rectangle", () => {
+    let model = rectangle();
+    expect(model.walls.every((wall) => wall.nodeIds.length === 2)).toBe(true);
+    model = addNode(model, 2000, 0, "n5");
+    model = addNode(model, 2000, 3000, "n6");
+    model = addWall(model, ["n5", "n6"], { ...MASONRY, id: "w5" });
+    expect(model.walls).toHaveLength(5);
+    expect(model.walls.find((wall) => wall.id === "w1")?.nodeIds).toEqual(["n1", "n5", "n2"]);
+    expect(model.walls.find((wall) => wall.id === "w3")?.nodeIds).toEqual(["n3", "n6", "n4"]);
+    const rooms = detectRooms(model);
+    expect(rooms).toHaveLength(2);
+    expect(rooms.reduce((sum, room) => sum + room.areaM2, 0)).toBeCloseTo(12, 6);
+    expect(rooms.map((room) => cents(room.areaM2)).sort((a, b) => a - b)).toEqual([600, 600]);
+  });
+
+  it("does not split a host when the endpoint misses the wall by 2 mm", () => {
+    let model = rectangle();
+    model = addNode(model, 2000, 2, "n5");
+    model = addNode(model, 2000, 3000, "n6");
+    model = addWall(model, ["n5", "n6"], { ...MASONRY, id: "w5" });
+    expect(model.walls.find((wall) => wall.id === "w1")?.nodeIds).toEqual(["n1", "n2"]);
+    expect(model.walls.find((wall) => wall.id === "w3")?.nodeIds).toEqual(["n3", "n6", "n4"]);
   });
 
   it("splits two rooms and does not keep the outer boundary", () => {
@@ -365,6 +419,63 @@ describe("wall solids", () => {
     expect(full.reduce((sum, piece) => sum + piece.lengthMm, 0)).toBeCloseTo(3100, 3);
     expect(above.reduce((sum, piece) => sum + piece.lengthMm, 0)).toBeCloseTo(900, 3);
     expect(above[0]?.cy).toBeCloseTo(2400, 3);
+  });
+});
+
+describe("drawing", () => {
+  it("stores a drawn polyline as one wall", () => {
+    const model = addPolylineWall(emptyModel(), [
+      { x: 0, y: 0 },
+      { x: 4000, y: 0 },
+      { x: 4000, y: 3000 },
+      { x: 0, y: 3000 },
+      { x: 0, y: 0 },
+    ], MASONRY);
+    expect(model.walls).toHaveLength(1);
+    expect(model.walls[0].nodeIds).toEqual(["n1", "n2", "n3", "n4", "n1"]);
+    expect(detectRooms(model)).toHaveLength(1);
+    expect(detectRooms(model)[0].areaM2).toBeCloseTo(12, 6);
+  });
+});
+
+describe("api document", () => {
+  it("keeps room names in the api document and accepts a bare model", () => {
+    const model = sampleModel();
+    const roomId = detectRooms(model)[0].id;
+    const names = { [roomId]: "Konyha" };
+    const lines = quantities(model, names);
+    const doc = buildingDocument(model, names, lines);
+    expect(doc.model).toEqual(model);
+    expect(doc.model).not.toHaveProperty("roomNames");
+    expect(doc.roomNames[roomId]).toBe("Konyha");
+    expect(doc.quantityLines.find((line) => line.discipline === "FESTES")?.roomName).toBe("Konyha");
+
+    const parsed = parseApiDocument(doc);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model).toEqual(model);
+    expect(parsed.roomNames).toEqual(names);
+
+    const bare = parseApiDocument(model);
+    expect(bare.ok).toBe(true);
+    if (!bare.ok) return;
+    expect(bare.model).toEqual(model);
+    expect(bare.roomNames).toEqual({});
+
+    const onModel = parseApiDocument({ ...model, roomNames: names });
+    expect(onModel.ok).toBe(true);
+    if (!onModel.ok) return;
+    expect(onModel.roomNames).toEqual(names);
+    expect(onModel.model).not.toHaveProperty("roomNames");
+
+    const empty = parseApiDocument({ schemaVersion: 1, walls: [], routes: [], devices: [] });
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.model.schemaVersion).toBe(1);
+    expect(empty.model.unit).toBe("mm");
+    expect(empty.model.walls).toEqual([]);
+    expect(empty.model.routes).toEqual([]);
+    expect(empty.model.electrical).toEqual([]);
   });
 });
 

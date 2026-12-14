@@ -80,12 +80,20 @@ export function wallSegments(model: BuildingModel, wall: Wall): WallSegment[] {
   return segments;
 }
 
-/** Opening interval must lie fully on the wall centreline. Touching the end is allowed. */
-export function openingFitsOnWall(model: BuildingModel, wall: Wall, opening: Pick<Opening, "offsetMm" | "widthMm">): boolean {
-  if (!(opening.widthMm > 0)) return false;
-  if (opening.offsetMm < -1e-3) return false;
+/**
+ * Opening must lie fully on the wall: along the centreline and within the
+ * wall height (sill + height). Touching the end or the top is allowed.
+ */
+export function openingFitsOnWall(
+  model: BuildingModel,
+  wall: Wall,
+  opening: Pick<Opening, "offsetMm" | "widthMm" | "heightMm" | "sillMm">,
+): boolean {
+  if (!(opening.widthMm > 0) || !(opening.heightMm > 0)) return false;
+  if (opening.offsetMm < -1e-3 || opening.sillMm < -1e-3) return false;
   const length = wallLengthMm(model, wall);
-  return opening.offsetMm + opening.widthMm <= length + 1e-3;
+  if (opening.offsetMm + opening.widthMm > length + 1e-3) return false;
+  return opening.sillMm + opening.heightMm <= wall.heightMm + 1e-3;
 }
 
 export function openingsOverlap(a: Pick<Opening, "offsetMm" | "widthMm">, b: Pick<Opening, "offsetMm" | "widthMm">): boolean {

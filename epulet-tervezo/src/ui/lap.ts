@@ -1,12 +1,14 @@
 /**
  * Nyomtatható alaprajzlap. Tiszta függvény: a modell milliméteréből SVG szöveg,
- * a háttér rasztere és a mennyiség nélkül.
+ * a háttér rasztere és a mennyiség nélkül. A felirat papírarány, 1:50 vagy 1:100.
  */
 import { planSymbol } from "../bim/butor/jel";
 import { sugo } from "../bim/sugo";
+import { MINDEN_RETEG_LATHATO, RETEGEK, type RetegLathatosag } from "../bim/szint";
 import { segmentFootprint, wallFootprints, wallSegments } from "../model/geometry";
+import { roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
-import type { BuildingModel, Opening, Point, Wall } from "../model/types";
+import type { BuildingModel, Opening, Point, Room, Route, Wall } from "../model/types";
 import { kotaRajzok } from "./lapNezet";
 import { lepcsoRajz, pillerRajz } from "./szerkezet";
 
@@ -17,20 +19,39 @@ const RAJZ_X = 12;
 const RAJZ_Y = 18;
 const RAJZ_W = LAP_SZELES - 24;
 const RAJZ_H = LAP_MAGAS - 30;
+/** A kótafelirat ennyi papírmillimétert kér a befoglalón kívül, körben. */
+const KOTA_MARGO = 4;
+
+/** A4 fekvő hasznos mező, papír-milliméter. A terv és a külső kóta ebbe férjen. */
+export const LAP_HASZNOS_MM = {
+  szeles: RAJZ_W - KOTA_MARGO * 2,
+  magas: RAJZ_H - KOTA_MARGO * 2,
+};
 
 const VONAL = "#2a2a2a";
 const FAL = "#3a3a3a";
 const KOTA = "#4d5c6a";
 const KERET_SZIN = "#b0b0b0";
+const VILLAMOS_SZIN = "#6b4e16";
+const TETO_SZIN = "#5c5346";
+const JEL_MM = 180;
 
 export interface LapBemenet {
   szintNev: string;
   model: BuildingModel;
   /** Nézet → Kóták. Kikapcsolva a kótafeliratok nem kerülnek a lapra. */
   kotak: boolean;
-  /** Háttérkalibráció. A kép maga nem kerül a lapra. */
+  /**
+   * Háttérkalibráció, milliméter/képpont. A kép nem kerül a lapra,
+   * és a felirat sem ezt írja ki: a lap papírarányt mutat.
+   */
   mmPerPixel?: number | null;
   roomNames?: Readonly<Record<string, string>>;
+  /**
+   * Nézet → Rétegek. A kulcs a tervezőé: FAL, NYILAS, FELULET, VILLAMOS, GEPESZET, TETO.
+   * Ha hiányzik, mind be van kapcsolva, ahogy a nézet alapból mutatja.
+   */
+  retegek?: Partial<RetegLathatosag>;
 }
 
 interface Transzform {
@@ -47,12 +68,23 @@ interface Keret {
 }
 
 type Elem =
-  | { tipus: "polygon"; pontok: Point[]; fill: string; stroke: string | null; vastagsag: number; attrs: string }
+  | { tipus: "polygon"; pontok: Point[]; fill: string; stroke: string | null; vastagsag: number; attrs: string; vonalminta?: string }
   | { tipus: "vonal"; a: Point; b: Point; stroke: string; vastagsag: number; attrs: string }
   | { tipus: "iv"; sarka: Point; zart: Point; nyitott: Point; borites: Point[]; attrs: string }
-  | { tipus: "kor"; c: Point; r: number; attrs: string }
+  | { tipus: "kor"; c: Point; r: number; attrs: string; szin?: string }
   | { tipus: "jel"; c: Point; orientation: "H" | "V" }
   | { tipus: "szoveg"; c: Point; text: string; meret: number; horgony: "middle" | "start"; forgatas: number; attrs: string; halo: boolean };
+
+/**
+ * 1:50, ha a modell-milliméter befoglalója elfér a hasznos mezőben, különben 1:100.
+ * 1 mm a papíron = ennyi milliméter a tervben.
+ */
+export function lapArany(szelesMm: number, magasMm: number): 50 | 100 {
+  const szeles = Number.isFinite(szelesMm) && szelesMm > 0 ? szelesMm : 0;
+  const magas = Number.isFinite(magasMm) && magasMm > 0 ? magasMm : 0;
+  if (szeles / 50 <= LAP_HASZNOS_MM.szeles && magas / 50 <= LAP_HASZNOS_MM.magas) return 50;
+  return 100;
+}
 
 /** A szint nevéből fájlnév, például Földszint → foldszint-lap.svg. */
 export function lapFajlnev(szintNev: string): string {
@@ -68,20 +100,21 @@ export function lapFajlnev(szintNev: string): string {
   return `${slug || "szint"}-lap.svg`;
 }
 
-/** Fehér lap, keret, felirat és a modell vonalrajza. A raszter kimarad. */
+/** Fehér lap, keret, felirat és a nézetben látható vonalrajz. A raszter kimarad. */
 export function lapSvg(input: LapBemenet): string {
   const elemek = gyujt(input);
   const keret = hatar(elemek);
-  const tr = keret ? illeszt(keret) : null;
-  const cim = `${szintCim(input.szintNev)} · ${meretarany(input.mmPerPixel)}`;
+  const helyezes = keret ? illeszt(keret) : null;
+  const arany = helyezes?.arany ?? lapArany(0, 0);
+  const cim = `${szintCim(input.szintNev)} · Méretarány 1:${arany}`;
   const sorok = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${LAP_MAGAS}mm" viewBox="0 0 ${LAP_SZELES} ${LAP_MAGAS}" font-family="sans-serif">`,
     `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
     `<rect x="${KERET}" y="${KERET}" width="${szam(LAP_SZELES - KERET * 2)}" height="${szam(LAP_MAGAS - KERET * 2)}" fill="none" stroke="${KERET_SZIN}" stroke-width="0.35"/>`,
     `<text x="12" y="12" font-size="3.4" fill="#24303a">${xml(cim)}</text>`,
   ];
-  if (tr) sorok.push(...elemek.map((elem) => rajzol(elem, tr)));
-  if (tervUres(input.model)) {
+  if (helyezes) sorok.push(...elemek.map((elem) => rajzol(elem, helyezes.tr)));
+  if (elemek.length === 0) {
     sorok.push(
       `<text x="${LAP_SZELES / 2}" y="${LAP_MAGAS / 2}" text-anchor="middle" font-size="4.2" fill="#5c656e" data-szerep="ures">${xml(sugo.uresTerv)}</text>`,
     );
@@ -90,44 +123,46 @@ export function lapSvg(input: LapBemenet): string {
   return sorok.join("");
 }
 
-function tervUres(model: BuildingModel): boolean {
-  return model.walls.length === 0
-    && model.openings.length === 0
-    && (model.butorok?.length ?? 0) === 0
-    && (model.lepcok?.length ?? 0) === 0
-    && (model.pillerek?.length ?? 0) === 0;
-}
-
 function szintCim(nev: string): string {
   const cim = nev.trim();
   return cim || "Szint";
 }
 
-function meretarany(mmPerPixel: number | null | undefined): string {
-  if (typeof mmPerPixel !== "number" || !Number.isFinite(mmPerPixel) || !(mmPerPixel > 0)) {
-    return "Méretarány a terv millimétere.";
+/** Hiányzó kulcs a nézet alapja: be. A felületnek nincs vonala a lapon. */
+function nezetRetegek(input: LapBemenet): RetegLathatosag {
+  const next: RetegLathatosag = { ...MINDEN_RETEG_LATHATO };
+  if (!input.retegek) return next;
+  for (const kulcs of RETEGEK) {
+    const ertek = input.retegek[kulcs];
+    if (typeof ertek === "boolean") next[kulcs] = ertek;
   }
-  return `Méretarány: ${szam(mmPerPixel)} mm/képpont`;
+  return next;
 }
 
 function gyujt(input: LapBemenet): Elem[] {
   const { model } = input;
+  const retegek = nezetRetegek(input);
+  const fal = retegek.FAL;
   const elemek: Elem[] = [];
-  for (const footprint of wallFootprints(model)) {
-    if (footprint.polygon.length < 3) continue;
-    elemek.push({
-      tipus: "polygon",
-      pontok: footprint.polygon,
-      fill: FAL,
-      stroke: null,
-      vastagsag: 0,
-      attrs: `data-szerep="fal" data-fal="${xml(footprint.wallId)}"`,
-    });
+  if (fal) {
+    for (const footprint of wallFootprints(model)) {
+      if (footprint.polygon.length < 3) continue;
+      elemek.push({
+        tipus: "polygon",
+        pontok: footprint.polygon,
+        fill: FAL,
+        stroke: null,
+        vastagsag: 0,
+        attrs: `data-szerep="fal" data-fal="${xml(footprint.wallId)}"`,
+      });
+    }
   }
-  for (const wall of model.walls) {
-    for (const opening of model.openings) {
-      if (opening.wallId !== wall.id) continue;
-      nyilas(elemek, model, wall, opening);
+  if (fal && retegek.NYILAS) {
+    for (const wall of model.walls) {
+      for (const opening of model.openings) {
+        if (opening.wallId !== wall.id) continue;
+        nyilas(elemek, model, wall, opening);
+      }
     }
   }
   for (const lepcso of model.lepcok ?? []) {
@@ -216,23 +251,34 @@ function gyujt(input: LapBemenet): Elem[] {
       });
     }
   }
-  const szobak = detectRooms(model);
-  for (const szoba of szobak) {
-    if (szoba.polygon.length < 3 || !Number.isFinite(szoba.areaM2)) continue;
-    const nev = input.roomNames?.[szoba.id]?.trim() || szoba.name;
-    const kozep = sulypont(szoba.polygon);
-    elemek.push({
-      tipus: "szoveg",
-      c: kozep,
-      text: `${nev} ${szoba.areaM2.toFixed(2)} m²`,
-      meret: 3.2,
-      horgony: "middle",
-      forgatas: 0,
-      attrs: `data-szerep="helyiseg" data-helyiseg="${xml(szoba.id)}"`,
-      halo: false,
-    });
+  const szobak = fal || retegek.TETO ? detectRooms(model) : [];
+  if (fal) {
+    for (const szoba of szobak) {
+      if (szoba.polygon.length < 3 || !Number.isFinite(szoba.areaM2)) continue;
+      const nev = input.roomNames?.[szoba.id]?.trim() || szoba.name;
+      const kozep = sulypont(szoba.polygon);
+      elemek.push({
+        tipus: "szoveg",
+        c: kozep,
+        text: `${nev} ${szoba.areaM2.toFixed(2)} m²`,
+        meret: 3.2,
+        horgony: "middle",
+        forgatas: 0,
+        attrs: `data-szerep="helyiseg" data-helyiseg="${xml(szoba.id)}"`,
+        halo: false,
+      });
+    }
   }
-  if (input.kotak) {
+  if (retegek.TETO) tetoRajz(elemek, model, szobak);
+  if (retegek.VILLAMOS) {
+    for (const device of model.electrical) villamosEszkoz(elemek, device);
+  }
+  for (const route of model.routes) {
+    const villamos = route.system === "VILLAMOS";
+    if (villamos ? !retegek.VILLAMOS : !retegek.GEPESZET) continue;
+    nyomvonal(elemek, route, villamos ? "villamos" : "gepeszet");
+  }
+  if (input.kotak && fal) {
     for (const rajz of kotaRajzok(model)) {
       elemek.push({
         tipus: "vonal",
@@ -260,6 +306,147 @@ function gyujt(input: LapBemenet): Elem[] {
     }
   }
   return elemek;
+}
+
+const VILLAMOS_FAJTA = {
+  DUGALJ: "dugalj",
+  KAPCSZO: "kapcsolo",
+  LAMPA: "lampa",
+  SZEKRENY: "szekreny",
+} as const;
+
+function villamosEszkoz(elemek: Elem[], device: BuildingModel["electrical"][number]): void {
+  if (!Number.isFinite(device.x) || !Number.isFinite(device.y)) return;
+  const fajta = VILLAMOS_FAJTA[device.kind];
+  const attrs = `data-szerep="villamos" data-eszkoz="${xml(device.id)}" data-fajta="${fajta}"`;
+  const c = { x: device.x, y: device.y };
+  if (device.kind === "SZEKRENY") {
+    const w = JEL_MM * 1.4;
+    const h = JEL_MM;
+    elemek.push({
+      tipus: "polygon",
+      pontok: [
+        { x: c.x - w, y: c.y - h },
+        { x: c.x + w, y: c.y - h },
+        { x: c.x + w, y: c.y + h },
+        { x: c.x - w, y: c.y + h },
+      ],
+      fill: "none",
+      stroke: VILLAMOS_SZIN,
+      vastagsag: 0.35,
+      attrs,
+    });
+    elemek.push(szakasz(c.x - w, c.y - h, c.x + w, c.y + h, VILLAMOS_SZIN, attrs));
+    return;
+  }
+  elemek.push({ tipus: "kor", c, r: JEL_MM, attrs, szin: VILLAMOS_SZIN });
+  if (device.kind === "DUGALJ") {
+    const dx = JEL_MM * 0.28;
+    elemek.push(szakasz(c.x - dx, c.y - JEL_MM * 0.15, c.x - dx, c.y + JEL_MM * 0.45, VILLAMOS_SZIN, attrs));
+    elemek.push(szakasz(c.x + dx, c.y - JEL_MM * 0.15, c.x + dx, c.y + JEL_MM * 0.45, VILLAMOS_SZIN, attrs));
+    return;
+  }
+  if (device.kind === "KAPCSZO") {
+    elemek.push(szakasz(c.x, c.y, c.x + JEL_MM * 0.95, c.y - JEL_MM * 0.7, VILLAMOS_SZIN, attrs));
+    return;
+  }
+  elemek.push(szakasz(c.x - JEL_MM, c.y, c.x + JEL_MM, c.y, VILLAMOS_SZIN, attrs));
+  elemek.push(szakasz(c.x, c.y - JEL_MM, c.x, c.y + JEL_MM, VILLAMOS_SZIN, attrs));
+}
+
+function nyomvonal(elemek: Elem[], route: Route, szerep: "villamos" | "gepeszet"): void {
+  const pontok = route.points.filter((pont) => Number.isFinite(pont.x) && Number.isFinite(pont.y));
+  if (pontok.length < 2) return;
+  const szin = szerep === "villamos" ? VILLAMOS_SZIN : gepeszetSzin(route.system);
+  const attrs = `data-szerep="${szerep}" data-fajta="nyomvonal" data-nyomvonal="${xml(route.id)}" data-rendszer="${route.system}"`;
+  for (let i = 1; i < pontok.length; i++) {
+    const a = pontok[i - 1];
+    const b = pontok[i];
+    if (Math.hypot(b.x - a.x, b.y - a.y) <= 0.5) continue;
+    elemek.push(szakasz(a.x, a.y, b.x, b.y, szin, attrs));
+  }
+}
+
+function gepeszetSzin(system: Route["system"]): string {
+  switch (system) {
+    case "VIZ":
+      return "#1f4e79";
+    case "LEFOLYO":
+      return "#3d5c4a";
+    case "FUTES":
+      return "#8a3a2a";
+    case "SZELLOZES":
+      return "#3d4c5c";
+    case "VILLAMOS":
+      return VILLAMOS_SZIN;
+    default: {
+      const ismeretlen: never = system;
+      return ismeretlen;
+    }
+  }
+}
+
+function szakasz(x1: number, y1: number, x2: number, y2: number, stroke: string, attrs: string): Elem {
+  return {
+    tipus: "vonal",
+    a: { x: x1, y: y1 },
+    b: { x: x2, y: y2 },
+    stroke,
+    vastagsag: 0.35,
+    attrs,
+  };
+}
+
+/** A tető körvonala vagy élvonala. A mennyiséget nem számolja, a fal m² változatlan. */
+function tetoRajz(elemek: Elem[], model: BuildingModel, szobak: readonly Room[]): void {
+  for (const roof of model.roofs ?? []) {
+    if (roof.kind !== "LAPOS" && roof.kind !== "NYEREG") continue;
+    const selected = roomsForRoof(szobak, roof.roomIds);
+    if (selected.length === 0) continue;
+    const eave = Number.isFinite(roof.eaveMm) && roof.eaveMm > 0 ? roof.eaveMm : 0;
+    const lapos = roof.kind === "LAPOS" || !(roof.pitchPermille > 0);
+    if (lapos && eave === 0) {
+      for (const room of selected) {
+        if (room.polygon.length < 3) continue;
+        elemek.push(tetoKorvonal(room.polygon, roof.id));
+      }
+      continue;
+    }
+    const rect = roofPlanRect(selected, eave);
+    if (!rect || rect.maxX - rect.minX < 1 || rect.maxY - rect.minY < 1) continue;
+    elemek.push(tetoKorvonal([
+      { x: rect.minX, y: rect.minY },
+      { x: rect.maxX, y: rect.minY },
+      { x: rect.maxX, y: rect.maxY },
+      { x: rect.minX, y: rect.maxY },
+    ], roof.id));
+    if (lapos) continue;
+    const spanX = rect.maxX - rect.minX;
+    const spanY = rect.maxY - rect.minY;
+    if (spanX >= spanY) {
+      const y = (rect.minY + rect.maxY) / 2;
+      elemek.push(szakasz(rect.minX, y, rect.maxX, y, TETO_SZIN, tetoAttrs(roof.id, "el")));
+    } else {
+      const x = (rect.minX + rect.maxX) / 2;
+      elemek.push(szakasz(x, rect.minY, x, rect.maxY, TETO_SZIN, tetoAttrs(roof.id, "el")));
+    }
+  }
+}
+
+function tetoKorvonal(pontok: readonly Point[], id: string): Elem {
+  return {
+    tipus: "polygon",
+    pontok: pontok.map((pont) => ({ x: pont.x, y: pont.y })),
+    fill: "none",
+    stroke: TETO_SZIN,
+    vastagsag: 0.35,
+    vonalminta: "1.8 0.9",
+    attrs: tetoAttrs(id, "korvonal"),
+  };
+}
+
+function tetoAttrs(id: string, fajta: "korvonal" | "el"): string {
+  return `data-szerep="teto" data-teto="${xml(id)}" data-fajta="${fajta}"`;
 }
 
 function nyilas(elemek: Elem[], model: BuildingModel, wall: Wall, opening: Opening): void {
@@ -369,27 +556,30 @@ function hatar(elemek: Elem[]): Keret | null {
     } else hozza(elem.c);
   }
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
-  const span = Math.max(maxX - minX, maxY - minY, 1);
-  const pad = span * 0.08;
-  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+  return { minX, minY, maxX, maxY };
 }
 
-function illeszt(keret: Keret): Transzform {
-  const szeles = Math.max(keret.maxX - keret.minX, 1);
-  const magas = Math.max(keret.maxY - keret.minY, 1);
-  const s = Math.min(RAJZ_W / szeles, RAJZ_H / magas);
+function illeszt(keret: Keret): { tr: Transzform; arany: 50 | 100 } {
+  const szeles = Math.max(keret.maxX - keret.minX, 0);
+  const magas = Math.max(keret.maxY - keret.minY, 0);
+  const arany = lapArany(szeles, magas);
+  const s = 1 / arany;
   return {
-    s,
-    ox: RAJZ_X + (RAJZ_W - szeles * s) / 2 - keret.minX * s,
-    oy: RAJZ_Y + (RAJZ_H - magas * s) / 2 - keret.minY * s,
+    arany,
+    tr: {
+      s,
+      ox: RAJZ_X + (RAJZ_W - szeles * s) / 2 - keret.minX * s,
+      oy: RAJZ_Y + (RAJZ_H - magas * s) / 2 - keret.minY * s,
+    },
   };
 }
 
 function rajzol(elem: Elem, tr: Transzform): string {
   if (elem.tipus === "polygon") {
     const points = elem.pontok.map((p) => koordinata(tr, p)).join(" ");
+    const minta = elem.vonalminta ? ` stroke-dasharray="${elem.vonalminta}"` : "";
     const stroke = elem.stroke
-      ? ` fill="${elem.fill}" stroke="${elem.stroke}" stroke-width="${szam(elem.vastagsag)}"`
+      ? ` fill="${elem.fill}" stroke="${elem.stroke}" stroke-width="${szam(elem.vastagsag)}"${minta}`
       : ` fill="${elem.fill}"`;
     return `<polygon ${elem.attrs} points="${points}"${stroke}/>`;
   }
@@ -408,7 +598,7 @@ function rajzol(elem: Elem, tr: Transzform): string {
   }
   if (elem.tipus === "kor") {
     const c = hely(tr, elem.c);
-    return `<circle ${elem.attrs} cx="${szam(c.x)}" cy="${szam(c.y)}" r="${szam(elem.r * tr.s)}" fill="none" stroke="${VONAL}" stroke-width="0.35"/>`;
+    return `<circle ${elem.attrs} cx="${szam(c.x)}" cy="${szam(c.y)}" r="${szam(elem.r * tr.s)}" fill="none" stroke="${elem.szin ?? VONAL}" stroke-width="0.35"/>`;
   }
   if (elem.tipus === "jel") {
     const c = hely(tr, elem.c);

@@ -4,10 +4,12 @@ import { createButor } from "../bim/butor/model";
 import { createLepcso } from "../bim/lepcso";
 import { createPiller } from "../bim/piller";
 import { sugo } from "../bim/sugo";
-import { addNode, addOpening, addWall, emptyModel } from "../model/mutate";
+import { MINDEN_RETEG_LATHATO, type Reteg } from "../bim/szint";
+import { addElectrical, addNode, addOpening, addRoute, addWall, emptyModel, withRoofs } from "../model/mutate";
 import { sampleModel } from "../model/sample";
+import type { Route } from "../model/types";
 import { lepcsoRajz } from "./szerkezet";
-import { lapFajlnev, lapSvg } from "./lap";
+import { LAP_HASZNOS_MM, lapFajlnev, lapSvg } from "./lap";
 
 describe("lapSvg", () => {
   it("a 4×3 m mintán a 4000 és a 3000 csak bekapcsolt kótánál van a lapon", () => {
@@ -16,7 +18,27 @@ describe("lapSvg", () => {
     expect(be).toContain("3000");
     expect(szovegek(be)).toEqual(expect.arrayContaining(["4000", "3000"]));
     expect(be).toContain("Földszint");
-    expect(be).toContain("Méretarány a terv millimétere.");
+    const befoglaloSzeles = 4000 + 550 * 2;
+    const befoglaloMagas = 3000 + 550 * 2;
+    const papir: 50 | 100 = befoglaloSzeles / 50 <= LAP_HASZNOS_MM.szeles
+      && befoglaloMagas / 50 <= LAP_HASZNOS_MM.magas
+      ? 50
+      : 100;
+    expect(be).toContain(`Méretarány 1:${papir}`);
+    expect(be).not.toContain(`Méretarány 1:${papir === 50 ? 100 : 50}`);
+    expect(be).not.toContain("mm/képpont");
+    expect(be).not.toContain("Méretearány");
+    const kota = vonalak(be, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    expect(vizszintes.length).toBeGreaterThan(0);
+    expect(fuggoleges.length).toBeGreaterThan(0);
+    for (const vonal of vizszintes) {
+      expect(Math.abs(szakaszHossz(vonal) - 4000 / papir)).toBeLessThanOrEqual(1);
+    }
+    for (const vonal of fuggoleges) {
+      expect(Math.abs(szakaszHossz(vonal) - 3000 / papir)).toBeLessThanOrEqual(1);
+    }
     expect(be).toContain("Helyiség 1");
     expect(be).toContain("12.00 m²");
     expect(be).not.toContain("<image");
@@ -60,7 +82,8 @@ describe("lapSvg", () => {
     const svg = lapSvg({ szintNev: "Földszint", model: nyitott.model, kotak: false, mmPerPixel: 2.5 });
     const vonal = vonalak(svg, (a) => a["data-fajta"] === "ablak" && a["data-fal"] === "w2");
     expect(vonal).toHaveLength(2);
-    expect(svg).toContain("Méretarány: 2.5 mm/képpont");
+    expect(svg).toMatch(/Méretarány 1:(50|100)/);
+    expect(svg).not.toContain("mm/képpont");
     expect(svg).not.toContain("Méretarány a terv millimétere.");
     expect(svg).not.toContain("<image");
     expect(svg).not.toContain(".png");
@@ -123,7 +146,8 @@ describe("lapSvg", () => {
     expect(svg.endsWith("</svg>")).toBe(true);
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(svg).toContain(sugo.uresTerv);
-    expect(svg).toContain("Méretarány a terv millimétere.");
+    expect(svg).toContain("Méretarány 1:50");
+    expect(svg).not.toContain("mm/képpont");
     expect(svg).not.toContain("4000");
     expect(svg).not.toContain("<image");
   });
@@ -144,11 +168,114 @@ describe("lapSvg", () => {
     expect(svg).not.toContain(sugo.uresTerv);
   });
 
+  it("villamos pont: réteg ki nincs a lapon, réteg be rajta van", () => {
+    let model = sampleModel();
+    model = addElectrical(model, { id: "sw1", roomId: null, eszkozId: null, kind: "KAPCSZO", x: 600, y: 600 });
+    model = addElectrical(model, { id: "la1", roomId: null, eszkozId: null, kind: "LAMPA", x: 900, y: 900 });
+    model = addElectrical(model, { id: "sk1", roomId: null, eszkozId: null, kind: "SZEKRENY", x: 1200, y: 1200 });
+    model = addRoute(model, {
+      id: "pv",
+      eszkozId: null,
+      system: "VILLAMOS",
+      points: [{ x: 400, y: 400 }, { x: 1600, y: 400 }],
+    });
+    const ki = lapSvg({ szintNev: "Földszint", model, kotak: false, retegek: retegKi("VILLAMOS") });
+    expect(ki).not.toContain('data-szerep="villamos"');
+    expect(ki).not.toContain('data-fajta="dugalj"');
+    expect(ki).not.toContain('data-fajta="kapcsolo"');
+    expect(ki).not.toContain('data-fajta="lampa"');
+    expect(ki).not.toContain('data-fajta="szekreny"');
+    expect(ki).not.toContain('data-nyomvonal="pv"');
+
+    const be = lapSvg({ szintNev: "Földszint", model, kotak: false, retegek: { ...MINDEN_RETEG_LATHATO } });
+    expect(be).toContain('data-szerep="villamos"');
+    expect(be).toContain('data-fajta="dugalj"');
+    expect(be).toContain('data-fajta="kapcsolo"');
+    expect(be).toContain('data-fajta="lampa"');
+    expect(be).toContain('data-fajta="szekreny"');
+    expect(vonalak(be, (a) => a["data-szerep"] === "villamos" && a["data-fajta"] === "nyomvonal").length).toBeGreaterThan(0);
+  });
+
+  it("kikapcsolt falrétegen nincs fal és nincs nyílás", () => {
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model: sampleModel(),
+      kotak: true,
+      retegek: retegKi("FAL"),
+    });
+    expect(svg).not.toContain('data-szerep="fal"');
+    expect(svg).not.toContain('data-szerep="nyilas"');
+    expect(svg).not.toContain('data-szerep="ajto-iv"');
+    expect(svg).not.toContain('data-szerep="ablak"');
+    expect(svg).not.toContain("4000");
+    expect(svg).not.toContain("3000");
+
+    const nyilasKi = lapSvg({
+      szintNev: "Földszint",
+      model: sampleModel(),
+      kotak: false,
+      retegek: retegKi("NYILAS"),
+    });
+    expect(nyilasKi).toContain('data-szerep="fal"');
+    expect(nyilasKi).not.toContain('data-szerep="nyilas"');
+    expect(nyilasKi).not.toContain('data-szerep="ajto-iv"');
+  });
+
+  it("a gépészet réteg a víz, lefolyó, fűtés és szellőzés nyomvonalat rajzolja", () => {
+    let model = sampleModel();
+    const szakaszok: { id: string; system: Route["system"] }[] = [
+      { id: "le1", system: "LEFOLYO" },
+      { id: "fu1", system: "FUTES" },
+      { id: "sz1", system: "SZELLOZES" },
+    ];
+    szakaszok.forEach((szakasz, index) => {
+      model = addRoute(model, {
+        id: szakasz.id,
+        eszkozId: null,
+        system: szakasz.system,
+        points: [{ x: 400, y: 1400 + index * 200 }, { x: 1800, y: 1400 + index * 200 }],
+      });
+    });
+    const ki = lapSvg({ szintNev: "Földszint", model, kotak: false, retegek: retegKi("GEPESZET") });
+    expect(ki).not.toContain('data-szerep="gepeszet"');
+    expect(ki).toContain('data-szerep="villamos"');
+    const be = lapSvg({ szintNev: "Földszint", model, kotak: false });
+    for (const rendszer of ["VIZ", "LEFOLYO", "FUTES", "SZELLOZES"]) {
+      expect(be).toContain(`data-rendszer="${rendszer}"`);
+      expect(be).toContain('data-szerep="gepeszet"');
+    }
+  });
+
+  it("a tető réteg a körvonalat vagy az élvonalat rajzolja, a modell mennyisége nélkül", () => {
+    const model = withRoofs(sampleModel(), [
+      { id: "t1", kind: "LAPOS", eszkozId: null, roomIds: [], pitchPermille: 0, eaveMm: 0 },
+      { id: "t2", kind: "NYEREG", eszkozId: null, roomIds: [], pitchPermille: 300, eaveMm: 0 },
+    ]);
+    const before = JSON.stringify(model);
+    const be = lapSvg({ szintNev: "Földszint", model, kotak: false });
+    expect(JSON.stringify(model)).toBe(before);
+    expect(be).toContain('data-szerep="teto"');
+    expect(be).toContain('data-fajta="korvonal"');
+    expect(be).toContain('data-fajta="el"');
+    expect(be).toContain("12.00 m²");
+    const ki = lapSvg({ szintNev: "Földszint", model, kotak: false, retegek: retegKi("TETO") });
+    expect(ki).not.toContain('data-szerep="teto"');
+    expect(ki).toContain("12.00 m²");
+  });
+
   it("a letöltött fájl neve a szintből készül", () => {
     expect(lapFajlnev("Földszint")).toBe("foldszint-lap.svg");
     expect(lapFajlnev("Emelet")).toBe("emelet-lap.svg");
   });
 });
+
+function retegKi(reteg: Reteg) {
+  return { ...MINDEN_RETEG_LATHATO, [reteg]: false };
+}
+
+function szakaszHossz(vonal: { x1: number; y1: number; x2: number; y2: number }): number {
+  return Math.hypot(vonal.x2 - vonal.x1, vonal.y2 - vonal.y1);
+}
 
 function attributumok(source: string): Record<string, string> {
   const out: Record<string, string> = {};

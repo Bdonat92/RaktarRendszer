@@ -1451,7 +1451,7 @@ export function App() {
   function lapLetoltes() {
     const szintNev = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.name || "Szint";
     const mmPerPixel = background && kalibralas == null && background.mmPerPixel > 0 ? background.mmPerPixel : null;
-    const svg = lapSvg({ szintNev, model, kotak, mmPerPixel, roomNames });
+    const svg = lapSvg({ szintNev, model, kotak, mmPerPixel, roomNames, retegek });
     const fajlnev = lapFajlnev(szintNev);
     const blob = new Blob([svg], { type: "image/svg+xml" });
     const url = URL.createObjectURL(blob);

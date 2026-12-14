@@ -76,6 +76,7 @@ export interface MenuSavProps {
   onAlaprajz: (file: File) => void;
   onExportJson: () => void;
   onExportGltf: () => void;
+  onLapLetoltes: () => void;
   onImportJson: (file: File) => void;
   onMinta: () => void;
   onUj: () => void;
@@ -177,6 +178,11 @@ export function MenuSav(props: MenuSavProps) {
                           <li><button type="button" onClick={() => { zar(); importRef.current?.click(); }}>{EXPORT_TETELEK[0]}</button></li>
                         </ul>
                       ) : null}
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { props.onLapLetoltes(); zar(); }}>
+                        {menu.tetelek[3]}
+                      </button>
                     </li>
                     <li className="menu-elvalaszto" role="separator" />
                     {FAJL_TOVABBI.map((cimke) => (

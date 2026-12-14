@@ -5,7 +5,7 @@ describe("menüsáv", () => {
   it("a fő sáv a kért magyar menüket adja", () => {
     expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Építés", "Berendezés", "Szakág", "Nézet"]);
     expect(MENU_SAV.map((menu) => [...menu.tetelek])).toEqual([
-      ["Alaprajz betöltése", "Export", "Import"],
+      ["Alaprajz betöltése", "Export", "Import", "Lap letöltése"],
       ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],

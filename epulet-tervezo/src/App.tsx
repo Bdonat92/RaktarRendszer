@@ -76,6 +76,7 @@ import {
 import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
 import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
+import { lapFajlnev, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
@@ -1447,6 +1448,21 @@ export function App() {
     setStatus(sugo.uresTerv);
   }
 
+  function lapLetoltes() {
+    const szintNev = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.name || "Szint";
+    const mmPerPixel = background && kalibralas == null && background.mmPerPixel > 0 ? background.mmPerPixel : null;
+    const svg = lapSvg({ szintNev, model, kotak, mmPerPixel, roomNames });
+    const fajlnev = lapFajlnev(szintNev);
+    const blob = new Blob([svg], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fajlnev;
+    link.click();
+    URL.revokeObjectURL(url);
+    setStatus(`Lap letöltve: ${fajlnev}`);
+  }
+
   function exportJson() {
     const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, hatterDoc), null, 2);
     const blob = new Blob([body], { type: "application/json" });
@@ -1570,6 +1586,7 @@ export function App() {
         onAlaprajz={(file) => void onAlaprajz(file)}
         onExportJson={exportJson}
         onExportGltf={downloadGltf}
+        onLapLetoltes={lapLetoltes}
         onImportJson={(file) => void importJson(file)}
         onMinta={loadSample}
         onUj={newModel}

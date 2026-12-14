@@ -1181,6 +1181,48 @@ public class Tervezo extends javax.swing.JInternalFrame {
         }
     }
 
+    /**
+     * A megnyitott rajz rasztere: a PDF-ből már kirenderelt PNG, vagy a képfájl.
+     * Hiányzó vagy nem raszter útnál null, kivétel nélkül.
+     */
+    public File hatterRasterFajl() {
+        File sajat = rasterFajl(rajzForrasKepAbszolutUtvonal);
+        if (sajat != null) {
+            return sajat;
+        }
+        if (TervRajzLabel instanceof TervRajz rajz) {
+            File cache = rasterFajl(rajz.getHatterAlapUtvonalCache());
+            if (cache != null) {
+                return cache;
+            }
+        }
+        if (FoAblak == null || FoAblak.mysql == null || RajzId == null || RajzId.isBlank()) {
+            return null;
+        }
+        try {
+            return rasterFajl(epitRajzForrasKepUtvonalAdatbazisbol());
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static File rasterFajl(String path) {
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        File fajl = new File(path.trim());
+        if (!fajl.isFile()) {
+            return null;
+        }
+        String nev = fajl.getName().toLowerCase(Locale.ROOT);
+        if (nev.endsWith(".png") || nev.endsWith(".jpg") || nev.endsWith(".jpeg")
+                || nev.endsWith(".gif") || nev.endsWith(".bmp") || nev.endsWith(".webp")
+                || nev.endsWith(".tif") || nev.endsWith(".tiff")) {
+            return fajl;
+        }
+        return null;
+    }
+
     public void torolHatterKepFajlt() {
         frissitAllapotUzenet("A háttér a megnyitott rajzfájl képe — nem távolítható el külön.");
     }

@@ -13,6 +13,7 @@ import java.awt.Font;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -43,6 +44,7 @@ import javax.swing.SwingUtilities;
  *
  * <p>A böngésző ugyanerről a portról éri el a modellt:
  * {@code GET /api/model} a JSON, {@code PUT} vagy {@code POST /api/model} a mentés.
+ * {@code GET /api/hatter} a megnyitott rajz kalibrált háttere, {@code GET /api/hatter-kep} a raszter.
  * Rajz nélkül a modell a memóriában marad.
  */
 public final class EpuletTervezoKapu {
@@ -184,6 +186,14 @@ public final class EpuletTervezoKapu {
             valasz(csere, 204, "text/plain", new byte[0]);
             return;
         }
+        if ("/api/hatter".equals(ut)) {
+            hatter(csere, modszer);
+            return;
+        }
+        if ("/api/hatter-kep".equals(ut)) {
+            hatterKep(csere, modszer);
+            return;
+        }
         if (!"/api/model".equals(ut)) {
             valasz(csere, 404, "application/json; charset=utf-8",
                     "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
@@ -232,6 +242,53 @@ public final class EpuletTervezoKapu {
                     ("{\"ok\":false,\"saved\":false,\"message\":\"" + jsonSzoveg(uzenet) + "\"}")
                             .getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    private static void hatter(HttpExchange csere, String modszer) throws IOException {
+        if (!"GET".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        EpuletHatter.Allapot allapot = hatterAllapot();
+        csere.getResponseHeaders().set("Cache-Control", "no-store");
+        valasz(csere, 200, "application/json; charset=utf-8", allapot.json().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void hatterKep(HttpExchange csere, String modszer) throws IOException {
+        if (!"GET".equals(modszer) && !"HEAD".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        byte[] png = EpuletHatter.png(hatterAllapot());
+        if (png == null) {
+            valasz(csere, 404, "application/json; charset=utf-8",
+                    "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        csere.getResponseHeaders().set("Cache-Control", "no-store");
+        if ("HEAD".equals(modszer)) {
+            valasz(csere, 200, EpuletHatter.CONTENT_TYPE, new byte[0]);
+            return;
+        }
+        valasz(csere, 200, EpuletHatter.CONTENT_TYPE, png);
+    }
+
+    private static EpuletHatter.Allapot hatterAllapot() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return EpuletHatter.aRajzhoz(foAblak, aktualisRajz());
+        }
+        EpuletHatter.Allapot[] doboz = new EpuletHatter.Allapot[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> doboz[0] = EpuletHatter.aRajzhoz(foAblak, aktualisRajz()));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return EpuletHatter.nincs();
+        } catch (InvocationTargetException ex) {
+            return EpuletHatter.nincs();
+        }
+        return doboz[0] == null ? EpuletHatter.nincs() : doboz[0];
     }
 
     private static void mentes(int rajz, String test) {

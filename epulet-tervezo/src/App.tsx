@@ -16,7 +16,7 @@ import { quantities } from "./model/quantities";
 import { detectRooms, roomAtPoint } from "./model/rooms";
 import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
-import { PlanCanvas, type DraftPoint } from "./ui/PlanCanvas";
+import { PlanCanvas, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
@@ -59,6 +59,7 @@ export function App() {
   const [status, setStatus] = useState("Falazott fal: kattintson a sarkokra, majd a Fal kész gombra.");
   const [fitToken, setFitToken] = useState(0);
   const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
+  const [background, setBackground] = useState<PlanBackground | null>(null);
   const skipSave = useRef(true);
 
   const rooms = useMemo(() => detectRooms(model), [model]);
@@ -125,6 +126,56 @@ export function App() {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [apiReady, model, roomNames]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    let objectUrl = "";
+    (async () => {
+      try {
+        const response = await fetch("/api/hatter", {
+          signal: controller.signal,
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) return;
+        const body = await response.json() as { vanHatter?: unknown; mmPerPixel?: unknown; kepUrl?: unknown };
+        if (body.vanHatter !== true || typeof body.mmPerPixel !== "number" || !(body.mmPerPixel > 0)) return;
+        const kepUrl = typeof body.kepUrl === "string" && body.kepUrl.startsWith("/") && !body.kepUrl.startsWith("//")
+          ? body.kepUrl
+          : "/api/hatter-kep";
+        const imageResponse = await fetch(kepUrl, { signal: controller.signal, cache: "no-store" });
+        if (!imageResponse.ok) return;
+        const blob = await imageResponse.blob();
+        objectUrl = URL.createObjectURL(blob);
+        const image = new Image();
+        await new Promise<void>((resolve, reject) => {
+          image.onload = () => resolve();
+          image.onerror = () => reject(new Error("hatter"));
+          image.src = objectUrl;
+        });
+        if (cancelled || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = "";
+          return;
+        }
+        setBackground({
+          image,
+          widthPx: image.naturalWidth,
+          heightPx: image.naturalHeight,
+          mmPerPixel: body.mmPerPixel,
+        });
+      } catch {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = "";
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -485,6 +536,7 @@ export function App() {
         selectedWallId={selectedWallId}
         fitToken={fitToken}
         hint={hint}
+        background={background}
         onPrimary={onPrimary}
         onCommit={commitDraft}
       />

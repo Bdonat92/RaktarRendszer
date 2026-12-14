@@ -107,6 +107,26 @@ button, input, select { font: inherit; }
 
 .view-tools input[type="range"]:disabled { opacity: 0.45; }
 
+.plan-hatter {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(44, 40, 36, 0.82);
+  color: #f6efe6;
+  font-size: 12px;
+}
+
+.plan-hatter input[type="range"] {
+  width: 110px;
+  accent-color: #d37a3e;
+}
+
 .plan-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 .hint {
   position: absolute;

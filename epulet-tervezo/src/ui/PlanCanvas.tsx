@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { modelBounds, segmentFootprint, snapWorld, wallSegments } from "../model/geometry";
 import type { BuildingModel, Point, Room } from "../model/types";
+import { egyesitettKeret, hatterModellKerete, type HatterKeret } from "./hatter";
+
+export interface PlanBackground {
+  image: CanvasImageSource;
+  widthPx: number;
+  heightPx: number;
+  mmPerPixel: number;
+}
 
 export interface DraftPoint {
   x: number;
@@ -21,17 +29,19 @@ interface PlanCanvasProps {
   selectedWallId: string | null;
   fitToken: number;
   hint: string;
+  background: PlanBackground | null;
   onPrimary: (raw: Point, snapped: DraftPoint) => void;
   onCommit: () => void;
 }
 
-export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint, onPrimary, onCommit }: PlanCanvasProps) {
+export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint, background, onPrimary, onCommit }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View>({ scale: 0.08, ox: 48, oy: 520 });
+  const [opacity, setOpacity] = useState(0.55);
   const moved = useRef(false);
   const pan = useRef<{ x: number; y: number; panning: boolean } | null>(null);
-  const fittedFor = useRef<{ token: number; w: number; h: number } | null>(null);
+  const fittedFor = useRef<{ token: number; w: number; h: number; bg: string } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -44,13 +54,18 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
     return () => observer.disconnect();
   }, []);
 
+  const backgroundKey = background && background.mmPerPixel > 0
+    ? `${background.widthPx}x${background.heightPx}@${background.mmPerPixel}`
+    : "";
+
   useEffect(() => {
     if (size.w < 20 || size.h < 20) return;
     const previous = fittedFor.current;
-    if (previous && previous.token === fitToken && previous.w === size.w && previous.h === size.h) return;
-    fittedFor.current = { token: fitToken, w: size.w, h: size.h };
-    setView(fitView(modelBounds(model), size.w, size.h));
-  }, [fitToken, size.w, size.h, model]);
+    if (previous && previous.token === fitToken && previous.w === size.w && previous.h === size.h && previous.bg === backgroundKey) return;
+    fittedFor.current = { token: fitToken, w: size.w, h: size.h, bg: backgroundKey };
+    const imageBox = background ? hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel) : null;
+    setView(fitView(egyesitettKeret(modelBounds(model), imageBox), size.w, size.h));
+  }, [fitToken, size.w, size.h, model, background, backgroundKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -79,8 +94,8 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
     canvas.width = Math.floor(size.w * dpr);
     canvas.height = Math.floor(size.h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawPlan(ctx, size.w, size.h, view, model, rooms, draft, selectedWallId);
-  }, [model, rooms, draft, selectedWallId, view, size]);
+    drawPlan(ctx, size.w, size.h, view, model, rooms, draft, selectedWallId, background, opacity);
+  }, [model, rooms, draft, selectedWallId, view, size, background, opacity]);
 
   const eventPoint = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -93,6 +108,20 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
 
   return (
     <div className="plan-wrap">
+      {background ? (
+        <label className="plan-hatter">
+          Háttér
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={opacity}
+            aria-label="Háttér"
+            onChange={(event) => setOpacity(Number(event.target.value))}
+          />
+        </label>
+      ) : null}
       <canvas
         ref={canvasRef}
         className="plan-canvas"
@@ -130,7 +159,7 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
   );
 }
 
-function fitView(bounds: ReturnType<typeof modelBounds>, width: number, height: number): View {
+function fitView(bounds: HatterKeret | null, width: number, height: number): View {
   const box = bounds ?? { minX: -200, minY: -200, maxX: 8000, maxY: 6000 };
   const minX = box.minX - 500;
   const minY = box.minY - 500;
@@ -160,10 +189,13 @@ function drawPlan(
   rooms: Room[],
   draft: DraftPoint[],
   selectedWallId: string | null,
+  background: PlanBackground | null,
+  opacity: number,
 ) {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = "#efe6d6";
   ctx.fillRect(0, 0, width, height);
+  drawBackground(ctx, view, background, opacity);
   drawGrid(ctx, width, height, view);
 
   for (const room of rooms) {
@@ -261,6 +293,27 @@ function drawPlan(
     const label = `${room.name}  ${room.areaM2.toFixed(2)} m²`;
     ctx.fillText(label, screen.sx + 12, screen.sy - 14);
   }
+}
+
+function drawBackground(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  background: PlanBackground | null,
+  opacity: number,
+) {
+  if (!background || !(opacity > 0)) return;
+  const frame = hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel);
+  if (!frame) return;
+  const topLeft = worldToScreen(view, frame.minX, frame.maxY);
+  const bottomRight = worldToScreen(view, frame.maxX, frame.minY);
+  const w = bottomRight.sx - topLeft.sx;
+  const h = bottomRight.sy - topLeft.sy;
+  if (!(w > 0) || !(h > 0)) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, opacity);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(background.image, topLeft.sx, topLeft.sy, w, h);
+  ctx.restore();
 }
 
 function lerp(a: number, b: number, t: number): number {

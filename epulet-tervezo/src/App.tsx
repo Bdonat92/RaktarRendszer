@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
+import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
 import { bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
 import {
@@ -35,9 +36,11 @@ import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
 import {
+  berendezesSorok,
   butorCimke,
   butorTalalat,
   butorUjMeret,
+  lerakButor,
   mozgatButorok,
   readButorSzint,
   ujButor,
@@ -133,6 +136,7 @@ export function App() {
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
   const [butorMagassag, setButorMagassag] = useState("");
+  const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
   const [selection, setSelection] = useState<Selection>(URES_KIJELOLES);
@@ -184,7 +188,8 @@ export function App() {
   const selectedOpening = selection.openingIds.length === 1
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
-  const butorok = butorSzint[aktivSzintId] ?? [];
+  const butorok = useMemo(() => butorSzint[aktivSzintId] ?? [], [butorSzint, aktivSzintId]);
+  const berendezes = useMemo(() => berendezesSorok(butorok), [butorok]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
   const selectedButor = selection.butorIds.length === 1
@@ -606,7 +611,7 @@ export function App() {
     setSelection(next);
     dragBase.current = modelRef.current;
     dragButor.current = butorRef.current.map((item) => ({ ...item }));
-    if (next.butorIds.length > 0) setStatus("A bútor mérete szerkeszthető, húzással mozgatható.");
+    if (next.butorIds.length > 0) setStatus(sugo.butorKijelolve);
   }
 
   function onDragMove(dx: number, dy: number) {
@@ -676,7 +681,9 @@ export function App() {
   function placeButorAt(x: number, y: number) {
     if (!butorKind) return;
     const ids = Object.values(butorSzint).flat().map((item) => item.id);
-    const butor = ujButor(freshId("b", ids), butorKind, x, y, eszkozId);
+    const draft = ujButor(freshId("b", ids), butorKind, x, y, eszkozId);
+    const snap = falhozIllesztes && model.walls.length > 0;
+    const butor = lerakButor(model, draft, snap);
     setAktivButorok([...butorok, butor]);
     applySelection(
       { ...URES_KIJELOLES, butorIds: [butor.id] },
@@ -874,10 +881,10 @@ export function App() {
           const ids = selection.butorIds.includes(butor.id)
             ? selection.butorIds.filter((id) => id !== butor.id)
             : [...selection.butorIds, butor.id];
-          applySelection({ ...selection, butorIds: ids, roomId: null }, "A bútor mérete szerkeszthető, húzással mozgatható.");
+          applySelection({ ...selection, butorIds: ids, roomId: null }, sugo.butorKijelolve);
           return;
         }
-        applySelection({ ...URES_KIJELOLES, butorIds: [butor.id] }, "A bútor mérete szerkeszthető, húzással mozgatható.");
+        applySelection({ ...URES_KIJELOLES, butorIds: [butor.id] }, sugo.butorKijelolve);
         return;
       }
       const hit = hitPlan(nezetModell, nezetSzobak, raw.x, raw.y);
@@ -1088,7 +1095,7 @@ export function App() {
     applySelection(URES_KIJELOLES);
     setAktivButorok([]);
     setFitToken((value) => value + 1);
-    setStatus("Üres modell.");
+    setStatus(sugo.uresTerv);
   }
 
   function exportJson() {
@@ -1148,7 +1155,7 @@ export function App() {
     : tool === "butor"
       ? "Kattintson a bútor helyére. A kijelölt darab szélessége, mélysége és magassága milliméterben szerkeszthető."
       : tool === "kijeloles" && selection.butorIds.length > 0
-        ? "A bútor mérete szerkeszthető, húzással mozgatható."
+        ? sugo.butorKijelolve
       : tool === "fal" && !wallSpec()
       ? "Válassz eszközt."
       : tool === "kijeloles" && kijelolve
@@ -1242,7 +1249,14 @@ export function App() {
 
       {mutat3d ? (
       <div className="view-wrap">
-        <View3D model={nezetModell} fitToken={fitToken} selectedWallId={selection.wallIds[0] ?? null} onSelectWall={selectWall} />
+        <View3D
+          model={nezetModell}
+          butorok={butorok}
+          fitToken={fitToken}
+          selectedWallId={selection.wallIds[0] ?? null}
+          selectedButorIds={selection.butorIds}
+          onSelectWall={selectWall}
+        />
         <div className="hint">3D nézet — falra kattintás kijelöli a 2D falat. Forgatás húzással, nagyítás görgővel</div>
       </div>
       ) : null}
@@ -1372,9 +1386,17 @@ export function App() {
                 Magasság (mm)
                 <input aria-label="Magasság milliméterben" value={butorMagassag} onChange={(event) => setButorMagassag(event.target.value)} onBlur={commitButorMeret} />
               </label>
+              <label className="illesztes">
+                <input
+                  type="checkbox"
+                  checked={falhozIllesztes}
+                  onChange={(event) => setFalhozIllesztes(event.target.checked)}
+                />
+                Falhoz illesztés
+              </label>
               <button type="button" onClick={removeSelection}>Bútor törlése</button>
             </div>
-            <p className="muted">A rajzjel téglalap. Húzással mozgatható, a három méret milliméter.</p>
+            <p className="muted">{sugo.butorKijelolve}</p>
           </section>
         ) : selectedRoom ? (
           <section className="room selected">
@@ -1473,7 +1495,8 @@ export function App() {
         </div>
 
         <h2>Mennyiségek</h2>
-        {kimutatas.szakagok.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : (
+        {kimutatas.szakagok.length === 0 && berendezes.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
+        {kimutatas.szakagok.length === 0 ? null : (
           <table>
             <thead>
               <tr>
@@ -1510,6 +1533,27 @@ export function App() {
               </tbody>
             ))}
           </table>
+        )}
+        {berendezes.length === 0 ? null : (
+          <section className="berendezes-blokk" aria-label="Berendezés">
+            <h3>Berendezés</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Megnevezés</th>
+                  <th className="num">Mennyiség</th>
+                </tr>
+              </thead>
+              <tbody>
+                {berendezes.map((line) => (
+                  <tr key={`${line.label}-${line.eszkozId ?? "nincs"}`}>
+                    <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
+                    <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
         <p className="muted">Csomópont: {model.nodes.length} · Fal: {model.walls.length}</p>
       </aside>

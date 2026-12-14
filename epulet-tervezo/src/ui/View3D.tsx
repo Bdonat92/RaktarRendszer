@@ -4,7 +4,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from "../bim/nezet3d";
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
-import { addBuildingServices, addBuildingShell, addOpenings, disposeObject } from "./buildingScene";
+import type { Butor } from "./butor";
+import { addBuildingServices, addBuildingShell, addButorok, addOpenings, disposeObject } from "./buildingScene";
 import {
   clampClipHeightMm,
   DEFAULT_SHELL_VISIBILITY,
@@ -18,6 +19,8 @@ interface View3DProps {
   model: BuildingModel;
   fitToken: number;
   selectedWallId?: string | null;
+  selectedButorIds?: readonly string[];
+  butorok?: readonly Butor[];
   onSelectWall?: (wallId: string) => void;
 }
 
@@ -32,11 +35,20 @@ const LAYERS: { id: keyof SceneVisibility; label: string }[] = [
   { id: "gepeszet", label: "Gépészet" },
 ];
 
-export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }: View3DProps) {
+export function View3D({
+  model,
+  fitToken,
+  selectedWallId = null,
+  selectedButorIds = [],
+  butorok = [],
+  onSelectWall,
+}: View3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<SceneApi | null>(null);
   const selectRef = useRef(onSelectWall);
   selectRef.current = onSelectWall;
+  const butorSelection = useRef(selectedButorIds);
+  butorSelection.current = selectedButorIds;
   const [visibility, setVisibility] = useState<SceneVisibility>({
     ...DEFAULT_SHELL_VISIBILITY,
     villamos: DEFAULT_VIEW3D_VISIBILITY.villamos,
@@ -143,16 +155,17 @@ export function View3D({ model, fitToken, selectedWallId = null, onSelectWall }:
     addBuildingShell(current.content, model);
     addOpenings(current.content, model);
     addBuildingServices(current.content, model);
+    addButorok(current.content, butorok);
     const drawn = drawnView3d(model, visibility);
     applyVisibility(current.content, visibility, new Set(drawn.ids));
-    paintSelection(current.content, selectedWallId);
-  }, [model, visibility]);
+    paintSelection(current.content, selectedWallId, butorSelection.current);
+  }, [model, visibility, butorok]);
 
   useEffect(() => {
     const current = api.current;
     if (!current) return;
-    paintSelection(current.content, selectedWallId);
-  }, [selectedWallId, model]);
+    paintSelection(current.content, selectedWallId, selectedButorIds);
+  }, [selectedWallId, selectedButorIds, model, butorok]);
 
   useEffect(() => {
     const current = api.current;
@@ -235,12 +248,15 @@ interface SceneApi {
   clipPlane: THREE.Plane;
 }
 
-function paintSelection(group: THREE.Object3D, wallId: string | null) {
+function paintSelection(group: THREE.Object3D, wallId: string | null, butorIds: readonly string[]) {
+  const chosen = new Set(butorIds);
   group.traverse((node) => {
     const mesh = node as THREE.Mesh;
     const material = mesh.material;
     if (!material || Array.isArray(material) || !("emissive" in material)) return;
-    const selected = Boolean(wallId) && mesh.userData.wallId === wallId;
+    const butorId = mesh.userData.butorId;
+    const selected = (Boolean(wallId) && mesh.userData.wallId === wallId)
+      || (typeof butorId === "string" && chosen.has(butorId));
     const standard = material as THREE.MeshStandardMaterial;
     standard.emissive.set(selected ? 0x1d4e89 : 0x000000);
     standard.emissiveIntensity = selected ? 0.55 : 0;

@@ -3,7 +3,7 @@ import { epiteszOsztaly } from "../bim/stilus/epitesz";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
-import { butorCimke, butorSarkok, butorTalalat, type Butor } from "./butor";
+import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
 
 export interface PlanBackground {
@@ -533,23 +533,29 @@ function drawPlan(
 }
 
 function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, selected: boolean) {
-  const corners = butorSarkok(butor);
-  tracePolygon(ctx, view, corners);
-  ctx.fillStyle = selected ? "rgba(29, 78, 137, 0.12)" : "rgba(247, 248, 249, 0.86)";
-  ctx.fill();
-  ctx.lineJoin = "miter";
+  const symbol = butorVonalrajz(butor);
+  ctx.beginPath();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   ctx.lineWidth = selected ? 1.6 : 1;
   ctx.strokeStyle = selected ? "#1d4e89" : "#3d4c5c";
+  for (const segment of symbol.segments) {
+    const a = worldToScreen(view, segment.x1, segment.y1);
+    const b = worldToScreen(view, segment.x2, segment.y2);
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+  }
   ctx.stroke();
-  const screen = worldToScreen(view, butor.x, butor.y);
+  const screen = worldToScreen(view, symbol.label.x, symbol.label.y);
   ctx.save();
-  tracePolygon(ctx, view, corners);
-  ctx.clip();
+  ctx.translate(screen.sx, screen.sy);
+  const rad = (symbol.label.rotationDeg * Math.PI) / 180;
+  ctx.rotate(view.yDown ? rad : -rad);
   ctx.fillStyle = "#2c3238";
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(butorCimke(butor.kind), screen.sx, screen.sy);
+  ctx.fillText(symbol.label.text, 0, 0);
   ctx.restore();
 }
 

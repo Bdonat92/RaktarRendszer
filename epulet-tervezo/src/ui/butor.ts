@@ -1,5 +1,10 @@
+import { illesztButor } from "../bim/butor/illesztes";
+import { planSymbol, type PlanSymbol } from "../bim/butor/jel";
+import { butorMennyisegek, type ButorMennyisegSor } from "../bim/butor/kimutatas";
 import { createButor, setSize, type Butor, type ButorKind } from "../bim/butor/model/butor";
 import { hitButor, moveButor } from "../bim/butor/mozgatas";
+import { butorHalo } from "../bim/butor/test3d";
+import type { BuildingModel } from "../model/types";
 
 export type { Butor, ButorKind };
 
@@ -84,6 +89,88 @@ export function readButorSzint(raw: unknown): Record<string, Butor[]> {
     if (items.length > 0) out[szintId] = items;
   }
   return out;
+}
+
+/**
+ * Alaprajzi vonalrajz. A bemenet a lerakott bútor: id, kind, eszkozId,
+ * x, y, widthMm, depthMm, heightMm, rotationDeg. A jel ebből a fajtát,
+ * a középpontot, az alaprajzi méretet és a forgatást rajzolja.
+ */
+export function butorVonalrajz(butor: Butor): PlanSymbol {
+  const rajz: Butor = {
+    id: butor.id,
+    kind: butor.kind,
+    eszkozId: butor.eszkozId,
+    x: butor.x,
+    y: butor.y,
+    widthMm: butor.widthMm,
+    depthMm: butor.depthMm,
+    heightMm: butor.heightMm,
+    rotationDeg: butor.rotationDeg,
+  };
+  return planSymbol(rajz);
+}
+
+export interface ButorJelenet {
+  /** butorHalo, méterben. Y felfelé, az alap y = 0. */
+  positions: number[];
+  indices: number[];
+  /**
+   * A glTF író méterben teszi le a bútort: X = x/1000, Y = 0, Z = y/1000,
+   * a pozitív alaprajzi szög negatív Y-forgás. A nézet milliméteres,
+   * ezért a pozíció milliméter, a háló skálája 1000.
+   */
+  position: [number, number, number];
+  rotationY: number;
+  scale: number;
+}
+
+const JELENET_SKÁLA = 1000;
+
+/** A 3D nézet pózja. A háló a butorHalo, a terv y a Z tengely. */
+export function butorJelenet(butor: Butor): ButorJelenet {
+  const halo = butorHalo(butor.kind, butor.widthMm, butor.depthMm, butor.heightMm);
+  return {
+    positions: halo.positions,
+    indices: halo.indices,
+    position: [finiteOrZero(butor.x), 0, finiteOrZero(butor.y)],
+    rotationY: planYaw(butor.rotationDeg),
+    scale: JELENET_SKÁLA,
+  };
+}
+
+/** Lerakáskor a hátél a belső falsíkra ül, ha a snap igaz és van zárt helyiség. */
+export function lerakButor<T extends Butor>(model: BuildingModel, butor: T, snap: boolean): T {
+  return illesztButor(model, butor, { snap });
+}
+
+/** A mennyiségpanel Berendezés blokkja. A fal- és burkolatmennyiséget nem számolja. */
+export function berendezesSorok(butorok: readonly Butor[]): ButorMennyisegSor[] {
+  return butorMennyisegek({
+    butorok: butorok.map((butor) => ({
+      id: butor.id,
+      kind: butor.kind,
+      eszkozId: butor.eszkozId,
+      x: butor.x,
+      y: butor.y,
+      widthMm: butor.widthMm,
+      depthMm: butor.depthMm,
+      heightMm: butor.heightMm,
+      rotationDeg: butor.rotationDeg,
+    })),
+  });
+}
+
+function finiteOrZero(value: number): number {
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** Óramutató járásával ellentétes alaprajzi szög → negatív Y-forgás, radián. */
+function planYaw(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const turns = ((deg % 360) + 360) % 360;
+  if (turns < 1e-8 || 360 - turns < 1e-8) return 0;
+  return (-turns * Math.PI) / 180;
 }
 
 function readButor(item: unknown): Butor | null {

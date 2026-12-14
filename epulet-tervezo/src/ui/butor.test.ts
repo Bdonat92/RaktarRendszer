@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { BUTOR_MAX_MM, BUTOR_MIN_MM } from "../bim/butor/model/butor";
-import { butorCimke, butorSarkok, butorTalalat, butorUjMeret, mozgatButorok, readButorSzint, ujButor } from "./butor";
+import { butorHalo } from "../bim/butor/test3d";
+import { bimKimutatas, szakagMennyiseg } from "../bim/kimutatas/kimutatas";
+import { sugo } from "../bim/sugo";
+import { emptyModel } from "../model/mutate";
+import { sampleModel } from "../model/sample";
+import {
+  berendezesSorok,
+  butorCimke,
+  butorJelenet,
+  butorSarkok,
+  butorTalalat,
+  butorUjMeret,
+  butorVonalrajz,
+  lerakButor,
+  mozgatButorok,
+  readButorSzint,
+  ujButor,
+} from "./butor";
 
 describe("butor", () => {
   it("a kattintás közepére teszi az ágyat", () => {
@@ -57,4 +74,91 @@ describe("butor", () => {
     expect(stored.s1).toHaveLength(1);
     expect(stored.s1[0].kind).toBe("KANAPE");
   });
+
+  it("az alaprajzi jel vonalrajz, a felirat a jel címkéje", () => {
+    const agy = ujButor("b1", "AGY", 1000, 2000, 7);
+    const jel = butorVonalrajz(agy);
+    expect(jel.label).toEqual({ text: "Ágy", x: 1000, y: 2000, rotationDeg: 0 });
+    expect(jel.segments.length).toBe(5);
+    const lampa = butorVonalrajz(ujButor("l1", "LAMPATEST", 10, 20, null));
+    expect(lampa.label.text).toBe("Lámpa");
+    expect(lampa.segments.length).toBeGreaterThan(4);
+    const szekreny = butorVonalrajz(ujButor("sz1", "SZEKRENY", 0, 0, null));
+    expect(szekreny.label.text).toBe("Szekrény");
+    expect(szekreny.segments.length).toBeGreaterThan(4);
+  });
+
+  it("a 3D test a halo, a terv y a Z, a lámpa nem tömör kocka", () => {
+    const lampa = butorUjMeret(ujButor("l1", "LAMPATEST", 2500, 1200, null), {
+      widthMm: 5000,
+      depthMm: 4000,
+      heightMm: 2700,
+    });
+    const jelenet = butorJelenet(lampa);
+    const halo = butorHalo("LAMPATEST", lampa.widthMm, lampa.depthMm, lampa.heightMm);
+    expect(jelenet.positions).toEqual(halo.positions);
+    expect(jelenet.indices).toHaveLength(72);
+    expect(jelenet.position).toEqual([2500, 0, 1200]);
+    expect(jelenet.position[0] / jelenet.scale).toBeCloseTo(2.5, 6);
+    expect(jelenet.position[2] / jelenet.scale).toBeCloseTo(1.2, 6);
+    expect(jelenet.scale).toBe(1000);
+    const span = xzSpan(jelenet.positions);
+    expect(span.x).toBeLessThan(0.45);
+    expect(span.z).toBeLessThan(0.45);
+    expect(span.x).toBeGreaterThan(0.05);
+
+    const agy = { ...ujButor("a1", "AGY", 1000, 2000, null), rotationDeg: 90 };
+    expect(butorJelenet(agy).rotationY).toBeCloseTo(-Math.PI / 2, 6);
+    expect(butorJelenet(agy).position[1]).toBe(0);
+  });
+
+  it("lerakáskor a zárt helyiség fala igazít, snap nélkül a kattintás marad", () => {
+    const minta = sampleModel();
+    const szekreny = ujButor("sz1", "SZEKRENY", 2000, 600, 12);
+    const illesztett = lerakButor(minta, szekreny, true);
+    expect(illesztett.y).toBeCloseTo(450, 6);
+    expect(illesztett.x).toBe(2000);
+    expect(illesztett.widthMm).toBe(szekreny.widthMm);
+    expect(lerakButor(minta, szekreny, false)).toBe(szekreny);
+    const ures = ujButor("a1", "AGY", 100, 200, null);
+    expect(lerakButor(emptyModel("üres"), ures, true)).toBe(ures);
+  });
+
+  it("a berendezés külön db sor, a 4×3 m fal 35.91 m2 marad", () => {
+    const minta = sampleModel();
+    const fal = bimKimutatas(minta);
+    expect(szakagMennyiseg(fal, "FALAZAT", "m2")).toBe(35.91);
+    expect(szakagMennyiseg(fal, "NYILASZARO", "db")).toBe(1);
+    expect(szakagMennyiseg(fal, "BURKOLAS", "m2")).toBe(12);
+    const sorok = berendezesSorok([
+      ujButor("a1", "AGY", 2000, 1500, null),
+      ujButor("a2", "AGY", 2100, 1500, null),
+    ]);
+    expect(sorok).toEqual([
+      expect.objectContaining({
+        discipline: "BERENDEZES",
+        unit: "db",
+        quantity: 2,
+        label: "Berendezés Ágy 2000×1600",
+      }),
+    ]);
+    expect(szakagMennyiseg(bimKimutatas(minta), "FALAZAT", "m2")).toBe(35.91);
+    expect(fal.szakagok.some((szakag) => szakag.discipline === "FALAZAT")).toBe(true);
+    expect(sugo.butorKijelolve).toBe("A bútor mérete szerkeszthető, húzással mozgatható.");
+    expect(sugo.uresTerv).toBe("Üres terv.");
+  });
 });
+
+function xzSpan(positions: readonly number[]): { x: number; z: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < positions.length; i += 3) {
+    minX = Math.min(minX, positions[i]);
+    maxX = Math.max(maxX, positions[i]);
+    minZ = Math.min(minZ, positions[i + 2]);
+    maxZ = Math.max(maxZ, positions[i + 2]);
+  }
+  return { x: maxX - minX, z: maxZ - minZ };
+}

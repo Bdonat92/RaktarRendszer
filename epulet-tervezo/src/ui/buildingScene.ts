@@ -3,6 +3,7 @@ import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Roof, Room } from "../model/types";
+import { butorJelenet, type Butor } from "./butor";
 
 const SLAB_MM = 160;
 
@@ -88,6 +89,34 @@ export function addBuildingServices(group: THREE.Group, model: BuildingModel): v
     const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: routeColor[route.system] }));
     line.name = `nyomvonal-${route.id}`;
     group.add(line);
+  }
+}
+
+const BUTOR_SZIN: Record<Butor["kind"], number> = {
+  AGY: 0xc4b09a,
+  KANAPE: 0x8d7358,
+  SZEKRENY: 0xd8d2c8,
+  LAMPATEST: 0xf0d36a,
+  ASZTAL: 0x8a6a45,
+  SZEK: 0x6a4b38,
+};
+
+/** Bútor a butorHalo hálójából. A lámpa rúd és fej, a nézet milliméteres skáláján. */
+export function addButorok(group: THREE.Group, butorok: readonly Butor[]): void {
+  for (const butor of butorok) {
+    const hely = butorJelenet(butor);
+    if (hely.indices.length === 0 || hely.positions.length === 0) continue;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(hely.positions, 3));
+    geometry.setIndex(hely.indices);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, standardMaterial(BUTOR_SZIN[butor.kind]));
+    mesh.scale.setScalar(hely.scale);
+    mesh.position.set(hely.position[0], hely.position[1], hely.position[2]);
+    mesh.rotation.y = hely.rotationY;
+    mesh.name = `butor-${butor.id}`;
+    mesh.userData.butorId = butor.id;
+    group.add(mesh);
   }
 }
 

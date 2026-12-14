@@ -350,5 +350,18 @@ function cloneModel(model: BuildingModel): BuildingModel {
       eaveMm: roof.eaveMm,
     }));
   }
+  if (model.butorok) {
+    next.butorok = model.butorok.map((butor) => ({
+      id: butor.id,
+      kind: butor.kind,
+      eszkozId: butor.eszkozId,
+      x: butor.x,
+      y: butor.y,
+      widthMm: butor.widthMm,
+      depthMm: butor.depthMm,
+      heightMm: butor.heightMm,
+      rotationDeg: butor.rotationDeg,
+    }));
+  }
   return next;
 }

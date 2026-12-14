@@ -1,3 +1,4 @@
+import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
 import type { BuildingModel, QuantityLine, Roof } from "./types";
 
 /**
@@ -28,6 +29,11 @@ export interface HatterDokumentum {
  * the field still loads. Roof quantity lines use discipline `TETO`, which the
  * Java importer skips so they are not priced as masonry.
  *
+ * `butorok` is optional on the model. schemaVersion stays 1. A model without
+ * the field, or with an empty list, has no furniture. An item with a missing
+ * id, an unknown kind or a non-finite number is dropped. Side lengths are
+ * clamped to 50..6000 mm. Wall edits do not move the list.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -57,6 +63,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
     if (roofs === undefined) delete record.roofs;
     else record.roofs = roofs;
   }
+  assignButorok(record, record);
   return { ok: true, model: record };
 }
 
@@ -130,7 +137,66 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
     const roofs = normalizeRoofs(source.roofs);
     if (roofs !== undefined) model.roofs = roofs;
   }
+  assignButorok(model, source);
   return { ok: true, model };
+}
+
+function assignButorok(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "butorok")) return;
+  const butorok = normalizeButorok((source as { butorok?: unknown }).butorok);
+  if (butorok === undefined) delete model.butorok;
+  else model.butorok = butorok;
+}
+
+function normalizeButorok(value: unknown): Butor[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const butorok: Butor[] = [];
+  for (const item of value) {
+    const butor = normalizeButor(item);
+    if (butor) butorok.push(butor);
+  }
+  return butorok;
+}
+
+function normalizeButor(value: unknown): Butor | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  if (typeof raw.kind !== "string" || !isButorKind(raw.kind)) return null;
+  const eszkozId = readStoredEszkozId(raw.eszkozId);
+  if (eszkozId === undefined) return null;
+  const x = finiteNumber(raw.x);
+  const y = finiteNumber(raw.y);
+  const widthMm = finiteNumber(raw.widthMm);
+  const depthMm = finiteNumber(raw.depthMm);
+  const heightMm = finiteNumber(raw.heightMm);
+  const rotationDeg = finiteNumber(raw.rotationDeg);
+  if (
+    x === null
+    || y === null
+    || widthMm === null
+    || depthMm === null
+    || heightMm === null
+    || rotationDeg === null
+  ) {
+    return null;
+  }
+  return setSize(
+    { id: raw.id, kind: raw.kind, eszkozId, x, y, widthMm, depthMm, heightMm, rotationDeg },
+    widthMm,
+    depthMm,
+    heightMm,
+  );
+}
+
+function readStoredEszkozId(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return undefined;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function normalizeRoofs(value: unknown): Roof[] | undefined {

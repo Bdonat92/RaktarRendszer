@@ -1,3 +1,5 @@
+import type { Butor } from "../bim/butor/model/butor";
+
 export type Discipline =
   | "FALAZAT"
   | "SZARAZEPITES"
@@ -59,6 +61,12 @@ export interface BuildingModel {
    * Empty `roomIds` means every detected room.
    */
   roofs?: Roof[];
+  /**
+   * Optional furniture. schemaVersion stays 1, so a saved model without this
+   * field still loads. A missing or empty list means there is no furniture.
+   * Sizes are millimetres. Moving a wall does not move these items.
+   */
+  butorok?: Butor[];
 }
 
 export interface Roof {

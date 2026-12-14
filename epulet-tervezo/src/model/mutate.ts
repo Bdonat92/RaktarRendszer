@@ -1,3 +1,4 @@
+import type { Butor } from "../bim/butor/model/butor";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -56,6 +57,21 @@ function cloneModel(model: BuildingModel): BuildingModel {
       points: route.points.map((point) => ({ x: point.x, y: point.y })),
     })),
     ...(model.roofs ? { roofs: model.roofs.map(copyRoof) } : {}),
+    ...(model.butorok ? { butorok: model.butorok.map(copyButor) } : {}),
+  };
+}
+
+function copyButor(butor: Butor): Butor {
+  return {
+    id: butor.id,
+    kind: butor.kind,
+    eszkozId: butor.eszkozId,
+    x: butor.x,
+    y: butor.y,
+    widthMm: butor.widthMm,
+    depthMm: butor.depthMm,
+    heightMm: butor.heightMm,
+    rotationDeg: butor.rotationDeg,
   };
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { modelBounds, segmentFootprint, snapWorld, wallSegments } from "../model/geometry";
 import type { BuildingModel, Point, Room } from "../model/types";
-import { egyesitettKeret, hatterModellKerete, type HatterKeret } from "./hatter";
+import { egyesitettKeret, hatterModellKerete, hatterYElojel, kepernyoYModellbol, modellYKepernyorol, type HatterKeret } from "./hatter";
 
 export interface PlanBackground {
   image: CanvasImageSource;
@@ -20,6 +20,8 @@ interface View {
   scale: number;
   ox: number;
   oy: number;
+  /** Háttér alatt a tárolt +Y lefelé látszik. Háttér nélkül hamis, a minta nem fordul meg. */
+  yDown: boolean;
 }
 
 interface PlanCanvasProps {
@@ -37,7 +39,7 @@ interface PlanCanvasProps {
 export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint, background, onPrimary, onCommit }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
-  const [view, setView] = useState<View>({ scale: 0.08, ox: 48, oy: 520 });
+  const [view, setView] = useState<View>({ scale: 0.08, ox: 48, oy: 520, yDown: false });
   const [opacity, setOpacity] = useState(0.55);
   const moved = useRef(false);
   const pan = useRef<{ x: number; y: number; panning: boolean } | null>(null);
@@ -64,7 +66,7 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
     if (previous && previous.token === fitToken && previous.w === size.w && previous.h === size.h && previous.bg === backgroundKey) return;
     fittedFor.current = { token: fitToken, w: size.w, h: size.h, bg: backgroundKey };
     const imageBox = background ? hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel) : null;
-    setView(fitView(egyesitettKeret(modelBounds(model), imageBox), size.w, size.h));
+    setView(fitView(egyesitettKeret(modelBounds(model), imageBox), size.w, size.h, imageBox != null));
   }, [fitToken, size.w, size.h, model, background, backgroundKey]);
 
   useEffect(() => {
@@ -78,7 +80,12 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
       setView((current) => {
         const world = screenToWorld(current, sx, sy);
         const scale = Math.min(2, Math.max(0.002, current.scale * Math.exp(-event.deltaY * 0.001)));
-        return { scale, ox: sx - world.x * scale, oy: sy + world.y * scale };
+        return {
+          scale,
+          ox: sx - world.x * scale,
+          oy: sy - hatterYElojel(current.yDown) * world.y * scale,
+          yDown: current.yDown,
+        };
       });
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -159,7 +166,7 @@ export function PlanCanvas({ model, rooms, draft, selectedWallId, fitToken, hint
   );
 }
 
-function fitView(bounds: HatterKeret | null, width: number, height: number): View {
+function fitView(bounds: HatterKeret | null, width: number, height: number, yDown: boolean): View {
   const box = bounds ?? { minX: -200, minY: -200, maxX: 8000, maxY: 6000 };
   const minX = box.minX - 500;
   const minY = box.minY - 500;
@@ -169,15 +176,16 @@ function fitView(bounds: HatterKeret | null, width: number, height: number): Vie
   const scale = Math.min((width - pad * 2) / Math.max(maxX - minX, 1000), (height - pad * 2) / Math.max(maxY - minY, 1000));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
-  return { scale, ox: width / 2 - cx * scale, oy: height / 2 + cy * scale };
+  const sign = hatterYElojel(yDown);
+  return { scale, ox: width / 2 - cx * scale, oy: height / 2 - sign * cy * scale, yDown };
 }
 
 function screenToWorld(view: View, sx: number, sy: number): Point {
-  return { x: (sx - view.ox) / view.scale, y: (view.oy - sy) / view.scale };
+  return { x: (sx - view.ox) / view.scale, y: modellYKepernyorol(view.oy, sy, view.scale, view.yDown) };
 }
 
 function worldToScreen(view: View, x: number, y: number): { sx: number; sy: number } {
-  return { sx: view.ox + x * view.scale, sy: view.oy - y * view.scale };
+  return { sx: view.ox + x * view.scale, sy: kepernyoYModellbol(view.oy, y, view.scale, view.yDown) };
 }
 
 function drawPlan(
@@ -304,8 +312,8 @@ function drawBackground(
   if (!background || !(opacity > 0)) return;
   const frame = hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel);
   if (!frame) return;
-  const topLeft = worldToScreen(view, frame.minX, frame.maxY);
-  const bottomRight = worldToScreen(view, frame.maxX, frame.minY);
+  const topLeft = worldToScreen(view, frame.minX, frame.minY);
+  const bottomRight = worldToScreen(view, frame.maxX, frame.maxY);
   const w = bottomRight.sx - topLeft.sx;
   const h = bottomRight.sy - topLeft.sy;
   if (!(w > 0) || !(h > 0)) return;

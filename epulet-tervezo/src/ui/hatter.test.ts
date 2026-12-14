@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { egyesitettKeret, hatterModellKerete, mmPerPixelFromMarany } from "./hatter";
+import {
+  egyesitettKeret,
+  hatterYElojel,
+  kepernyoYModellbol,
+  modellbolKeppont,
+  hatterModellKerete,
+  mmPerPixelFromMarany,
+} from "./hatter";
 
 describe("drawing background scale", () => {
   it("converts centimeters per pixel to millimeters per pixel", () => {
@@ -8,19 +15,24 @@ describe("drawing background scale", () => {
     expect(mmPerPixelFromMarany(Number.NaN)).toBe(0);
   });
 
-  it("places the image top-left at the origin and extends downward", () => {
-    expect(hatterModellKerete(10, 4, 0.5)).toEqual({ minX: 0, minY: -2, maxX: 5, maxY: 0 });
+  it("places the image top-left at the origin and extends downward in +Y", () => {
+    expect(hatterModellKerete(10, 4, 0.5)).toEqual({ minX: 0, minY: 0, maxX: 5, maxY: 2 });
     expect(hatterModellKerete(0, 4, 0.5)).toBeNull();
   });
 
   it("keeps the plan bounds when there is no background", () => {
     const plan = { minX: 0, minY: 0, maxX: 4000, maxY: 3000 };
     expect(egyesitettKeret(plan, null)).toEqual(plan);
-    expect(egyesitettKeret(plan, hatterModellKerete(10, 4, 0.5))).toEqual({
-      minX: 0,
-      minY: -2,
-      maxX: 4000,
-      maxY: 3000,
-    });
+    expect(egyesitettKeret(plan, hatterModellKerete(10, 4, 0.5))).toEqual(plan);
+  });
+
+  it("maps 1000 mm along +Y to 2000 image pixels downward, not negative canvas space", () => {
+    expect(modellbolKeppont(0, 1000, 0.5)).toEqual({ x: 0, y: 2000 });
+    const frame = hatterModellKerete(2, 4000, 0.5);
+    expect(frame).toEqual({ minX: 0, minY: 0, maxX: 1, maxY: 2000 });
+    const top = kepernyoYModellbol(80, 0, 1, true);
+    expect(kepernyoYModellbol(80, 1000, 1, true) - top).toBe(1000);
+    expect(hatterYElojel(true)).toBe(1);
+    expect(kepernyoYModellbol(80, 3000, 1, false)).toBeLessThan(kepernyoYModellbol(80, 0, 1, false));
   });
 });

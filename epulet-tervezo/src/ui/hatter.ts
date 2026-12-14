@@ -11,12 +11,38 @@ export interface HatterKeret {
   maxY: number;
 }
 
-/** A kép bal felső sarka a modell (0,0); 1 mm = 1/mmPerPixel képpont, a kép Y lefelé (a vászon Y felfelé nő, ezért a kép a negatív Y-ba esik). */
+/**
+ * A kép bal felső sarka a modell (0,0). 1 mm = 1/mmPerPixel képpont.
+ * A modell +Y a kép tetejétől lefelé nő, ugyanúgy, ahogy a Rajz olvasó tárolja,
+ * ezért a raszter a pozitív síknegyedben ül a falak alatt.
+ */
 export function hatterModellKerete(widthPx: number, heightPx: number, mmPerPixel: number): HatterKeret | null {
   if (!(mmPerPixel > 0) || !(widthPx > 0) || !(heightPx > 0)) return null;
   const widthMm = widthPx * mmPerPixel;
   const heightMm = heightPx * mmPerPixel;
-  return { minX: 0, minY: -heightMm, maxX: widthMm, maxY: 0 };
+  return { minX: 0, minY: 0, maxX: widthMm, maxY: heightMm };
+}
+
+/** Modell milliméter → képpont a kép bal felső sarkától. A +Y lefelé. */
+export function modellbolKeppont(xMm: number, yMm: number, mmPerPixel: number): { x: number; y: number } | null {
+  if (!(mmPerPixel > 0) || !Number.isFinite(xMm) || !Number.isFinite(yMm)) return null;
+  return { x: xMm / mmPerPixel, y: yMm / mmPerPixel };
+}
+
+/**
+ * A vászon képernyő-Y felfelé nő. Háttérnél a tárolt modell +Y lefelé megy, ezért a rajz és az egér előjelet cserél.
+ * Háttér nélkül az előjel a régi: a pozitív mintakoordináták továbbra is felfelé látszanak.
+ */
+export function hatterYElojel(hatterrel: boolean): 1 | -1 {
+  return hatterrel ? 1 : -1;
+}
+
+export function kepernyoYModellbol(oy: number, modelY: number, scale: number, hatterrel: boolean): number {
+  return oy + hatterYElojel(hatterrel) * modelY * scale;
+}
+
+export function modellYKepernyorol(oy: number, screenY: number, scale: number, hatterrel: boolean): number {
+  return (screenY - oy) / (hatterYElojel(hatterrel) * scale);
 }
 
 export function egyesitettKeret(a: HatterKeret | null, b: HatterKeret | null): HatterKeret | null {

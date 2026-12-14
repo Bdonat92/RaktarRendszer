@@ -1,3 +1,9 @@
+import { falAllapotSorok, type FalAllapot } from "../bim/bontas";
+import { butorMennyisegek } from "../bim/butor/kimutatas";
+import { nyilaszaroKonszignacio } from "../bim/konszignacio";
+import { lepcsoMennyiseg } from "../bim/lepcso";
+import { pillerOsszes } from "../bim/piller";
+import { retegradMennyiseg } from "../bim/retegrad";
 import { netWallAreaM2, polylineLengthMm, round2 } from "./geometry";
 import { roofSurfaceM2, roomsForRoof } from "./roof";
 import { detectRooms } from "./rooms";
@@ -126,5 +132,71 @@ export function quantities(model: BuildingModel, names?: Readonly<Record<string,
     });
   }
 
+  // A panelen már látszó generálkivitelezői sorok. Nem adják hozzá a fal m²-t.
+  // Üres lista vagy hiányzó mező: a sor kimarad.
+  for (const lepcso of model.lepcok ?? []) {
+    const menny = lepcsoMennyiseg(lepcso);
+    lines.push(sor("LEPCSO", "m2", menny.areaM2, menny.label));
+    lines.push(sor("LEPCSO", "db", menny.db, menny.label));
+  }
+
+  const pillerek = pillerOsszes(model.pillerek);
+  if (pillerek.db > 0) {
+    lines.push(sor("PILLER", "db", pillerek.db, "Pillér"));
+    if (pillerek.volumeM3 > 0) {
+      lines.push(sor("PILLER", "m3", pillerek.volumeM3, "Pillér"));
+    }
+  }
+
+  const allapot: Record<string, FalAllapot> = {};
+  const falTeruletek = model.walls.map((wall) => {
+    if (wall.allapot) allapot[wall.id] = wall.allapot;
+    return { id: wall.id, areaM2: round2(netWallAreaM2(model, wall)) };
+  });
+  for (const row of falAllapotSorok(falTeruletek, allapot).rows) {
+    lines.push(sor("FALALLAPOT", "m2", row.areaM2, row.label));
+  }
+
+  for (const wall of model.walls) {
+    if (!wall.retegek || wall.retegek.length === 0) continue;
+    const areaM2 = netWallAreaM2(model, wall);
+    const roomName = roomsForWall(rooms, wall.id, names);
+    for (const reteg of retegradMennyiseg(wall.retegek, areaM2)) {
+      if (!(reteg.volumeM3 > 0)) continue;
+      lines.push({
+        discipline: "RETEGRAD",
+        roomName,
+        eszkozId: wall.eszkozId,
+        unit: "m3",
+        quantity: reteg.volumeM3,
+        label: `${reteg.nev} ${reteg.thicknessMm} mm`,
+      });
+    }
+  }
+
+  for (const butor of butorMennyisegek({ butorok: model.butorok })) {
+    lines.push({
+      discipline: butor.discipline,
+      roomName: butor.roomName,
+      eszkozId: butor.eszkozId,
+      unit: butor.unit,
+      quantity: butor.quantity,
+      label: butor.label,
+    });
+  }
+
+  for (const konszig of nyilaszaroKonszignacio(model.openings)) {
+    lines.push(sor("KONSZIGNACIO", "db", konszig.db, konszig.label));
+  }
+
   return lines;
+}
+
+function sor(
+  discipline: QuantityLine["discipline"],
+  unit: QuantityLine["unit"],
+  quantity: number,
+  label: string,
+): QuantityLine {
+  return { discipline, roomName: "", eszkozId: null, unit, quantity, label };
 }

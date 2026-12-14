@@ -18,6 +18,9 @@ import java.util.Map;
  * A nyílászáró csak akkor lesz {@link GipszNyilas}, ha a szélesség és a magasság ismert:
  * a fal m² már nettó, a nyílás nem vonódik le még egyszer, mert a kézi mennyiség megvan.
  * A többi szakág csak az összesítőbe kerül.
+ * A berendezés, a lépcső, a pillér, a falállapot, a falréteg és a konszignáció
+ * akkor sem lesz {@link GipszFelulet} vagy {@link GipszNyilas}, ha az egység m²
+ * vagy a soron van szélesség és magasság. A haszonkulcsot ez az osztály nem írja.
  */
 public final class EpuletAjanlatBeemel {
 
@@ -111,7 +114,7 @@ public final class EpuletAjanlatBeemel {
             } else if ("GEPESZET".equals(szak) && "m".equals(egyseg)) {
                 osszeg.gepeszetM += sor.quantity;
             } else if (!szak.isEmpty() && sor.quantity != 0) {
-                osszeg.egyeb.add(EpuletMennyiseg.szakagCimke(szak) + ": " + meret(sor.quantity) + " " + egyseg);
+                osszeg.egyeb.add(osszesitoSor(szak, sor, egyseg));
             }
         }
         for (EpuletMennyisegSor sor : nyilasSorok) {
@@ -245,8 +248,32 @@ public final class EpuletAjanlatBeemel {
         return tiszta.length() > 255 ? tiszta.substring(0, 255).trim() : tiszta;
     }
 
+    /**
+     * Generálkivitelezői sor. A címke és a megnevezés együtt látszik,
+     * a mennyiség nem kerül a szárazépítő tételekhez.
+     */
+    private static String osszesitoSor(String szak, EpuletMennyisegSor sor, String egyseg) {
+        String cimke = EpuletMennyiseg.szakagCimke(szak);
+        String nev = sor.label == null ? "" : sor.label.trim();
+        String menny = "db".equals(egyseg) ? darab(sor.quantity) : "m3".equals(egyseg) ? meret3(sor.quantity) : meret(sor.quantity);
+        String mertek = switch (egyseg) {
+            case "m2" -> "m²";
+            case "m3" -> "m³";
+            default -> egyseg;
+        };
+        if (nev.isEmpty()) {
+            return cimke + ": " + menny + " " + mertek;
+        }
+        return cimke + ": " + nev + " " + menny + " " + mertek;
+    }
+
     private static String meret(double ertek) {
         DecimalFormat df = new DecimalFormat("0.00", DecimalFormatSymbols.getInstance(new Locale("hu", "HU")));
+        return df.format(ertek);
+    }
+
+    private static String meret3(double ertek) {
+        DecimalFormat df = new DecimalFormat("0.000", DecimalFormatSymbols.getInstance(new Locale("hu", "HU")));
         return df.format(ertek);
     }
 

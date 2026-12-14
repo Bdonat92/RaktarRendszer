@@ -14,6 +14,20 @@ export type Discipline =
   | "GEPESZET"
   | "TETO";
 
+/**
+ * Szakág a mentett mennyiségsoron. A zárt {@link Discipline} marad a fal,
+ * a felület és a tető katalógusa. A generálkivitelezői sorok csak itt élnek,
+ * hogy a tervező táblája ne duplázzon, és a Java ne árazza őket gipszkartonként.
+ */
+export type QuantityDiscipline =
+  | Discipline
+  | "BERENDEZES"
+  | "LEPCSO"
+  | "PILLER"
+  | "FALALLAPOT"
+  | "RETEGRAD"
+  | "KONSZIGNACIO";
+
 export interface BuildingModel {
   schemaVersion: 1;
   unit: "mm";
@@ -104,10 +118,11 @@ export interface Roof {
 }
 
 export interface QuantityLine {
-  discipline: Discipline;
+  discipline: QuantityDiscipline;
   roomName: string;
   eszkozId: number | null;
-  unit: "m2" | "m" | "db";
+  /** m3 a pillér és a falréteg térfogata. A fal m² ettől külön sor. */
+  unit: "m2" | "m" | "m3" | "db";
   quantity: number;
   label: string;
 }

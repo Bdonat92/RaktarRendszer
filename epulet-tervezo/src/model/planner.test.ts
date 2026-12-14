@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { createButor } from "../bim/butor/model/butor";
+import { createLepcso } from "../bim/lepcso";
+import { createPiller } from "../bim/piller";
+import { createReteg } from "../bim/retegrad";
 import { round2, signedAreaMm2, wallPieces } from "./geometry";
 import { buildingDocument, parseApiDocument, parseBuildingModel } from "./io";
 import {
@@ -17,7 +21,7 @@ import {
 import { quantities } from "./quantities";
 import { detectRooms, roomIdForWalls } from "./rooms";
 import { sampleModel } from "./sample";
-import type { BuildingModel, Discipline, QuantityLine, Roof, WallDraft } from "./types";
+import type { BuildingModel, QuantityLine, Roof, WallDraft } from "./types";
 import { disposeObject, shellGroup } from "../ui/buildingScene";
 import { buildingGlb } from "../ui/gltfExport";
 
@@ -32,7 +36,7 @@ function cents(value: number): number {
   return Math.round(value * 100);
 }
 
-function sumDiscipline(lines: QuantityLine[], discipline: Discipline): number {
+function sumDiscipline(lines: QuantityLine[], discipline: QuantityLine["discipline"]): number {
   return lines.filter((line) => line.discipline === discipline).reduce((sum, line) => sum + line.quantity, 0);
 }
 
@@ -97,8 +101,10 @@ describe("wall quantities", () => {
     model = addNode(model, 0, 3000, "n4");
     model = addWall(model, ["n1", "n2", "n3", "n4", "n1"], { ...MASONRY, id: "w1" });
     const lines = quantities(model);
-    expect(lines).toHaveLength(1);
-    expect(cents(lines[0].quantity)).toBe(3780);
+    const falak = lines.filter((line) => line.discipline === "FALAZAT");
+    expect(falak).toHaveLength(1);
+    expect(cents(falak[0].quantity)).toBe(3780);
+    expect(lines.some((line) => line.discipline === "KONSZIGNACIO")).toBe(false);
     expect(detectRooms(model)).toHaveLength(1);
   });
 
@@ -109,8 +115,11 @@ describe("wall quantities", () => {
       walls: model.walls.map((wall) => ({ ...wall, discipline: "SZARAZEPITES" as const, thicknessMm: 75 })),
     };
     const lines = quantities(model);
-    expect(lines.every((line) => line.discipline === "SZARAZEPITES")).toBe(true);
+    const falak = lines.filter((line) => line.discipline === "SZARAZEPITES");
+    expect(falak).toHaveLength(4);
     expect(cents(sumDiscipline(lines, "SZARAZEPITES"))).toBe(3780);
+    expect(lines.find((line) => line.discipline === "FALALLAPOT")?.label).toBe("Új fal");
+    expect(cents(sumDiscipline(lines, "FALALLAPOT"))).toBe(3780);
   });
 });
 
@@ -583,6 +592,115 @@ describe("roofs", () => {
     expect(lFlat.find((line) => line.discipline === "TETO")?.quantity).toBeCloseTo(12, 2);
     const moved = moveNode(withRoofs(sample, [GABLE]), "n2", 4000, 0);
     expect(moved.roofs).toEqual([GABLE]);
+  });
+});
+
+describe("quantityLines a kalkuláció felé", () => {
+  it("a minta falösszege 35,91, az üres extrák hiányoznak, a meglévő ajtó konszignációja megvan", () => {
+    const model = sampleModel();
+    const doc = buildingDocument(model, {}, quantities(model));
+    expect(doc.model.schemaVersion).toBe(1);
+    expect(cents(sumDiscipline(doc.quantityLines, "FALAZAT"))).toBe(3591);
+    expect(doc.quantityLines.filter((line) => line.discipline === "SZARAZEPITES")).toEqual([]);
+    for (const discipline of ["LEPCSO", "PILLER", "RETEGRAD", "BERENDEZES"] as const) {
+      expect(doc.quantityLines.some((line) => line.discipline === discipline)).toBe(false);
+    }
+    expect(doc.quantityLines.find((line) => line.discipline === "KONSZIGNACIO")).toMatchObject({
+      unit: "db",
+      quantity: 1,
+      label: "Ajtó 900×2100",
+    });
+    expect(doc.quantityLines.find((line) => line.discipline === "FALALLAPOT")).toMatchObject({
+      unit: "m2",
+      quantity: 35.91,
+      label: "Új fal",
+    });
+  });
+
+  it("üres extrák: nyílás, bútor, lépcső, pillér és réteg nélkül ezek a sorok hiányoznak", () => {
+    const lines = quantities(rectangle());
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3780);
+    expect(cents(sumDiscipline(lines, "SZARAZEPITES"))).toBe(0);
+    for (const discipline of ["LEPCSO", "PILLER", "RETEGRAD", "BERENDEZES", "KONSZIGNACIO"] as const) {
+      expect(lines.some((line) => line.discipline === discipline)).toBe(false);
+    }
+    expect(cents(sumDiscipline(lines, "FALALLAPOT"))).toBe(3780);
+    expect(lines.find((line) => line.discipline === "FALALLAPOT")?.label).toBe("Új fal");
+  });
+
+  it("a lépcső, pillér, réteg, bútor és konszignáció bekerül, a fal 35,91 marad", () => {
+    const lepcso = createLepcso({ id: "l1", x: 1000, y: 1000 });
+    const piller = createPiller({ id: "c1", x: 2000, y: 1500 });
+    const reteg = createReteg({ id: "r1", anyag: "VAKOLAT", thicknessMm: 10 });
+    const agy = createButor({ id: "a1", kind: "AGY", x: 1500, y: 1500 });
+    expect(lepcso && piller && reteg && agy).toBeTruthy();
+    if (!lepcso || !piller || !reteg || !agy) return;
+
+    const model = sampleModel();
+    model.walls = model.walls.map((wall) => {
+      if (wall.id === "w4") return { ...wall, allapot: "BONTANDO" as const };
+      if (wall.id === "w2") return { ...wall, retegek: [reteg] };
+      return wall;
+    });
+    model.lepcok = [lepcso];
+    model.pillerek = [piller];
+    model.butorok = [agy];
+
+    const lines = quantities(model);
+    const doc = buildingDocument(model, {}, lines);
+    expect(doc.model.schemaVersion).toBe(1);
+    expect(cents(sumDiscipline(doc.quantityLines, "FALAZAT"))).toBe(3591);
+    expect(lines.filter((line) => line.discipline === "SZARAZEPITES")).toEqual([]);
+    expect(cents(sumDiscipline(lines, "FALALLAPOT"))).toBe(3591);
+    expect(lines.filter((line) => line.discipline === "LEPCSO")).toEqual([
+      expect.objectContaining({ unit: "m2", quantity: 4.32, label: "Lépcső 16 fok, 1000 mm" }),
+      expect.objectContaining({ unit: "db", quantity: 1, label: "Lépcső 16 fok, 1000 mm" }),
+    ]);
+    expect(lines.filter((line) => line.discipline === "PILLER")).toEqual([
+      expect.objectContaining({ unit: "db", quantity: 1, label: "Pillér" }),
+      expect.objectContaining({ unit: "m3", quantity: 0.243, label: "Pillér" }),
+    ]);
+    expect(lines.find((line) => line.discipline === "RETEGRAD")).toMatchObject({
+      unit: "m3",
+      quantity: 0.081,
+      label: "Vakolat 10 mm",
+    });
+    expect(lines.find((line) => line.discipline === "BERENDEZES")).toMatchObject({
+      unit: "db",
+      quantity: 1,
+      label: "Berendezés Ágy 2000×1600",
+    });
+    expect(lines.find((line) => line.discipline === "KONSZIGNACIO")).toMatchObject({
+      unit: "db",
+      quantity: 1,
+      label: "Ajtó 900×2100",
+    });
+    expect(cents(lines.find((line) => line.label === "Bontandó fal")?.quantity ?? 0)).toBe(810);
+    expect(cents(lines.find((line) => line.label === "Új fal")?.quantity ?? 0)).toBe(2781);
+  });
+
+  it("az ablak konszignációja a parapet felirata, és nem szárazépítés", () => {
+    const placed = addOpening(sampleModel(), {
+      id: "o2",
+      wallId: "w3",
+      eszkozId: null,
+      kind: "ABLAK",
+      offsetMm: 500,
+      widthMm: 1200,
+      heightMm: 1500,
+      sillMm: 900,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const lines = quantities(placed.model);
+    expect(lines.find((line) => line.discipline === "KONSZIGNACIO" && line.label.startsWith("Ablak"))).toMatchObject({
+      unit: "db",
+      quantity: 1,
+      label: "Ablak 1200×1500, parapet 900",
+    });
+    expect(cents(sumDiscipline(lines, "FALAZAT"))).toBe(3411);
+    expect(lines.some((line) => line.discipline === "SZARAZEPITES")).toBe(false);
+    expect(lines.some((line) => line.discipline === "BERENDEZES")).toBe(false);
   });
 });
 

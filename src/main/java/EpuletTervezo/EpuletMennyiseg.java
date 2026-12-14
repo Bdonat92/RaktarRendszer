@@ -31,6 +31,8 @@ import java.util.Map;
  * A {@code roofs} és a {@code roomNames} mező nem számít bele az ajánlatba.
  * A {@code quantityLines} ismeretlen szakága (például {@code TETO}) kimarad, nem dob hibát,
  * és nem növeli a kőműves m²-t. A nyílás soron a {@code widthMm}/{@code heightMm} opcionális.
+ * A {@code BERENDEZES}, {@code LEPCSO}, {@code PILLER}, {@code FALALLAPOT}, {@code RETEGRAD}
+ * és {@code KONSZIGNACIO} sorok átmennek az összesítőbe. Nem szárazépítés m² és nem nyílás.
  */
 public final class EpuletMennyiseg {
 
@@ -203,7 +205,7 @@ public final class EpuletMennyiseg {
                 sor.unit = alapEgyseg(sor.discipline);
             }
             BigDecimal menny = elsoSzam(node, "quantity", "mennyiseg", "qty");
-            sor.quantity = menny == null ? 0 : kerekit(menny);
+            sor.quantity = menny == null ? 0 : kerekit(menny, "m3".equals(sor.unit) ? 3 : 2);
             sor.label = szoveg(elso(node, "label", "name", "nev", "megnevezes"));
             BigDecimal szel = meretM(node, "widthMm", "szelessegMm", "widthM", "szelessegM", "width", "szelesseg");
             BigDecimal mag = meretM(node, "heightMm", "magassagMm", "heightM", "magassagM", "height", "magassag");
@@ -217,11 +219,18 @@ public final class EpuletMennyiseg {
     }
 
     private static String alapEgyseg(String szak) {
-        if ("NYILASZARO".equals(szak) || "VILLAMOS".equals(szak)) {
+        if ("NYILASZARO".equals(szak) || "VILLAMOS".equals(szak)
+                || "BERENDEZES".equals(szak) || "KONSZIGNACIO".equals(szak)) {
             return "db";
         }
         if ("GEPESZET".equals(szak)) {
             return "m";
+        }
+        if ("RETEGRAD".equals(szak)) {
+            return "m3";
+        }
+        if ("PILLER".equals(szak)) {
+            return "db";
         }
         if (!szak.isEmpty()) {
             return "m2";
@@ -660,10 +669,14 @@ public final class EpuletMennyiseg {
         return szoveg == null ? "" : szoveg.trim();
     }
 
-    /** A quantityLines hét ismert szakága. A többi, például a tető TETO sora, kimarad. */
+    /**
+     * Ajánlatba átvett szakág. A tető {@code TETO} és minden más ismeretlen kód kimarad.
+     * A generálkivitelezői kódok nem a gipszkarton árazóba mennek.
+     */
     private static boolean ismertMennyisegSzakag(String szak) {
         return switch (szak) {
-            case "SZARAZEPITES", "FALAZAT", "FESTES", "BURKOLAS", "VILLAMOS", "GEPESZET", "NYILASZARO" -> true;
+            case "SZARAZEPITES", "FALAZAT", "FESTES", "BURKOLAS", "VILLAMOS", "GEPESZET", "NYILASZARO",
+                    "BERENDEZES", "LEPCSO", "PILLER", "FALALLAPOT", "RETEGRAD", "KONSZIGNACIO" -> true;
             default -> false;
         };
     }
@@ -682,6 +695,12 @@ public final class EpuletMennyiseg {
             case "ELECTRICAL", "ELECTRIC", "VILLAMOS", "VILLANY" -> "VILLAMOS";
             case "HVAC", "PLUMBING", "GEPESZET", "GEPESZ" -> "GEPESZET";
             case "OPENING", "OPENINGS", "DOOR", "WINDOW", "NYILASZARO", "NYILAS" -> "NYILASZARO";
+            case "BERENDEZES", "BUTOR", "FURNITURE" -> "BERENDEZES";
+            case "LEPCSO", "STAIR", "STAIRS" -> "LEPCSO";
+            case "PILLER", "PILLAR", "COLUMN" -> "PILLER";
+            case "FALALLAPOT" -> "FALALLAPOT";
+            case "RETEGRAD", "LAYER" -> "RETEGRAD";
+            case "KONSZIGNACIO" -> "KONSZIGNACIO";
             default -> kod;
         };
     }
@@ -690,9 +709,12 @@ public final class EpuletMennyiseg {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        String kod = raw.trim().toLowerCase(Locale.ROOT).replace("²", "2").replace(" ", "");
+        String kod = raw.trim().toLowerCase(Locale.ROOT).replace("²", "2").replace("³", "3").replace(" ", "");
         if ("m2".equals(kod) || "nm".equals(kod) || "m^2".equals(kod) || "sqm".equals(kod)) {
             return "m2";
+        }
+        if ("m3".equals(kod) || "m^3".equals(kod) || "cbm".equals(kod)) {
+            return "m3";
         }
         if ("db".equals(kod) || "darab".equals(kod) || "pcs".equals(kod) || "piece".equals(kod)) {
             return "db";
@@ -718,15 +740,25 @@ public final class EpuletMennyiseg {
             case "VILLAMOS" -> "Villamos";
             case "GEPESZET" -> "Gépészet";
             case "NYILASZARO" -> "Nyílászáró";
+            case "BERENDEZES" -> "Berendezés";
+            case "LEPCSO" -> "Lépcső";
+            case "PILLER" -> "Pillér";
+            case "FALALLAPOT" -> "Falállapot";
+            case "RETEGRAD" -> "Falréteg";
+            case "KONSZIGNACIO" -> "Konszignáció";
             default -> kod == null ? "" : kod;
         };
     }
 
     private static double kerekit(BigDecimal ertek) {
+        return kerekit(ertek, 2);
+    }
+
+    private static double kerekit(BigDecimal ertek, int tizedes) {
         if (ertek == null) {
             return 0;
         }
-        return ertek.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        return ertek.setScale(tizedes, RoundingMode.HALF_UP).doubleValue();
     }
 
     private static final class Gyar {

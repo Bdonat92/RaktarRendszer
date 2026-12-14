@@ -7,6 +7,9 @@ import type { BuildingModel, Discipline, QuantityLine } from "../../model/types"
  * Egy csoport azonos szakág, helyiség, céges eszköz (eszkozId) és mértékegység.
  * A közös fal a mennyiségfüggvény helyiség-szövegén marad, nem számolódik kétszer.
  * Nyomvonalak helyiség nélkül üres roomName-mel kerülnek külön csoportba.
+ * A lépcső, pillér, falállapot, réteg, berendezés és konszignáció a `lines`
+ * tömbben utazik a kalkuláció felé. A szakágtábla sorrendje ezeket nem listázza,
+ * mert a tervezőnek külön blokkja van rájuk: a fal m² így nem jelenik meg kétszer.
  */
 
 export const SZAKAG_SORREND: readonly Discipline[] = [
@@ -23,7 +26,7 @@ export const SZAKAG_SORREND: readonly Discipline[] = [
 export type MennyisegEgyseg = QuantityLine["unit"];
 
 export interface KimutatasCsoport {
-  discipline: Discipline;
+  discipline: QuantityLine["discipline"];
   roomName: string;
   eszkozId: number | null;
   unit: MennyisegEgyseg;
@@ -54,7 +57,7 @@ export interface BimKimutatas {
   helyisegek: HelyisegKimutatas[];
 }
 
-const EGYSEG_SORREND: readonly MennyisegEgyseg[] = ["m2", "m", "db"];
+const EGYSEG_SORREND: readonly MennyisegEgyseg[] = ["m2", "m3", "m", "db"];
 
 export function bimKimutatas(
   model: BuildingModel,

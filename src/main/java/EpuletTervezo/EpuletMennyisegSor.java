@@ -11,7 +11,7 @@ public class EpuletMennyisegSor {
     public String roomName = "";
     /** Null, ha a sor nincs eszközhöz kötve. */
     public Integer eszkozId;
-    /** m2, m vagy db. */
+    /** m2, m3, m vagy db. A m3 a pillér és a falréteg, nem falfelület. */
     public String unit = "";
     public double quantity;
     public String label = "";

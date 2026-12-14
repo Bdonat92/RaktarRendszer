@@ -75,8 +75,10 @@ describe("bim kimutatás", () => {
       "VILLAMOS:db:1",
       "TETO:m2:12.53",
     ]);
-    expect(unbound?.csoportok).toEqual([
-      expect.objectContaining({ discipline: "GEPESZET", unit: "m", quantity: 2, eszkozId: null, roomName: "" }),
+    expect(unbound?.csoportok.map((item) => `${item.discipline}:${item.unit}:${item.quantity}`)).toEqual([
+      "GEPESZET:m:2",
+      "FALALLAPOT:m2:35.91",
+      "KONSZIGNACIO:db:1",
     ]);
     expect(report.szakagok.map((item) => item.discipline)).toEqual([
       "FALAZAT",

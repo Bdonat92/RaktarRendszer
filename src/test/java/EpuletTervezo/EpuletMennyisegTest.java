@@ -329,6 +329,109 @@ class EpuletMennyisegTest {
         assertTrue(osszeg.egyeb.isEmpty());
     }
 
+    @Test
+    void regiModellExtrakNelkulAFalakbolSzamol() {
+        String json = teglalapAjtoJson().replace(
+                "\"routes\": []",
+                "\"routes\": [], \"butorok\": [{\"id\": \"a1\", \"kind\": \"AGY\"}],"
+                        + " \"lepcok\": [{\"id\": \"l1\", \"widthMm\": 1000}],"
+                        + " \"pillerek\": [{\"id\": \"c1\", \"widthMm\": 300}]");
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.importSorok(json);
+        assertEquals(35.91, osszeg(mind(sorok, "SZARAZEPITES", "m2")), 0.001);
+        assertNull(keres(sorok, "BERENDEZES", "db"));
+        assertNull(keres(sorok, "LEPCSO", "m2"));
+        assertNull(keres(sorok, "PILLER", "m3"));
+        assertNull(keres(sorok, "FALALLAPOT", "m2"));
+        assertNull(keres(sorok, "KONSZIGNACIO", "db"));
+
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        ajanlat.haszonSzazalek = 12;
+        ajanlat.haszonKezi = true;
+        EpuletAjanlatBeemel.Osszegzes osszegzes = EpuletAjanlatBeemel.beemel(ajanlat, sorok, List.of(), 0.05);
+        assertEquals(35.91, osszegzes.szarazM2, 0.001);
+        assertEquals(1, osszegzes.nyilasBeirva);
+        assertTrue(osszegzes.egyeb.isEmpty());
+        assertEquals(12, ajanlat.haszonSzazalek, 0.001);
+        assertTrue(ajanlat.haszonKezi);
+    }
+
+    @Test
+    void berendezesEsLepcsoAzOsszesitobeKerulNemGipsz() {
+        String json = """
+                {
+                  "schemaVersion": 1,
+                  "model": {
+                    "schemaVersion": 1,
+                    "walls": [{"discipline": "SZARAZEPITES", "lengthMm": 4000, "heightMm": 2700}]
+                  },
+                  "quantityLines": [
+                    {"discipline": "SZARAZEPITES", "unit": "m2", "quantity": 35.91, "label": "Szárazépítés w1"},
+                    {"discipline": "BERENDEZES", "unit": "db", "quantity": 2, "label": "Berendezés Ágy 2000×1600"},
+                    {"discipline": "LEPCSO", "unit": "m2", "quantity": 4.32, "label": "Lépcső 16 fok, 1000 mm"},
+                    {"discipline": "LEPCSO", "unit": "db", "quantity": 1, "label": "Lépcső 16 fok, 1000 mm"},
+                    {"discipline": "PILLER", "unit": "db", "quantity": 1, "label": "Pillér"},
+                    {"discipline": "PILLER", "unit": "m3", "quantity": 0.243, "label": "Pillér"},
+                    {"discipline": "FALALLAPOT", "unit": "m2", "quantity": 27.81, "label": "Új fal"},
+                    {"discipline": "FALALLAPOT", "unit": "m2", "quantity": 8.10, "label": "Bontandó fal"},
+                    {"discipline": "RETEGRAD", "unit": "m3", "quantity": 0.081, "label": "Vakolat 10 mm"},
+                    {"discipline": "KONSZIGNACIO", "unit": "db", "quantity": 1, "label": "Ajtó 900×2100", "widthMm": 900, "heightMm": 2100},
+                    {"discipline": "TETO", "unit": "m2", "quantity": 12.53, "label": "Tető t1"},
+                    {"discipline": "NEMLETEZO", "unit": "m2", "quantity": 99, "label": "ismeretlen"}
+                  ]
+                }
+                """;
+        assertEquals(10.80, keres(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2").quantity, 0.001);
+        List<EpuletMennyisegSor> be = EpuletMennyiseg.importSorok(json);
+        assertEquals(10, be.size());
+        assertEquals(35.91, keres(be, "SZARAZEPITES", "m2").quantity, 0.001);
+        assertEquals(2, keres(be, "BERENDEZES", "db").quantity, 0.001);
+        assertEquals(4.32, keres(be, "LEPCSO", "m2").quantity, 0.001);
+        assertEquals(1, keres(be, "LEPCSO", "db").quantity, 0.001);
+        assertEquals(0.243, keres(be, "PILLER", "m3").quantity, 0.0001);
+        List<EpuletMennyisegSor> allapot = mind(be, "FALALLAPOT", "m2");
+        assertEquals(2, allapot.size());
+        assertEquals(27.81, allapot.get(0).quantity, 0.001);
+        assertEquals("Új fal", allapot.get(0).label);
+        assertEquals(8.10, allapot.get(1).quantity, 0.001);
+        assertEquals("Bontandó fal", allapot.get(1).label);
+        EpuletMennyisegSor konszig = keres(be, "KONSZIGNACIO", "db");
+        assertNotNull(konszig);
+        assertEquals(0.9, konszig.szelessegM, 0.001);
+        assertEquals(2.1, konszig.magassagM, 0.001);
+        assertNull(keres(be, "TETO", "m2"));
+
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        ajanlat.haszonSzazalek = 12;
+        ajanlat.haszonKezi = true;
+        EpuletAjanlatBeemel.Osszegzes osszegzes = EpuletAjanlatBeemel.beemel(ajanlat, be, List.of(), 0.05);
+        assertEquals(12, ajanlat.haszonSzazalek, 0.001);
+        assertTrue(ajanlat.haszonKezi);
+        assertEquals(35.91, osszegzes.szarazM2, 0.001);
+        assertEquals(0, osszegzes.komuvesM2, 0.001);
+        assertEquals(0, osszegzes.nyilasDb, 0.001);
+        assertEquals(0, osszegzes.nyilasBeirva);
+        assertEquals(1, ajanlat.helyisegek.size());
+        assertEquals(1, ajanlat.helyisegek.get(0).feluletek.size());
+        GipszFelulet felulet = ajanlat.helyisegek.get(0).feluletek.get(0);
+        assertEquals("Szárazépítés w1", felulet.nev);
+        assertEquals(35.91, felulet.mennyisegKezi, 0.001);
+        assertTrue(felulet.nyilasok.isEmpty());
+        assertNull(felulet.haszonSzazalekKezi);
+        assertTrue(tartalmaz(osszegzes.egyeb, "Berendezés", "Ágy", "2 db"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Lépcső", "4,32", "m²"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Lépcső", "1 db"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Pillér", "1 db"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Pillér", "0,243", "m³"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Falállapot", "Új fal", "27,81"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Falállapot", "Bontandó fal", "8,10"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Falréteg", "Vakolat 10 mm", "0,081", "m³"));
+        assertTrue(tartalmaz(osszegzes.egyeb, "Konszignáció", "Ajtó 900×2100", "1 db"));
+        assertTrue(osszegzes.szoveg().startsWith("Szárazépítés: 35,91 m²"));
+        assertFalse(osszegzes.szoveg().contains("40,23"));
+    }
+
     private static String teglalapAjtoJson() {
         return """
                 {
@@ -373,6 +476,22 @@ class EpuletMennyisegTest {
             osszeg += sor.quantity;
         }
         return osszeg;
+    }
+
+    private static boolean tartalmaz(List<String> sorok, String... resz) {
+        for (String sor : sorok) {
+            boolean mind = true;
+            for (String egy : resz) {
+                if (!sor.contains(egy)) {
+                    mind = false;
+                    break;
+                }
+            }
+            if (mind) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static EpuletMennyisegSor keres(List<EpuletMennyisegSor> sorok, String szak, String egyseg) {

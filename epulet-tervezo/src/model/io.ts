@@ -50,6 +50,14 @@ export interface HatterDokumentum {
  * 1..600 mm by the layer library. An empty name becomes the Hungarian
  * material name. A mismatch with the wall thickness does not reject the save.
  *
+ * Saved `quantityLines` also carry stairs (`LEPCSO`, m² and db), columns
+ * (`PILLER`, db and m³), wall condition (`FALALLAPOT`, m²), layers
+ * (`RETEGRAD`, m³ from the net wall face), furniture (`BERENDEZES`, db) and
+ * the opening schedule (`KONSZIGNACIO`, db, label such as Ajtó 900×2100).
+ * These are not wall area. An empty list omits the rows. Java summarizes
+ * them and does not price them as drywall. schemaVersion stays 1. A document
+ * without `quantityLines` is still measured from the walls.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.

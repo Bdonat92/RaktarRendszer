@@ -307,7 +307,7 @@ tr.kimutatas-helyiseg td { color: #5c656e; font-size: 11px; }
 .opening-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .opening-form label.illesztes { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 6px; }
 .opening-form button { grid-column: 1 / -1; }
-.berendezes-blokk { margin-top: 12px; }
+.berendezes-blokk, .nyilaszaro-blokk { margin-top: 12px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { text-align: left; padding: 4px 3px; border-bottom: 1px solid #e4dacd; vertical-align: top; }

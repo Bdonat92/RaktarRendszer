@@ -53,6 +53,7 @@ import {
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
+import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
 import { downloadBuildingGlb } from "./ui/gltfExport";
@@ -196,6 +197,7 @@ export function App() {
     : null;
   const butorok = useMemo(() => model.butorok ?? [], [model.butorok]);
   const berendezes = useMemo(() => berendezesSorok(butorok), [butorok]);
+  const nyilaszarok = useMemo(() => nyilaszaroPanelSorok(model.openings), [model.openings]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
   const selectedButor = selection.butorIds.length === 1
@@ -1651,6 +1653,29 @@ export function App() {
               </tbody>
             ))}
           </table>
+        )}
+        {nyilaszarok.length === 0 ? null : (
+          <section className="nyilaszaro-blokk" aria-label="Nyílászárók">
+            <h3>Nyílászárók</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Jel</th>
+                  <th>Megnevezés</th>
+                  <th className="num">Mennyiség</th>
+                </tr>
+              </thead>
+              <tbody>
+                {nyilaszarok.map((sor) => (
+                  <tr key={sor.jel}>
+                    <td>{sor.jel}</td>
+                    <td>{sor.label}</td>
+                    <td className="num">{mennyisegSzoveg(sor.db, "db")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
         {berendezes.length === 0 ? null : (
           <section className="berendezes-blokk" aria-label="Berendezés">

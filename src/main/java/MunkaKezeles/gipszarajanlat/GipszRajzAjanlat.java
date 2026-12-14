@@ -28,6 +28,8 @@ final class GipszRajzAjanlat {
         ajanlat.letszam = 0;
         int munka = Funkciok.SzovegSzamma(munkaId);
         ajanlat.munkaid = munka > 0 ? munka : null;
+        int rajzSzam = Funkciok.SzovegSzamma(rajzId);
+        ajanlat.forrasRajzId = rajzSzam > 0 ? rajzSzam : null;
         String rajzNev = fajlNev(mysql, rajzId);
         String munkaNev = munka > 0 && mysql != null ? mysql.Leker("munkak", "munkanev", "WHERE id='" + munka + "'") : "";
         ajanlat.nev = ajanlatNev(rajzNev, munkaNev);

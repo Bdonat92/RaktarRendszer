@@ -2563,6 +2563,11 @@ public class Tervezo extends javax.swing.JInternalFrame {
         return lista;
     }
 
+    /** A {@code rajzok.id}, vagy 0 ha a rajz még nincs elmentve. */
+    public int rajzAzonosito() {
+        return Funkciok.SzovegSzamma(RajzId);
+    }
+
     /** Rövid megjelenítő név a rajzválasztóhoz. */
     public String rajzMegjelenitoNev() {
         String title = getTitle();

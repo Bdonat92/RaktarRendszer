@@ -9,6 +9,11 @@ public class GipszArajanlat {
     public int id;
     /** Kapcsolt munka, ha van. A számítás nem használja. */
     public Integer munkaid;
+    /**
+     * A rajz ({@code rajzok.id}), amelyből az ajánlat nyílt. Nincs külön oszlop:
+     * a tervező mennyisége ezt a nyitott munkamenetet használja.
+     */
+    public Integer forrasRajzId;
     public String nev = "";
     /** Árajánlat vagy Felmérési napló. Új dokumentumnál Árajánlat. */
     public String tipus = "Árajánlat";

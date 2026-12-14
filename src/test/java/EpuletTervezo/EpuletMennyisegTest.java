@@ -1,0 +1,267 @@
+package EpuletTervezo;
+
+import MunkaKezeles.gipszarajanlat.GipszArajanlat;
+import MunkaKezeles.gipszarajanlat.GipszFelulet;
+import MunkaKezeles.gipszarajanlat.GipszHelyiseg;
+import MunkaKezeles.gipszarajanlat.GipszNorma;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class EpuletMennyisegTest {
+
+    @Test
+    void teglalapNegyFalEgyAjtoNetto() {
+        String json = """
+                {
+                  "schemaVersion": 1,
+                  "unit": "mm",
+                  "name": "téglalap",
+                  "nodes": [
+                    {"id": "n1", "x": 0, "y": 0},
+                    {"id": "n2", "x": 4000, "y": 0},
+                    {"id": "n3", "x": 4000, "y": 3000},
+                    {"id": "n4", "x": 0, "y": 3000}
+                  ],
+                  "walls": [
+                    {"id": "w1", "discipline": "SZARAZEPITES", "heightMm": 2700, "thicknessMm": 75, "nodeIds": ["n1", "n2"], "eszkozId": null},
+                    {"id": "w2", "discipline": "SZARAZEPITES", "heightMm": 2700, "thicknessMm": 75, "nodeIds": ["n2", "n3"], "eszkozId": null},
+                    {"id": "w3", "discipline": "SZARAZEPITES", "heightMm": 2700, "thicknessMm": 75, "nodeIds": ["n3", "n4"], "eszkozId": null},
+                    {"id": "w4", "discipline": "SZARAZEPITES", "heightMm": 2700, "thicknessMm": 75, "nodeIds": ["n4", "n1"], "eszkozId": null}
+                  ],
+                  "openings": [
+                    {"id": "o1", "wallId": "w1", "kind": "AJTO", "offsetMm": 500, "widthMm": 900, "heightMm": 2100, "sillMm": 0, "eszkozId": null}
+                  ],
+                  "surfaces": [],
+                  "electrical": [],
+                  "routes": []
+                }
+                """;
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.szamol(json);
+        EpuletMennyisegSor fal = keres(sorok, "SZARAZEPITES", "m2");
+        assertNotNull(fal);
+        assertEquals(35.91, fal.quantity, 0.001);
+        EpuletMennyisegSor ajto = keres(sorok, "NYILASZARO", "db");
+        assertNotNull(ajto);
+        assertEquals(1, ajto.quantity, 0.001);
+        assertEquals(0.9, ajto.szelessegM, 0.001);
+        assertEquals(2.1, ajto.magassagM, 0.001);
+        assertEquals("Ajtó o1", ajto.label);
+        assertNull(keres(sorok, "FESTES", "m2"));
+        assertNull(keres(sorok, "BURKOLAS", "m2"));
+    }
+
+    @Test
+    void kilogoNyilasNemVonodikLe() {
+        String json = """
+                {
+                  "walls": [{"id": "w1", "discipline": "FALAZAT", "lengthMm": 4000, "heightMm": 2700}],
+                  "openings": [{"id": "o1", "wallId": "w1", "kind": "AJTO", "offsetMm": 3500, "widthMm": 900, "heightMm": 2100}]
+                }
+                """;
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.szamol(json);
+        assertEquals(10.80, keres(sorok, "FALAZAT", "m2").quantity, 0.001);
+        assertEquals(1, keres(sorok, "NYILASZARO", "db").quantity, 0.001);
+    }
+
+    @Test
+    void szelesebbNyilasNemVonodikLe() {
+        String json = """
+                {"walls":[{"lengthMm":1000,"heightMm":2700,"openings":[{"widthMm":5000,"heightMm":2100}]}]}
+                """;
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.szamol(json);
+        EpuletMennyisegSor fal = keres(sorok, "SZARAZEPITES", "m2");
+        assertNotNull(fal);
+        assertEquals(2.70, fal.quantity, 0.001);
+        assertEquals(1, keres(sorok, "NYILASZARO", "db").quantity, 0.001);
+    }
+
+    @Test
+    void nyomvonalKetPont() {
+        String json = """
+                {"routes":[{"points":[{"x":0,"y":0},{"x":2000,"y":0}]}]}
+                """;
+        EpuletMennyisegSor ut = keres(EpuletMennyiseg.szamol(json), "GEPESZET", "m");
+        assertNotNull(ut);
+        assertEquals(2.00, ut.quantity, 0.001);
+    }
+
+    @Test
+    void atloOtMeter() {
+        String json = """
+                {"routes":[{"discipline":"GEPESZET","points":[{"x":0,"y":0},{"x":3000,"y":4000}]}]}
+                """;
+        assertEquals(5.00, keres(EpuletMennyiseg.szamol(json), "GEPESZET", "m").quantity, 0.001);
+    }
+
+    @Test
+    void villamosSzerelvenyDarab() {
+        String json = """
+                {"electrical":[
+                  {"id":"e1","kind":"DUGALJ","x":100,"y":200,"eszkozId":null},
+                  {"id":"e2","kind":"KAPCSZO","x":300,"y":200,"eszkozId":7}
+                ]}
+                """;
+        EpuletMennyisegSor db = keres(EpuletMennyiseg.szamol(json), "VILLAMOS", "db");
+        assertNotNull(db);
+        assertEquals(2, db.quantity, 0.001);
+    }
+
+    @Test
+    void szakagokNemAdodnakOssze() {
+        String json = """
+                {"walls":[
+                  {"discipline":"SZARAZEPITES","lengthMm":4000,"heightMm":2700},
+                  {"discipline":"FALAZAT","lengthMm":3000,"heightMm":2700}
+                ]}
+                """;
+        List<EpuletMennyisegSor> sorok = EpuletMennyiseg.szamol(json);
+        assertEquals(10.80, keres(sorok, "SZARAZEPITES", "m2").quantity, 0.001);
+        assertEquals(8.10, keres(sorok, "FALAZAT", "m2").quantity, 0.001);
+    }
+
+    @Test
+    void vegpontHossz() {
+        String json = """
+                {"walls":[{"x1":0,"y1":0,"x2":4000,"y2":0,"heightMm":2700}]}
+                """;
+        assertEquals(10.80, keres(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2").quantity, 0.001);
+    }
+
+    @Test
+    void quantityLinesAzAjanlatForrasa() {
+        String json = """
+                {
+                  "model": {
+                    "schemaVersion": 1,
+                    "walls": [{"lengthMm":4000,"heightMm":2700}]
+                  },
+                  "quantityLines": [
+                    {"discipline":"FESTES","roomName":"Nappali","unit":"m2","quantity":12.5,"label":"Festés"},
+                    {"discipline":"SZARAZEPITES","roomName":"Nappali","eszkozId":5,"unit":"m2","quantity":4,"label":"Válaszfal"}
+                  ]
+                }
+                """;
+        assertEquals(10.80, keres(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2").quantity, 0.001);
+        List<EpuletMennyisegSor> be = EpuletMennyiseg.importSorok(json);
+        assertEquals(2, be.size());
+        assertEquals("FESTES", be.get(0).discipline);
+        assertEquals(12.5, be.get(0).quantity, 0.001);
+        assertEquals("Nappali", be.get(0).roomName);
+        EpuletMennyisegSor fal = keres(be, "SZARAZEPITES", "m2");
+        assertNotNull(fal);
+        assertEquals(4, fal.quantity, 0.001);
+        assertEquals(Integer.valueOf(5), fal.eszkozId);
+    }
+
+    @Test
+    void uresQuantityLinesNemEsikVisszaAGeometriara() {
+        String json = """
+                {"walls":[{"lengthMm":1000,"heightMm":1000}],"quantityLines":[]}
+                """;
+        assertTrue(EpuletMennyiseg.importSorok(json).isEmpty());
+        assertEquals(1.00, keres(EpuletMennyiseg.szamol(json), "SZARAZEPITES", "m2").quantity, 0.001);
+    }
+
+    @Test
+    void mennyisegNelkulAGeometriaMarad() {
+        String json = """
+                {"schemaVersion":1,"walls":[{"lengthMm":1000,"heightMm":1000}]}
+                """;
+        assertEquals(1.00, keres(EpuletMennyiseg.importSorok(json), "SZARAZEPITES", "m2").quantity, 0.001);
+    }
+
+    @Test
+    void szarazepitesKeziMennyisegNyilasMerettel() {
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        ajanlat.haszonSzazalek = 12;
+        ajanlat.haszonKezi = true;
+        GipszNorma norma = new GipszNorma();
+        norma.id = 42;
+        norma.eszkozId = 5;
+        norma.nev = "Norma név";
+        norma.egyseg = "m2";
+
+        EpuletMennyisegSor fal = new EpuletMennyisegSor();
+        fal.discipline = "SZARAZEPITES";
+        fal.unit = "m2";
+        fal.quantity = 35.91;
+        fal.label = "Válaszfal";
+        fal.roomName = "Nappali";
+        fal.eszkozId = 5;
+
+        EpuletMennyisegSor ajto = new EpuletMennyisegSor();
+        ajto.discipline = "NYILASZARO";
+        ajto.unit = "db";
+        ajto.quantity = 1;
+        ajto.label = "Ajtó";
+        ajto.roomName = "Nappali";
+        ajto.szelessegM = 0.9;
+        ajto.magassagM = 2.1;
+
+        EpuletMennyisegSor komuves = new EpuletMennyisegSor();
+        komuves.discipline = "FALAZAT";
+        komuves.unit = "m2";
+        komuves.quantity = 10;
+        komuves.roomName = "Pince";
+        komuves.label = "Falazás";
+
+        EpuletAjanlatBeemel.Osszegzes osszeg = EpuletAjanlatBeemel.beemel(
+                ajanlat, List.of(fal, ajto, komuves), List.of(norma), 0.05);
+
+        assertEquals(12, ajanlat.haszonSzazalek, 0.001);
+        assertTrue(ajanlat.haszonKezi);
+        assertEquals(1, ajanlat.helyisegek.size());
+        GipszHelyiseg hely = ajanlat.helyisegek.get(0);
+        assertEquals("Nappali", hely.nev);
+        assertEquals(1, hely.feluletek.size());
+        GipszFelulet felulet = hely.feluletek.get(0);
+        assertEquals("Válaszfal", felulet.nev);
+        assertEquals(35.91, felulet.mennyisegKezi, 0.001);
+        assertEquals(42, felulet.normaId);
+        assertFalse(felulet.egyedi);
+        assertNull(felulet.haszonSzazalekKezi);
+        assertEquals(1, felulet.nyilasok.size());
+        assertEquals(0.9, felulet.nyilasok.get(0).szelessegM, 0.001);
+        assertEquals(2.1, felulet.nyilasok.get(0).magassagM, 0.001);
+        assertEquals(10, osszeg.komuvesM2, 0.001);
+        assertEquals(1, osszeg.nyilasBeirva);
+    }
+
+    @Test
+    void nyilasMeretNelkulNemKeletkezikNyilas() {
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        EpuletMennyisegSor fal = new EpuletMennyisegSor();
+        fal.discipline = "SZARAZEPITES";
+        fal.unit = "m2";
+        fal.quantity = 35.91;
+        fal.label = "Fal";
+        EpuletMennyisegSor ajto = new EpuletMennyisegSor();
+        ajto.discipline = "NYILASZARO";
+        ajto.unit = "db";
+        ajto.quantity = 1;
+        ajto.label = "Ajtó";
+        EpuletAjanlatBeemel.beemel(ajanlat, List.of(fal, ajto), List.of(), 0.05);
+        GipszFelulet felulet = ajanlat.helyisegek.get(0).feluletek.get(0);
+        assertEquals(35.91, felulet.mennyisegKezi, 0.001);
+        assertTrue(felulet.nyilasok.isEmpty());
+        assertTrue(felulet.egyedi);
+    }
+
+    private static EpuletMennyisegSor keres(List<EpuletMennyisegSor> sorok, String szak, String egyseg) {
+        for (EpuletMennyisegSor sor : sorok) {
+            if (szak.equals(sor.discipline) && egyseg.equals(sor.unit)) {
+                return sor;
+            }
+        }
+        return null;
+    }
+}

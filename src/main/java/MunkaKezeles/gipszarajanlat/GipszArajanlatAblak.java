@@ -1,5 +1,10 @@
 package MunkaKezeles.gipszarajanlat;
 
+import EpuletTervezo.EpuletAjanlatBeemel;
+import EpuletTervezo.EpuletMennyiseg;
+import EpuletTervezo.EpuletMennyisegSor;
+import EpuletTervezo.EpuletModellTarolo;
+import EpuletTervezo.EpuletTervezoKapu;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import RajzKezeles.Tervezo;
@@ -705,6 +710,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         gombok.add(gomb("Nyílás hozzáadása", this::nyilasHozzaad));
         gombok.add(gomb("Nyílás törlése", this::nyilasTorol));
         gombok.add(gomb("Mérés rajzról", this::meresRajzrol));
+        gombok.add(gomb("Mennyiség a tervezőből", this::mennyisegATervezobol));
 
         feluletTabla.setRowHeight(32);
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -4446,6 +4452,78 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return "Nettó";
         }
         return "Méret 1";
+    }
+
+    private void mennyisegATervezobol() {
+        if (ajanlat == null) {
+            return;
+        }
+        Integer rajz = ajanlat.forrasRajzId;
+        if (rajz == null || rajz <= 0) {
+            info(EpuletTervezoKapu.RAJZ_KELL);
+            return;
+        }
+        String json = null;
+        try {
+            if (foAblak != null && foAblak.mysql != null) {
+                json = new EpuletModellTarolo(foAblak.mysql).betolt(rajz);
+            }
+        } catch (RuntimeException ex) {
+            hiba(ex.getMessage());
+            return;
+        }
+        if (json == null || json.isBlank()) {
+            json = EpuletTervezoKapu.memoriaHa(rajz);
+        }
+        if (json == null || json.isBlank()) {
+            info(EpuletTervezoKapu.NINCS_MODELL);
+            return;
+        }
+        List<EpuletMennyisegSor> sorok;
+        try {
+            sorok = EpuletMennyiseg.importSorok(json);
+        } catch (RuntimeException ex) {
+            hiba(ex.getMessage() == null ? "A modell mennyisége nem olvasható." : ex.getMessage());
+            return;
+        }
+        EpuletAjanlatBeemel.Osszegzes osszeg = EpuletAjanlatBeemel.beemel(
+                ajanlat, sorok, normakMind, alapHulladek());
+        sorrendHelyisegek();
+        if (ajanlat.helyisegek != null) {
+            for (GipszHelyiseg hely : ajanlat.helyisegek) {
+                sorrendFeluletek(hely);
+            }
+        }
+        String keresettNev = null;
+        for (EpuletMennyisegSor sor : sorok) {
+            if (sor != null && sor.label != null && !sor.label.isBlank()) {
+                keresettNev = sor.label.trim();
+                break;
+            }
+        }
+        helyisegModel.clear();
+        int kijeloles = 0;
+        if (ajanlat.helyisegek != null) {
+            for (GipszHelyiseg hely : ajanlat.helyisegek) {
+                if (hely == null) {
+                    continue;
+                }
+                helyisegModel.addElement(hely);
+                if (keresettNev != null && hely.feluletek != null) {
+                    for (GipszFelulet felulet : hely.feluletek) {
+                        if (felulet != null && felulet.nev != null && felulet.nev.trim().equalsIgnoreCase(keresettNev)) {
+                            kijeloles = helyisegModel.getSize() - 1;
+                        }
+                    }
+                }
+            }
+        }
+        if (helyisegModel.getSize() > 0) {
+            helyisegLista.setSelectedIndex(Math.min(kijeloles, helyisegModel.getSize() - 1));
+        }
+        feluletModell.fireTableDataChanged();
+        szamolEsFrissit();
+        info(osszeg.szoveg());
     }
 
     private void meresRajzrol() {

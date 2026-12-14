@@ -2930,6 +2930,18 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         });
         jMenu7.add(RajzKiolvasBtn);
 
+        javax.swing.JMenuItem epuletTervezoMenu = new javax.swing.JMenuItem();
+        epuletTervezoMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        epuletTervezoMenu.setForeground(new java.awt.Color(62, 101, 128));
+        epuletTervezoMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
+        epuletTervezoMenu.setText("Épülettervező");
+        epuletTervezoMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                EpuletTervezoMenuActionPerformed(evt);
+            }
+        });
+        jMenu7.add(epuletTervezoMenu);
+
         RendelesKMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         RendelesKMenu.setForeground(new java.awt.Color(62, 101, 128));
         RendelesKMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
@@ -3297,6 +3309,16 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         
         
     }//GEN-LAST:event_RajzKiolvasBtnActionPerformed
+
+    private void EpuletTervezoMenuActionPerformed(java.awt.event.ActionEvent evt) {
+        try {
+            EpuletTervezo.EpuletTervezoKapu.megnyit(this);
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Épülettervező megnyitása", ex);
+            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni az épülettervezőt: " + ex.getMessage(),
+                    "Hiba", JOptionPane.ERROR_MESSAGE);
+        }
+    }
 
     private void LetiltasokActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_LetiltasokActionPerformed
         try {

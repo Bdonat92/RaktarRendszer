@@ -54,6 +54,30 @@ export function modellYKepernyorol(oy: number, screenY: number, scale: number, h
   return (screenY - oy) / (hatterYElojel(hatterrel) * scale);
 }
 
+/**
+ * A lap kitölti a munkaterületet, kis margóval. A kép bal felső sarka továbbra is (0, 0),
+ * a +Y lefelé, a mm/képpont nem változik. A nézet ezt a keretet követi, nem a távoli modellpontokat.
+ */
+export function lapIllesztes(
+  frame: HatterKeret,
+  width: number,
+  height: number,
+  marginPx = 24,
+): { scale: number; ox: number; oy: number } {
+  const spanX = Math.max(frame.maxX - frame.minX, 1);
+  const spanY = Math.max(frame.maxY - frame.minY, 1);
+  const innerW = Math.max(1, width - marginPx * 2);
+  const innerH = Math.max(1, height - marginPx * 2);
+  const scale = Math.min(innerW / spanX, innerH / spanY);
+  const cx = (frame.minX + frame.maxX) / 2;
+  const cy = (frame.minY + frame.maxY) / 2;
+  return {
+    scale,
+    ox: width / 2 - cx * scale,
+    oy: height / 2 - cy * scale,
+  };
+}
+
 export function egyesitettKeret(a: HatterKeret | null, b: HatterKeret | null): HatterKeret | null {
   if (!a) return b;
   if (!b) return a;

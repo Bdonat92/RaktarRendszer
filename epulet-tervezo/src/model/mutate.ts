@@ -1,4 +1,4 @@
-import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm } from "./geometry";
+import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
   BuildingModel,
@@ -125,6 +125,143 @@ export function moveNode(model: BuildingModel, nodeId: string, x: number, y: num
   const next = cloneModel(model);
   next.nodes = next.nodes.map((node) => (node.id === nodeId ? { ...node, x, y } : node));
   return next;
+}
+
+export interface PlanDrag {
+  wallIds: readonly string[];
+  openingIds: readonly string[];
+  electricalIds: readonly string[];
+  routeIds: readonly string[];
+}
+
+/**
+ * Translates each selected wall by the same delta. A node shared with a wall
+ * that is not selected is split: the neighbour keeps the original node, and
+ * the selected wall gets a new node at the moved position. Nodes used only by
+ * the selection move in place, so selected walls stay joined to each other.
+ */
+export function moveWalls(model: BuildingModel, wallIds: readonly string[], dx: number, dy: number): BuildingModel {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return model;
+  const selected = new Set(wallIds);
+  const selectedWalls = model.walls.filter((wall) => selected.has(wall.id));
+  if (selectedWalls.length === 0) return model;
+  const users = new Map<string, string[]>();
+  for (const wall of model.walls) {
+    for (const nodeId of new Set(wall.nodeIds)) {
+      const list = users.get(nodeId) ?? [];
+      list.push(wall.id);
+      users.set(nodeId, list);
+    }
+  }
+  const next = cloneModel(model);
+  const replacement = new Map<string, string>();
+  for (const wall of selectedWalls) {
+    for (const nodeId of wall.nodeIds) {
+      if (replacement.has(nodeId)) continue;
+      const node = next.nodes.find((item) => item.id === nodeId);
+      if (!node) continue;
+      const shared = (users.get(nodeId) ?? []).some((id) => !selected.has(id));
+      if (!shared) {
+        node.x += dx;
+        node.y += dy;
+        replacement.set(nodeId, nodeId);
+        continue;
+      }
+      const id = freshId("n", next.nodes.map((item) => item.id));
+      next.nodes.push({ id, x: node.x + dx, y: node.y + dy });
+      replacement.set(nodeId, id);
+    }
+  }
+  next.walls = next.walls.map((wall) => (
+    selected.has(wall.id)
+      ? { ...wall, nodeIds: wall.nodeIds.map((id) => replacement.get(id) ?? id) }
+      : wall
+  ));
+  return next;
+}
+
+/** Slides an opening along its own wall. The offset stops at the ends and at another opening. */
+export function slideOpening(model: BuildingModel, openingId: string, dx: number, dy: number): BuildingModel {
+  const opening = model.openings.find((item) => item.id === openingId);
+  if (!opening) return model;
+  const wall = model.walls.find((item) => item.id === opening.wallId);
+  if (!wall) return model;
+  const segments = wallSegments(model, wall);
+  if (segments.length === 0) return model;
+  const segment = segments.find((item) => opening.offsetMm <= item.startMm + item.lengthMm + 1e-3) ?? segments[0];
+  const ux = (segment.bx - segment.ax) / segment.lengthMm;
+  const uy = (segment.by - segment.ay) / segment.lengthMm;
+  const length = wallLengthMm(model, wall);
+  const max = Math.max(0, length - opening.widthMm);
+  const desired = Math.min(max, Math.max(0, opening.offsetMm + dx * ux + dy * uy));
+  const offsetMm = offsetWithoutOverlap(model, opening, desired);
+  if (Math.abs(offsetMm - opening.offsetMm) < 1e-4) return model;
+  const next = cloneModel(model);
+  next.openings = next.openings.map((item) => (item.id === openingId ? { ...item, offsetMm } : item));
+  return next;
+}
+
+function offsetWithoutOverlap(
+  model: BuildingModel,
+  opening: BuildingModel["openings"][number],
+  desired: number,
+): number {
+  const hits = (value: number) => model.openings.some((other) => (
+    other.id !== opening.id
+    && other.wallId === opening.wallId
+    && openingsOverlap({ offsetMm: value, widthMm: opening.widthMm }, other)
+  ));
+  if (!hits(desired)) return desired;
+  if (hits(opening.offsetMm)) return opening.offsetMm;
+  let lo = 0;
+  let hi = 1;
+  for (let step = 0; step < 18; step++) {
+    const mid = (lo + hi) / 2;
+    const value = opening.offsetMm + (desired - opening.offsetMm) * mid;
+    if (hits(value)) hi = mid;
+    else lo = mid;
+  }
+  return opening.offsetMm + (desired - opening.offsetMm) * lo;
+}
+
+/** Moves every selected object by the same plan delta. An opening stays on its wall. */
+export function translateSelection(model: BuildingModel, drag: PlanDrag, dx: number, dy: number): BuildingModel {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return model;
+  let next = moveWalls(model, drag.wallIds, dx, dy);
+  const movedWalls = new Set(drag.wallIds);
+  for (const id of drag.openingIds) {
+    const opening = next.openings.find((item) => item.id === id);
+    if (!opening || movedWalls.has(opening.wallId)) continue;
+    next = slideOpening(next, id, dx, dy);
+  }
+  const electrical = new Set(drag.electricalIds);
+  const routes = new Set(drag.routeIds);
+  if (electrical.size === 0 && routes.size === 0) return next;
+  return {
+    ...next,
+    electrical: next.electrical.map((device) => (
+      electrical.has(device.id) ? { ...device, x: device.x + dx, y: device.y + dy } : device
+    )),
+    routes: next.routes.map((route) => (
+      routes.has(route.id)
+        ? { ...route, points: route.points.map((point) => ({ x: point.x + dx, y: point.y + dy })) }
+        : route
+    )),
+  };
+}
+
+export function deleteSelection(model: BuildingModel, drag: PlanDrag): BuildingModel {
+  let next = model;
+  for (const id of drag.wallIds) next = deleteWall(next, id);
+  const openings = new Set(drag.openingIds);
+  const electrical = new Set(drag.electricalIds);
+  const routes = new Set(drag.routeIds);
+  if (openings.size === 0 && electrical.size === 0 && routes.size === 0) return next;
+  const cloned = next === model ? cloneModel(model) : next;
+  cloned.openings = cloned.openings.filter((opening) => !openings.has(opening.id));
+  cloned.electrical = cloned.electrical.filter((device) => !electrical.has(device.id));
+  cloned.routes = cloned.routes.filter((route) => !routes.has(route.id));
+  return cloned;
 }
 
 export function addWall(model: BuildingModel, nodeIds: string[], draft: WallDraft): BuildingModel {

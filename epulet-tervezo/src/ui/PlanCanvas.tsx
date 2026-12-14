@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { modelBounds, segmentFootprint, snapWorld, wallSegments } from "../model/geometry";
+import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
+import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
-import { egyesitettKeret, hatterModellKerete, hatterYElojel, kepernyoYModellbol, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
 
 export interface PlanBackground {
   image: CanvasImageSource;
@@ -36,23 +37,43 @@ interface PlanCanvasProps {
   model: BuildingModel;
   rooms: Room[];
   draft: DraftPoint[];
-  selectedWallId: string | null;
+  selectedWallIds: readonly string[];
+  selectedOpeningIds: readonly string[];
+  selectedElectricalIds: readonly string[];
+  selectedRouteIds: readonly string[];
   selectedRoomId: string | null;
+  dragEnabled: boolean;
   fitToken: number;
   hint: string;
   background: PlanBackground | null;
   calibration: CalibrationUi | null;
   onLoadPlan: (file: File) => void;
-  onPrimary: (raw: Point, snapped: DraftPoint) => void;
+  onPrimary: (raw: Point, snapped: DraftPoint, shift: boolean) => void;
   onCommit: () => void;
+  onDragStart: (hit: DragHit, shift: boolean) => void;
+  onDragMove: (dx: number, dy: number) => void;
+  onNodeDragStart: () => void;
+  onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
+}
+
+interface DragState {
+  kind: "pan" | "node" | "selection";
+  x: number;
+  y: number;
+  nodeId?: string;
+  shift: boolean;
 }
 
 export function PlanCanvas({
   model,
   rooms,
   draft,
-  selectedWallId,
+  selectedWallIds,
+  selectedOpeningIds,
+  selectedElectricalIds,
+  selectedRouteIds,
   selectedRoomId,
+  dragEnabled,
   fitToken,
   hint,
   background,
@@ -60,14 +81,21 @@ export function PlanCanvas({
   onLoadPlan,
   onPrimary,
   onCommit,
+  onDragStart,
+  onDragMove,
+  onNodeDragStart,
+  onNodeDragMove,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View>({ scale: 0.08, ox: 48, oy: 520, yDown: false });
-  const [opacity, setOpacity] = useState(0.55);
+  const [opacity, setOpacity] = useState(0.9);
   const moved = useRef(false);
-  const pan = useRef<{ x: number; y: number; panning: boolean } | null>(null);
+  const skipClick = useRef(false);
+  const drag = useRef<DragState | null>(null);
   const fittedFor = useRef<{ token: number; w: number; h: number; bg: string } | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,8 +117,14 @@ export function PlanCanvas({
     const previous = fittedFor.current;
     if (previous && previous.token === fitToken && previous.w === size.w && previous.h === size.h && previous.bg === backgroundKey) return;
     fittedFor.current = { token: fitToken, w: size.w, h: size.h, bg: backgroundKey };
-    const imageBox = background ? hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel) : null;
-    setView(fitView(egyesitettKeret(modelBounds(model), imageBox), size.w, size.h, imageBox != null));
+    if (background && background.mmPerPixel > 0) {
+      const frame = hatterModellKerete(background.widthPx, background.heightPx, background.mmPerPixel);
+      if (frame) {
+        setView({ ...lapIllesztes(frame, size.w, size.h, 28), yDown: true });
+        return;
+      }
+    }
+    setView(fitView(modelBounds(model), size.w, size.h, false));
   }, [fitToken, size.w, size.h, model, background, backgroundKey]);
 
   useEffect(() => {
@@ -125,16 +159,60 @@ export function PlanCanvas({
     canvas.width = Math.floor(size.w * dpr);
     canvas.height = Math.floor(size.h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawPlan(ctx, size.w, size.h, view, model, rooms, draft, selectedWallId, selectedRoomId, background, opacity);
-  }, [model, rooms, draft, selectedWallId, selectedRoomId, view, size, background, opacity]);
+    drawPlan(
+      ctx,
+      size.w,
+      size.h,
+      view,
+      model,
+      rooms,
+      draft,
+      selectedWallIds,
+      selectedOpeningIds,
+      selectedElectricalIds,
+      selectedRouteIds,
+      selectedRoomId,
+      background,
+      opacity,
+    );
+  }, [
+    model,
+    rooms,
+    draft,
+    selectedWallIds,
+    selectedOpeningIds,
+    selectedElectricalIds,
+    selectedRouteIds,
+    selectedRoomId,
+    view,
+    size,
+    background,
+    opacity,
+  ]);
 
-  const eventPoint = (event: ReactMouseEvent<HTMLCanvasElement>) => {
+  const localPoint = (event: ReactPointerEvent<HTMLCanvasElement> | ReactMouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const sx = event.clientX - rect.left;
-    const sy = event.clientY - rect.top;
-    const raw = screenToWorld(view, sx, sy);
-    const snapped = snapWorld(model, raw.x, raw.y, draft);
-    return { raw, snapped };
+    return { sx: event.clientX - rect.left, sy: event.clientY - rect.top };
+  };
+
+  const nodeUnderCursor = (sx: number, sy: number) => {
+    const selected = new Set(selectedWallIds);
+    let best: string | null = null;
+    let bestDistance = 10;
+    for (const wall of model.walls) {
+      if (!selected.has(wall.id)) continue;
+      for (const nodeId of wall.nodeIds) {
+        const node = model.nodes.find((item) => item.id === nodeId);
+        if (!node) continue;
+        const screen = worldToScreen(view, node.x, node.y);
+        const distance = Math.hypot(screen.sx - sx, screen.sy - sy);
+        if (distance <= bestDistance) {
+          bestDistance = distance;
+          best = nodeId;
+        }
+      }
+    }
+    return best;
   };
 
   return (
@@ -187,26 +265,66 @@ export function PlanCanvas({
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event: ReactPointerEvent<HTMLCanvasElement>) => {
           moved.current = false;
+          skipClick.current = false;
+          const { sx, sy } = localPoint(event);
           const panning = event.button === 1 || event.button === 2 || event.altKey;
-          pan.current = { x: event.clientX, y: event.clientY, panning };
-          if (panning) event.currentTarget.setPointerCapture(event.pointerId);
+          if (panning) {
+            drag.current = { kind: "pan", x: event.clientX, y: event.clientY, shift: false };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          if (event.button !== 0 || !dragEnabled) {
+            drag.current = null;
+            return;
+          }
+          const nodeId = nodeUnderCursor(sx, sy);
+          if (nodeId) {
+            onNodeDragStart();
+            skipClick.current = true;
+            drag.current = { kind: "node", x: sx, y: sy, nodeId, shift: false };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          const raw = screenToWorld(viewRef.current, sx, sy);
+          const hit = hitPlan(model, rooms, raw.x, raw.y);
+          if (hit && hit.kind !== "room") {
+            onDragStart(hit, event.shiftKey);
+            skipClick.current = event.shiftKey;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          drag.current = null;
         }}
         onPointerMove={(event: ReactPointerEvent<HTMLCanvasElement>) => {
-          if (!pan.current) return;
-          const dx = event.clientX - pan.current.x;
-          const dy = event.clientY - pan.current.y;
-          if (Math.hypot(dx, dy) > 4) moved.current = true;
-          if (!pan.current.panning) return;
-          pan.current = { ...pan.current, x: event.clientX, y: event.clientY };
-          setView((current) => ({ ...current, ox: current.ox + dx, oy: current.oy + dy }));
+          const current = drag.current;
+          if (!current) return;
+          if (current.kind === "pan") {
+            const dx = event.clientX - current.x;
+            const dy = event.clientY - current.y;
+            if (Math.hypot(dx, dy) > 4) moved.current = true;
+            current.x = event.clientX;
+            current.y = event.clientY;
+            setView((viewNow) => ({ ...viewNow, ox: viewNow.ox + dx, oy: viewNow.oy + dy }));
+            return;
+          }
+          const { sx, sy } = localPoint(event);
+          if (Math.hypot(sx - current.x, sy - current.y) > 4) moved.current = true;
+          if (!moved.current) return;
+          const now = screenToWorld(viewRef.current, sx, sy);
+          const origin = screenToWorld(viewRef.current, current.x, current.y);
+          if (current.kind === "node" && current.nodeId) onNodeDragMove(current.nodeId, now.x - origin.x, now.y - origin.y);
+          else onDragMove(now.x - origin.x, now.y - origin.y);
         }}
         onPointerUp={() => {
-          pan.current = null;
+          drag.current = null;
         }}
         onClick={(event) => {
-          if (event.button !== 0 || moved.current) return;
-          const point = eventPoint(event);
-          onPrimary(point.raw, point.snapped);
+          if (event.button !== 0 || moved.current || skipClick.current) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          const raw = screenToWorld(view, event.clientX - rect.left, event.clientY - rect.top);
+          const snapped = snapWorld(model, raw.x, raw.y, draft);
+          onPrimary(raw, snapped, event.shiftKey);
         }}
         onDoubleClick={(event) => {
           event.preventDefault();
@@ -240,6 +358,8 @@ function worldToScreen(view: View, x: number, y: number): { sx: number; sy: numb
   return { sx: view.ox + x * view.scale, sy: kepernyoYModellbol(view.oy, y, view.scale, view.yDown) };
 }
 
+const SHEET = "#f7f8f9";
+
 function drawPlan(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -248,39 +368,60 @@ function drawPlan(
   model: BuildingModel,
   rooms: Room[],
   draft: DraftPoint[],
-  selectedWallId: string | null,
+  selectedWallIds: readonly string[],
+  selectedOpeningIds: readonly string[],
+  selectedElectricalIds: readonly string[],
+  selectedRouteIds: readonly string[],
   selectedRoomId: string | null,
   background: PlanBackground | null,
   opacity: number,
 ) {
+  const selectedWalls = new Set(selectedWallIds);
+  const selectedOpenings = new Set(selectedOpeningIds);
+  const selectedElectrical = new Set(selectedElectricalIds);
+  const selectedRoutes = new Set(selectedRouteIds);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#efe6d6";
+  ctx.fillStyle = SHEET;
   ctx.fillRect(0, 0, width, height);
-  drawBackground(ctx, view, background, opacity);
   drawGrid(ctx, width, height, view);
+  drawBackground(ctx, view, background, opacity);
 
   for (const room of rooms) {
     tracePolygon(ctx, view, room.polygon);
-    ctx.fillStyle = room.id === selectedRoomId ? "rgba(29, 78, 137, 0.28)" : "rgba(120, 144, 110, 0.16)";
+    ctx.fillStyle = room.id === selectedRoomId ? "rgba(29, 78, 137, 0.08)" : "rgba(90, 104, 120, 0.045)";
     ctx.fill();
-    if (room.id === selectedRoomId) {
-      ctx.strokeStyle = "#1d4e89";
-      ctx.lineWidth = 2;
+  }
+
+  const footprints = wallFootprints(model);
+  for (const footprint of footprints) {
+    tracePolygon(ctx, view, footprint.polygon);
+    ctx.fillStyle = "#f3f1ee";
+    ctx.fill();
+  }
+  for (const footprint of footprints) {
+    if (!selectedWalls.has(footprint.wallId)) continue;
+    tracePolygon(ctx, view, footprint.polygon);
+    ctx.fillStyle = "rgba(29, 78, 137, 0.12)";
+    ctx.fill();
+  }
+  ctx.lineJoin = "miter";
+  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = "#242424";
+  for (const loop of outlineLoops(footprints.map((item) => item.polygon))) {
+    tracePolygon(ctx, view, loop);
+    ctx.stroke();
+  }
+  if (selectedWalls.size > 0) {
+    ctx.strokeStyle = "#1d4e89";
+    ctx.lineWidth = 1.6;
+    const chosen = footprints.filter((item) => selectedWalls.has(item.wallId)).map((item) => item.polygon);
+    for (const loop of outlineLoops(chosen)) {
+      tracePolygon(ctx, view, loop);
       ctx.stroke();
     }
   }
 
   for (const wall of model.walls) {
-    const selected = wall.id === selectedWallId;
-    for (const segment of wallSegments(model, wall)) {
-      const footprint = segmentFootprint(segment.ax, segment.ay, segment.bx, segment.by, wall.thicknessMm);
-      tracePolygon(ctx, view, footprint);
-      ctx.fillStyle = wall.discipline === "FALAZAT" ? "rgba(176, 98, 58, 0.9)" : "rgba(176, 190, 198, 0.95)";
-      ctx.fill();
-      ctx.strokeStyle = selected ? "#1d4e89" : "rgba(60, 42, 32, 0.45)";
-      ctx.lineWidth = selected ? 2 : 1;
-      ctx.stroke();
-    }
     for (const opening of model.openings.filter((item) => item.wallId === wall.id)) {
       for (const segment of wallSegments(model, wall)) {
         const localStart = Math.max(opening.offsetMm, segment.startMm) - segment.startMm;
@@ -293,19 +434,18 @@ function drawPlan(
           lerp(segment.ay, segment.by, t0),
           lerp(segment.ax, segment.bx, t1),
           lerp(segment.ay, segment.by, t1),
-          wall.thicknessMm + 8,
+          wall.thicknessMm + 2,
         );
         tracePolygon(ctx, view, cut);
-        ctx.fillStyle = "#efe6d6";
+        ctx.fillStyle = SHEET;
         ctx.fill();
-        ctx.strokeStyle = opening.kind === "AJTO" ? "#1d4e89" : "#2f6f4e";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = selectedOpenings.has(opening.id) ? "#1d4e89" : opening.kind === "AJTO" ? "#3d4c5c" : "#5d6b78";
+        ctx.lineWidth = selectedOpenings.has(opening.id) ? 2 : 1;
         ctx.stroke();
       }
     }
   }
 
-  ctx.lineWidth = 2;
   for (const route of model.routes) {
     if (route.points.length < 2) continue;
     ctx.beginPath();
@@ -314,22 +454,32 @@ function drawPlan(
       if (index === 0) ctx.moveTo(screen.sx, screen.sy);
       else ctx.lineTo(screen.sx, screen.sy);
     });
-    ctx.strokeStyle = route.system === "VILLAMOS" ? "#c47b00" : "#2a6f97";
+    ctx.strokeStyle = selectedRoutes.has(route.id) ? "#1d4e89" : route.system === "VILLAMOS" ? "#b07d2a" : "#3d6f8f";
+    ctx.lineWidth = selectedRoutes.has(route.id) ? 3 : 1.5;
     ctx.stroke();
   }
 
   for (const device of model.electrical) {
     const screen = worldToScreen(view, device.x, device.y);
     ctx.beginPath();
-    ctx.fillStyle = "#241f1b";
-    ctx.arc(screen.sx, screen.sy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = selectedElectrical.has(device.id) ? "#1d4e89" : "#2c3136";
+    ctx.arc(screen.sx, screen.sy, selectedElectrical.has(device.id) ? 6 : 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
+  const handleNodes = new Set<string>();
+  for (const wall of model.walls) {
+    if (selectedWalls.has(wall.id)) wall.nodeIds.forEach((id) => handleNodes.add(id));
+  }
   for (const node of model.nodes) {
     const screen = worldToScreen(view, node.x, node.y);
-    ctx.fillStyle = "#241f1b";
-    ctx.fillRect(screen.sx - 2.5, screen.sy - 2.5, 5, 5);
+    if (handleNodes.has(node.id)) {
+      ctx.fillStyle = "#1d4e89";
+      ctx.fillRect(screen.sx - 4, screen.sy - 4, 8, 8);
+    } else {
+      ctx.fillStyle = "#5c656e";
+      ctx.fillRect(screen.sx - 1.5, screen.sy - 1.5, 3, 3);
+    }
   }
 
   if (draft.length > 0) {
@@ -339,26 +489,29 @@ function drawPlan(
       if (index === 0) ctx.moveTo(screen.sx, screen.sy);
       else ctx.lineTo(screen.sx, screen.sy);
     });
-    ctx.strokeStyle = "#9a4a1a";
+    ctx.strokeStyle = "#3d4c5c";
     ctx.setLineDash([6, 4]);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.setLineDash([]);
     for (const point of draft) {
       const screen = worldToScreen(view, point.x, point.y);
-      ctx.strokeStyle = "#9a4a1a";
+      ctx.strokeStyle = "#3d4c5c";
       ctx.strokeRect(screen.sx - 4, screen.sy - 4, 8, 8);
     }
   }
 
-  ctx.fillStyle = "#241f1b";
+  ctx.fillStyle = "#8b9198";
   ctx.font = "12px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   for (const room of rooms) {
     const center = centroid(room.polygon);
     const screen = worldToScreen(view, center.x, center.y);
-    const label = `${room.name}  ${room.areaM2.toFixed(2)} m²`;
-    ctx.fillText(label, screen.sx + 12, screen.sy - 14);
+    ctx.fillText(`${room.name}  ${room.areaM2.toFixed(2)} m²`, screen.sx, screen.sy);
   }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 }
 
 function drawBackground(
@@ -403,7 +556,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, 
   if (step * view.scale < 8) step = 5000;
   ctx.beginPath();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "#e3d8c8";
+  ctx.strokeStyle = "rgba(176, 186, 196, 0.28)";
   for (let x = Math.floor(minX / step) * step; x <= maxX; x += step) {
     const screen = worldToScreen(view, x, 0);
     ctx.moveTo(screen.sx, 0);
@@ -416,7 +569,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, 
   }
   ctx.stroke();
   ctx.beginPath();
-  ctx.strokeStyle = "#cfc3b2";
+  ctx.strokeStyle = "rgba(150, 162, 174, 0.38)";
   const major = step >= 1000 ? step : 1000;
   for (let x = Math.floor(minX / major) * major; x <= maxX; x += major) {
     const screen = worldToScreen(view, x, 0);

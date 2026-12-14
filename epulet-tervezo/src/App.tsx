@@ -8,17 +8,18 @@ import {
   addPolylineWall,
   addRoute,
   assignSurface,
-  deleteWall,
+  deleteSelection,
   emptyModel,
   freshId,
   moveNode,
   snapCloseNodes,
+  translateSelection,
   updateWall,
   withRoofs,
 } from "./model/mutate";
 import { quantities } from "./model/quantities";
 import { detectRooms, roomAtPoint } from "./model/rooms";
-import { selectAtPoint } from "./model/selection";
+import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
 import { EszkozValaszto } from "./ui/EszkozValaszto";
@@ -34,7 +35,23 @@ const API_MODEL = "/api/model";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "falazat" | "szaraz" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
+
+interface Selection {
+  wallIds: string[];
+  openingIds: string[];
+  electricalIds: string[];
+  routeIds: string[];
+  roomId: string | null;
+}
+
+const URES_KIJELOLES: Selection = {
+  wallIds: [],
+  openingIds: [],
+  electricalIds: [],
+  routeIds: [],
+  roomId: null,
+};
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
 type HatterForras = "none" | "desktop" | "dokumentum" | "fajl";
@@ -73,11 +90,9 @@ export function App() {
   const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
   const [tool, setTool] = useState<Tool>("kijeloles");
   const [draft, setDraft] = useState<DraftPoint[]>([]);
-  const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(URES_KIJELOLES);
   const [eszkozId, setEszkozId] = useState<number | null>(null);
   const [eszkozok, setEszkozok] = useState<EszkozSor[]>([]);
-  const [wallThickness, setWallThickness] = useState<number | null>(null);
   const [thicknessText, setThicknessText] = useState("");
   const [wallHeightText, setWallHeightText] = useState("");
   const [openingKind, setOpeningKind] = useState<BuildingModel["openings"][number]["kind"]>("AJTO");
@@ -98,6 +113,11 @@ export function App() {
   const skipSave = useRef(true);
   const hatterForras = useRef<HatterForras>("none");
   const uploadedKey = useRef("");
+  const modelRef = useRef(model);
+  const selectionRef = useRef(selection);
+  const dragBase = useRef<BuildingModel | null>(null);
+  modelRef.current = model;
+  selectionRef.current = selection;
 
   const rooms = useMemo(() => detectRooms(model), [model]);
   const namedRooms = useMemo(
@@ -105,8 +125,16 @@ export function App() {
     [rooms, roomNames],
   );
   const lines = useMemo(() => quantities(model, roomNames), [model, roomNames]);
-  const selectedWall = model.walls.find((wall) => wall.id === selectedWallId) ?? null;
-  const selectedRoom = namedRooms.find((room) => room.id === selectedRoomId) ?? null;
+  const selectedOpening = selection.openingIds.length === 1
+    ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
+    : null;
+  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
+  const selectedWall = objectCount === 1 && selection.wallIds.length === 1
+    ? model.walls.find((wall) => wall.id === selection.wallIds[0]) ?? null
+    : null;
+  const selectedRoom = objectCount === 0
+    ? namedRooms.find((room) => room.id === selection.roomId) ?? null
+    : null;
 
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
@@ -155,7 +183,20 @@ export function App() {
   useEffect(() => {
     setThicknessText(selectedWall ? String(selectedWall.thicknessMm) : "");
     setWallHeightText(selectedWall ? String(selectedWall.heightMm) : "");
-  }, [selectedWallId, selectedWall?.thicknessMm, selectedWall?.heightMm]);
+  }, [selectedWall, selectedWall?.thicknessMm, selectedWall?.heightMm]);
+
+  useEffect(() => {
+    if (!selectedOpening) return;
+    setOpeningKind(selectedOpening.kind);
+    setOffsetText(String(Math.round(selectedOpening.offsetMm)));
+    setWidthText(String(selectedOpening.widthMm));
+    setHeightText(String(selectedOpening.heightMm));
+    setSillText(String(selectedOpening.sillMm));
+  }, [selectedOpening]);
+
+  useEffect(() => {
+    valtTeljesKepernyo("be");
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -300,14 +341,33 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (event.key === "F11") {
+        event.preventDefault();
+        valtTeljesKepernyo("valt");
+        return;
+      }
       if (event.key === "Enter") commitDraft();
       if (event.key === "Escape") {
+        if (document.fullscreenElement) {
+          event.preventDefault();
+          valtTeljesKepernyo("ki");
+          return;
+        }
+        if (nativKepernyo("ki")) {
+          event.preventDefault();
+          return;
+        }
         setDraft([]);
         if (kalibralas) cancelCalibration();
       }
-      if (event.key === "Delete" && selectedWallId && !kalibralas) {
+      if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
-        removeWall(selectedWallId);
+        const current = selectionRef.current;
+        setModel((live) => deleteSelection(live, current));
+        const cleared = URES_KIJELOLES;
+        selectionRef.current = cleared;
+        setSelection(cleared);
+        setStatus("Kijelölés törölve.");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -319,19 +379,27 @@ export function App() {
     return eszkozok.find((item) => item.id === id)?.name ?? `eszköz ${id}`;
   }
 
+  function wallSpec(): { discipline: "FALAZAT" | "SZARAZEPITES"; thicknessMm: number } | null {
+    if (eszkozId == null) return null;
+    const eszkoz = eszkozok.find((item) => item.id === eszkozId);
+    if (!eszkoz) return null;
+    const discipline = wallDisciplineOf(eszkoz);
+    const thicknessMm = thicknessMmOf(eszkoz);
+    if (!discipline || !(thicknessMm != null && thicknessMm > 0)) return null;
+    return { discipline, thicknessMm };
+  }
+
   function onEszkoz(id: number | null) {
     setEszkozId(id);
     const eszkoz = id == null ? undefined : eszkozok.find((item) => item.id === id);
     const discipline = eszkoz ? wallDisciplineOf(eszkoz) : null;
-    const thickness = eszkoz && discipline ? thicknessMmOf(eszkoz) : null;
-    if (id == null) setWallThickness(null);
-    if (thickness) setWallThickness(thickness);
-    if (discipline && (tool === "falazat" || tool === "szaraz")) {
-      setTool(discipline === "FALAZAT" ? "falazat" : "szaraz");
+    const thickness = eszkoz ? thicknessMmOf(eszkoz) : null;
+    if (discipline) {
+      setTool("fal");
       setDraft([]);
     }
-    if (selectedWallId) {
-      setModel((current) => updateWall(current, selectedWallId, {
+    if (selectedWall) {
+      setModel((current) => updateWall(current, selectedWall.id, {
         eszkozId: id,
         ...(discipline ? { discipline } : {}),
         ...(thickness ? { thicknessMm: thickness } : {}),
@@ -341,12 +409,12 @@ export function App() {
         : "Az eszköz a kijelölt falra került.");
       return;
     }
-    if (discipline) {
-      const mm = thickness ? `, ${thickness} mm` : "";
-      setStatus(discipline === "FALAZAT"
-        ? `Falazat eszköz${mm}. A Falazott fal eszközzel rajzolható.`
-        : `Szárazépítés eszköz${mm}. A Szárazépítés fal eszközzel rajzolható.`);
+    if (!eszkoz) {
+      setStatus("Válassz eszközt.");
+      return;
     }
+    if (discipline && thickness != null && thickness > 0) setStatus(`Fal eszköz, ${thickness} mm.`);
+    else setStatus(`Eszköz: ${eszkoz.name}.`);
   }
 
   function chooseTool(next: Tool) {
@@ -371,48 +439,78 @@ export function App() {
     }
   }
 
+  function applySelection(next: Selection, statusText?: string) {
+    selectionRef.current = next;
+    setSelection(next);
+    if (statusText) setStatus(statusText);
+  }
+
   function selectWall(id: string) {
-    setSelectedWallId(id);
-    setSelectedRoomId(null);
     const wall = model.walls.find((item) => item.id === id);
     if (wall) setEszkozId(wall.eszkozId);
-    setStatus(`Fal kijelölve: ${id}. A vastagság és a magasság csak ezt a falat módosítja.`);
+    applySelection({ ...URES_KIJELOLES, wallIds: [id] }, "Húzd a kijelölt elemet.");
   }
 
   function selectRoom(id: string) {
     const room = namedRooms.find((item) => item.id === id);
-    setSelectedRoomId(id);
-    setSelectedWallId(null);
-    setStatus(room ? `Terület kijelölve: ${room.name}.` : "Terület kijelölve.");
+    applySelection({ ...URES_KIJELOLES, roomId: id }, room ? `Terület kijelölve: ${room.name}.` : "Terület kijelölve.");
   }
 
   function clearSelection() {
-    setSelectedWallId(null);
-    setSelectedRoomId(null);
-    setStatus("Nincs kijelölés.");
+    applySelection(URES_KIJELOLES, "Nincs kijelölés.");
   }
 
-  function removeWall(id: string) {
-    setModel((current) => deleteWall(current, id));
-    setSelectedWallId(null);
-    setStatus("Fal törölve. A többi fal a helyén maradt.");
+  function removeSelection() {
+    const current = selectionRef.current;
+    setModel((live) => deleteSelection(live, current));
+    applySelection(URES_KIJELOLES, "Kijelölés törölve.");
+  }
+
+  function onDragStart(hit: DragHit, shift: boolean) {
+    const current = selectionRef.current;
+    let next = current;
+    if (hit && hit.kind !== "room" && shift) next = toggleHit(current, hit);
+    else if (hit && hit.kind !== "room" && !hasHit(current, hit)) next = onlyHit(hit);
+    selectionRef.current = next;
+    setSelection(next);
+    dragBase.current = modelRef.current;
+    if (kijelolesSzam(next) > 0) setStatus("Húzd a kijelölt elemet.");
+  }
+
+  function onDragMove(dx: number, dy: number) {
+    const base = dragBase.current;
+    if (!base) return;
+    setModel(translateSelection(base, selectionRef.current, dx, dy));
+  }
+
+  function onNodeDragStart() {
+    dragBase.current = modelRef.current;
+  }
+
+  function onNodeDragMove(nodeId: string, dx: number, dy: number) {
+    const base = dragBase.current;
+    if (!base) return;
+    const node = base.nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    setModel(moveNode(base, nodeId, node.x + dx, node.y + dy));
   }
 
   function commitWallSize() {
-    if (!selectedWallId) return;
+    if (!selectedWall) return;
     const thickness = Number(thicknessText.trim().replace(",", "."));
     const height = Number(wallHeightText.trim().replace(",", "."));
     if (!(thickness > 0) || !(height > 0)) {
       setStatus("A vastagság és a magasság legyen pozitív.");
       return;
     }
-    setModel((current) => updateWall(current, selectedWallId, { thicknessMm: thickness, heightMm: height }));
+    setModel((current) => updateWall(current, selectedWall.id, { thicknessMm: thickness, heightMm: height }));
     setStatus("A fal mérete frissült. A többi fal nem mozdult.");
   }
 
-  function commitDraft() {
-    if (tool !== "falazat" && tool !== "szaraz" && tool !== "nyomvonal") return;
-    if (draft.length < 2) {
+  function commitDraft(points?: DraftPoint[]) {
+    const source = points ?? draft;
+    if (tool !== "fal" && tool !== "nyomvonal") return;
+    if (source.length < 2) {
       setStatus(tool === "nyomvonal" ? "A nyomvonalhoz legalább két pont kell." : "A falhoz legalább két pont kell.");
       return;
     }
@@ -420,19 +518,21 @@ export function App() {
       setModel(addRoute(model, {
         eszkozId,
         system: routeSystem,
-        points: draft.map((point) => ({ x: point.x, y: point.y })),
+        points: source.map((point) => ({ x: point.x, y: point.y })),
       }));
       setDraft([]);
       setStatus("Nyomvonal rögzítve.");
       return;
     }
-    const discipline = tool === "szaraz" ? "SZARAZEPITES" as const : "FALAZAT" as const;
-    const thicknessMm = wallThickness && wallThickness > 0
-      ? wallThickness
-      : discipline === "SZARAZEPITES" ? 75 : 300;
-    const next = addPolylineWall(model, draft, {
-      discipline,
-      thicknessMm,
+    const spec = wallSpec();
+    if (!spec) {
+      setStatus("Válassz eszközt.");
+      return;
+    }
+    const before = new Set(detectRooms(model).map((room) => room.id));
+    const next = addPolylineWall(model, source, {
+      discipline: spec.discipline,
+      thicknessMm: spec.thicknessMm,
       heightMm: 2700,
       eszkozId,
     });
@@ -442,6 +542,12 @@ export function App() {
     }
     setModel(next);
     setDraft([]);
+    const created = detectRooms(next).filter((room) => !before.has(room.id));
+    if (created.length > 0) {
+      const room = created[0];
+      setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
+      return;
+    }
     setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
   }
 
@@ -473,12 +579,13 @@ export function App() {
   }
 
   function placeOpening() {
-    if (!selectedWallId) {
+    const wallId = selection.wallIds[0] ?? null;
+    if (!wallId) {
       setStatus("Először jelöljön ki egy falat.");
       return;
     }
     const result = addOpening(model, {
-      wallId: selectedWallId,
+      wallId,
       eszkozId,
       kind: openingKind,
       offsetMm: Number(offsetText),
@@ -504,7 +611,7 @@ export function App() {
     setStatus("Felület hozzárendelve.");
   }
 
-  function onPrimary(raw: Point, snapped: DraftPoint) {
+  function onPrimary(raw: Point, snapped: DraftPoint, shift = false) {
     if (kalibralas) {
       if (kalibralas.points.length >= 2) return;
       const points = [...kalibralas.points, { x: raw.x, y: raw.y }];
@@ -515,28 +622,70 @@ export function App() {
       return;
     }
     if (tool === "kijeloles") {
-      const hit = selectAtPoint(model, rooms, raw.x, raw.y);
-      if (!hit) clearSelection();
-      else if (hit.kind === "wall") selectWall(hit.id);
-      else selectRoom(hit.id);
+      const hit = hitPlan(model, rooms, raw.x, raw.y);
+      if (shift && hit && hit.kind !== "room") {
+        applySelection(toggleHit(selection, hit), "Húzd a kijelölt elemet.");
+        return;
+      }
+      if (!hit) {
+        clearSelection();
+        return;
+      }
+      if (hit.kind === "room") {
+        selectRoom(hit.id);
+        return;
+      }
+      if (hit.kind === "wall") {
+        const wall = model.walls.find((item) => item.id === hit.id);
+        if (wall) setEszkozId(wall.eszkozId);
+      }
+      applySelection(onlyHit(hit), "Húzd a kijelölt elemet.");
       return;
     }
-    if (tool === "falazat" || tool === "szaraz" || tool === "nyomvonal") {
-      setDraft((current) => {
-        const last = current[current.length - 1];
-        if (last && last.x === snapped.x && last.y === snapped.y) return current;
-        return [...current, snapped];
-      });
+    if (tool === "fal" || tool === "nyomvonal") {
+      if (tool === "fal" && !wallSpec()) {
+        setStatus("Válassz eszközt.");
+        return;
+      }
+      const last = draft[draft.length - 1];
+      if (last && last.x === snapped.x && last.y === snapped.y) return;
+      const nextPoints = [...draft, snapped];
+      if (tool === "fal") {
+        const spec = wallSpec();
+        if (spec && nextPoints.length >= 2) {
+          const before = new Set(detectRooms(model).map((room) => room.id));
+          const preview = addPolylineWall(model, nextPoints, {
+            discipline: spec.discipline,
+            thicknessMm: spec.thicknessMm,
+            heightMm: 2700,
+            eszkozId,
+          });
+          const created = preview === model ? [] : detectRooms(preview).filter((room) => !before.has(room.id));
+          if (created.length > 0) {
+            setModel(preview);
+            setDraft([]);
+            const room = created[0];
+            setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
+            return;
+          }
+        }
+      }
+      setDraft(nextPoints);
       return;
     }
     if (tool === "ajto" || tool === "ablak") {
-      const hit = selectAtPoint(model, rooms, raw.x, raw.y);
-      if (!hit || hit.kind !== "wall") {
+      const hit = hitPlan(model, rooms, raw.x, raw.y);
+      const wallId = hit?.kind === "wall"
+        ? hit.id
+        : hit?.kind === "opening"
+          ? model.openings.find((opening) => opening.id === hit.id)?.wallId ?? null
+          : null;
+      if (!wallId) {
         setStatus("Kattintson egy falra.");
         return;
       }
-      selectWall(hit.id);
-      setStatus(`Fal kijelölve: ${hit.id}. Adja meg az eltolást és a méretet.`);
+      selectWall(wallId);
+      setStatus(`Fal kijelölve: ${wallId}. Adja meg az eltolást és a méretet.`);
       return;
     }
     if (tool === "festes" || tool === "burkolat") {
@@ -664,8 +813,7 @@ export function App() {
     setModel(sampleModel());
     setRoomNames({});
     setDraft([]);
-    setSelectedWallId("w1");
-    setSelectedRoomId(null);
+    applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
     setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
   }
@@ -674,8 +822,7 @@ export function App() {
     setModel(emptyModel("Új épület"));
     setRoomNames({});
     setDraft([]);
-    setSelectedWallId(null);
-    setSelectedRoomId(null);
+    applySelection(URES_KIJELOLES);
     setFitToken((value) => value + 1);
     setStatus("Üres modell.");
   }
@@ -702,8 +849,7 @@ export function App() {
       setModel(parsed.model);
       setRoomNames(parsed.roomNames);
       setDraft([]);
-      setSelectedWallId(null);
-      setSelectedRoomId(null);
+      applySelection(URES_KIJELOLES);
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
         hatterForras.current = "dokumentum";
@@ -730,14 +876,19 @@ export function App() {
     );
   }
 
-  const drawing = tool === "falazat" || tool === "szaraz" || tool === "nyomvonal";
+  const drawing = tool === "fal" || tool === "nyomvonal";
+  const kijelolve = kijelolesSzam(selection) > 0 || selection.roomId != null;
   const hint = kalibralas
     ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
-    : drawing
-      ? "100 mm rács, csomóponthoz 150 mm. Jobb gomb: mozgatás. Dupla kattintás vagy Enter: kész."
-      : tool === "kijeloles"
-        ? "Fal: a középvonal 150 mm-es sávja. Helyiség: a belseje. Üres kattintás törli a kijelölést."
-        : "Jobb gombbal mozgatható a rajz, görgővel nagyítható.";
+    : tool === "fal" && !wallSpec()
+      ? "Válassz eszközt."
+      : tool === "kijeloles" && kijelolve
+        ? "Húzd a kijelölt elemet."
+        : drawing
+          ? "100 mm rács, csomóponthoz 150 mm. Jobb gomb: mozgatás. Dupla kattintás vagy Enter: kész."
+          : tool === "kijeloles"
+            ? "Fal: a középvonal 150 mm-es sávja. Shift: több fal vagy nyílás. Helyiség: a belseje."
+            : "Jobb gombbal mozgatható a rajz, görgővel nagyítható.";
   const canvasDraft = kalibralas
     ? kalibralas.points.map((point) => ({ x: point.x, y: point.y, nodeId: null }))
     : draft;
@@ -758,72 +909,87 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <span className="brand">Épület tervező</span>
-        <button className={tool === "kijeloles" ? "active" : ""} onClick={() => chooseTool("kijeloles")}>Kijelölés</button>
-        <button className={tool === "falazat" ? "active" : ""} onClick={() => chooseTool("falazat")}>Falazott fal</button>
-        <button className={tool === "szaraz" ? "active" : ""} onClick={() => chooseTool("szaraz")}>Szárazépítés fal</button>
-        <button className={tool === "ajto" ? "active" : ""} onClick={() => chooseTool("ajto")}>Ajtó</button>
-        <button className={tool === "ablak" ? "active" : ""} onClick={() => chooseTool("ablak")}>Ablak</button>
-        <button className={tool === "festes" ? "active" : ""} onClick={() => chooseTool("festes")}>Festés</button>
-        <button className={tool === "burkolat" ? "active" : ""} onClick={() => chooseTool("burkolat")}>Burkolat</button>
-        <button className={tool === "dugalj" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("DUGALJ"); }}>Dugalj</button>
-        <button className={tool === "nyomvonal" && routeSystem === "VILLAMOS" ? "active" : ""} onClick={() => { chooseTool("nyomvonal"); setRouteSystem("VILLAMOS"); }}>Nyomvonal villamos</button>
-        <button className={tool === "nyomvonal" && routeSystem === "VIZ" ? "active" : ""} onClick={() => { chooseTool("nyomvonal"); setRouteSystem("VIZ"); }}>Nyomvonal víz</button>
-        <label className="field">
-          Rendszer
-          <select
-            value={routeSystem}
-            onChange={(event) => {
-              setRouteSystem(event.target.value as RouteSystem);
-              setTool("nyomvonal");
-              setDraft([]);
-            }}
-          >
-            <option value="VILLAMOS">Villamos</option>
-            <option value="VIZ">Víz</option>
-            <option value="LEFOLYO">Lefolyó</option>
-            <option value="FUTES">Fűtés</option>
-            <option value="SZELLOZES">Szellőzés</option>
-          </select>
-        </label>
-        <label className="field">
-          Villamos
-          <select value={electricalKind} onChange={(event) => { setElectricalKind(event.target.value as DeviceKind); setTool("dugalj"); setDraft([]); }}>
-            <option value="DUGALJ">Dugalj</option>
-            <option value="KAPCSZO">Kapcsoló</option>
-            <option value="LAMPA">Lámpa</option>
-            <option value="SZEKRENY">Szekrény</option>
-          </select>
-        </label>
-        <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
-        <button onClick={commitDraft} disabled={!drawing || draft.length < 2}>{tool === "nyomvonal" ? "Nyomvonal kész" : "Fal kész"}</button>
-        <button onClick={() => setDraft([])} disabled={draft.length === 0}>Mégse</button>
-        <button onClick={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}>Illesztés 1 mm</button>
-        <button onClick={loadSample}>Minta</button>
-        <button onClick={newModel}>Új modell</button>
-        <button onClick={exportJson}>Export JSON</button>
-        <label className="file-button">
-          Import JSON
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void importJson(file);
-            }}
-          />
-        </label>
-        <label className="field">
-          Lejtés ‰
-          <input inputMode="decimal" value={pitchText} onChange={(event) => setPitchText(event.target.value)} />
-        </label>
-        <label className="field">
-          Eresz mm
-          <input inputMode="decimal" value={eaveText} onChange={(event) => setEaveText(event.target.value)} />
-        </label>
-        <button className={model.roofs?.some((roof) => roof.kind === "LAPOS") ? "active" : ""} onClick={() => placeRoof("LAPOS")}>Lapostető</button>
-        <button className={model.roofs?.some((roof) => roof.kind === "NYEREG") ? "active" : ""} onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
-        <button onClick={downloadGltf}>glTF letöltés</button>
+        <div className="tool-group">
+          <span className="tool-label">Kijelölés</span>
+          <button className={tool === "kijeloles" ? "active" : ""} onClick={() => chooseTool("kijeloles")}>Kijelölés</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Fal</span>
+          <button className={tool === "fal" ? "active" : ""} onClick={() => chooseTool("fal")}>Fal</button>
+          <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
+          <button onClick={() => commitDraft()} disabled={tool !== "fal" || draft.length < 2}>Fal kész</button>
+          <button onClick={() => setDraft([])} disabled={draft.length === 0}>Mégse</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Nyílászáró</span>
+          <button className={tool === "ajto" ? "active" : ""} onClick={() => chooseTool("ajto")}>Ajtó</button>
+          <button className={tool === "ablak" ? "active" : ""} onClick={() => chooseTool("ablak")}>Ablak</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Felület</span>
+          <button className={tool === "festes" ? "active" : ""} onClick={() => chooseTool("festes")}>Festés</button>
+          <button className={tool === "burkolat" ? "active" : ""} onClick={() => chooseTool("burkolat")}>Burkolat</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Szerelvény</span>
+          <button className={tool === "dugalj" && electricalKind === "DUGALJ" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("DUGALJ"); }}>Dugalj</button>
+          <button className={tool === "dugalj" && electricalKind === "KAPCSZO" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("KAPCSZO"); }}>Kapcsoló</button>
+          <button className={tool === "dugalj" && electricalKind === "LAMPA" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("LAMPA"); }}>Lámpa</button>
+          <button className={tool === "dugalj" && electricalKind === "SZEKRENY" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("SZEKRENY"); }}>Szekrény</button>
+          <button className={tool === "nyomvonal" ? "active" : ""} onClick={() => chooseTool("nyomvonal")}>Nyomvonal</button>
+          <label className="field">
+            Rendszer
+            <select
+              value={routeSystem}
+              onChange={(event) => {
+                setRouteSystem(event.target.value as RouteSystem);
+                setTool("nyomvonal");
+                setDraft([]);
+              }}
+            >
+              <option value="VILLAMOS">Villamos</option>
+              <option value="VIZ">Víz</option>
+              <option value="LEFOLYO">Lefolyó</option>
+              <option value="FUTES">Fűtés</option>
+              <option value="SZELLOZES">Szellőzés</option>
+            </select>
+          </label>
+          <button onClick={() => commitDraft()} disabled={tool !== "nyomvonal" || draft.length < 2}>Nyomvonal kész</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Tető</span>
+          <label className="field">
+            Lejtés ‰
+            <input inputMode="decimal" value={pitchText} onChange={(event) => setPitchText(event.target.value)} />
+          </label>
+          <label className="field">
+            Eresz mm
+            <input inputMode="decimal" value={eaveText} onChange={(event) => setEaveText(event.target.value)} />
+          </label>
+          <button className={model.roofs?.some((roof) => roof.kind === "LAPOS") ? "active" : ""} onClick={() => placeRoof("LAPOS")}>Lapostető</button>
+          <button className={model.roofs?.some((roof) => roof.kind === "NYEREG") ? "active" : ""} onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
+        </div>
+        <div className="tool-group">
+          <span className="tool-label">Fájl</span>
+          <button onClick={loadSample}>Minta</button>
+          <button onClick={newModel}>Új modell</button>
+          <button onClick={exportJson}>Export JSON</button>
+          <label className="file-button">
+            Import JSON
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void importJson(file);
+              }}
+            />
+          </label>
+          <button onClick={downloadGltf}>glTF letöltés</button>
+          <button onClick={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}>Illesztés 1 mm</button>
+          <button type="button" onClick={() => valtTeljesKepernyo("valt")}>Teljes képernyő</button>
+        </div>
         <span className="status">{status}</span>
       </header>
 
@@ -831,8 +997,12 @@ export function App() {
         model={model}
         rooms={namedRooms}
         draft={canvasDraft}
-        selectedWallId={selectedWallId}
-        selectedRoomId={selectedRoomId}
+        selectedWallIds={selection.wallIds}
+        selectedOpeningIds={selection.openingIds}
+        selectedElectricalIds={selection.electricalIds}
+        selectedRouteIds={selection.routeIds}
+        selectedRoomId={selection.roomId}
+        dragEnabled={tool === "kijeloles" && !kalibralas}
         fitToken={fitToken}
         hint={hint}
         background={background}
@@ -840,10 +1010,14 @@ export function App() {
         onLoadPlan={(file) => void onAlaprajz(file)}
         onPrimary={onPrimary}
         onCommit={commitDraft}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDragMove={onNodeDragMove}
       />
 
       <div className="view-wrap">
-        <View3D model={model} fitToken={fitToken} selectedWallId={selectedWallId} onSelectWall={selectWall} />
+        <View3D model={model} fitToken={fitToken} selectedWallId={selection.wallIds[0] ?? null} onSelectWall={selectWall} />
         <div className="hint">3D nézet — falra kattintás kijelöli a 2D falat. Forgatás húzással, nagyítás görgővel</div>
       </div>
 
@@ -860,7 +1034,13 @@ export function App() {
         ) : null}
 
         <h2>Kijelölés</h2>
-        {selectedWall ? (
+        {objectCount > 1 ? (
+          <section className="room">
+            <p>{objectCount} elem kijelölve</p>
+            <p className="muted">Húzd a kijelölt elemet. A Shift hozzáad a kijelöléshez.</p>
+            <button type="button" onClick={removeSelection}>Kijelölés törlése</button>
+          </section>
+        ) : selectedWall ? (
           <section className="room">
             <p>Fal {selectedWall.id} · {DISCIPLINE_LABEL[selectedWall.discipline]}</p>
             <p className="muted">{selectedWall.eszkozId != null ? eszkozCimke(selectedWall.eszkozId) : "Nincs eszköz"}</p>
@@ -873,7 +1053,7 @@ export function App() {
                 Magasság (mm)
                 <input value={wallHeightText} onChange={(event) => setWallHeightText(event.target.value)} onBlur={commitWallSize} />
               </label>
-              <button type="button" onClick={() => removeWall(selectedWall.id)}>Fal törlése</button>
+              <button type="button" onClick={removeSelection}>Fal törlése</button>
             </div>
             {selectedWall.nodeIds.map((nodeId) => {
               const node = model.nodes.find((item) => item.id === nodeId);
@@ -910,7 +1090,7 @@ export function App() {
                 </div>
               );
             })}
-            <p className="muted">A csomópont mozgatása minden olyan falat elmozdít, amelyik ugyanazt a csomópontot használja.</p>
+            <p className="muted">Húzd a kijelölt elemet. A kék fogó a csomópont: azt minden fal követi, amelyik használja. A fal teste csak a kijelölt falakat viszi.</p>
           </section>
         ) : selectedRoom ? (
           <section className="room selected">
@@ -925,15 +1105,21 @@ export function App() {
               </p>
             ))}
           </section>
+        ) : objectCount === 1 ? (
+          <section className="room">
+            <p>1 elem kijelölve</p>
+            <p className="muted">Húzd a kijelölt elemet.</p>
+            <button type="button" onClick={removeSelection}>Törlés</button>
+          </section>
         ) : (
           <p className="muted">
-            Kattintson egy falra, vagy egy zárt helyiség belsejébe. Üres helyre kattintva a kijelölés törlődik.
-            A csomópont mozgatása minden olyan falat elmozdít, amelyik ugyanazt a csomópontot használja.
+            Kattintson egy falra, nyílásra, szerelvényre vagy nyomvonalra. Shift hozzáad. Üres hely törli a kijelölést.
+            Húzd a kijelölt elemet.
           </p>
         )}
 
         <h2>Nyílászáró</h2>
-        <p className="muted">{selectedWallId ? `Kijelölt fal: ${selectedWallId}` : "Ajtó vagy ablak eszközzel kattintson egy falra."}</p>
+        <p className="muted">{selection.wallIds[0] ? `Kijelölt fal: ${selection.wallIds[0]}` : "Ajtó vagy ablak eszközzel kattintson egy falra. A lerakott nyílás a falon húzható."}</p>
         <div className="opening-form">
           <label>
             Típus
@@ -965,7 +1151,7 @@ export function App() {
         {namedRooms.length === 0 ? (
           <p className="muted">Nincs zárt helyiség. A falaknak közös csomóponttal kell körbezárniuk; rés esetén nem keletkezik helyiség.</p>
         ) : namedRooms.map((room) => (
-          <section className={room.id === selectedRoomId ? "room selected" : "room"} key={room.id}>
+          <section className={room.id === selection.roomId ? "room selected" : "room"} key={room.id}>
             <input
               aria-label="Helyiség neve"
               value={roomNames[room.id] ?? room.name}
@@ -1015,6 +1201,65 @@ export function App() {
       </aside>
     </div>
   );
+}
+
+let kepernyoTiltas = 0;
+
+function nativKepernyo(muvelet: string): boolean {
+  const hid = (window as Window & { epuletTeljesKepernyo?: (m?: string) => unknown }).epuletTeljesKepernyo;
+  if (typeof hid !== "function") return false;
+  const valasz = hid(muvelet);
+  if (muvelet === "ki") return valasz === true;
+  return true;
+}
+
+function valtTeljesKepernyo(muvelet: "be" | "ki" | "valt") {
+  if (muvelet === "valt") {
+    const most = Date.now();
+    if (most - kepernyoTiltas < 350) return;
+    kepernyoTiltas = most;
+  }
+  if (nativKepernyo(muvelet)) return;
+  if (muvelet === "ki" || (muvelet === "valt" && document.fullscreenElement)) {
+    void document.exitFullscreen?.();
+    return;
+  }
+  void document.documentElement.requestFullscreen?.().catch(() => undefined);
+}
+
+function kijelolesSzam(selection: Selection): number {
+  return selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
+}
+
+function onlyHit(hit: DragHit): Selection {
+  if (hit?.kind === "wall") return { ...URES_KIJELOLES, wallIds: [hit.id] };
+  if (hit?.kind === "opening") return { ...URES_KIJELOLES, openingIds: [hit.id] };
+  if (hit?.kind === "electrical") return { ...URES_KIJELOLES, electricalIds: [hit.id] };
+  if (hit?.kind === "route") return { ...URES_KIJELOLES, routeIds: [hit.id] };
+  if (hit?.kind === "room") return { ...URES_KIJELOLES, roomId: hit.id };
+  return URES_KIJELOLES;
+}
+
+function hasHit(selection: Selection, hit: DragHit): boolean {
+  if (!hit || hit.kind === "room") return false;
+  if (hit.kind === "wall") return selection.wallIds.includes(hit.id);
+  if (hit.kind === "opening") return selection.openingIds.includes(hit.id);
+  if (hit.kind === "electrical") return selection.electricalIds.includes(hit.id);
+  return selection.routeIds.includes(hit.id);
+}
+
+function toggleHit(selection: Selection, hit: DragHit): Selection {
+  if (!hit || hit.kind === "room") return selection;
+  const key = hit.kind === "wall"
+    ? "wallIds"
+    : hit.kind === "opening"
+      ? "openingIds"
+      : hit.kind === "electrical"
+        ? "electricalIds"
+        : "routeIds";
+  const list = selection[key];
+  const next = list.includes(hit.id) ? list.filter((id) => id !== hit.id) : [...list, hit.id];
+  return { ...selection, [key]: next, roomId: null };
 }
 
 function hatterKulcs(hatter: HatterDokumentum): string {

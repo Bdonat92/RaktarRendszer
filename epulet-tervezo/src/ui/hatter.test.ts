@@ -5,6 +5,7 @@ import {
   kepernyoYModellbol,
   modellbolKeppont,
   hatterModellKerete,
+  lapIllesztes,
   mmPerPixelFromCentimeterSpan,
   mmPerPixelFromMarany,
 } from "./hatter";
@@ -32,6 +33,17 @@ describe("drawing background scale", () => {
     const plan = { minX: 0, minY: 0, maxX: 4000, maxY: 3000 };
     expect(egyesitettKeret(plan, null)).toEqual(plan);
     expect(egyesitettKeret(plan, hatterModellKerete(10, 4, 0.5))).toEqual(plan);
+  });
+
+  it("fits the sheet into the view with a small margin", () => {
+    const frame = hatterModellKerete(1000, 500, 1);
+    expect(frame).toEqual({ minX: 0, minY: 0, maxX: 1000, maxY: 500 });
+    const view = lapIllesztes(frame!, 800, 600, 20);
+    expect(1000 * view.scale).toBeCloseTo(760, 5);
+    expect(view.ox).toBeCloseTo(20, 5);
+    const bottom = view.oy + 500 * view.scale;
+    expect(view.oy).toBeCloseTo(600 - bottom, 5);
+    expect(view.oy).toBeGreaterThan(20);
   });
 
   it("maps 1000 mm along +Y to 2000 image pixels downward, not negative canvas space", () => {

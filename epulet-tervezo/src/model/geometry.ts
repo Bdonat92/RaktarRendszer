@@ -175,6 +175,180 @@ export function segmentFootprint(
   ];
 }
 
+export interface WallFootprint {
+  wallId: string;
+  polygon: Point[];
+}
+
+interface EndRay {
+  wallId: string;
+  segIndex: number;
+  jointId: string;
+  ux: number;
+  uy: number;
+  nx: number;
+  ny: number;
+  half: number;
+  angle: number;
+}
+
+/**
+ * Wall footprints meet at a shared node with a miter, so an L or T joint
+ * fills the outer corner instead of leaving a square notch of (thickness/2)².
+ * A free end stays a square butt. Parallel joins fall back to the butt.
+ */
+export function wallFootprints(model: BuildingModel): WallFootprint[] {
+  const nodes = nodeMap(model);
+  const rays = incidentRays(model);
+  const footprints: WallFootprint[] = [];
+  for (const wall of model.walls) {
+    const segments = wallSegments(model, wall);
+    segments.forEach((segment, segIndex) => {
+      const from = nodes.get(segment.fromId);
+      const to = nodes.get(segment.toId);
+      const fromRay = findRay(rays.get(segment.fromId), wall.id, segIndex);
+      const toRay = findRay(rays.get(segment.toId), wall.id, segIndex);
+      if (!from || !to || !fromRay || !toRay) return;
+      const startLeft = miterCorner(fromRay, 1, rays.get(segment.fromId) ?? [], from.x, from.y);
+      const startRight = miterCorner(fromRay, -1, rays.get(segment.fromId) ?? [], from.x, from.y);
+      const endLeft = miterCorner(toRay, -1, rays.get(segment.toId) ?? [], to.x, to.y);
+      const endRight = miterCorner(toRay, 1, rays.get(segment.toId) ?? [], to.x, to.y);
+      footprints.push({
+        wallId: wall.id,
+        polygon: [startLeft, endLeft, endRight, startRight],
+      });
+    });
+  }
+  return footprints;
+}
+
+/** Boundary of the union: edges shared by two footprints are interior and drop out. */
+export function outlineLoops(polygons: readonly Point[][]): Point[][] {
+  const keyOf = (point: Point) => `${Math.round(point.x * 1000) / 1000},${Math.round(point.y * 1000) / 1000}`;
+  const undirected = (a: Point, b: Point) => {
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+  };
+  const counts = new Map<string, { a: Point; b: Point }>();
+  const seen = new Map<string, number>();
+  for (const polygon of polygons) {
+    if (polygon.length < 2) continue;
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i];
+      const b = polygon[(i + 1) % polygon.length];
+      const key = undirected(a, b);
+      const next = (seen.get(key) ?? 0) + 1;
+      seen.set(key, next);
+      if (next === 1) counts.set(key, { a, b });
+      else counts.delete(key);
+    }
+  }
+  const adjacency = new Map<string, { point: Point; key: string }[]>();
+  for (const [key, edge] of counts) {
+    const link = (from: string, point: Point) => {
+      const list = adjacency.get(from) ?? [];
+      list.push({ point, key });
+      adjacency.set(from, list);
+    };
+    link(keyOf(edge.a), edge.b);
+    link(keyOf(edge.b), edge.a);
+  }
+  const unused = new Set(counts.keys());
+  const loops: Point[][] = [];
+  for (const start of adjacency.keys()) {
+    if (!(adjacency.get(start) ?? []).some((edge) => unused.has(edge.key))) continue;
+    const loop: Point[] = [];
+    let current = start;
+    for (let guard = 0; guard < 10000; guard++) {
+      const next = (adjacency.get(current) ?? []).find((edge) => unused.has(edge.key));
+      if (!next) break;
+      unused.delete(next.key);
+      const [x, y] = current.split(",").map(Number);
+      loop.push({ x, y });
+      current = keyOf(next.point);
+      if (current === start) break;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
+function incidentRays(model: BuildingModel): Map<string, EndRay[]> {
+  const map = new Map<string, EndRay[]>();
+  const add = (jointId: string, ux: number, uy: number, wallId: string, segIndex: number, half: number) => {
+    const list = map.get(jointId) ?? [];
+    list.push({
+      wallId,
+      segIndex,
+      jointId,
+      ux,
+      uy,
+      nx: -uy,
+      ny: ux,
+      half,
+      angle: Math.atan2(uy, ux),
+    });
+    map.set(jointId, list);
+  };
+  for (const wall of model.walls) {
+    const segments = wallSegments(model, wall);
+    const half = wall.thicknessMm / 2;
+    segments.forEach((segment, segIndex) => {
+      const ux = (segment.bx - segment.ax) / segment.lengthMm;
+      const uy = (segment.by - segment.ay) / segment.lengthMm;
+      add(segment.fromId, ux, uy, wall.id, segIndex, half);
+      add(segment.toId, -ux, -uy, wall.id, segIndex, half);
+    });
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => a.angle - b.angle || a.wallId.localeCompare(b.wallId) || a.segIndex - b.segIndex);
+  }
+  return map;
+}
+
+function findRay(rays: EndRay[] | undefined, wallId: string, segIndex: number): EndRay | undefined {
+  return rays?.find((ray) => ray.wallId === wallId && ray.segIndex === segIndex);
+}
+
+function miterCorner(ray: EndRay, side: 1 | -1, rays: readonly EndRay[], jx: number, jy: number): Point {
+  const butt = { x: jx + ray.nx * ray.half * side, y: jy + ray.ny * ray.half * side };
+  if (rays.length < 2) return butt;
+  const index = rays.findIndex((item) => item.wallId === ray.wallId && item.segIndex === ray.segIndex && sameDirection(item, ray));
+  if (index < 0) return butt;
+  const neighbor = side === 1
+    ? rays[(index + 1) % rays.length]
+    : rays[(index - 1 + rays.length) % rays.length];
+  const neighborSide: 1 | -1 = side === 1 ? -1 : 1;
+  return offsetIntersection(jx, jy, ray, side, neighbor, neighborSide) ?? butt;
+}
+
+function sameDirection(a: EndRay, b: EndRay): boolean {
+  return Math.abs(a.ux - b.ux) < 1e-9 && Math.abs(a.uy - b.uy) < 1e-9;
+}
+
+function offsetIntersection(
+  jx: number,
+  jy: number,
+  ray: EndRay,
+  side: 1 | -1,
+  neighbor: EndRay,
+  neighborSide: 1 | -1,
+): Point | null {
+  const p1x = jx + ray.nx * ray.half * side;
+  const p1y = jy + ray.ny * ray.half * side;
+  const p2x = jx + neighbor.nx * neighbor.half * neighborSide;
+  const p2y = jy + neighbor.ny * neighbor.half * neighborSide;
+  const den = ray.ux * neighbor.uy - ray.uy * neighbor.ux;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((p2x - p1x) * neighbor.uy - (p2y - p1y) * neighbor.ux) / den;
+  const x = p1x + ray.ux * t;
+  const y = p1y + ray.uy * t;
+  const reach = Math.hypot(x - jx, y - jy);
+  if (reach > Math.max(ray.half, neighbor.half) * 8) return null;
+  return { x, y };
+}
+
 export interface SnapResult {
   x: number;
   y: number;

@@ -34,8 +34,18 @@ import { detectRooms, roomAtPoint } from "./model/rooms";
 import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
-import { EszkozValaszto } from "./ui/EszkozValaszto";
+import {
+  butorCimke,
+  butorTalalat,
+  butorUjMeret,
+  mozgatButorok,
+  readButorSzint,
+  ujButor,
+  type Butor,
+  type ButorKind,
+} from "./ui/butor";
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
+import { MenuSav } from "./ui/MenuSav";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
 import { downloadBuildingGlb } from "./ui/gltfExport";
@@ -44,11 +54,12 @@ const MODEL_KEY = "epulet-modell";
 const NAMES_KEY = "epulet-helyiseg-nevek";
 const HATTER_KEY = "epulet-hatter";
 const SZINTEK_KEY = "epulet-szintek";
+const BUTOR_KEY = "epulet-butorok";
 const API_MODEL = "/api/model";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor";
 
 interface Selection {
   wallIds: string[];
@@ -56,6 +67,7 @@ interface Selection {
   electricalIds: string[];
   routeIds: string[];
   roomId: string | null;
+  butorIds: string[];
 }
 
 const URES_KIJELOLES: Selection = {
@@ -64,6 +76,7 @@ const URES_KIJELOLES: Selection = {
   electricalIds: [],
   routeIds: [],
   roomId: null,
+  butorIds: [],
 };
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
@@ -115,6 +128,12 @@ export function App() {
   const [roomNames, setRoomNames] = useState<Record<string, string>>(() => readStoredNames());
   const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
   const [tool, setTool] = useState<Tool>("kijeloles");
+  const [butorKind, setButorKind] = useState<ButorKind | null>(null);
+  const [butorSzint, setButorSzint] = useState<Record<string, Butor[]>>(readStoredButor);
+  const [butorSzelesseg, setButorSzelesseg] = useState("");
+  const [butorMelyseg, setButorMelyseg] = useState("");
+  const [butorMagassag, setButorMagassag] = useState("");
+  const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
   const [selection, setSelection] = useState<Selection>(URES_KIJELOLES);
   const [eszkozId, setEszkozId] = useState<number | null>(null);
@@ -142,6 +161,8 @@ export function App() {
   const modelRef = useRef(model);
   const selectionRef = useRef(selection);
   const dragBase = useRef<BuildingModel | null>(null);
+  const dragButor = useRef<Butor[] | null>(null);
+  const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
   selectionRef.current = selection;
 
@@ -163,7 +184,13 @@ export function App() {
   const selectedOpening = selection.openingIds.length === 1
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
-  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
+  const butorok = butorSzint[aktivSzintId] ?? [];
+  butorRef.current = butorok;
+  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
+  const selectedButor = selection.butorIds.length === 1
+    && selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length === 0
+    ? butorok.find((item) => item.id === selection.butorIds[0]) ?? null
+    : null;
   const selectedWall = objectCount === 1 && selection.wallIds.length === 1
     ? model.walls.find((wall) => wall.id === selection.wallIds[0]) ?? null
     : null;
@@ -199,6 +226,21 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
   }, [roomNames]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BUTOR_KEY, JSON.stringify(butorSzint));
+    } catch {
+      /* a böngésző kvótája megtelt */
+    }
+  }, [butorSzint]);
+
+  useEffect(() => {
+    if (!selectedButor) return;
+    setButorSzelesseg(String(selectedButor.widthMm));
+    setButorMelyseg(String(selectedButor.depthMm));
+    setButorMagassag(String(selectedButor.heightMm));
+  }, [selectedButor]);
 
   useEffect(() => {
     if (!hatterDoc) {
@@ -420,6 +462,13 @@ export function App() {
         event.preventDefault();
         const current = selectionRef.current;
         setModel((live) => deleteSelection(live, current));
+        if (current.butorIds.length > 0) {
+          const drop = new Set(current.butorIds);
+          setButorSzint((stored) => {
+            const list = stored[aktivSzintId] ?? [];
+            return { ...stored, [aktivSzintId]: list.filter((item) => !drop.has(item.id)) };
+          });
+        }
         const cleared = URES_KIJELOLES;
         selectionRef.current = cleared;
         setSelection(cleared);
@@ -516,9 +565,17 @@ export function App() {
     applySelection(URES_KIJELOLES, "Nincs kijelölés.");
   }
 
+  function setAktivButorok(next: Butor[]) {
+    setButorSzint((current) => ({ ...current, [aktivSzintId]: next }));
+  }
+
   function removeSelection() {
     const current = selectionRef.current;
     setModel((live) => deleteSelection(live, current));
+    if (current.butorIds.length > 0) {
+      const drop = new Set(current.butorIds);
+      setAktivButorok(butorRef.current.filter((item) => !drop.has(item.id)));
+    }
     applySelection(URES_KIJELOLES, "Kijelölés törölve.");
   }
 
@@ -530,13 +587,35 @@ export function App() {
     selectionRef.current = next;
     setSelection(next);
     dragBase.current = modelRef.current;
+    dragButor.current = butorRef.current.map((item) => ({ ...item }));
     if (kijelolesSzam(next) > 0) setStatus("Húzd a kijelölt elemet.");
+  }
+
+  function onButorPointerDown(id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = shift
+      ? {
+        ...current,
+        roomId: null,
+        butorIds: current.butorIds.includes(id)
+          ? current.butorIds.filter((item) => item !== id)
+          : [...current.butorIds, id],
+      }
+      : { ...URES_KIJELOLES, butorIds: [id] };
+    selectionRef.current = next;
+    setSelection(next);
+    dragBase.current = modelRef.current;
+    dragButor.current = butorRef.current.map((item) => ({ ...item }));
+    if (next.butorIds.length > 0) setStatus("A bútor mérete szerkeszthető, húzással mozgatható.");
   }
 
   function onDragMove(dx: number, dy: number) {
     const base = dragBase.current;
-    if (!base) return;
-    setModel(translateSelection(base, selectionRef.current, dx, dy));
+    if (base) setModel(translateSelection(base, selectionRef.current, dx, dy));
+    const butorBase = dragButor.current;
+    const ids = selectionRef.current.butorIds;
+    if (!butorBase || ids.length === 0) return;
+    setAktivButorok(mozgatButorok(butorBase, ids, dx, dy));
   }
 
   function onDragEnd() {
@@ -575,6 +654,34 @@ export function App() {
     }
     setModel((current) => updateWall(current, selectedWall.id, { thicknessMm: thickness, heightMm: height }));
     setStatus("A fal mérete frissült. A többi fal nem mozdult.");
+  }
+
+  function commitButorMeret() {
+    if (!selectedButor) return;
+    const widthMm = Number(butorSzelesseg.trim().replace(",", "."));
+    const depthMm = Number(butorMelyseg.trim().replace(",", "."));
+    const heightMm = Number(butorMagassag.trim().replace(",", "."));
+    const next = butorUjMeret(selectedButor, { widthMm, depthMm, heightMm });
+    setAktivButorok(butorok.map((item) => (item.id === selectedButor.id ? next : item)));
+    setStatus(`${butorCimke(next.kind)}: ${next.widthMm} × ${next.depthMm} × ${next.heightMm} mm.`);
+  }
+
+  function chooseButor(kind: ButorKind) {
+    setButorKind(kind);
+    setTool("butor");
+    setDraft([]);
+    setStatus(`${butorCimke(kind)}: kattintson a helyére.`);
+  }
+
+  function placeButorAt(x: number, y: number) {
+    if (!butorKind) return;
+    const ids = Object.values(butorSzint).flat().map((item) => item.id);
+    const butor = ujButor(freshId("b", ids), butorKind, x, y, eszkozId);
+    setAktivButorok([...butorok, butor]);
+    applySelection(
+      { ...URES_KIJELOLES, butorIds: [butor.id] },
+      `${butorCimke(butor.kind)} elhelyezve. A szélesség, a mélység és a magasság milliméterben szerkeszthető.`,
+    );
   }
 
   function commitDraft(points?: DraftPoint[]) {
@@ -756,7 +863,23 @@ export function App() {
         : "Adja meg a két pont távolságát centiméterben.");
       return;
     }
+    if (tool === "butor") {
+      placeButorAt(raw.x, raw.y);
+      return;
+    }
     if (tool === "kijeloles") {
+      const butor = butorTalalat(butorok, raw.x, raw.y);
+      if (butor) {
+        if (shift) {
+          const ids = selection.butorIds.includes(butor.id)
+            ? selection.butorIds.filter((id) => id !== butor.id)
+            : [...selection.butorIds, butor.id];
+          applySelection({ ...selection, butorIds: ids, roomId: null }, "A bútor mérete szerkeszthető, húzással mozgatható.");
+          return;
+        }
+        applySelection({ ...URES_KIJELOLES, butorIds: [butor.id] }, "A bútor mérete szerkeszthető, húzással mozgatható.");
+        return;
+      }
       const hit = hitPlan(nezetModell, nezetSzobak, raw.x, raw.y);
       if (shift && hit && hit.kind !== "room") {
         applySelection(toggleHit(selection, hit), "Húzd a kijelölt elemet.");
@@ -954,6 +1077,7 @@ export function App() {
     setDraft([]);
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
+    setAktivButorok([]);
     setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
   }
 
@@ -962,6 +1086,7 @@ export function App() {
     setRoomNames({});
     setDraft([]);
     applySelection(URES_KIJELOLES);
+    setAktivButorok([]);
     setFitToken((value) => value + 1);
     setStatus("Üres modell.");
   }
@@ -989,6 +1114,7 @@ export function App() {
       setRoomNames(parsed.roomNames);
       setDraft([]);
       applySelection(URES_KIJELOLES);
+      setAktivButorok([]);
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
         hatterForras.current = "dokumentum";
@@ -1007,7 +1133,7 @@ export function App() {
   if (apiReady === "unknown") {
     return (
       <div className="app">
-        <header className="toolbar">
+        <header className="menu-sav">
           <span className="brand">Épület tervező</span>
           <span className="status">Modell betöltése…</span>
         </header>
@@ -1019,7 +1145,11 @@ export function App() {
   const kijelolve = kijelolesSzam(selection) > 0 || selection.roomId != null;
   const hint = kalibralas
     ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
-    : tool === "fal" && !wallSpec()
+    : tool === "butor"
+      ? "Kattintson a bútor helyére. A kijelölt darab szélessége, mélysége és magassága milliméterben szerkeszthető."
+      : tool === "kijeloles" && selection.butorIds.length > 0
+        ? "A bútor mérete szerkeszthető, húzással mozgatható."
+      : tool === "fal" && !wallSpec()
       ? "Válassz eszközt."
       : tool === "kijeloles" && kijelolve
         ? "Húzd a kijelölt elemet."
@@ -1045,105 +1175,45 @@ export function App() {
     : [];
 
   return (
-    <div className="app">
-      <header className="toolbar">
-        <span className="brand">Épület tervező</span>
-        <div className="tool-group">
-          <span className="tool-label">Kijelölés</span>
-          <button className={tool === "kijeloles" ? "active" : ""} onClick={() => chooseTool("kijeloles")}>Kijelölés</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Fal</span>
-          <button className={tool === "fal" ? "active" : ""} onClick={() => chooseTool("fal")}>Fal</button>
-          <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
-          <button onClick={() => commitDraft()} disabled={tool !== "fal" || draft.length < 2}>Fal kész</button>
-          <button onClick={() => setDraft([])} disabled={draft.length === 0}>Mégse</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Nyílászáró</span>
-          <button className={tool === "ajto" ? "active" : ""} onClick={() => chooseTool("ajto")}>Ajtó</button>
-          <button className={tool === "ablak" ? "active" : ""} onClick={() => chooseTool("ablak")}>Ablak</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Felület</span>
-          <button className={tool === "festes" ? "active" : ""} onClick={() => chooseTool("festes")}>Festés</button>
-          <button className={tool === "burkolat" ? "active" : ""} onClick={() => chooseTool("burkolat")}>Burkolat</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Szerelvény</span>
-          <button className={tool === "dugalj" && electricalKind === "DUGALJ" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("DUGALJ"); }}>Dugalj</button>
-          <button className={tool === "dugalj" && electricalKind === "KAPCSZO" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("KAPCSZO"); }}>Kapcsoló</button>
-          <button className={tool === "dugalj" && electricalKind === "LAMPA" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("LAMPA"); }}>Lámpa</button>
-          <button className={tool === "dugalj" && electricalKind === "SZEKRENY" ? "active" : ""} onClick={() => { chooseTool("dugalj"); setElectricalKind("SZEKRENY"); }}>Szekrény</button>
-          <button className={tool === "nyomvonal" ? "active" : ""} onClick={() => chooseTool("nyomvonal")}>Nyomvonal</button>
-          <label className="field">
-            Rendszer
-            <select
-              value={routeSystem}
-              onChange={(event) => {
-                setRouteSystem(event.target.value as RouteSystem);
-                setTool("nyomvonal");
-                setDraft([]);
-              }}
-            >
-              <option value="VILLAMOS">Villamos</option>
-              <option value="VIZ">Víz</option>
-              <option value="LEFOLYO">Lefolyó</option>
-              <option value="FUTES">Fűtés</option>
-              <option value="SZELLOZES">Szellőzés</option>
-            </select>
-          </label>
-          <button onClick={() => commitDraft()} disabled={tool !== "nyomvonal" || draft.length < 2}>Nyomvonal kész</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Tető</span>
-          <label className="field">
-            Lejtés ‰
-            <input inputMode="decimal" value={pitchText} onChange={(event) => setPitchText(event.target.value)} />
-          </label>
-          <label className="field">
-            Eresz mm
-            <input inputMode="decimal" value={eaveText} onChange={(event) => setEaveText(event.target.value)} />
-          </label>
-          <button className={model.roofs?.some((roof) => roof.kind === "LAPOS") ? "active" : ""} onClick={() => placeRoof("LAPOS")}>Lapostető</button>
-          <button className={model.roofs?.some((roof) => roof.kind === "NYEREG") ? "active" : ""} onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Szint</span>
-          {epulet.szintek.map((szint) => (
-            <button
-              key={szint.id}
-              className={szint.id === aktivSzintId ? "active" : ""}
-              onClick={() => valtsSzint(szint.id)}
-            >
-              {szint.name}
-            </button>
-          ))}
-        </div>
-        <div className="tool-group">
-          <span className="tool-label">Fájl</span>
-          <button onClick={loadSample}>Minta</button>
-          <button onClick={newModel}>Új modell</button>
-          <button onClick={exportJson}>Export JSON</button>
-          <label className="file-button">
-            Import JSON
-            <input
-              type="file"
-              accept="application/json,.json"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void importJson(file);
-              }}
-            />
-          </label>
-          <button onClick={downloadGltf}>glTF letöltés</button>
-          <button onClick={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}>Illesztés 1 mm</button>
-          <button type="button" onClick={() => valtTeljesKepernyo("valt")}>Teljes képernyő</button>
-        </div>
-        <span className="status">{status}</span>
-      </header>
-
+    <div className={mutat3d ? "app" : "app nezet-3d-ki"}>
+      <MenuSav
+        status={status}
+        eszkozok={eszkozok}
+        eszkozId={eszkozId}
+        onEszkoz={onEszkoz}
+        tool={tool}
+        butorKind={butorKind}
+        electricalKind={electricalKind}
+        routeSystem={routeSystem}
+        falEngedelyezve={wallSpec() != null}
+        szintek={epulet.szintek}
+        aktivSzintId={aktivSzintId}
+        retegek={retegek}
+        mutat3d={mutat3d}
+        rajzol={drawing}
+        draftHossz={draft.length}
+        onKijeloles={() => chooseTool("kijeloles")}
+        onFal={() => { if (wallSpec()) chooseTool("fal"); }}
+        onNyilaszaro={(id) => chooseTool(id)}
+        onFelulet={(id) => chooseTool(id)}
+        onButor={chooseButor}
+        onVillamos={(kind) => { setElectricalKind(kind); chooseTool("dugalj"); }}
+        onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
+        onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
+        onKesz={() => commitDraft()}
+        onMegse={() => setDraft([])}
+        onAlaprajz={(file) => void onAlaprajz(file)}
+        onExportJson={exportJson}
+        onExportGltf={downloadGltf}
+        onImportJson={(file) => void importJson(file)}
+        onMinta={loadSample}
+        onUj={newModel}
+        onIllesztes={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}
+        onTeljesKepernyo={() => valtTeljesKepernyo("valt")}
+        onSzint={valtsSzint}
+        onReteg={valtReteg}
+        on3d={() => setMutat3d((value) => !value)}
+      />
       <PlanCanvas
         model={nezetModell}
         rooms={nezetSzobak}
@@ -1153,12 +1223,13 @@ export function App() {
         selectedElectricalIds={selection.electricalIds}
         selectedRouteIds={selection.routeIds}
         selectedRoomId={selection.roomId}
+        butorok={butorok}
+        selectedButorIds={selection.butorIds}
         dragEnabled={tool === "kijeloles" && !kalibralas}
         fitToken={fitToken}
         hint={hint}
         background={background}
         calibration={calibrationUi}
-        onLoadPlan={(file) => void onAlaprajz(file)}
         onPrimary={onPrimary}
         onCommit={commitDraft}
         onDragStart={onDragStart}
@@ -1166,12 +1237,15 @@ export function App() {
         onDragEnd={onDragEnd}
         onNodeDragStart={onNodeDragStart}
         onNodeDragMove={onNodeDragMove}
+        onButorPointerDown={onButorPointerDown}
       />
 
+      {mutat3d ? (
       <div className="view-wrap">
         <View3D model={nezetModell} fitToken={fitToken} selectedWallId={selection.wallIds[0] ?? null} onSelectWall={selectWall} />
         <div className="hint">3D nézet — falra kattintás kijelöli a 2D falat. Forgatás húzással, nagyítás görgővel</div>
       </div>
+      ) : null}
 
       <aside className="side">
         <h2>Szintek</h2>
@@ -1281,6 +1355,27 @@ export function App() {
             })}
             <p className="muted">Húzd a kijelölt elemet. A kék fogó a csomópont: azt minden fal követi, amelyik használja. A fal teste csak a kijelölt falakat viszi.</p>
           </section>
+        ) : selectedButor ? (
+          <section className="room selected">
+            <p>{butorCimke(selectedButor.kind)}</p>
+            <p className="muted">{selectedButor.eszkozId != null ? eszkozCimke(selectedButor.eszkozId) : "Nincs eszköz"}</p>
+            <div className="opening-form">
+              <label>
+                Szélesség (mm)
+                <input aria-label="Szélesség milliméterben" value={butorSzelesseg} onChange={(event) => setButorSzelesseg(event.target.value)} onBlur={commitButorMeret} />
+              </label>
+              <label>
+                Mélység (mm)
+                <input aria-label="Mélység milliméterben" value={butorMelyseg} onChange={(event) => setButorMelyseg(event.target.value)} onBlur={commitButorMeret} />
+              </label>
+              <label>
+                Magasság (mm)
+                <input aria-label="Magasság milliméterben" value={butorMagassag} onChange={(event) => setButorMagassag(event.target.value)} onBlur={commitButorMeret} />
+              </label>
+              <button type="button" onClick={removeSelection}>Bútor törlése</button>
+            </div>
+            <p className="muted">A rajzjel téglalap. Húzással mozgatható, a három méret milliméter.</p>
+          </section>
         ) : selectedRoom ? (
           <section className="room selected">
             <p>{selectedRoom.name}</p>
@@ -1363,6 +1458,20 @@ export function App() {
           </section>
         ))}
 
+        <h2>Tető</h2>
+        <div className="opening-form">
+          <label>
+            Lejtés ‰
+            <input inputMode="decimal" value={pitchText} onChange={(event) => setPitchText(event.target.value)} />
+          </label>
+          <label>
+            Eresz mm
+            <input inputMode="decimal" value={eaveText} onChange={(event) => setEaveText(event.target.value)} />
+          </label>
+          <button type="button" onClick={() => placeRoof("LAPOS")}>Lapostető</button>
+          <button type="button" onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
+        </div>
+
         <h2>Mennyiségek</h2>
         {kimutatas.szakagok.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : (
           <table>
@@ -1433,7 +1542,7 @@ function valtTeljesKepernyo(muvelet: "be" | "ki" | "valt") {
 }
 
 function kijelolesSzam(selection: Selection): number {
-  return selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
+  return selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length;
 }
 
 function onlyHit(hit: DragHit): Selection {
@@ -1573,6 +1682,16 @@ function helyisegekSzerint(csoportok: readonly KimutatasCsoport[]) {
 function mennyisegSzoveg(quantity: number, unit: string): string {
   const text = unit === "db" ? quantity.toFixed(0) : quantity.toFixed(2);
   return `${text} ${unit}`;
+}
+
+function readStoredButor(): Record<string, Butor[]> {
+  try {
+    const raw = localStorage.getItem(BUTOR_KEY);
+    if (!raw) return {};
+    return readButorSzint(JSON.parse(raw));
+  } catch {
+    return {};
+  }
 }
 
 function readStoredModel(): BuildingModel {

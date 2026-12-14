@@ -1,0 +1,393 @@
+import { useEffect, useRef, useState } from "react";
+import { RETEGEK, type Reteg, type RetegLathatosag } from "../bim/szint";
+import type { EszkozSor } from "../model/eszkoz";
+import type { ElectricalDevice, Route } from "../model/types";
+import { EszkozValaszto } from "./EszkozValaszto";
+import type { ButorKind } from "./butor";
+import { butorCimke } from "./butor";
+import {
+  EXPORT_TETELEK,
+  FAJL_TOVABBI,
+  FELULET_TETELEK,
+  GEPESZET_TETELEK,
+  MENU_SAV,
+  NYILASZARO_TETELEK,
+  VILLAMOS_TETELEK,
+  type MenuId,
+} from "./menu";
+
+const RETEG_CIMKE: Record<Reteg, string> = {
+  FAL: "Fal",
+  NYILAS: "Nyílás",
+  FELULET: "Felület",
+  VILLAMOS: "Villamos",
+  GEPESZET: "Gépészet",
+  TETO: "Tető",
+};
+
+const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
+  { kind: "AGY", cimke: butorCimke("AGY") },
+  { kind: "KANAPE", cimke: butorCimke("KANAPE") },
+  { kind: "SZEKRENY", cimke: butorCimke("SZEKRENY") },
+  { kind: "LAMPATEST", cimke: butorCimke("LAMPATEST") },
+  { kind: "ASZTAL", cimke: butorCimke("ASZTAL") },
+  { kind: "SZEK", cimke: butorCimke("SZEK") },
+];
+
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor";
+type DeviceKind = ElectricalDevice["kind"];
+type RouteSystem = Route["system"];
+
+interface SzintGomb {
+  id: string;
+  name: string;
+}
+
+export interface MenuSavProps {
+  status: string;
+  eszkozok: readonly EszkozSor[];
+  eszkozId: number | null;
+  onEszkoz: (id: number | null) => void;
+  tool: Tool;
+  butorKind: ButorKind | null;
+  electricalKind: DeviceKind;
+  routeSystem: RouteSystem;
+  falEngedelyezve: boolean;
+  szintek: readonly SzintGomb[];
+  aktivSzintId: string;
+  retegek: RetegLathatosag;
+  mutat3d: boolean;
+  rajzol: boolean;
+  draftHossz: number;
+  onKijeloles: () => void;
+  onFal: () => void;
+  onNyilaszaro: (id: "ajto" | "ablak") => void;
+  onFelulet: (id: "festes" | "burkolat") => void;
+  onButor: (kind: ButorKind) => void;
+  onVillamos: (kind: DeviceKind) => void;
+  onVillamosNyomvonal: () => void;
+  onGepeszet: (system: "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES") => void;
+  onKesz: () => void;
+  onMegse: () => void;
+  onAlaprajz: (file: File) => void;
+  onExportJson: () => void;
+  onExportGltf: () => void;
+  onImportJson: (file: File) => void;
+  onMinta: () => void;
+  onUj: () => void;
+  onIllesztes: () => void;
+  onTeljesKepernyo: () => void;
+  onSzint: (id: string) => void;
+  onReteg: (reteg: Reteg) => void;
+  on3d: () => void;
+}
+
+export function MenuSav(props: MenuSavProps) {
+  const [nyitott, setNyitott] = useState<MenuId | null>(null);
+  const [almenu, setAlmenu] = useState<string | null>(null);
+  const gyoker = useRef<HTMLElement>(null);
+  const alaprajzRef = useRef<HTMLInputElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!nyitott) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!gyoker.current?.contains(event.target as Node)) {
+        setNyitott(null);
+        setAlmenu(null);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setNyitott(null);
+      setAlmenu(null);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [nyitott]);
+
+  function nyit(id: MenuId) {
+    setNyitott((current) => (current === id ? null : id));
+    setAlmenu(null);
+  }
+
+  function zar() {
+    setNyitott(null);
+    setAlmenu(null);
+  }
+
+  function fajlParancs(cimke: string) {
+    if (cimke === FAJL_TOVABBI[0]) props.onMinta();
+    else if (cimke === FAJL_TOVABBI[1]) props.onUj();
+    else props.onIllesztes();
+    zar();
+  }
+
+  return (
+    <header className="menu-sav" ref={gyoker}>
+      <span className="brand">Épület tervező</span>
+      <nav className="menu-sor" aria-label="Terv menü">
+        {MENU_SAV.map((menu) => (
+          <div className="menu" key={menu.id}>
+            <button
+              type="button"
+              className={nyitott === menu.id ? "aktiv" : ""}
+              aria-expanded={nyitott === menu.id}
+              aria-haspopup="true"
+              onClick={() => nyit(menu.id)}
+            >
+              {menu.cimke}
+            </button>
+            {nyitott === menu.id ? (
+              <ul className="menu-lista" role="menu">
+                {menu.id === "fajl" ? (
+                  <>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { zar(); alaprajzRef.current?.click(); }}>
+                        {menu.tetelek[0]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" aria-expanded={almenu === "export"} onClick={() => setAlmenu(almenu === "export" ? null : "export")}>
+                        {menu.tetelek[1]}
+                      </button>
+                      {almenu === "export" ? (
+                        <ul className="almenu-belul">
+                          <li><button type="button" onClick={() => { props.onExportJson(); zar(); }}>{EXPORT_TETELEK[0]}</button></li>
+                          <li><button type="button" onClick={() => { props.onExportGltf(); zar(); }}>{EXPORT_TETELEK[1]}</button></li>
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" aria-expanded={almenu === "import"} onClick={() => setAlmenu(almenu === "import" ? null : "import")}>
+                        {menu.tetelek[2]}
+                      </button>
+                      {almenu === "import" ? (
+                        <ul className="almenu-belul">
+                          <li><button type="button" onClick={() => { zar(); importRef.current?.click(); }}>{EXPORT_TETELEK[0]}</button></li>
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li className="menu-elvalaszto" role="separator" />
+                    {FAJL_TOVABBI.map((cimke) => (
+                      <li key={cimke}>
+                        <button type="button" role="menuitem" onClick={() => fajlParancs(cimke)}>{cimke}</button>
+                      </li>
+                    ))}
+                  </>
+                ) : null}
+                {menu.id === "epites" ? (
+                  <>
+                    <li>
+                      <button type="button" role="menuitem" className={props.tool === "kijeloles" ? "aktiv" : ""} onClick={() => { props.onKijeloles(); zar(); }}>
+                        {menu.tetelek[0]}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={props.tool === "fal" ? "aktiv" : ""}
+                        disabled={!props.falEngedelyezve}
+                        title={props.falEngedelyezve ? "Fal a kiválasztott eszközből" : "Válassz eszközt."}
+                        onClick={() => { props.onFal(); zar(); }}
+                      >
+                        {menu.tetelek[1]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" className={props.tool === "ajto" || props.tool === "ablak" ? "aktiv" : ""} aria-expanded={almenu === "nyilas"} onClick={() => setAlmenu(almenu === "nyilas" ? null : "nyilas")}>
+                        {menu.tetelek[2]}
+                      </button>
+                      {almenu === "nyilas" ? (
+                        <ul className="almenu-belul">
+                          {NYILASZARO_TETELEK.map((tetel) => (
+                            <li key={tetel.id}>
+                              <button type="button" className={props.tool === tetel.id ? "aktiv" : ""} onClick={() => { props.onNyilaszaro(tetel.id); zar(); }}>
+                                {tetel.cimke}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" className={props.tool === "festes" || props.tool === "burkolat" ? "aktiv" : ""} aria-expanded={almenu === "felulet"} onClick={() => setAlmenu(almenu === "felulet" ? null : "felulet")}>
+                        {menu.tetelek[3]}
+                      </button>
+                      {almenu === "felulet" ? (
+                        <ul className="almenu-belul">
+                          {FELULET_TETELEK.map((tetel) => (
+                            <li key={tetel.id}>
+                              <button type="button" className={props.tool === tetel.id ? "aktiv" : ""} onClick={() => { props.onFelulet(tetel.id); zar(); }}>
+                                {tetel.cimke}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
+                  </>
+                ) : null}
+                {menu.id === "berendezes" ? BERENDEZES.map((tetel) => (
+                  <li key={tetel.kind}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={props.tool === "butor" && props.butorKind === tetel.kind ? "aktiv" : ""}
+                      onClick={() => { props.onButor(tetel.kind); zar(); }}
+                    >
+                      {tetel.cimke}
+                    </button>
+                  </li>
+                )) : null}
+                {menu.id === "szakag" ? (
+                  <>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={props.tool === "dugalj" || (props.tool === "nyomvonal" && props.routeSystem === "VILLAMOS") ? "aktiv" : ""}
+                        aria-expanded={almenu === "villamos"}
+                        onClick={() => setAlmenu(almenu === "villamos" ? null : "villamos")}
+                      >
+                        {menu.tetelek[0]}
+                      </button>
+                      {almenu === "villamos" ? (
+                        <ul className="almenu-belul">
+                          {VILLAMOS_TETELEK.map((tetel) => (
+                            <li key={tetel.id}>
+                              <button
+                                type="button"
+                                className={props.tool === "dugalj" && props.electricalKind === tetel.id ? "aktiv" : ""}
+                                onClick={() => { props.onVillamos(tetel.id); zar(); }}
+                              >
+                                {tetel.cimke}
+                              </button>
+                            </li>
+                          ))}
+                          <li>
+                            <button type="button" className={props.tool === "nyomvonal" && props.routeSystem === "VILLAMOS" ? "aktiv" : ""} onClick={() => { props.onVillamosNyomvonal(); zar(); }}>
+                              Nyomvonal
+                            </button>
+                          </li>
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={props.tool === "nyomvonal" && props.routeSystem !== "VILLAMOS" ? "aktiv" : ""}
+                        aria-expanded={almenu === "gepeszet"}
+                        onClick={() => setAlmenu(almenu === "gepeszet" ? null : "gepeszet")}
+                      >
+                        {menu.tetelek[1]}
+                      </button>
+                      {almenu === "gepeszet" ? (
+                        <ul className="almenu-belul">
+                          {GEPESZET_TETELEK.map((tetel) => (
+                            <li key={tetel.id}>
+                              <button
+                                type="button"
+                                className={props.tool === "nyomvonal" && props.routeSystem === tetel.id ? "aktiv" : ""}
+                                onClick={() => { props.onGepeszet(tetel.id); zar(); }}
+                              >
+                                {tetel.cimke}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
+                  </>
+                ) : null}
+                {menu.id === "nezet" ? (
+                  <>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { props.onTeljesKepernyo(); zar(); }}>
+                        {menu.tetelek[0]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" aria-expanded={almenu === "szint"} onClick={() => setAlmenu(almenu === "szint" ? null : "szint")}>
+                        {menu.tetelek[1]}
+                      </button>
+                      {almenu === "szint" ? (
+                        <ul className="almenu-belul">
+                          {props.szintek.map((szint) => (
+                            <li key={szint.id}>
+                              <button type="button" className={szint.id === props.aktivSzintId ? "aktiv" : ""} onClick={() => { props.onSzint(szint.id); zar(); }}>
+                                {szint.name}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" aria-expanded={almenu === "reteg"} onClick={() => setAlmenu(almenu === "reteg" ? null : "reteg")}>
+                        {menu.tetelek[2]}
+                      </button>
+                      {almenu === "reteg" ? (
+                        <ul className="almenu-belul">
+                          {RETEGEK.map((reteg) => (
+                            <li key={reteg}>
+                              <label className="menu-jelolo">
+                                <input type="checkbox" checked={props.retegek[reteg]} onChange={() => props.onReteg(reteg)} />
+                                {RETEG_CIMKE[reteg]}
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" className={props.mutat3d ? "aktiv" : ""} aria-pressed={props.mutat3d} onClick={() => { props.on3d(); zar(); }}>
+                        {menu.tetelek[3]}
+                      </button>
+                    </li>
+                  </>
+                ) : null}
+              </ul>
+            ) : null}
+          </div>
+        ))}
+      </nav>
+      <EszkozValaszto eszkozok={props.eszkozok} value={props.eszkozId} onChange={props.onEszkoz} />
+      {props.rajzol ? (
+        <div className="menu-akciok">
+          <button type="button" onClick={props.onKesz} disabled={props.draftHossz < 2}>Kész</button>
+          <button type="button" onClick={props.onMegse} disabled={props.draftHossz === 0}>Mégse</button>
+        </div>
+      ) : null}
+      <span className="status">{props.status}</span>
+      <input
+        ref={alaprajzRef}
+        className="rejtett-fajl"
+        type="file"
+        accept="image/png,image/jpeg,.png,.jpg,.jpeg,application/pdf,.pdf"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) props.onAlaprajz(file);
+        }}
+      />
+      <input
+        ref={importRef}
+        className="rejtett-fajl"
+        type="file"
+        accept="application/json,.json"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) props.onImportJson(file);
+        }}
+      />
+    </header>
+  );
+}

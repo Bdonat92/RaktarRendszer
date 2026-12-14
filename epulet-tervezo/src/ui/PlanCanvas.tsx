@@ -3,6 +3,7 @@ import { epiteszOsztaly } from "../bim/stilus/epitesz";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Point, Room } from "../model/types";
+import { butorCimke, butorSarkok, butorTalalat, type Butor } from "./butor";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
 
 export interface PlanBackground {
@@ -43,12 +44,13 @@ interface PlanCanvasProps {
   selectedElectricalIds: readonly string[];
   selectedRouteIds: readonly string[];
   selectedRoomId: string | null;
+  butorok: readonly Butor[];
+  selectedButorIds: readonly string[];
   dragEnabled: boolean;
   fitToken: number;
   hint: string;
   background: PlanBackground | null;
   calibration: CalibrationUi | null;
-  onLoadPlan: (file: File) => void;
   onPrimary: (raw: Point, snapped: DraftPoint, shift: boolean) => void;
   onCommit: () => void;
   onDragStart: (hit: DragHit, shift: boolean) => void;
@@ -56,6 +58,7 @@ interface PlanCanvasProps {
   onDragEnd: () => void;
   onNodeDragStart: () => void;
   onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
+  onButorPointerDown: (id: string, shift: boolean) => void;
 }
 
 interface DragState {
@@ -75,12 +78,13 @@ export function PlanCanvas({
   selectedElectricalIds,
   selectedRouteIds,
   selectedRoomId,
+  butorok,
+  selectedButorIds,
   dragEnabled,
   fitToken,
   hint,
   background,
   calibration,
-  onLoadPlan,
   onPrimary,
   onCommit,
   onDragStart,
@@ -88,6 +92,7 @@ export function PlanCanvas({
   onDragEnd,
   onNodeDragStart,
   onNodeDragMove,
+  onButorPointerDown,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -175,6 +180,8 @@ export function PlanCanvas({
       selectedElectricalIds,
       selectedRouteIds,
       selectedRoomId,
+      butorok,
+      selectedButorIds,
       background,
       opacity,
     );
@@ -187,6 +194,8 @@ export function PlanCanvas({
     selectedElectricalIds,
     selectedRouteIds,
     selectedRoomId,
+    butorok,
+    selectedButorIds,
     view,
     size,
     background,
@@ -220,19 +229,8 @@ export function PlanCanvas({
 
   return (
     <div className={`plan-wrap ${epiteszOsztaly.lap}`}>
+      {background || calibration ? (
       <div className="plan-hatter">
-        <label className="file-button">
-          Alaprajz betöltése
-          <input
-            type="file"
-            accept="image/png,image/jpeg,.png,.jpg,.jpeg,application/pdf,.pdf"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) onLoadPlan(file);
-            }}
-          />
-        </label>
         {background ? (
           <label>
             Háttér
@@ -262,6 +260,7 @@ export function PlanCanvas({
           </div>
         ) : null}
       </div>
+      ) : null}
       <canvas
         ref={canvasRef}
         className="plan-canvas"
@@ -289,6 +288,14 @@ export function PlanCanvas({
             return;
           }
           const raw = screenToWorld(viewRef.current, sx, sy);
+          const butor = butorTalalat(butorok, raw.x, raw.y);
+          if (butor) {
+            onButorPointerDown(butor.id, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
           const hit = hitPlan(model, rooms, raw.x, raw.y);
           if (hit && hit.kind !== "room") {
             onDragStart(hit, event.shiftKey);
@@ -379,6 +386,8 @@ function drawPlan(
   selectedElectricalIds: readonly string[],
   selectedRouteIds: readonly string[],
   selectedRoomId: string | null,
+  butorok: readonly Butor[],
+  selectedButorIds: readonly string[],
   background: PlanBackground | null,
   opacity: number,
 ) {
@@ -473,6 +482,9 @@ function drawPlan(
     ctx.fill();
   }
 
+  const selectedButor = new Set(selectedButorIds);
+  for (const butor of butorok) drawButor(ctx, view, butor, selectedButor.has(butor.id));
+
   const handleNodes = new Set<string>();
   for (const wall of model.walls) {
     if (selectedWalls.has(wall.id)) wall.nodeIds.forEach((id) => handleNodes.add(id));
@@ -518,6 +530,27 @@ function drawPlan(
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+}
+
+function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, selected: boolean) {
+  const corners = butorSarkok(butor);
+  tracePolygon(ctx, view, corners);
+  ctx.fillStyle = selected ? "rgba(29, 78, 137, 0.12)" : "rgba(247, 248, 249, 0.86)";
+  ctx.fill();
+  ctx.lineJoin = "miter";
+  ctx.lineWidth = selected ? 1.6 : 1;
+  ctx.strokeStyle = selected ? "#1d4e89" : "#3d4c5c";
+  ctx.stroke();
+  const screen = worldToScreen(view, butor.x, butor.y);
+  ctx.save();
+  tracePolygon(ctx, view, corners);
+  ctx.clip();
+  ctx.fillStyle = "#2c3238";
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(butorCimke(butor.kind), screen.sx, screen.sy);
+  ctx.restore();
 }
 
 function drawBackground(

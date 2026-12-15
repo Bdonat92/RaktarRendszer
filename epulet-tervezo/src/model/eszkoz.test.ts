@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEszkozLista, thicknessMmOf, wallDisciplineOf, type EszkozSor } from "./eszkoz";
+import { groupEszkozok, parseEszkozLista, thicknessMmOf, wallDisciplineOf, type EszkozSor } from "./eszkoz";
 
 function row(partial: Partial<EszkozSor> & Pick<EszkozSor, "name">): EszkozSor {
   return {
@@ -40,6 +40,24 @@ describe("device thickness and discipline", () => {
       name: "Fehér festék",
       category: "Gipszkartonszerelés / Festés",
     }))).toBeNull();
+  });
+
+  it("a választó a katalógus szakaszait adja", () => {
+    const rows = [
+      row({ id: 1, name: "Tégla fal", category: "Gipszkartonszerelés / Falazat" }),
+      row({ id: 2, name: "Beltéri ajtó", category: "Gipszkartonszerelés / Falak" }),
+      row({ id: 3, name: "Válaszfal", category: "Gipszkartonszerelés / Válaszfalak" }),
+      row({ id: 4, name: "Konyhabútor", category: "Berendezés" }),
+      row({ id: 5, name: "Csavar", category: "Rögzítés" }),
+      row({ id: 6, name: "CW75 profil", category: "Gipszkartonszerelés" }),
+    ];
+    const groups = groupEszkozok(rows);
+    const sections = groups.map((group) => group.section);
+    expect(sections).toEqual(["Fal", "Nyílászáró", "Berendezés", "Egyéb"]);
+    expect(sections.indexOf("Fal")).toBeLessThan(sections.indexOf("Berendezés"));
+    expect(groups.find((group) => group.section === "Nyílászáró")?.items.map((item) => item.id)).toEqual([2]);
+    expect(groups.find((group) => group.section === "Fal")?.items.map((item) => item.id)).toEqual([1, 3]);
+    expect(groups.find((group) => group.section === "Egyéb")?.items.map((item) => item.name)).toEqual(["Csavar", "CW75 profil"]);
   });
 
   it("parses the catalog payload", () => {

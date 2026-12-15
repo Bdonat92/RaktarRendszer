@@ -1,3 +1,5 @@
+import { groupDevices, type KatalogusCsoport } from "../bim/katalogus";
+
 /** Egy sor a program eszkozok táblájából. A katalógus a Gipszkartonszerelés ág. */
 export interface EszkozSor {
   id: number;
@@ -20,15 +22,18 @@ export function parseEszkozLista(data: unknown): EszkozSor[] {
   return rows;
 }
 
-export function groupEszkozok(rows: readonly EszkozSor[]): { category: string; items: EszkozSor[] }[] {
-  const groups: { category: string; items: EszkozSor[] }[] = [];
-  for (const row of rows) {
-    const category = row.category.trim() || "Egyéb";
-    const last = groups[groups.length - 1];
-    if (last && last.category === category) last.items.push(row);
-    else groups.push({ category, items: [row] });
-  }
-  return groups;
+type ValasztoSor = EszkozSor & { nev: string; kategoria: string };
+
+/**
+ * Az eszközválasztó szakaszai. A nyers kategóriaútvonal helyett a katalógus
+ * groupDevices eredménye: üres szakasz kimarad, a szakaszon belül a bemenet sorrendje marad.
+ */
+export function groupEszkozok(rows: readonly EszkozSor[]): KatalogusCsoport<ValasztoSor>[] {
+  return groupDevices(rows.map((row) => ({
+    ...row,
+    nev: row.name,
+    kategoria: row.category,
+  })));
 }
 
 /**

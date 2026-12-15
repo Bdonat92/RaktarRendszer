@@ -10,6 +10,24 @@ export const MENU_SAV = [
 
 export type MenuId = (typeof MENU_SAV)[number]["id"];
 
+export type MenuEsemeny =
+  | { tipus: "kattintas"; id: MenuId }
+  | { tipus: "allas"; id: MenuId }
+  | { tipus: "escape" }
+  | { tipus: "tetel" };
+
+/**
+ * A menü nyitott állapota.
+ * Az első kattintás nyit, a második ugyanarra zár.
+ * Amíg egy menü nyitva van, a szomszéd feliratra állás azt nyitja, kattintás nélkül.
+ * Az Escape és a tétel csak a menüt zárja: a terv nyitva marad, mérést nem töröl.
+ */
+export function menuAllapot(nyitott: MenuId | null, esemeny: MenuEsemeny): MenuId | null {
+  if (esemeny.tipus === "escape" || esemeny.tipus === "tetel") return null;
+  if (esemeny.tipus === "allas") return nyitott == null ? null : esemeny.id;
+  return nyitott === esemeny.id ? null : esemeny.id;
+}
+
 /** Export a Fájl menüben marad: JSON és glTF. */
 export const EXPORT_TETELEK = ["JSON", "glTF"] as const;
 

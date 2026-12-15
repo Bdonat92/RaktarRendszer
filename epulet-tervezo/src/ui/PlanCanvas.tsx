@@ -54,6 +54,8 @@ interface PlanCanvasProps {
   selectedLepcsoIds: readonly string[];
   selectedPillerIds: readonly string[];
   dragEnabled: boolean;
+  /** A tolás eszköz bal gombja a rajzot mozgatja, pontot nem rak. */
+  panTool?: boolean;
   fitToken: number;
   hint: string;
   background: PlanBackground | null;
@@ -97,6 +99,7 @@ export function PlanCanvas({
   selectedLepcsoIds,
   selectedPillerIds,
   dragEnabled,
+  panTool = false,
   fitToken,
   hint,
   background,
@@ -298,13 +301,13 @@ export function PlanCanvas({
       ) : null}
       <canvas
         ref={canvasRef}
-        className="plan-canvas"
+        className={panTool ? "plan-canvas plan-tolas" : "plan-canvas"}
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event: ReactPointerEvent<HTMLCanvasElement>) => {
           moved.current = false;
           skipClick.current = false;
           const { sx, sy } = localPoint(event);
-          const panning = event.button === 1 || event.button === 2 || event.altKey;
+          const panning = event.button === 1 || event.button === 2 || event.altKey || (panTool && event.button === 0);
           if (panning) {
             drag.current = { kind: "pan", x: event.clientX, y: event.clientY, shift: false };
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -385,7 +388,7 @@ export function PlanCanvas({
           else if (kind === "selection" && didMove) onDragEnd();
         }}
         onClick={(event) => {
-          if (event.button !== 0 || moved.current || skipClick.current) return;
+          if (panTool || event.button !== 0 || moved.current || skipClick.current) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const raw = screenToWorld(view, event.clientX - rect.left, event.clientY - rect.top);
           const snapped = snapWorld(model, raw.x, raw.y, draft);

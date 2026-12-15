@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RETEGEK, type Reteg, type RetegLathatosag } from "../bim/szint";
-import type { EszkozSor } from "../model/eszkoz";
 import type { ElectricalDevice, Route } from "../model/types";
-import { EszkozValaszto } from "./EszkozValaszto";
 import type { ButorKind } from "./butor";
 import { butorCimke } from "./butor";
 import {
@@ -13,6 +11,7 @@ import {
   MENU_SAV,
   NYILASZARO_TETELEK,
   VILLAMOS_TETELEK,
+  menuAllapot,
   type MenuId,
 } from "./menu";
 
@@ -35,7 +34,7 @@ const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
   { kind: "SZEK", cimke: butorCimke("SZEK") },
 ];
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "meret" | "tolas";
 type DeviceKind = ElectricalDevice["kind"];
 type RouteSystem = Route["system"];
 
@@ -46,9 +45,6 @@ interface SzintGomb {
 
 export interface MenuSavProps {
   status: string;
-  eszkozok: readonly EszkozSor[];
-  eszkozId: number | null;
-  onEszkoz: (id: number | null) => void;
   tool: Tool;
   butorKind: ButorKind | null;
   electricalKind: DeviceKind;
@@ -103,30 +99,39 @@ export function MenuSav(props: MenuSavProps) {
     if (!nyitott) return;
     const onPointer = (event: PointerEvent) => {
       if (!gyoker.current?.contains(event.target as Node)) {
-        setNyitott(null);
+        setNyitott(menuAllapot(nyitott, { tipus: "escape" }));
         setAlmenu(null);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setNyitott(null);
+      event.preventDefault();
+      event.stopPropagation();
+      setNyitott(menuAllapot(nyitott, { tipus: "escape" }));
       setAlmenu(null);
     };
     document.addEventListener("pointerdown", onPointer);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [nyitott]);
 
   function nyit(id: MenuId) {
-    setNyitott((current) => (current === id ? null : id));
+    setNyitott(menuAllapot(nyitott, { tipus: "kattintas", id }));
+    setAlmenu(null);
+  }
+
+  function allas(id: MenuId) {
+    const kovetkezo = menuAllapot(nyitott, { tipus: "allas", id });
+    if (kovetkezo === nyitott) return;
+    setNyitott(kovetkezo);
     setAlmenu(null);
   }
 
   function zar() {
-    setNyitott(null);
+    setNyitott(menuAllapot(nyitott, { tipus: "tetel" }));
     setAlmenu(null);
   }
 
@@ -142,7 +147,7 @@ export function MenuSav(props: MenuSavProps) {
       <span className="brand">Épület tervező</span>
       <nav className="menu-sor" aria-label="Terv menü">
         {MENU_SAV.map((menu) => (
-          <div className="menu" key={menu.id}>
+          <div className="menu" key={menu.id} onMouseEnter={() => allas(menu.id)}>
             <button
               type="button"
               className={nyitott === menu.id ? "aktiv" : ""}
@@ -438,7 +443,6 @@ export function MenuSav(props: MenuSavProps) {
           </div>
         ))}
       </nav>
-      <EszkozValaszto eszkozok={props.eszkozok} value={props.eszkozId} onChange={props.onEszkoz} />
       {props.rajzol ? (
         <div className="menu-akciok">
           <button type="button" onClick={props.onKesz} disabled={props.draftHossz < 2}>Kész</button>

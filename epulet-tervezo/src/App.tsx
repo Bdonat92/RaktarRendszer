@@ -78,7 +78,11 @@ import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
+import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
+import { EszkozValaszto } from "./ui/EszkozValaszto";
 import { MenuSav } from "./ui/MenuSav";
+import { Paletta, PalettaTer } from "./ui/PalettaTer";
+import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes } from "./ui/paletta";
 import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat, type Tortenet } from "./ui/tortenet";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
@@ -96,7 +100,7 @@ const PDF_HATTER_KEY = "epulet-pdf-hatter";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "meret" | "tolas";
 
 interface Selection {
   wallIds: string[];
@@ -171,6 +175,13 @@ export function App() {
   const [roomNames, setRoomNames] = useState<Record<string, string>>(() => readStoredNames());
   const [hatterDoc, setHatterDoc] = useState<HatterDokumentum | null>(() => readStoredHatter());
   const [tool, setTool] = useState<Tool>("kijeloles");
+  const [palettak, setPalettak] = useState<PalettaElrendezes>(() => palettaBetolt((kulcs) => {
+    try {
+      return localStorage.getItem(kulcs);
+    } catch {
+      return null;
+    }
+  }));
   const [butorKind, setButorKind] = useState<ButorKind | null>(null);
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
@@ -351,6 +362,14 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
   }, [model]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PALETTA_KULCS, palettaMentes(palettak));
+    } catch {
+      /* a böngésző kvótája megtelt */
+    }
+  }, [palettak]);
 
   useEffect(() => {
     setEpulet((current) => {
@@ -625,7 +644,7 @@ export function App() {
           event.preventDefault();
           return;
         }
-        setDraft([]);
+        if (tool !== "meret") setDraft([]);
         if (kalibralas) cancelCalibration();
       }
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
@@ -705,6 +724,8 @@ export function App() {
     if (next === "kijeloles") {
       setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
     }
+    if (next === "meret") setStatus("A mérés a következő szelet.");
+    if (next === "tolas") setStatus("Tolás: húzd a rajzot.");
   }
 
   function applySelection(next: Selection, statusText?: string) {
@@ -1284,6 +1305,11 @@ export function App() {
         : "Adja meg a két pont távolságát centiméterben.");
       return;
     }
+    if (tool === "meret") {
+      setStatus("A mérés a következő szelet.");
+      return;
+    }
+    if (tool === "tolas") return;
     if (tool === "butor") {
       placeButorAt(raw.x, raw.y);
       return;
@@ -1624,15 +1650,24 @@ export function App() {
   }
 
   const drawing = tool === "fal" || tool === "nyomvonal";
+  const eszkozAktiv: EszkozGomb | null = tool === "ajto" || tool === "ablak"
+    ? "nyilaszaro"
+    : tool === "kijeloles" || tool === "fal" || tool === "meret" || tool === "tolas"
+      ? tool
+      : null;
   const kijelolve = kijelolesSzam(selection) > 0 || selection.roomId != null;
   const hint = kalibralas
     ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
-    : tool === "butor"
+    : tool === "meret"
+      ? "A mérés a következő szelet."
+      : tool === "tolas"
+        ? "Tolás: húzd a rajzot."
+        : tool === "butor"
       ? "Kattintson a bútor helyére. A kijelölt darab szélessége, mélysége és magassága milliméterben szerkeszthető."
       : tool === "lepcso"
-        ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a jobb panelen szerkeszthető."
+        ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a Tulajdonságok palettán szerkeszthető."
         : tool === "piller"
-          ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a jobb panelen szerkeszthető."
+          ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a Tulajdonságok palettán szerkeszthető."
       : tool === "kijeloles" && selection.butorIds.length > 0
         ? sugo.butorKijelolve
       : tool === "fal" && !wallSpec()
@@ -1664,9 +1699,6 @@ export function App() {
     <div className={mutat3d ? "app" : "app nezet-3d-ki"}>
       <MenuSav
         status={status}
-        eszkozok={eszkozok}
-        eszkozId={eszkozId}
-        onEszkoz={onEszkoz}
         tool={tool}
         butorKind={butorKind}
         electricalKind={electricalKind}
@@ -1709,6 +1741,24 @@ export function App() {
         onKotak={() => setKotak((value) => !value)}
         onFalJelolt={keresJelolteket}
       />
+      <PalettaTer elrendezes={palettak} onElrendezes={setPalettak}>
+        <Paletta id="eszkozok" cim="Eszközök">
+          <EszkozPaletta
+            aktiv={eszkozAktiv}
+            falEngedelyezve={wallSpec() != null}
+            onKijeloles={() => chooseTool("kijeloles")}
+            onFal={() => { if (wallSpec()) chooseTool("fal"); }}
+            onNyilaszaro={() => chooseTool("ajto")}
+            onMeret={() => chooseTool("meret")}
+            onTolas={() => chooseTool("tolas")}
+          />
+        </Paletta>
+        <Paletta id="eszkozfa" cim="Eszközfa">
+          <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
+          {apiReady === "on" && eszkozok.length === 0 ? (
+            <p className="muted">Az eszközlista üres, vagy a program katalógusa nem érhető el.</p>
+          ) : null}
+        </Paletta>
       <PlanCanvas
         model={nezetModell}
         rooms={nezetSzobak}
@@ -1725,6 +1775,7 @@ export function App() {
         selectedLepcsoIds={selection.lepcsoIds}
         selectedPillerIds={selection.pillerIds}
         dragEnabled={tool === "kijeloles" && !kalibralas}
+        panTool={tool === "tolas"}
         fitToken={fitToken}
         hint={hint}
         background={background}
@@ -1758,7 +1809,7 @@ export function App() {
       </div>
       ) : null}
 
-      <aside className="side">
+      <Paletta id="tulajdonsagok" cim="Tulajdonságok">
         {jeloltek.length > 0 ? (
           <section className="room" aria-label="Faljelöltek">
             <h2>Faljelöltek</h2>
@@ -1821,10 +1872,6 @@ export function App() {
             onBlur={() => jegyez(modelRef.current)}
           />
         </label>
-        {apiReady === "on" && eszkozok.length === 0 ? (
-          <p className="muted">Az eszközlista üres, vagy a program katalógusa nem érhető el.</p>
-        ) : null}
-
         <h2>Kijelölés</h2>
         {objectCount > 1 ? (
           <section className="room">
@@ -2129,6 +2176,8 @@ export function App() {
           <button type="button" onClick={() => placeRoof("NYEREG")}>Nyeregtető</button>
         </div>
 
+      </Paletta>
+      <Paletta id="mennyiseg" cim="Mennyiség">
         <h2>Mennyiségek</h2>
         {kimutatas.szakagok.length === 0 && berendezes.length === 0 && lepcsoMenny.length === 0 && pillerMenny.db === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
         {kimutatas.szakagok.length === 0 ? null : (
@@ -2283,7 +2332,8 @@ export function App() {
           </section>
         )}
         <p className="muted">Csomópont: {model.nodes.length} · Fal: {model.walls.length}</p>
-      </aside>
+      </Paletta>
+      </PalettaTer>
     </div>
   );
 }

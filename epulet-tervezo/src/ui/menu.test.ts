@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_TETELEK, FAJL_TOVABBI, MENU_SAV } from "./menu";
+import { EXPORT_TETELEK, FAJL_TOVABBI, MENU_SAV, menuAllapot } from "./menu";
 
 describe("menüsáv", () => {
   it("a fő sáv a kért magyar menüket adja", () => {
@@ -19,5 +19,20 @@ describe("menüsáv", () => {
     expect(fosav).not.toMatch(/Falazott|Szárazépítés|glTF|JSON|Lapostető|Nyeregtető/);
     expect(EXPORT_TETELEK).toEqual(["JSON", "glTF"]);
     expect(FAJL_TOVABBI).toEqual(["Minta", "Új modell", "Illesztés 1 mm"]);
+  });
+
+  it("nyitott menünél a szomszéd feliratra állás a másik menüt nyitja", () => {
+    expect(menuAllapot(null, { tipus: "allas", id: "szerkesztes" })).toBeNull();
+    const nyitva = menuAllapot(null, { tipus: "kattintas", id: "fajl" });
+    expect(nyitva).toBe("fajl");
+    expect(menuAllapot(nyitva, { tipus: "allas", id: "szerkesztes" })).toBe("szerkesztes");
+    expect(menuAllapot("szerkesztes", { tipus: "allas", id: "epites" })).toBe("epites");
+    expect(menuAllapot("epites", { tipus: "kattintas", id: "epites" })).toBeNull();
+  });
+
+  it("az Escape nyitott menüt bezár", () => {
+    expect(menuAllapot("nezet", { tipus: "escape" })).toBeNull();
+    expect(menuAllapot("fajl", { tipus: "tetel" })).toBeNull();
+    expect(menuAllapot(null, { tipus: "escape" })).toBeNull();
   });
 });

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { FalJelolt } from "../bim/felismeres";
 import { epiteszOsztaly } from "../bim/stilus/epitesz";
+import { meresElonezetRajz, meresFelirata, meresFeliratHelye, meresTalalat } from "../bim/meres/gesztus";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
-import type { BuildingModel, Point, Room } from "../model/types";
+import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
@@ -53,6 +54,10 @@ interface PlanCanvasProps {
   pillerek: readonly Piller[];
   selectedLepcsoIds: readonly string[];
   selectedPillerIds: readonly string[];
+  selectedMeresIds: readonly string[];
+  /** A Méret eszköz vázlata: a felirat a bim/meres számítás. */
+  meretVazlat: boolean;
+  draftZart: boolean;
   dragEnabled: boolean;
   /** A tolás eszköz bal gombja a rajzot mozgatja, pontot nem rak. */
   panTool?: boolean;
@@ -73,6 +78,7 @@ interface PlanCanvasProps {
   onNodeDragEnd: () => void;
   onButorPointerDown: (id: string, shift: boolean) => void;
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
+  onMeresPointerDown: (id: string, shift: boolean) => void;
 }
 
 interface DragState {
@@ -98,6 +104,9 @@ export function PlanCanvas({
   pillerek,
   selectedLepcsoIds,
   selectedPillerIds,
+  selectedMeresIds,
+  meretVazlat,
+  draftZart,
   dragEnabled,
   panTool = false,
   fitToken,
@@ -117,6 +126,7 @@ export function PlanCanvas({
   onNodeDragEnd,
   onButorPointerDown,
   onSzerkezetPointerDown,
+  onMeresPointerDown,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -210,6 +220,9 @@ export function PlanCanvas({
       pillerek,
       selectedLepcsoIds,
       selectedPillerIds,
+      selectedMeresIds,
+      meretVazlat,
+      draftZart,
       background,
       opacity,
       kotak,
@@ -231,6 +244,9 @@ export function PlanCanvas({
     pillerek,
     selectedLepcsoIds,
     selectedPillerIds,
+    selectedMeresIds,
+    meretVazlat,
+    draftZart,
     view,
     size,
     background,
@@ -350,6 +366,13 @@ export function PlanCanvas({
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
           }
+          const meresId = meresTalalat(model.meresek, raw.x, raw.y);
+          if (meresId) {
+            onMeresPointerDown(meresId, event.shiftKey);
+            skipClick.current = true;
+            drag.current = null;
+            return;
+          }
           const hit = hitPlan(model, rooms, raw.x, raw.y);
           if (hit && hit.kind !== "room") {
             onDragStart(hit, event.shiftKey);
@@ -447,6 +470,9 @@ function drawPlan(
   pillerek: readonly Piller[],
   selectedLepcsoIds: readonly string[],
   selectedPillerIds: readonly string[],
+  selectedMeresIds: readonly string[],
+  meretVazlat: boolean,
+  draftZart: boolean,
   background: PlanBackground | null,
   opacity: number,
   kotak: boolean,
@@ -566,6 +592,9 @@ function drawPlan(
     }
   }
 
+  const selectedMeres = new Set(selectedMeresIds);
+  for (const meres of model.meresek ?? []) drawMeresVonal(ctx, view, meres, selectedMeres.has(meres.id));
+
   if (draft.length > 0) {
     ctx.beginPath();
     draft.forEach((point, index) => {
@@ -573,6 +602,10 @@ function drawPlan(
       if (index === 0) ctx.moveTo(screen.sx, screen.sy);
       else ctx.lineTo(screen.sx, screen.sy);
     });
+    if (meretVazlat && draftZart && draft.length >= 3) {
+      const elso = worldToScreen(view, draft[0].x, draft[0].y);
+      ctx.lineTo(elso.sx, elso.sy);
+    }
     ctx.strokeStyle = "#3d4c5c";
     ctx.setLineDash([6, 4]);
     ctx.lineWidth = 1.5;
@@ -582,6 +615,10 @@ function drawPlan(
       const screen = worldToScreen(view, point.x, point.y);
       ctx.strokeStyle = "#3d4c5c";
       ctx.strokeRect(screen.sx - 4, screen.sy - 4, 8, 8);
+    }
+    if (meretVazlat) {
+      const elonezet = meresElonezetRajz({ pontok: draft, zart: draftZart });
+      if (elonezet) drawMeresFelirat(ctx, view, elonezet.felirat, elonezet.hely.x, elonezet.hely.y);
     }
   }
 
@@ -599,6 +636,33 @@ function drawPlan(
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+}
+
+function drawMeresVonal(ctx: CanvasRenderingContext2D, view: View, meres: Meres, selected: boolean) {
+  const pontok = meres.pontok;
+  if (pontok.length < 2) return;
+  ctx.beginPath();
+  pontok.forEach((pont, index) => {
+    const screen = worldToScreen(view, pont.x, pont.y);
+    if (index === 0) ctx.moveTo(screen.sx, screen.sy);
+    else ctx.lineTo(screen.sx, screen.sy);
+  });
+  if (meres.fajta === "terulet") ctx.closePath();
+  ctx.strokeStyle = "#1d4e89";
+  ctx.lineWidth = selected ? 2.6 : 1.35;
+  ctx.stroke();
+  const felirat = meresFelirata(meres);
+  const hely = meresFeliratHelye(meres);
+  if (felirat && hely) drawMeresFelirat(ctx, view, felirat, hely.x, hely.y);
+}
+
+function drawMeresFelirat(ctx: CanvasRenderingContext2D, view: View, felirat: string, x: number, y: number) {
+  const screen = worldToScreen(view, x, y);
+  ctx.fillStyle = "#1d4e89";
+  ctx.font = "13px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(felirat, screen.sx, screen.sy);
 }
 
 function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, selected: boolean) {

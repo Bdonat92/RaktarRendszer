@@ -1,6 +1,7 @@
 import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
 import type { Lepcso } from "../bim/lepcso";
+import type { MeresFajta } from "../bim/meres";
 import type { Piller } from "../bim/piller";
 import type { Reteg } from "../bim/retegrad";
 
@@ -106,6 +107,19 @@ export interface BuildingModel {
    * For a circle, `widthMm` is the diameter.
    */
   pillerek?: Piller[];
+  /**
+   * Optional plan measurements. schemaVersion stays 1, so a saved model
+   * without this field still loads. Not a wall and not a quantity line.
+   * Moving a wall does not move these lines.
+   */
+  meresek?: Meres[];
+}
+
+/** Méret eszköz vonala. A felirat a pontokból számolódik, nem a mennyiségbe megy. */
+export interface Meres {
+  id: string;
+  fajta: MeresFajta;
+  pontok: { x: number; y: number }[];
 }
 
 export interface Roof {

@@ -1,6 +1,16 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type FalAllapot } from "./bim/bontas";
 import { falJelolt, type FalJelolt } from "./bim/felismeres";
+import {
+  meresElonezet,
+  meresFelirata,
+  meresHozzaad,
+  meresKattintas,
+  meresLezar,
+  meresTorol,
+  uresMeresVazlat,
+  type MeresVazlat,
+} from "./bim/meres/gesztus";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
@@ -111,6 +121,7 @@ interface Selection {
   butorIds: string[];
   lepcsoIds: string[];
   pillerIds: string[];
+  meresIds: string[];
 }
 
 const URES_KIJELOLES: Selection = {
@@ -122,6 +133,7 @@ const URES_KIJELOLES: Selection = {
   butorIds: [],
   lepcsoIds: [],
   pillerIds: [],
+  meresIds: [],
 };
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
@@ -247,6 +259,20 @@ export function App() {
   epuletRef.current = epulet;
   const aktivSzintRef = useRef(kezdet.aktivId);
   aktivSzintRef.current = aktivSzintId;
+  const meresVazlatRef = useRef<MeresVazlat>(uresMeresVazlat());
+  const [meresZart, setMeresZart] = useState(false);
+
+  function irMeresVazlat(kov: MeresVazlat) {
+    meresVazlatRef.current = kov;
+    setMeresZart(kov.zart);
+    setDraft(kov.pontok.map((pont) => ({ x: pont.x, y: pont.y, nodeId: null })));
+  }
+
+  function uresitRajz() {
+    meresVazlatRef.current = uresMeresVazlat();
+    setMeresZart(false);
+    setDraft([]);
+  }
 
   function aktivEpulet(utana: BuildingModel): SzintesEpulet {
     const szintId = aktivSzintRef.current;
@@ -655,7 +681,14 @@ export function App() {
           event.preventDefault();
           return;
         }
-        if (tool !== "meret") setDraft([]);
+        if (tool === "meret") {
+          if (meresVazlatRef.current.pontok.length > 0 || meresVazlatRef.current.zart) {
+            uresitRajz();
+            setStatus("A félkész mérés elvetve.");
+          }
+        } else {
+          uresitRajz();
+        }
         if (kalibralas) cancelCalibration();
       }
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
@@ -727,13 +760,13 @@ export function App() {
     const parancs = falParancs(eszkozok, eszkozId);
     if (parancs.eszkoz) setEszkozId(parancs.eszkoz.id);
     setTool("fal");
-    setDraft([]);
+    uresitRajz();
     setStatus(parancs.status);
   }
 
   function chooseTool(next: Tool) {
     setTool(next);
-    setDraft([]);
+    uresitRajz();
     if (next === "ajto") {
       setOpeningKind("AJTO");
       setOffsetText("300");
@@ -751,7 +784,7 @@ export function App() {
     if (next === "kijeloles") {
       setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
     }
-    if (next === "meret") setStatus("A mérés a következő szelet.");
+    if (next === "meret") setStatus("Méret: első kattintás a kezdőpont, a második a végpont. Enter vagy dupla kattintás zárja.");
     if (next === "tolas") setStatus("Tolás: húzd a rajzot.");
   }
 
@@ -854,6 +887,22 @@ export function App() {
     setSelection(next);
     kezdoHuzas();
     setStatus(kind === "lepcso" ? "Lépcső kijelölve." : "Pillér kijelölve.");
+  }
+
+  function onMeresPointerDown(id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = shift
+      ? {
+        ...current,
+        roomId: null,
+        meresIds: current.meresIds.includes(id)
+          ? current.meresIds.filter((item) => item !== id)
+          : [...current.meresIds, id],
+      }
+      : { ...URES_KIJELOLES, meresIds: [id] };
+    const meres = (modelRef.current.meresek ?? []).find((item) => item.id === id);
+    const felirat = meres ? meresFelirata(meres) : "";
+    applySelection(next, felirat ? `Mérővonal: ${felirat}` : "Mérővonal kijelölve.");
   }
 
   function onDragMove(dx: number, dy: number) {
@@ -998,7 +1047,7 @@ export function App() {
   function chooseButor(kind: ButorKind) {
     setButorKind(kind);
     setTool("butor");
-    setDraft([]);
+    uresitRajz();
     setStatus(`${butorCimke(kind)}: kattintson a helyére.`);
   }
 
@@ -1069,7 +1118,7 @@ export function App() {
       return false;
     }
     rogzit(next);
-    setDraft([]);
+    uresitRajz();
     const created = detectRooms(next).filter((room) => !before.has(room.id));
     if (created.length > 0) {
       const room = created[0];
@@ -1080,7 +1129,26 @@ export function App() {
     return true;
   }
 
+  function meresRogzit() {
+    const lezar = meresLezar(meresVazlatRef.current);
+    if (!lezar) {
+      setStatus("A méréshez legalább két pont kell.");
+      return;
+    }
+    const id = freshId("m", (modelRef.current.meresek ?? []).map((item) => item.id));
+    rogzit(meresHozzaad(modelRef.current, { id, fajta: lezar.fajta, pontok: lezar.pontok }));
+    uresitRajz();
+    applySelection(
+      { ...URES_KIJELOLES, meresIds: [id] },
+      lezar.felirat ? `Mérés: ${lezar.felirat}` : "Mérés rögzítve, területfelirat nélkül.",
+    );
+  }
+
   function commitDraft(points?: DraftPoint[]) {
+    if (tool === "meret") {
+      meresRogzit();
+      return;
+    }
     const source = points ?? draft;
     if (tool !== "fal" && tool !== "nyomvonal") return;
     if (tool === "fal") {
@@ -1111,12 +1179,12 @@ export function App() {
           points,
         });
         rogzit(withMepRoute(modelRef.current, route));
-        setDraft([]);
+        uresitRajz();
         setStatus(`Nyomvonal rögzítve, ${routeLengthM(route).toFixed(2)} m.`);
         return;
       }
       rogzit(addRoute(modelRef.current, { eszkozId, system: routeSystem, points }));
-      setDraft([]);
+      uresitRajz();
       setStatus(`Nyomvonal rögzítve, ${routeLengthM({ points }).toFixed(2)} m.`);
     }
   }
@@ -1269,7 +1337,7 @@ export function App() {
     setAktivSzintId(id);
     modelRef.current = cel.model;
     setModel(cel.model);
-    setDraft([]);
+    uresitRajz();
     applySelection(URES_KIJELOLES, `${cel.name} szint.`);
     setFitToken((value) => value + 1);
   }
@@ -1324,7 +1392,12 @@ export function App() {
       return;
     }
     if (tool === "meret") {
-      setStatus("A mérés a következő szelet.");
+      const kov = meresKattintas(meresVazlatRef.current, { x: snapped.x, y: snapped.y });
+      irMeresVazlat(kov);
+      const szoveg = meresElonezet(kov);
+      setStatus(szoveg
+        ? `Méret: ${szoveg}. Enter vagy dupla kattintás zárja.`
+        : "Méret: a másik pont.");
       return;
     }
     if (tool === "tolas") return;
@@ -1534,7 +1607,7 @@ export function App() {
       const image = await loadHtmlImage(dataUrl);
       if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error("kep");
       setLengthText("");
-      setDraft([]);
+      uresitRajz();
       setJeloltek([]);
       setJeloltIndex(0);
       setKalibralas({
@@ -1564,7 +1637,7 @@ export function App() {
 
   function loadSample() {
     rogzit(sampleModel(), {});
-    setDraft([]);
+    uresitRajz();
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
     setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
@@ -1572,7 +1645,7 @@ export function App() {
 
   function newModel() {
     rogzit(emptyModel("Új épület"), {});
-    setDraft([]);
+    uresitRajz();
     applySelection(URES_KIJELOLES);
     setFitToken((value) => value + 1);
     setStatus(sugo.uresTerv);
@@ -1625,7 +1698,7 @@ export function App() {
         return;
       }
       rogzit(parsed.model, parsed.roomNames);
-      setDraft([]);
+      uresitRajz();
       applySelection(URES_KIJELOLES);
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
@@ -1665,7 +1738,7 @@ export function App() {
   const hint = kalibralas
     ? "Két pont az alaprajzon, majd a valós hossz centiméterben. A kép bal felső sarka a (0, 0)."
     : tool === "meret"
-      ? "A mérés a következő szelet."
+      ? "Méret: kattintás pontot rak. Enter vagy dupla kattintás zárja. Az első pontra kattintás területet zár."
       : tool === "tolas"
         ? "Tolás: húzd a rajzot."
         : tool === "butor"
@@ -1680,6 +1753,8 @@ export function App() {
       ? NINCS_FALAZO
       : tool === "fal"
         ? "Két kattintás a fal két vége."
+      : tool === "kijeloles" && selection.meresIds.length > 0 && kijelolesSzam(selection) === selection.meresIds.length
+        ? "Mérővonal kijelölve. Delete törli, a visszavonás visszaadja."
       : tool === "kijeloles" && kijelolve
         ? "Húzd a kijelölt elemet."
         : drawing
@@ -1731,7 +1806,7 @@ export function App() {
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
         onKesz={() => commitDraft()}
-        onMegse={() => setDraft([])}
+        onMegse={() => uresitRajz()}
         onAlaprajz={(file) => void onAlaprajz(file)}
         onExportJson={exportJson}
         onExportGltf={downloadGltf}
@@ -1787,6 +1862,9 @@ export function App() {
         pillerek={nezetModell.pillerek ?? []}
         selectedLepcsoIds={selection.lepcsoIds}
         selectedPillerIds={selection.pillerIds}
+        selectedMeresIds={selection.meresIds}
+        meretVazlat={tool === "meret"}
+        draftZart={meresZart}
         dragEnabled={tool === "kijeloles" && !kalibralas}
         panTool={tool === "tolas"}
         fitToken={fitToken}
@@ -1806,6 +1884,7 @@ export function App() {
         onNodeDragEnd={onNodeDragEnd}
         onButorPointerDown={onButorPointerDown}
         onSzerkezetPointerDown={onSzerkezetPointerDown}
+        onMeresPointerDown={onMeresPointerDown}
       />
 
       {mutat3d ? (
@@ -2390,7 +2469,8 @@ function kijelolesSzam(selection: Selection): number {
     + selection.routeIds.length
     + selection.butorIds.length
     + selection.lepcsoIds.length
-    + selection.pillerIds.length;
+    + selection.pillerIds.length
+    + selection.meresIds.length;
 }
 
 function szam(value: string): number {
@@ -2430,6 +2510,7 @@ function listaNelkul(model: BuildingModel, selection: Selection): BuildingModel 
     const drop = new Set(selection.pillerIds);
     next = pillerekAModellen(next, (next.pillerek ?? []).filter((item) => !drop.has(item.id)));
   }
+  if (selection.meresIds.length > 0) next = meresTorol(next, selection.meresIds);
   return next;
 }
 

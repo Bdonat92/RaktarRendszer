@@ -11,7 +11,7 @@ interface EszkozPalettaProps {
   onTolas: () => void;
 }
 
-/** A mérőrajz a következő szelet. A bim/meres mappát ez a keret nem köti be. */
+/** A Méret a terven mér: távolság, szög vagy terület. Nem fal és nem mennyiség. */
 export function EszkozPaletta({
   aktiv,
   onKijeloles,
@@ -44,7 +44,7 @@ export function EszkozPaletta({
       <EszkozGombCella
         nev="Méret"
         aktiv={aktiv === "meret"}
-        title="A mérés a következő szelet."
+        title="Távolság, szög vagy terület a terven. Enter vagy dupla kattintás zárja."
         onClick={onMeret}
         ikon={<IkonMeret />}
       />

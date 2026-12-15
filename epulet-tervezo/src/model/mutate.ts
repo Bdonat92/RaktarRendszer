@@ -9,6 +9,7 @@ import type {
   BuildingModel,
   ElectricalDevice,
   OpeningDraft,
+  Meres,
   Roof,
   Route,
   Surface,
@@ -57,6 +58,15 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.butorok ? { butorok: model.butorok.map(copyButor) } : {}),
     ...(model.lepcok ? { lepcok: model.lepcok.map(copyLepcso) } : {}),
     ...(model.pillerek ? { pillerek: model.pillerek.map(copyPiller) } : {}),
+    ...(model.meresek ? { meresek: model.meresek.map(copyMeres) } : {}),
+  };
+}
+
+function copyMeres(meres: Meres): Meres {
+  return {
+    id: meres.id,
+    fajta: meres.fajta,
+    pontok: meres.pontok.map((pont) => ({ x: pont.x, y: pont.y })),
   };
 }
 

@@ -3,7 +3,7 @@ import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
 import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
-import type { BuildingModel, QuantityLine, Roof } from "./types";
+import type { BuildingModel, Meres, QuantityLine, Roof } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -41,6 +41,11 @@ export interface HatterDokumentum {
  * `lepcok` and `pillerek` are optional the same way. A model without them
  * still loads. A bad item is dropped; sizes are clamped by the stair and
  * column libraries. Moving a wall does not move either list.
+ *
+ * `meresek` is optional. schemaVersion stays 1. A model without the field
+ * still loads. A bad measurement is dropped; a valid one keeps its id, kind
+ * and finite points. The list is not a wall and does not become a quantity
+ * line. Moving a wall does not move it.
  *
  * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
  * `UJ` and the field stays on the wall.
@@ -94,6 +99,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignButorok(record, record);
   assignLepcsok(record, record);
   assignPillerek(record, record);
+  assignMeresek(record, record);
   return { ok: true, model: record };
 }
 
@@ -172,6 +178,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignButorok(model, source);
   assignLepcsok(model, source);
   assignPillerek(model, source);
+  assignMeresek(model, source);
   return { ok: true, model };
 }
 
@@ -304,6 +311,42 @@ function normalizePiller(value: unknown): Piller | null {
 function storedNumber(value: unknown): number | undefined | null {
   if (value === undefined) return undefined;
   return finiteNumber(value);
+}
+
+function assignMeresek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "meresek")) return;
+  const meresek = normalizeMeresek((source as { meresek?: unknown }).meresek);
+  if (meresek === undefined) delete model.meresek;
+  else model.meresek = meresek;
+}
+
+function normalizeMeresek(value: unknown): Meres[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const meresek: Meres[] = [];
+  for (const item of value) {
+    const meres = normalizeMeres(item);
+    if (meres) meresek.push(meres);
+  }
+  return meresek;
+}
+
+function normalizeMeres(value: unknown): Meres | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  if (raw.fajta !== "tavolsag" && raw.fajta !== "terulet" && raw.fajta !== "szog") return null;
+  if (!Array.isArray(raw.pontok)) return null;
+  const pontok: { x: number; y: number }[] = [];
+  for (const pont of raw.pontok) {
+    if (!pont || typeof pont !== "object" || Array.isArray(pont)) return null;
+    const hely = pont as Record<string, unknown>;
+    if (typeof hely.x !== "number" || typeof hely.y !== "number") return null;
+    if (!Number.isFinite(hely.x) || !Number.isFinite(hely.y)) return null;
+    pontok.push({ x: hely.x, y: hely.y });
+  }
+  if (raw.fajta === "tavolsag" && pontok.length < 2) return null;
+  if ((raw.fajta === "terulet" || raw.fajta === "szog") && pontok.length < 3) return null;
+  return { id: raw.id, fajta: raw.fajta, pontok };
 }
 
 function assignButorok(model: BuildingModel, source: object): void {

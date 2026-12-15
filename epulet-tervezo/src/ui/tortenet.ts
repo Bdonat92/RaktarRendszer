@@ -1,10 +1,25 @@
 /**
- * Visszavonható lépések. Egy lépés a teljes terv: a szintek modellje együtt.
+ * Visszavonható lépések. Egy lépés a teljes terv: a szintek modellje és a helyiségnevek együtt.
+ * A roomNames tábla a dokumentum része, ezért a közös pillanatképben van.
  * Legfeljebb 50 marad meg; a régebbi eldobható.
  * Új lépés a jelen állapotból indul, a korábbi újra ág elvész.
  * Üres történetnél a visszavonás és az újra ugyanaz az állapot.
  * A nézet (kóta, réteg, kamera, metszet) nem kerül a lépésbe.
  */
+
+/** A dokumentum közös pillanatképe. A nézet mezői nem tartoznak ide. */
+export interface KozosPillanat<TEpulet> {
+  epulet: TEpulet;
+  roomNames: Record<string, string>;
+}
+
+/** A szintek és a dokumentum helyiségnév-táblája egy állapot. Üres vagy hiányzó tábla üres névjegyzék. */
+export function kozosPillanat<TEpulet>(
+  epulet: TEpulet,
+  roomNames?: Readonly<Record<string, string>> | null,
+): KozosPillanat<TEpulet> {
+  return { epulet, roomNames: { ...(roomNames ?? {}) } };
+}
 
 const MAX_LEPES = 50;
 

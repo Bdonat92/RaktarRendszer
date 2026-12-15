@@ -79,7 +79,7 @@ import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
-import { lepes, ujra, uresTortenet, visszavon, type Tortenet } from "./ui/tortenet";
+import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat, type Tortenet } from "./ui/tortenet";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
@@ -223,9 +223,12 @@ export function App() {
   const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
   selectionRef.current = selection;
-  const tortenetRef = useRef<Tortenet<SzintesEpulet> | null>(null);
+  const roomNamesRef = useRef(roomNames);
+  roomNamesRef.current = roomNames;
+  const nevFokusz = useRef("");
+  const tortenetRef = useRef<Tortenet<KozosPillanat<SzintesEpulet>> | null>(null);
   if (tortenetRef.current === null) {
-    tortenetRef.current = lepes(uresTortenet(), kezdet.epulet);
+    tortenetRef.current = lepes(uresTortenet(), kozosPillanat(kezdet.epulet, roomNames));
   }
   const epuletRef = useRef(kezdet.epulet);
   epuletRef.current = epulet;
@@ -241,30 +244,39 @@ export function App() {
     };
   }
 
-  function jegyezEpulet(utana: SzintesEpulet) {
+  function jegyezEpulet(utana: SzintesEpulet, nevek: Readonly<Record<string, string>> = roomNamesRef.current) {
     const tar = tortenetRef.current;
     if (!tar) return;
-    if (tar.jelen !== null && allapotAzonos(tar.jelen, utana)) return;
-    tortenetRef.current = lepes(tar, utana);
+    const allapot = kozosPillanat(utana, nevek);
+    if (tar.jelen !== null && allapotAzonos(tar.jelen, allapot)) return;
+    tortenetRef.current = lepes(tar, allapot);
   }
 
   function jegyez(utana: BuildingModel) {
     jegyezEpulet(aktivEpulet(utana));
   }
 
-  function rogzit(utana: BuildingModel) {
+  function rogzit(utana: BuildingModel, nevek?: Readonly<Record<string, string>>) {
+    if (nevek) {
+      const masolat = { ...nevek };
+      roomNamesRef.current = masolat;
+      setRoomNames(masolat);
+    }
     jegyez(utana);
     modelRef.current = utana;
     setModel(utana);
   }
 
-  function csereAlap(utana: BuildingModel) {
+  function csereAlap(utana: BuildingModel, nevek: Readonly<Record<string, string>> = roomNamesRef.current) {
+    const masoltNevek = { ...nevek };
+    roomNamesRef.current = masoltNevek;
     const kovetkezo = aktivEpulet(utana);
-    tortenetRef.current = lepes(uresTortenet(), kovetkezo);
+    tortenetRef.current = lepes(uresTortenet(), kozosPillanat(kovetkezo, masoltNevek));
     epuletRef.current = kovetkezo;
     modelRef.current = utana;
     setEpulet(kovetkezo);
     setModel(utana);
+    setRoomNames(masoltNevek);
   }
 
   function tortenetAllapot(irany: "vissza" | "ujra") {
@@ -274,12 +286,15 @@ export function App() {
     if (next === tar || next.jelen === null) return;
     tortenetRef.current = next;
     const masolat = structuredClone(next.jelen);
-    const aktiv = masolat.szintek.find((szint) => szint.id === aktivSzintRef.current) ?? masolat.szintek[0];
+    const aktiv = masolat.epulet.szintek.find((szint) => szint.id === aktivSzintRef.current) ?? masolat.epulet.szintek[0];
     if (!aktiv) return;
-    epuletRef.current = masolat;
+    const nevek = { ...masolat.roomNames };
+    epuletRef.current = masolat.epulet;
     modelRef.current = aktiv.model;
-    setEpulet(masolat);
+    roomNamesRef.current = nevek;
+    setEpulet(masolat.epulet);
     setModel(aktiv.model);
+    setRoomNames(nevek);
     setStatus(irany === "vissza" ? "Visszavonva." : "Újra.");
   }
 
@@ -455,8 +470,7 @@ export function App() {
         if (cancelled) return;
         const betoltott = butorokHaHianyzik(parsed.model, modelRef.current.butorok);
         if (betoltott === parsed.model) skipSave.current = true;
-        csereAlap(betoltott);
-        setRoomNames(parsed.roomNames);
+        csereAlap(betoltott, parsed.roomNames);
         setFitToken((value) => value + 1);
         setApiReady("on");
         if (parsed.hatter && hatterForras.current !== "fajl") {
@@ -1517,8 +1531,7 @@ export function App() {
   }
 
   function loadSample() {
-    rogzit(sampleModel());
-    setRoomNames({});
+    rogzit(sampleModel(), {});
     setDraft([]);
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
@@ -1526,8 +1539,7 @@ export function App() {
   }
 
   function newModel() {
-    rogzit(emptyModel("Új épület"));
-    setRoomNames({});
+    rogzit(emptyModel("Új épület"), {});
     setDraft([]);
     applySelection(URES_KIJELOLES);
     setFitToken((value) => value + 1);
@@ -1580,8 +1592,7 @@ export function App() {
         setStatus(parsed.error);
         return;
       }
-      rogzit(parsed.model);
-      setRoomNames(parsed.roomNames);
+      rogzit(parsed.model, parsed.roomNames);
       setDraft([]);
       applySelection(URES_KIJELOLES);
       setFitToken((value) => value + 1);
@@ -2070,7 +2081,22 @@ export function App() {
             <input
               aria-label="Helyiség neve"
               value={roomNames[room.id] ?? room.name}
-              onChange={(event) => setRoomNames({ ...roomNames, [room.id]: event.target.value })}
+              onFocus={(event) => {
+                nevFokusz.current = event.currentTarget.value;
+              }}
+              onChange={(event) => {
+                const next = { ...roomNamesRef.current, [room.id]: event.target.value };
+                roomNamesRef.current = next;
+                setRoomNames(next);
+              }}
+              onBlur={(event) => {
+                const nev = event.currentTarget.value;
+                if (nev === nevFokusz.current) return;
+                const next = { ...roomNamesRef.current, [room.id]: nev };
+                roomNamesRef.current = next;
+                setRoomNames(next);
+                jegyezEpulet(aktivEpulet(modelRef.current), next);
+              }}
             />
             <p className="muted">{room.areaM2.toFixed(2)} m² · kerület {room.perimeterM.toFixed(2)} m · belmagasság {room.heightMm} mm</p>
             <div className="room-actions">

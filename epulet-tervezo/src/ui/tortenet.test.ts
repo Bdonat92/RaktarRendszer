@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addLevel, moveElementToLevel, type SzintesEpulet } from "../bim/szint";
 import { addNode, addWall, emptyModel, moveWalls } from "../model/mutate";
-import { lepes, ujra, uresTortenet, visszavon } from "./tortenet";
+import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat } from "./tortenet";
 
 /** A közös alak: földszint és emelet egy lépésben. */
 function kozos<T>(fold: T, emelet: T) {
@@ -152,5 +152,61 @@ describe("történet", () => {
     if (!vissza.jelen) return;
     expect(falatHordozoSzintek(vissza.jelen, "w1")).toEqual(["Földszint"]);
     expect(vissza.jelen.szintek[1].model.walls).toEqual([]);
+  });
+
+  it("a helyiségnév Szoba majd Konyha, a visszavonás és az újra a szintekkel együtt megy", () => {
+    const elotte = falAFöldszinten();
+    const fold = elotte.szintek[0];
+    const emelet = elotte.szintek[1];
+    const mozgatott = moveWalls(fold.model, ["w1"], 1000, 0);
+    const utana: SzintesEpulet = {
+      szintek: [{ ...fold, model: mozgatott }, emelet],
+    };
+    const szobaNevek: Record<string, string> = { r1: "Szoba" };
+    const konyhaNevek: Record<string, string> = { r1: "Konyha" };
+    const szoba = kozosPillanat(elotte, szobaNevek);
+    szobaNevek.r1 = "Nappali";
+    const konyha = kozosPillanat(utana, konyhaNevek);
+    const tortenet = lepes(lepes(uresTortenet<KozosPillanat<SzintesEpulet>>(), szoba), konyha);
+    konyhaNevek.r1 = "Fürdő";
+    expect(tortenet.mult).toHaveLength(1);
+    expect(tortenet.jelen).not.toBeNull();
+    if (!tortenet.jelen) return;
+    expect(Object.keys(tortenet.jelen).sort()).toEqual(["epulet", "roomNames"]);
+
+    const vissza = visszavon(tortenet);
+    expect(vissza.jelen).not.toBeNull();
+    if (!vissza.jelen) return;
+    expect(vissza.jelen.roomNames).toEqual({ r1: "Szoba" });
+    expect(vissza.jelen.epulet.szintek[0].model.nodes).toEqual(fold.model.nodes);
+    expect(vissza.jelen.epulet.szintek[1]).toEqual(emelet);
+    expect(falatHordozoSzintek(vissza.jelen.epulet, "w1")).toEqual(["Földszint"]);
+
+    const megint = ujra(vissza);
+    expect(megint.jelen).not.toBeNull();
+    if (!megint.jelen) return;
+    expect(megint.jelen.roomNames).toEqual({ r1: "Konyha" });
+    expect(megint.jelen.epulet.szintek[0].model.nodes).toEqual(mozgatott.nodes);
+    expect(megint.jelen.epulet.szintek[1]).toEqual(emelet);
+    expect(falatHordozoSzintek(megint.jelen.epulet, "w1")).toEqual(["Földszint"]);
+  });
+
+  it("a fal áthelyezése a névvel együtt is egy lépés, a visszavonás után nincs mindkét szinten", () => {
+    const elotte = falAFöldszinten();
+    const utana = moveElementToLevel(elotte, "w1", elotte.szintek[1].id);
+    const tortenet = lepes(
+      lepes(uresTortenet<KozosPillanat<SzintesEpulet>>(), kozosPillanat(elotte, { r1: "Szoba" })),
+      kozosPillanat(utana, { r1: "Szoba" }),
+    );
+    expect(tortenet.mult).toHaveLength(1);
+    expect(falatHordozoSzintek(utana, "w1")).toEqual(["Emelet"]);
+
+    const vissza = visszavon(tortenet);
+    expect(vissza.jelen).not.toBeNull();
+    if (!vissza.jelen) return;
+    expect(falatHordozoSzintek(vissza.jelen.epulet, "w1")).toEqual(["Földszint"]);
+    expect(vissza.jelen.epulet.szintek[1].model.walls).toEqual([]);
+    expect(vissza.jelen.roomNames).toEqual({ r1: "Szoba" });
+    expect(ujra(vissza).jelen?.roomNames).toEqual({ r1: "Szoba" });
   });
 });

@@ -2001,7 +2001,7 @@ export function App() {
   function ifcLetoltes() {
     const szintNev = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.name ?? "";
     const fajlnev = ifcFajlnev(szintNev);
-    const szoveg = ifcSzoveg(model, fajlnev);
+    const szoveg = ifcSzoveg(model, fajlnev, szintNev);
     const blob = new Blob([szoveg], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

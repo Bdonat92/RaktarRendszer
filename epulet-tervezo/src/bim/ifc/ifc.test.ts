@@ -30,6 +30,11 @@ describe("IFC letöltés", () => {
     expect(ifcFajlnev("")).toBe("szint.ifc");
     expect(ifcFajlnev("   ")).toBe("szint.ifc");
     expect(IFC_FAJLNEV).toBe("foldszint.ifc");
+    const elso = ifcSzoveg(emptyModel("1. emelet"), "1-emelet.ifc", "1. emelet");
+    expect(elso).toContain("FILE_NAME('1-emelet.ifc'");
+    expect(elso).toContain("1. emelet");
+    expect(elso).not.toContain("Foldszint");
+    expect(elso).not.toContain("Földszint");
   });
 
   it("az emelet egy fala egy fal az IFC-ben, a fájlnév emelet.ifc", () => {
@@ -45,8 +50,12 @@ describe("IFC letöltés", () => {
       heightMm: 2700,
       eszkozId: null,
     });
-    const szoveg = ifcSzoveg(model, fajlnev);
+    const szoveg = ifcSzoveg(model, fajlnev, "Emelet");
     expect(szoveg).toContain(`FILE_NAME('${fajlnev}'`);
+    expect(szoveg).toContain("Emelet");
+    expect(szoveg).not.toContain("Foldszint");
+    expect(szoveg).not.toContain("Földszint");
+    expect(szoveg).toMatch(/IFCBUILDINGSTOREY\('[^']*',#\d+,'Emelet',/);
     expect(entitas(szoveg, "IFCWALL")).toBe(1);
     expect(entitas(szoveg, "IFCDOOR")).toBe(0);
     expect(entitas(szoveg, "IFCWINDOW")).toBe(0);
@@ -55,7 +64,7 @@ describe("IFC letöltés", () => {
   it("a 4×3 m minta négy falat és egy ajtót ír", () => {
     const fajlnev = ifcFajlnev("Földszint");
     expect(fajlnev).toBe("foldszint.ifc");
-    const szoveg = ifcSzoveg(sampleModel(), fajlnev);
+    const szoveg = ifcSzoveg(sampleModel(), fajlnev, "Földszint");
     ervenyesStep(szoveg);
     expect(entitas(szoveg, "IFCWALL")).toBe(4);
     expect(entitas(szoveg, "IFCDOOR")).toBe(1);
@@ -71,6 +80,7 @@ describe("IFC letöltés", () => {
     expect(szoveg).toContain("IFCCARTESIANPOINT((0.,0.))");
     expect(szoveg).toContain("IFCCARTESIANPOINT((4000.,0.))");
     expect(szoveg).toContain("IFCCARTESIANPOINT((4000.,3000.))");
+    expect(szoveg).toMatch(/Foldszint|Földszint/);
     expect(szoveg).toContain("IFCCARTESIANPOINT((0.,3000.))");
     expect(szoveg).toMatch(/IFCDOOR\([^;]*2100\.,900\.\)/);
   });
@@ -78,7 +88,7 @@ describe("IFC letöltés", () => {
   it("egy bútor IFCFURNISHINGELEMENT, a négy fal és az ajtó megmarad", () => {
     const agy = createButor({ id: "agy1", kind: "AGY", x: 1500, y: 1500 });
     expect(agy).not.toBeNull();
-    const szoveg = ifcSzoveg({ ...sampleModel(), butorok: agy ? [agy] : [] });
+    const szoveg = ifcSzoveg({ ...sampleModel(), butorok: agy ? [agy] : [] }, IFC_FAJLNEV, "Földszint");
     expect(entitas(szoveg, "IFCFURNISHINGELEMENT")).toBe(1);
     expect(entitas(szoveg, "IFCWALL")).toBe(4);
     expect(entitas(szoveg, "IFCDOOR")).toBe(1);
@@ -125,7 +135,7 @@ describe("IFC letöltés", () => {
       lepcok: lepcso ? [lepcso] : [],
       pillerek: piller ? [piller] : [],
     };
-    const szoveg = ifcSzoveg(model);
+    const szoveg = ifcSzoveg(model, IFC_FAJLNEV, "Földszint");
     expect(entitas(szoveg, "IFCROOF")).toBe(1);
     expect(entitas(szoveg, "IFCSTAIR")).toBe(1);
     expect(entitas(szoveg, "IFCCOLUMN")).toBe(1);

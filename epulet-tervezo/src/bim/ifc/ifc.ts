@@ -71,9 +71,17 @@ const EKEZET: Record<string, string> = {
  * Fal: középvonal, vastagság és magasság milliméterben.
  * Ajtó vagy ablak a fajta szerint, a falhoz kötve.
  * Zárt helyiség padlója egy födém. Tető, lépcső, pillér és bútor, ha van a modellen.
+ * A szintfelirat a nézett szint neve. Ha a hívó nem adja meg, a modell neve; az is üresen Földszint.
  */
-export function ifcSzoveg(model: BuildingModel, fajlnev = IFC_FAJLNEV): string {
-  return `${fejlec(fajlnev)}\n${osszerak(model)}\nENDSEC;\nEND-ISO-10303-21;\n`;
+export function ifcSzoveg(model: BuildingModel, fajlnev = IFC_FAJLNEV, szintNev?: string): string {
+  return `${fejlec(fajlnev)}\n${osszerak(model, szintNev)}\nENDSEC;\nEND-ISO-10303-21;\n`;
+}
+
+/** A megjelenített szintnév az IFC szövegben, ékezet nélkül. */
+function szintFelirat(model: BuildingModel, szintNev?: string): string {
+  const megadott = (szintNev ?? "").trim();
+  if (megadott) return cimke(megadott, "Szint");
+  return cimke(model.name, "Foldszint");
 }
 
 function fejlec(fajlnev: string): string {
@@ -147,7 +155,7 @@ class IfcIr {
   }
 }
 
-function osszerak(model: BuildingModel): string {
+function osszerak(model: BuildingModel, szintNev?: string): string {
   const ir = new IfcIr();
   const origo = ir.pont3(0, 0, 0);
   ir.fel = ir.irany3(0, 0, 1);
@@ -162,12 +170,13 @@ function osszerak(model: BuildingModel): string {
   const hossz = ir.ent(`IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)`);
   const szog = ir.ent(`IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)`);
   const egysegek = ir.ent(`IFCUNITASSIGNMENT((#${hossz},#${szog}))`);
+  const felirat = szintFelirat(model, szintNev);
   const projekt = ir.ent(
-    `IFCPROJECT('${ir.guid()}',#${ir.owner},${idezo(cimke(model.name, "Foldszint"))},$,$,$,$,(#${kontextus}),#${egysegek})`,
+    `IFCPROJECT('${ir.guid()}',#${ir.owner},${idezo(cimke(model.name, felirat))},$,$,$,$,(#${kontextus}),#${egysegek})`,
   );
   const telek = ir.ent(`IFCSITE('${ir.guid()}',#${ir.owner},'Telek',$,$,#${vilag},$,$,.ELEMENT.,$,$,$,$,$)`);
   const epulet = ir.ent(`IFCBUILDING('${ir.guid()}',#${ir.owner},'Epulet',$,$,#${vilag},$,$,.ELEMENT.,$,$,$)`);
-  const szint = ir.ent(`IFCBUILDINGSTOREY('${ir.guid()}',#${ir.owner},'Foldszint',$,$,#${vilag},$,$,.ELEMENT.,0.)`);
+  const szint = ir.ent(`IFCBUILDINGSTOREY('${ir.guid()}',#${ir.owner},${idezo(felirat)},$,$,#${vilag},$,$,.ELEMENT.,0.)`);
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${projekt},(#${telek}))`);
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${telek},(#${epulet}))`);
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${epulet},(#${szint}))`);

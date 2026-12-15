@@ -3,7 +3,8 @@ import type { FalJelolt } from "../bim/felismeres";
 import { epiteszOsztaly } from "../bim/stilus/epitesz";
 import { fogopontok, type Fogopont } from "../bim/fogopont/fogopont";
 import { meresElonezetRajz, meresFelirata, meresFeliratHelye, meresTalalat } from "../bim/meres/gesztus";
-import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
+import { falRetegSavok } from "../bim/retegrad";
+import { falRetegSavPoligonok, modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
@@ -623,6 +624,7 @@ function drawPlan(
       ctx.stroke();
     }
   }
+  drawKijeloltRetegsavok(ctx, view, model, footprints, selectedWalls);
 
   for (const wall of model.walls) {
     for (const opening of model.openings.filter((item) => item.wallId === wall.id)) {
@@ -1072,6 +1074,36 @@ function drawBackground(
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+/** A kijelölt fal rétegei vékony választóvonallal, a középvonal két oldalán. */
+function drawKijeloltRetegsavok(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  model: BuildingModel,
+  footprints: readonly { wallId: string; polygon: Point[] }[],
+  selectedWalls: ReadonlySet<string>,
+) {
+  ctx.save();
+  ctx.strokeStyle = "#3e4650";
+  ctx.lineWidth = 0.7;
+  ctx.lineJoin = "miter";
+  for (const footprint of footprints) {
+    if (!selectedWalls.has(footprint.wallId) || footprint.polygon.length !== 4) continue;
+    const wall = model.walls.find((item) => item.id === footprint.wallId);
+    if (!wall?.retegek || wall.retegek.length === 0) continue;
+    const savok = falRetegSavPoligonok(footprint.polygon, falRetegSavok(wall.thicknessMm, wall.retegek), wall.thicknessMm);
+    for (let i = 0; i < savok.length - 1; i += 1) {
+      const sav = savok[i];
+      const a = worldToScreen(view, sav[3].x, sav[3].y);
+      const b = worldToScreen(view, sav[2].x, sav[2].y);
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, view: View) {

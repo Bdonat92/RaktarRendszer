@@ -37,6 +37,14 @@ export interface RetegMennyisegSor {
   volumeM3: number;
 }
 
+/** Egy réteg sávja a fal vastagságában, a középvonal két oldalán. */
+export interface FalRetegSav {
+  anyag: RetegAnyag;
+  vastagsagMm: number;
+  /** Előjeles eltolás a középvonaltól, mm. Negatív az egyik oldal, pozitív a másik. */
+  eltolasMm: number;
+}
+
 /** Üres név helyére kerülő magyar anyagmegnevezés. */
 export const RETEG_ANYAG_NEV: Record<RetegAnyag, string> = {
   VAKOLAT: "Vakolat",
@@ -113,6 +121,37 @@ export function retegradMennyiseg(retegek: readonly Reteg[], areaM2: number): Re
     });
   }
   return rows;
+}
+
+/**
+ * A fal vastagságát a rétegek arányában sávokra osztja.
+ * A sávok összege a fal vastagsága, akkor is, ha a rétegösszeg eltér tőle.
+ * Réteg nélkül üres: a hívó a régi, egy testű falat rajzolja.
+ */
+export function falRetegSavok(falVastagsagMm: number, retegek: readonly Reteg[] | undefined): FalRetegSav[] {
+  if (!retegek || retegek.length === 0) return [];
+  if (!Number.isFinite(falVastagsagMm) || !(falVastagsagMm > 0)) return [];
+  const sorok = retegek.filter(
+    (reteg) => isRetegAnyag(reteg?.anyag) && Number.isFinite(reteg.thicknessMm) && reteg.thicknessMm > 0,
+  );
+  if (sorok.length === 0) return [];
+  const osszeg = sorok.reduce((sum, reteg) => sum + reteg.thicknessMm, 0);
+  if (!(osszeg > 0)) return [];
+  const half = falVastagsagMm / 2;
+  let cursor = -half;
+  const savok: FalRetegSav[] = [];
+  sorok.forEach((reteg, index) => {
+    const szeles = index === sorok.length - 1
+      ? Math.max(0, half - cursor)
+      : (falVastagsagMm * reteg.thicknessMm) / osszeg;
+    savok.push({
+      anyag: reteg.anyag,
+      vastagsagMm: szeles,
+      eltolasMm: cursor + szeles / 2,
+    });
+    cursor += szeles;
+  });
+  return savok;
 }
 
 function clampThicknessMm(mm: number): number {

@@ -5,8 +5,9 @@ export {
   RETEG_MAX_MM,
   RETEG_MIN_MM,
   createReteg,
+  falRetegSavok,
   isRetegAnyag,
   retegradEllenorzes,
   retegradMennyiseg,
 } from "./retegrad";
-export type { Reteg, RetegAnyag, RetegDraft, RetegEllenorzes, RetegMennyisegSor } from "./retegrad";
+export type { FalRetegSav, Reteg, RetegAnyag, RetegDraft, RetegEllenorzes, RetegMennyisegSor } from "./retegrad";

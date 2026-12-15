@@ -180,6 +180,42 @@ export interface WallFootprint {
   polygon: Point[];
 }
 
+/**
+ * Layer bands inside a mitered wall quad.
+ * The quad is [startLeft, endLeft, endRight, startRight]: left is the positive
+ * offset from the centreline, right is the negative one. Bands run from one
+ * face to the other, so they sit on both sides of the centreline.
+ * An empty band list leaves the mitered wall unchanged.
+ */
+export function falRetegSavPoligonok(
+  polygon: readonly Point[],
+  savok: readonly { vastagsagMm: number; eltolasMm: number }[],
+  falVastagsagMm: number,
+): Point[][] {
+  if (polygon.length !== 4 || !(falVastagsagMm > 0) || savok.length === 0) return [];
+  const startLeft = polygon[0];
+  const endLeft = polygon[1];
+  const endRight = polygon[2];
+  const startRight = polygon[3];
+  const half = falVastagsagMm / 2;
+  const out: Point[][] = [];
+  for (const sav of savok) {
+    const u0 = (sav.eltolasMm - sav.vastagsagMm / 2 + half) / falVastagsagMm;
+    const u1 = (sav.eltolasMm + sav.vastagsagMm / 2 + half) / falVastagsagMm;
+    out.push([
+      pontKozott(startRight, startLeft, u0),
+      pontKozott(endRight, endLeft, u0),
+      pontKozott(endRight, endLeft, u1),
+      pontKozott(startRight, startLeft, u1),
+    ]);
+  }
+  return out;
+}
+
+function pontKozott(a: Point, b: Point, t: number): Point {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
 interface EndRay {
   wallId: string;
   segIndex: number;

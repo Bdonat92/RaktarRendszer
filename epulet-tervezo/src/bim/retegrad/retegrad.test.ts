@@ -6,11 +6,14 @@ import {
   RETEG_MAX_MM,
   RETEG_MIN_MM,
   createReteg,
+  falRetegSavok,
   retegradEllenorzes,
   retegradMennyiseg,
   type Reteg,
   type RetegAnyag,
 } from "./index";
+import { falRetegSavPoligonok, wallFootprints } from "../../model/geometry";
+import { addNode, addWall, emptyModel } from "../../model/mutate";
 
 function reteg(anyag: RetegAnyag, thicknessMm: number, id = anyag.toLowerCase(), nev?: string): Reteg {
   const created = createReteg({ id, anyag, thicknessMm, nev });
@@ -165,5 +168,43 @@ describe("retegradMennyiseg", () => {
     expect(retegradMennyiseg(retegek, Number.POSITIVE_INFINITY)).toEqual([]);
     expect(retegradMennyiseg(retegek, Number.NEGATIVE_INFINITY)).toEqual([]);
     expect(retegradMennyiseg([], 10)).toEqual([]);
+  });
+});
+
+describe("fal rétegsávok", () => {
+  it("a 15+300+15 sáv a középvonal két oldalán, réteg nélkül nincs sáv", () => {
+    const vakolat = reteg("VAKOLAT", 15, "v1");
+    const tegla = reteg("TEGLA", 300, "t1");
+    const belso = reteg("VAKOLAT", 15, "v2");
+    const retegek = [vakolat, tegla, belso];
+    const savok = falRetegSavok(300, retegek);
+    expect(savok).toHaveLength(3);
+    expect(savok[1].vastagsagMm / 300).toBeCloseTo(300 / 330, 6);
+    expect(savok[1].eltolasMm).toBeCloseTo(0, 6);
+    expect(savok[0].eltolasMm).toBeLessThan(0);
+    expect(savok[2].eltolasMm).toBeGreaterThan(0);
+    expect(savok.reduce((sum, sav) => sum + sav.vastagsagMm, 0)).toBeCloseTo(300, 6);
+    expect(falRetegSavok(300, undefined)).toEqual([]);
+    expect(falRetegSavok(300, [])).toEqual([]);
+
+    let model = emptyModel("sav");
+    model = addNode(model, 0, 0, "a");
+    model = addNode(model, 2000, 0, "b");
+    model = addWall(model, ["a", "b"], {
+      id: "w1",
+      discipline: "FALAZAT",
+      thicknessMm: 300,
+      heightMm: 2700,
+      eszkozId: null,
+    });
+    const polygon = wallFootprints(model)[0]?.polygon ?? [];
+    const poligonok = falRetegSavPoligonok(polygon, savok, 300);
+    expect(poligonok).toHaveLength(retegek.length);
+    const ys = poligonok.flat().map((point) => point.y);
+    expect(Math.min(...ys)).toBeLessThan(0);
+    expect(Math.max(...ys)).toBeGreaterThan(0);
+    const kozep = poligonok[1].map((point) => point.y);
+    expect(Math.max(...kozep) - Math.min(...kozep)).toBeCloseTo((300 * 300) / 330, 4);
+    expect(falRetegSavPoligonok(polygon, [], 300)).toHaveLength(0);
   });
 });

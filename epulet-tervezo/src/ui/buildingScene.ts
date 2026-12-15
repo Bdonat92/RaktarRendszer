@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
 import { metszetVagoSik } from "../bim/metszet";
+import { falRetegSavok, type RetegAnyag } from "../bim/retegrad";
 import { falMagassag3dMm, metszetSikY } from "../bim/szint";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
@@ -251,6 +252,17 @@ export function addButorok(group: THREE.Group, butorok: readonly Butor[]): void 
 const JELENET_METER = 1000;
 const LEPCSO_SZIN = 0xc4a574;
 const PILLER_SZIN = 0x9aa0a6;
+const FALAZAT_SZIN = 0xb4633a;
+const SZARAZ_SZIN = 0xd5dde3;
+
+/** Rétegszínek a nézetben. Nem a katalógusból jönnek. */
+export const RETEG_SZIN: Record<RetegAnyag, number> = {
+  VAKOLAT: 0xe7dfd2,
+  TEGLA: 0x8e3a2a,
+  HOSZIGETELLES: 0xe6c34a,
+  GIPSZKARTON: 0xf7f4ee,
+  EGYEB: 0x9aa0a6,
+};
 
 /**
  * Lépcső és pillér a falakkal egy nézetben. A háló méter (mm/1000),
@@ -352,20 +364,45 @@ function addFloors(group: THREE.Group, rooms: readonly Room[]): void {
 }
 
 function addWalls(group: THREE.Group, model: BuildingModel): void {
+  const falak = new Map(model.walls.map((wall) => [wall.id, wall]));
   let index = 0;
   for (const piece of wallPieces(model)) {
-    const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm);
-    const mesh = new THREE.Mesh(
-      geometry,
-      standardMaterial(piece.discipline === "FALAZAT" ? 0xb4633a : 0xd5dde3),
-    );
-    mesh.position.set(piece.cx, piece.cy, piece.cz);
-    mesh.rotation.y = piece.rotY;
-    mesh.name = `fal-${piece.wallId}-${index}`;
-    mesh.userData.wallId = piece.wallId;
-    index += 1;
-    group.add(mesh);
+    const savok = falRetegSavok(piece.thicknessMm, falak.get(piece.wallId)?.retegek);
+    if (savok.length === 0) {
+      addFalTest(group, piece, piece.thicknessMm, 0, index, piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN);
+      index += 1;
+      continue;
+    }
+    for (const sav of savok) {
+      addFalTest(group, piece, sav.vastagsagMm, sav.eltolasMm, index, RETEG_SZIN[sav.anyag]);
+      index += 1;
+    }
   }
+}
+
+/** Egy falsáv. Az eltolás a vastagság mentén, a középvonaltól, a helyi Z tengelyen. */
+function addFalTest(
+  group: THREE.Group,
+  piece: { cx: number; cy: number; cz: number; lengthMm: number; heightMm: number; rotY: number; wallId: string },
+  vastagsagMm: number,
+  eltolasMm: number,
+  index: number,
+  szin: number,
+): void {
+  if (!(vastagsagMm > 0)) return;
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, vastagsagMm),
+    standardMaterial(szin),
+  );
+  mesh.position.set(
+    piece.cx + Math.sin(piece.rotY) * eltolasMm,
+    piece.cy,
+    piece.cz + Math.cos(piece.rotY) * eltolasMm,
+  );
+  mesh.rotation.y = piece.rotY;
+  mesh.name = `fal-${piece.wallId}-${index}`;
+  mesh.userData.wallId = piece.wallId;
+  group.add(mesh);
 }
 
 function addRoofs(group: THREE.Group, model: BuildingModel, rooms: readonly Room[]): void {

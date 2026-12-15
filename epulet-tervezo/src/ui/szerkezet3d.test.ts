@@ -4,12 +4,13 @@ import { bimKimutatas, szakagMennyiseg } from "../bim/kimutatas/kimutatas";
 import { createLepcso } from "../bim/lepcso";
 import { moveWall } from "../bim/mozgatas";
 import { createPiller } from "../bim/piller";
-import { createReteg, retegradMennyiseg } from "../bim/retegrad";
-import { netWallAreaM2 } from "../model/geometry";
+import { metszetLerak } from "../bim/metszet";
+import { createReteg, falRetegSavok, retegradMennyiseg } from "../bim/retegrad";
+import { falRetegSavPoligonok, netWallAreaM2, wallFootprints } from "../model/geometry";
 import { buildingDocument, parseApiDocument } from "../model/io";
-import { setFalRetegsorok } from "../model/mutate";
+import { addNode, addWall, emptyModel, setFalRetegsorok } from "../model/mutate";
 import { sampleModel } from "../model/sample";
-import { addSzerkezet3d, disposeObject } from "./buildingScene";
+import { addSzintNezet, addSzerkezet3d, alkalmazMetszet, disposeObject, RETEG_SZIN } from "./buildingScene";
 import { falAllapotMennyiseg, falRetegMennyiseg, falRetegPanel, ujLepcso } from "./szerkezet";
 import { sectionPlane } from "./viewLayers";
 
@@ -173,5 +174,96 @@ describe("lépcső és pillér a 3D nézetben, falréteg a panelen", () => {
     expect(parsed.model.walls[1].retegek).toBeUndefined();
     expect(parsed.model.walls[2].retegek).toBeUndefined();
     expect(szakagMennyiseg(bimKimutatas(parsed.model), "FALAZAT", "m2")).toBe(35.91);
+  });
+
+  it("a 15+300+15 fal három 3D test, a réteg nélküli egy, a 2D sávok a rétegek", () => {
+    const retegek = [
+      createReteg({ id: "v1", anyag: "VAKOLAT", thicknessMm: 15 }),
+      createReteg({ id: "t1", anyag: "TEGLA", thicknessMm: 300 }),
+      createReteg({ id: "v2", anyag: "VAKOLAT", thicknessMm: 15 }),
+    ];
+    if (retegek.some((reteg) => !reteg)) throw new Error("reteg");
+    const kesz = retegek.filter((reteg) => reteg !== null);
+
+    let model = emptyModel("reteges fal");
+    model = addNode(model, 0, 0, "a");
+    model = addNode(model, 2000, 0, "b");
+    model = addNode(model, 2000, 1500, "c");
+    model = addWall(model, ["a", "b"], {
+      id: "w1",
+      discipline: "FALAZAT",
+      thicknessMm: 300,
+      heightMm: 2700,
+      eszkozId: null,
+    });
+    model = addWall(model, ["b", "c"], {
+      id: "w2",
+      discipline: "FALAZAT",
+      thicknessMm: 300,
+      heightMm: 2700,
+      eszkozId: null,
+    });
+    model = setFalRetegsorok(model, "w1", kesz);
+
+    const m1 = metszetLerak(undefined, { x: 1000, y: -400 }, { x: 1000, y: 1800 }, "mv1");
+    expect(m1?.[0].jel).toBe("M1");
+    const root = new THREE.Group();
+    addSzintNezet(root, {
+      id: "sz1",
+      padloszintMm: 0,
+      belmagassagMm: 2700,
+      model,
+      metszet: m1?.[0],
+    });
+    root.updateMatrixWorld(true);
+    alkalmazMetszet(root, true, 1200);
+
+    const falTestek = (wallId: string) => {
+      const lista: THREE.Mesh[] = [];
+      root.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (mesh.userData.wallId === wallId && mesh.geometry instanceof THREE.BoxGeometry) lista.push(mesh);
+      });
+      return lista;
+    };
+    const harom = falTestek("w1");
+    const egy = falTestek("w2");
+    expect(harom).toHaveLength(3);
+    expect(egy).toHaveLength(1);
+
+    const melyseg = (mesh: THREE.Mesh) => (mesh.geometry as THREE.BoxGeometry).parameters.depth;
+    const melysegek = harom.map(melyseg);
+    const teljes = melysegek.reduce((sum, depth) => sum + depth, 0);
+    expect(teljes).toBeCloseTo(300, 4);
+    expect(melysegek[1] / teljes).toBeCloseTo(300 / 330, 6);
+    expect(harom[0].position.z).toBeLessThan(0);
+    expect(harom[2].position.z).toBeGreaterThan(0);
+    expect(harom[1].position.z).toBeCloseTo(0, 4);
+    const szin = (mesh: THREE.Mesh) => (mesh.material as THREE.MeshStandardMaterial).color.getHex();
+    expect(szin(harom[0])).toBe(RETEG_SZIN.VAKOLAT);
+    expect(szin(harom[1])).toBe(RETEG_SZIN.TEGLA);
+    expect(szin(harom[2])).toBe(RETEG_SZIN.VAKOLAT);
+    expect(melyseg(egy[0])).toBeCloseTo(300, 4);
+    expect(szin(egy[0])).toBe(0xb4633a);
+
+    for (const mesh of harom) {
+      const anyag = mesh.material as THREE.MeshStandardMaterial;
+      expect(anyag.clippingPlanes).toHaveLength(2);
+      expect(anyag.clippingPlanes?.some((plane) => Math.abs(plane.normal.y) < 1e-8)).toBe(true);
+    }
+    expect(harom[0].material).not.toBe(harom[1].material);
+
+    const lapon = wallFootprints(model).find((footprint) => footprint.wallId === "w1");
+    const savok = falRetegSavPoligonok(lapon?.polygon ?? [], falRetegSavok(300, kesz), 300);
+    expect(savok).toHaveLength(kesz.length);
+    const ys = savok.flat().map((point) => point.y);
+    expect(Math.min(...ys)).toBeLessThan(0);
+    expect(Math.max(...ys)).toBeGreaterThan(0);
+    const sima = wallFootprints(model).find((footprint) => footprint.wallId === "w2");
+    expect(falRetegSavPoligonok(sima?.polygon ?? [], falRetegSavok(300, undefined), 300)).toHaveLength(0);
+
+    expect(szakagMennyiseg(bimKimutatas(sampleModel()), "FALAZAT", "m2")).toBe(35.91);
+    expect(model.schemaVersion).toBe(1);
+    disposeObject(root);
   });
 });

@@ -119,6 +119,7 @@ import { utkozesLista } from "./bim/utkozes";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
+import { IFC_FAJLNEV, ifcSzoveg } from "./bim/ifc";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
 const MODEL_KEY = "epulet-modell";
@@ -1997,6 +1998,18 @@ export function App() {
     setStatus(`Lap letöltve: ${fajlnev}`);
   }
 
+  function ifcLetoltes() {
+    const szoveg = ifcSzoveg(model);
+    const blob = new Blob([szoveg], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = IFC_FAJLNEV;
+    link.click();
+    URL.revokeObjectURL(url);
+    setStatus(`IFC letöltve: ${IFC_FAJLNEV}`);
+  }
+
   function exportJson() {
     const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, hatterDoc), null, 2);
     const blob = new Blob([body], { type: "application/json" });
@@ -2141,6 +2154,7 @@ export function App() {
         onExportJson={exportJson}
         onExportGltf={downloadGltf}
         onLapLetoltes={lapLetoltes}
+        onIfcLetoltes={ifcLetoltes}
         onImportJson={(file) => void importJson(file)}
         onMinta={loadSample}
         onUj={newModel}

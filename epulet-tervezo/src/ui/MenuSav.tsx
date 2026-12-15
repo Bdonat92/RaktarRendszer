@@ -74,6 +74,7 @@ export interface MenuSavProps {
   onExportJson: () => void;
   onExportGltf: () => void;
   onLapLetoltes: () => void;
+  onIfcLetoltes: () => void;
   onImportJson: (file: File) => void;
   onMinta: () => void;
   onUj: () => void;
@@ -193,6 +194,11 @@ export function MenuSav(props: MenuSavProps) {
                     <li>
                       <button type="button" role="menuitem" onClick={() => { props.onLapLetoltes(); zar(); }}>
                         {menu.tetelek[3]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { props.onIfcLetoltes(); zar(); }}>
+                        {menu.tetelek[4]}
                       </button>
                     </li>
                     <li className="menu-elvalaszto" role="separator" />

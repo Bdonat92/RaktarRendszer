@@ -1,6 +1,6 @@
-/** A felső menüsáv. A tető, a glTF és a JSON nem önálló gombsori társa. */
+/** A felső menüsáv. A tető, a glTF, a JSON és az IFC nem önálló gombsori társa. */
 export const MENU_SAV = [
-  { id: "fajl", cimke: "Fájl", tetelek: ["Alaprajz betöltése", "Export", "Import", "Lap letöltése"] },
+  { id: "fajl", cimke: "Fájl", tetelek: ["Alaprajz betöltése", "Export", "Import", "Lap letöltése", "IFC letöltése"] },
   { id: "szerkesztes", cimke: "Szerkesztés", tetelek: ["Visszavonás", "Újra", "Másolás", "Tükrözés"] },
   { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"] },
   { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"] },
@@ -28,7 +28,7 @@ export function menuAllapot(nyitott: MenuId | null, esemeny: MenuEsemeny): MenuI
   return nyitott === esemeny.id ? null : esemeny.id;
 }
 
-/** Export a Fájl menüben marad: JSON és glTF. */
+/** Export a Fájl menüben marad: JSON és glTF. Az IFC külön tétel, nem árazás. */
 export const EXPORT_TETELEK = ["JSON", "glTF"] as const;
 
 /** A fájlmenü további parancsai, nem a fő sáv gombjai. */

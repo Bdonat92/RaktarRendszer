@@ -39,7 +39,9 @@ import javax.swing.SwingUtilities;
  * {@code GET /api/model} a JSON, {@code PUT} vagy {@code POST /api/model} a mentés.
  * {@code GET /api/hatter} a megnyitott rajz kalibrált háttere, {@code GET /api/hatter-kep} a raszter.
  * {@code PUT /api/hatter-kep} a felhasználó alaprajza (PNG, JPG vagy PDF első oldala).
- * A PDF eredeti bájtja a raszter mellett marad. {@code GET /api/pdf-vonalak} az első oldal
+ * A PDF eredeti bájtja a raszter mellett marad. A vektoros lap a felületen éles vonal;
+ * raszter csak vonal nélkül, megjelenítéskor legfeljebb 300 DPI ({@code ?dpi=}).
+ * A tárolt előnézet a kisebb DPI. {@code GET /api/pdf-vonalak} az első oldal
  * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
  * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
  */
@@ -272,6 +274,24 @@ public final class EpuletTervezoKapu {
                     "{\"vanHatter\":false}".getBytes(StandardCharsets.UTF_8));
             return;
         }
+        int dpi = EpuletHatterKep.megjelenitettDpi(
+                csere.getRequestURI() == null ? null : csere.getRequestURI().getRawQuery());
+        if (dpi > 0) {
+            byte[] pdf = taroltPdf();
+            if (pdf != null) {
+                if ("HEAD".equals(modszer)) {
+                    csere.getResponseHeaders().set("Cache-Control", "no-store");
+                    valasz(csere, 200, EpuletHatter.CONTENT_TYPE, new byte[0]);
+                    return;
+                }
+                byte[] eles = EpuletHatterKep.megjelenites(pdf, dpi);
+                if (eles != null) {
+                    csere.getResponseHeaders().set("Cache-Control", "no-store");
+                    valasz(csere, 200, EpuletHatter.CONTENT_TYPE, eles);
+                    return;
+                }
+            }
+        }
         byte[] png = taroltPng();
         if (png == null) {
             png = EpuletHatter.png(hatterAllapot());
@@ -369,8 +389,12 @@ public final class EpuletTervezoKapu {
             csere.getResponseHeaders().set("Cache-Control", "no-store");
             valasz(csere, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
         } catch (IOException ex) {
+            String uzenet = ex.getMessage() == null || ex.getMessage().isBlank()
+                    ? "A PDF nem olvasható."
+                    : ex.getMessage();
             valasz(csere, 200, "application/json; charset=utf-8",
-                    "{\"ok\":false,\"vonalak\":[]}".getBytes(StandardCharsets.UTF_8));
+                    ("{\"ok\":false,\"message\":\"" + jsonSzoveg(uzenet) + "\",\"vonalak\":[]}")
+                            .getBytes(StandardCharsets.UTF_8));
         }
     }
 

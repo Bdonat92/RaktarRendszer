@@ -4,6 +4,7 @@
  * A fal mozgatása ezeket a listákat nem viszi magával.
  */
 import { falAllapotSorok, type FalAllapot, type FalAllapotSor } from "../bim/bontas";
+import { pdfPontMillimeter } from "./pdfHatter";
 import { createLepcso, lepcsoMennyiseg, type Lepcso } from "../bim/lepcso";
 import { createPiller, pillerOsszes, type Piller, type PillerKind, type PillerOsszeg } from "../bim/piller";
 import { retegradEllenorzes, retegradMennyiseg, type Reteg, type RetegMennyisegSor } from "../bim/retegrad";
@@ -31,7 +32,7 @@ export interface PdfVonalValasz {
   ok?: boolean;
   /** A lap tetejének Y-ja user space-ben. A képernyő y = ez mínusz a vonal y-ja. */
   lapMagassag?: number;
-  /** Raszter képpont / PDF pont. A 110 DPI-s PNG ezzel illeszkedik. */
+  /** Tárolt előnézet képpont / PDF pont. A vektor millimétere ehhez a rácshoz igazodik. */
   pxPerPont?: number;
   vonalak?: readonly PdfVonal[];
 }
@@ -231,21 +232,13 @@ export function pdfVonalJeloltek(
   const jeloltek: { x1: number; y1: number; x2: number; y2: number; thicknessMm: number; confidence: number }[] = [];
   for (const vonal of valasz.vonalak) {
     if (!vonal) continue;
-    const x1 = modellMm(vonal.x1, pxPerPont, mmPerPixel);
-    const y1 = modellMm(lapMagassag - vonal.y1, pxPerPont, mmPerPixel);
-    const x2 = modellMm(vonal.x2, pxPerPont, mmPerPixel);
-    const y2 = modellMm(lapMagassag - vonal.y2, pxPerPont, mmPerPixel);
-    if (x1 === null || y1 === null || x2 === null || y2 === null) continue;
-    if (Math.hypot(x2 - x1, y2 - y1) < 1) continue;
-    jeloltek.push({ x1, y1, x2, y2, thicknessMm: 0, confidence: 1 });
+    const a = pdfPontMillimeter(vonal.x1, vonal.y1, lapMagassag, pxPerPont, mmPerPixel);
+    const b = pdfPontMillimeter(vonal.x2, vonal.y2, lapMagassag, pxPerPont, mmPerPixel);
+    if (!a || !b) continue;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1) continue;
+    jeloltek.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, thicknessMm: 0, confidence: 1 });
   }
   return jeloltek;
-}
-
-function modellMm(pont: number, pxPerPont: number, mmPerPixel: number): number | null {
-  if (!Number.isFinite(pont)) return null;
-  const mm = pont * pxPerPont * mmPerPixel;
-  return Number.isFinite(mm) ? mm : null;
 }
 
 function talalatTeglalap(

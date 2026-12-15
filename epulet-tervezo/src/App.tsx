@@ -85,6 +85,15 @@ import {
 } from "./ui/butor";
 import { mmPerPixelFromCentimeterSpan } from "./ui/hatter";
 import {
+  hatterKepUrl,
+  hatterRajz,
+  MEGJELENITETT_DPI_MAX,
+  PDF_NEM_OLVASHATO,
+  pdfHatterOlvasas,
+  pdfHatterSzakaszok,
+  type PdfHatterValasz,
+} from "./ui/pdfHatter";
+import {
   falAllapotMennyiseg,
   falRetegMennyiseg,
   falRetegPanel,
@@ -176,6 +185,7 @@ interface Kalibracio {
   previousBackground: PlanBackground | null;
   previousDoc: HatterDokumentum | null;
   pdf: boolean;
+  elozoPdf: PdfHatterValasz | null;
 }
 
 const DISCIPLINE_LABEL: Record<Discipline, string> = {
@@ -259,6 +269,11 @@ export function App() {
   const [fitToken, setFitToken] = useState(0);
   const [apiReady, setApiReady] = useState<"unknown" | "off" | "on">("unknown");
   const [background, setBackground] = useState<PlanBackground | null>(null);
+  const [pdfValasz, setPdfValasz] = useState<PdfHatterValasz | null>(null);
+  const pdfVonalak = useMemo(
+    () => (background ? pdfHatterSzakaszok(pdfValasz, background.mmPerPixel) : []),
+    [background, pdfValasz],
+  );
   const [kalibralas, setKalibralas] = useState<Kalibracio | null>(null);
   const [kotak, setKotak] = useState(true);
   const [jeloltek, setJeloltek] = useState<FalJelolt[]>([]);
@@ -528,11 +543,19 @@ export function App() {
     const stored = readStoredHatter();
     if (!stored?.dataUrl) return;
     let cancelled = false;
-    void loadHtmlImage(stored.dataUrl).then((image) => {
+    void loadHtmlImage(stored.dataUrl).then(async (image) => {
       if (cancelled || hatterForras.current !== "none") return;
       if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+      let megjelenito = image;
+      if (pdfHatter.current) {
+        const allapot = await pdfHatterAllapot(stored.mmPerPixel);
+        if (cancelled || hatterForras.current !== "none") return;
+        if (allapot.valasz) setPdfValasz(allapot.valasz);
+        if (allapot.eles) megjelenito = allapot.eles;
+        if (allapot.hiba) setStatus(allapot.hiba);
+      }
       setBackground({
-        image,
+        image: megjelenito,
         widthPx: image.naturalWidth,
         heightPx: image.naturalHeight,
         mmPerPixel: stored.mmPerPixel,
@@ -585,8 +608,21 @@ export function App() {
           hatterForras.current = "dokumentum";
           const image = await imageFromHatter(parsed.hatter, controller.signal);
           if (!cancelled && image && hatterForras.current === "dokumentum") {
+            let kep = image.image;
+            if (pdfHatter.current) {
+              const allapot = await pdfHatterAllapot(parsed.hatter.mmPerPixel);
+              if (cancelled || hatterForras.current !== "dokumentum") return;
+              setPdfValasz(allapot.valasz);
+              if (allapot.eles) kep = allapot.eles;
+              if (allapot.hiba) setStatus(allapot.hiba);
+            }
             setHatterDoc(parsed.hatter);
-            setBackground(image);
+            setBackground({
+              image: kep,
+              widthPx: image.widthPx,
+              heightPx: image.heightPx,
+              mmPerPixel: parsed.hatter.mmPerPixel,
+            });
           }
         }
       } catch {
@@ -1898,6 +1934,7 @@ export function App() {
   function cancelCalibration() {
     if (!kalibralas) return;
     hatterForras.current = kalibralas.previousBackground ? "fajl" : "none";
+    setPdfValasz(kalibralas.elozoPdf);
     setBackground(kalibralas.previousBackground);
     setHatterDoc(kalibralas.previousDoc);
     setKalibralas(null);
@@ -1924,12 +1961,22 @@ export function App() {
       const contentType = pdf ? "image/png" : (file.type || (name.endsWith(".png") ? "image/png" : "image/jpeg"));
       const image = await loadHtmlImage(dataUrl);
       if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error("kep");
+      let megjelenito = image;
+      let valasz: PdfHatterValasz | null = null;
+      let hiba: string | null = null;
+      if (pdf) {
+        const allapot = await pdfHatterAllapot(1);
+        valasz = allapot.valasz;
+        hiba = allapot.hiba;
+        if (allapot.eles) megjelenito = allapot.eles;
+      }
       setLengthText("");
       uresitRajz();
       setJeloltek([]);
       setJeloltIndex(0);
+      setPdfValasz(valasz);
       setKalibralas({
-        image,
+        image: megjelenito,
         widthPx: image.naturalWidth,
         heightPx: image.naturalHeight,
         dataUrl,
@@ -1938,15 +1985,16 @@ export function App() {
         previousBackground: background,
         previousDoc: hatterDoc,
         pdf,
+        elozoPdf: pdfValasz,
       });
       setBackground({
-        image,
+        image: megjelenito,
         widthPx: image.naturalWidth,
         heightPx: image.naturalHeight,
         mmPerPixel: 1,
       });
       setFitToken((value) => value + 1);
-      setStatus("Kattintson két pontra az alaprajzon, majd adja meg a távolságot centiméterben.");
+      setStatus(hiba ?? "Kattintson két pontra az alaprajzon, majd adja meg a távolságot centiméterben.");
     } catch {
       hatterForras.current = before;
       setStatus(pdf ? "A PDF első oldala nem lett kép." : "Az alaprajz nem olvasható.");
@@ -2036,6 +2084,7 @@ export function App() {
       rogzit(parsed.model, parsed.roomNames);
       uresitRajz();
       applySelection(URES_KIJELOLES);
+      setPdfValasz(null);
       setFitToken((value) => value + 1);
       if (parsed.hatter) {
         hatterForras.current = "dokumentum";
@@ -2225,6 +2274,7 @@ export function App() {
         fitToken={fitToken}
         hint={hint}
         background={background}
+        pdfVonalak={pdfVonalak}
         calibration={calibrationUi}
         kotak={kotak}
         jeloltek={jeloltek}
@@ -3214,6 +3264,45 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error("fajl"));
     reader.readAsDataURL(file);
   });
+}
+
+/** A vektor csak háttér. Üres válasz nem fal, és nem dob. */
+async function pdfHatterAllapot(mmPerPixel: number): Promise<{
+  valasz: PdfHatterValasz | null;
+  eles: HTMLImageElement | null;
+  hiba: string | null;
+}> {
+  try {
+    const response = await fetch(API_PDF_VONALAK, { cache: "no-store" });
+    if (!response.ok) return { valasz: null, eles: null, hiba: PDF_NEM_OLVASHATO };
+    const olvasott = pdfHatterOlvasas(await response.json());
+    if (olvasott.hiba || !olvasott.valasz) {
+      return { valasz: null, eles: null, hiba: olvasott.hiba };
+    }
+    if (hatterRajz(pdfHatterSzakaszok(olvasott.valasz, mmPerPixel)) === "vektor") {
+      return { valasz: olvasott.valasz, eles: null, hiba: null };
+    }
+    return { valasz: null, eles: await pdfElesKep(), hiba: null };
+  } catch {
+    return { valasz: null, eles: null, hiba: PDF_NEM_OLVASHATO };
+  }
+}
+
+async function pdfElesKep(): Promise<HTMLImageElement | null> {
+  let url = "";
+  try {
+    const response = await fetch(hatterKepUrl(MEGJELENITETT_DPI_MAX), { cache: "no-store" });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    if (blob.size < 8) return null;
+    url = URL.createObjectURL(blob);
+    const image = await loadHtmlImage(url);
+    return image.naturalWidth > 0 && image.naturalHeight > 0 ? image : null;
+  } catch {
+    return null;
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+  }
 }
 
 async function pdfFalJeloltek(mmPerPixel: number): Promise<FalJelolt[]> {

@@ -58,6 +58,36 @@ class EpuletHatterKepTest {
         assertEquals(null, EpuletHatterKep.pngga(null, "image/png"));
     }
 
+    @Test
+    void megjelenitesLegfeljebb300DpiATaroltElonezetKisebb() throws Exception {
+        assertEquals(300, EpuletHatterKep.megjelenitettDpi("dpi=300"));
+        assertEquals(300, EpuletHatterKep.megjelenitettDpi("dpi=600"));
+        assertEquals(0, EpuletHatterKep.megjelenitettDpi(null));
+        assertEquals(0, EpuletHatterKep.megjelenitettDpi("dpi=0"));
+        assertEquals(0, EpuletHatterKep.megjelenitettDpi("dpi=abc"));
+        assertEquals(300, EpuletHatterKep.oldalDpi(595f, 842f, 900));
+        assertEquals(120, EpuletHatterKep.oldalDpi(72f * 100f, 72f, 300));
+
+        byte[] pdf;
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage(PDRectangle.A4));
+            ByteArrayOutputStream ki = new ByteArrayOutputStream();
+            doc.save(ki);
+            pdf = ki.toByteArray();
+        }
+        BufferedImage tarolt = ImageIO.read(new ByteArrayInputStream(EpuletHatterKep.pngga(pdf, "application/pdf")));
+        BufferedImage eles = ImageIO.read(new ByteArrayInputStream(EpuletHatterKep.megjelenites(pdf, 300)));
+        BufferedImage tul = ImageIO.read(new ByteArrayInputStream(EpuletHatterKep.megjelenites(pdf, 900)));
+        assertNotNull(tarolt);
+        assertNotNull(eles);
+        assertNotNull(tul);
+        assertTrue(tarolt.getWidth() < 1100);
+        assertTrue(eles.getWidth() > 2000);
+        assertEquals(eles.getWidth(), tul.getWidth());
+        assertEquals(null, EpuletHatterKep.megjelenites(new byte[] {1, 2, 3, 4}, 300));
+        assertEquals(null, EpuletHatterKep.megjelenites(new byte[0], 300));
+    }
+
     private static byte[] egyPixel(String formatum) throws Exception {
         BufferedImage kep = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
         kep.setRGB(0, 0, 0x336699);

@@ -10,6 +10,7 @@ import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { hatterRajz, PDF_VEKTOR_ALPHA, type PdfHatterSzakasz } from "./pdfHatter";
 import { helyisegBelyegSorok } from "./helyisegBelyeg";
 import { metszetRajzok, metszetTalalat, type MetszetVeg, type MetszetVonal } from "../bim/metszet";
 import { tengelyKotak, tengelyNezetKeret, tengelyValasztas, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
@@ -74,6 +75,8 @@ interface PlanCanvasProps {
   fitToken: number;
   hint: string;
   background: PlanBackground | null;
+  /** PDF-vonal a milliméteres modellben. Ha van, a raszter nem a háttér. */
+  pdfVonalak?: readonly PdfHatterSzakasz[];
   calibration: CalibrationUi | null;
   kotak: boolean;
   jeloltek: readonly FalJelolt[];
@@ -132,6 +135,7 @@ export function PlanCanvas({
   fitToken,
   hint,
   background,
+  pdfVonalak = [],
   calibration,
   kotak,
   jeloltek,
@@ -254,6 +258,7 @@ export function PlanCanvas({
       meretVazlat,
       draftZart,
       background,
+      pdfVonalak,
       opacity,
       kotak,
       jeloltek,
@@ -285,6 +290,7 @@ export function PlanCanvas({
     view,
     size,
     background,
+    pdfVonalak,
     opacity,
     kotak,
     jeloltek,
@@ -574,6 +580,7 @@ function drawPlan(
   meretVazlat: boolean,
   draftZart: boolean,
   background: PlanBackground | null,
+  pdfVonalak: readonly PdfHatterSzakasz[],
   opacity: number,
   kotak: boolean,
   jeloltek: readonly FalJelolt[],
@@ -588,7 +595,8 @@ function drawPlan(
   ctx.fillStyle = SHEET;
   ctx.fillRect(0, 0, width, height);
   drawGrid(ctx, width, height, view);
-  drawBackground(ctx, view, background, opacity);
+  if (hatterRajz(pdfVonalak) === "vektor") drawPdfVektor(ctx, view, pdfVonalak, opacity);
+  else drawBackground(ctx, view, background, opacity);
 
   for (const room of rooms) {
     tracePolygon(ctx, view, room.polygon);
@@ -1048,6 +1056,31 @@ function drawKotak(ctx: CanvasRenderingContext2D, view: View, rajzok: readonly K
       ctx.restore();
     }
   }
+  ctx.restore();
+}
+
+/** A vektor a falak alatt, képernyő-pixel vastagon, ezért a nagyítás éles marad. */
+function drawPdfVektor(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  vonalak: readonly PdfHatterSzakasz[],
+  opacity: number,
+) {
+  if (!(opacity > 0)) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(PDF_VEKTOR_ALPHA, opacity);
+  ctx.strokeStyle = "#3c4650";
+  ctx.lineWidth = 1;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+  ctx.beginPath();
+  for (const szakasz of vonalak) {
+    const a = worldToScreen(view, szakasz.x1, szakasz.y1);
+    const b = worldToScreen(view, szakasz.x2, szakasz.y2);
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 

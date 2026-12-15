@@ -210,6 +210,8 @@ export function falAllapotMennyiseg(model: BuildingModel): FalAllapotSor[] {
 /**
  * PDF user space +Y felfelé. Képernyő y = lapmagasság mínusz y,
  * pontból a raszter képpontjába, aztán a meglévő mmPerPixel.
+ * Minden vonalat visszaad, szűrés nélkül. A faljelölt a felismeresben dől el:
+ * kóta, sraff és rövid vonal onnan nem kerül a listára.
  * Nincs válasz vagy üres lista: üres, a raszteres út ettől még megmarad.
  */
 export function pdfVonalJeloltek(

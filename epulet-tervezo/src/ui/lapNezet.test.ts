@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addNode, addWall, emptyModel } from "../model/mutate";
 import { sampleModel } from "../model/sample";
-import { jeloltElfogadas, jeloltSor, kotaRajzok, szurkePixelek } from "./lapNezet";
+import { elhagyottSzoveg, jeloltElfogadas, jeloltSor, kotaRajzok, szurkePixelek } from "./lapNezet";
 
 describe("kóták a lapon", () => {
   it("a 4000×3000 minta kótája 4000 és 3000, a felirat a szakaszon van", () => {
@@ -64,7 +64,11 @@ describe("faljelölt elfogadása", () => {
       y2: 0,
       thicknessMm: 300.4,
       confidence: 0.94,
-    })).toBe("4000 mm hosszú · 300 mm vastag · 94% bizalom");
+    })).toBe("4000 mm hosszú · 300 mm vastag · párhuzamos él");
+    expect(elhagyottSzoveg(2, 0)).toBe("kotta elhagyva");
+    expect(elhagyottSzoveg(0, 4)).toBe("sraff elhagyva");
+    expect(elhagyottSzoveg(1, 1)).toBe("kotta elhagyva, sraff elhagyva");
+    expect(elhagyottSzoveg(0, 0)).toBe("");
   });
 });
 

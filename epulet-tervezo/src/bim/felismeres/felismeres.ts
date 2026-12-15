@@ -7,8 +7,13 @@
  * A pont a képpont közepe: (index + 0.5) × mmPerPixel.
  * Két közeli párhuzamos él egy középvonal; a vastagság a két él
  * középvonalának távolsága. Egyetlen vonal vastagsága 0, bizalma alacsonyabb.
- * Ferde vonalból nem lesz fal.
+ * 80 mm alatt a pár nem automatikus fal, 40 mm-nél közelebbi sűrű
+ * párhuzamos sraff, a végein rövid keresztvonásos magányos vonal kóta.
+ * Ferde vonalból nem lesz fal. Négy sarkon találkozó középvonal egy helyiség.
  */
+
+/** A listában megtartott faljelölt oka. */
+export const MIERT_PARHUZAMOS_EL = "párhuzamos él";
 
 export interface FalJelolt {
   x1: number;
@@ -17,6 +22,15 @@ export interface FalJelolt {
   y2: number;
   thicknessMm: number;
   confidence: number;
+  /** Megtartott jelölt: párhuzamos él. */
+  miert?: string;
+  /** A rajzon egy helyiség falai ugyanazt a számot kapják. */
+  csoport?: number;
+}
+
+/** Négy, sarkon találkozó középvonal. Elfogadáskor négy fal és egy helyiség. */
+export interface HelyisegJelolt {
+  falak: FalJelolt[];
 }
 
 export interface FalJeloltBemenet {
@@ -33,12 +47,24 @@ export interface FalJeloltBemenet {
 
 export interface FalJeloltEredmeny {
   candidates: FalJelolt[];
+  /** Négy sarkon záródó középvonal. A candidates-ben is benne vannak. */
+  helyisegek: HelyisegJelolt[];
+  /** 40–80 mm vastag pár. A listából kérhető, magától nem faljelölt. */
+  kerheto: FalJelolt[];
+  kottaElhagyva: number;
+  sraffElhagyva: number;
 }
 
 const DEFAULT_MIN_LENGTH_MM = 400;
 const DEFAULT_DARKNESS = 80;
+/** Ennél vékonyabb pár nem automatikus fal. A 40 mm alatti sraff. */
+const MIN_WALL_THICKNESS_MM = 80;
 /** Szemben álló helyiségfalak ne olvadjanak egy vastag falba. */
 const MAX_WALL_THICKNESS_MM = 600;
+/** Sűrű, ennél közelebbi párhuzamosak sraff, nem fal. */
+const HATCH_GAP_MM = 40;
+/** A középvonal vége legfeljebb ennyire állhat a saroktól, és még találkozik. */
+const SAROK_MM = 1.5;
 /** Néhány pixelnyi raszterzaj akkor sem fal, ha a mm-skála hosszúra nyújtja. */
 const MIN_NOISE_PX = 6;
 /** Egy scanline-on ennyi világos képpont még ugyanaz a vonal (rasztercsipesz). */
@@ -84,17 +110,43 @@ interface Edge {
   coverage: number;
 }
 
+export function uresFalJelolt(): FalJeloltEredmeny {
+  return { candidates: [], helyisegek: [], kerheto: [], kottaElhagyva: 0, sraffElhagyva: 0 };
+}
+
 export function falJelolt(input: FalJeloltBemenet): FalJeloltEredmeny {
   const raster = rasterOf(input);
-  if (!raster) return { candidates: [] };
+  if (!raster) return uresFalJelolt();
 
   const edges = [
     ...collectEdges(raster, true),
     ...collectEdges(raster, false),
   ];
-  const candidates = pairEdges(raster, edges);
+  const kotta = edges.filter((edge) => dimensionEdge(raster, edge));
+  const kottaNelkul = edges.filter((edge) => !kotta.includes(edge));
+  const sraff = hatchMask(raster, kottaNelkul);
+  const falElek = kottaNelkul.filter((_, index) => !sraff[index]);
+  const nyers = pairEdges(raster, falElek);
+  const candidates: FalJelolt[] = [];
+  const kerheto: FalJelolt[] = [];
+  for (const jelolt of nyers) {
+    if (jelolt.thicknessMm > MAX_WALL_THICKNESS_MM) continue;
+    if (jelolt.thicknessMm > 0 && jelolt.thicknessMm < MIN_WALL_THICKNESS_MM) {
+      if (jelolt.thicknessMm >= HATCH_GAP_MM) kerheto.push(jelolt);
+      continue;
+    }
+    candidates.push(jelolt);
+  }
+  sarokraHuz(candidates);
   candidates.sort(compareCandidates);
-  return { candidates };
+  kerheto.sort(compareCandidates);
+  return {
+    candidates,
+    helyisegek: zartHelyisegek(candidates),
+    kerheto,
+    kottaElhagyva: kotta.length,
+    sraffElhagyva: sraff.filter(Boolean).length,
+  };
 }
 
 function rasterOf(input: FalJeloltBemenet): Raster | null {
@@ -305,10 +357,11 @@ function candidateAt(
   const along0 = (a0 + 0.5) * raster.mmPerPixel;
   const along1 = (a1 + 0.5) * raster.mmPerPixel;
   const perp = perpCenter * raster.mmPerPixel;
+  const miert = MIERT_PARHUZAMOS_EL;
   if (vizszintes) {
-    return { x1: along0, y1: perp, x2: along1, y2: perp, thicknessMm, confidence };
+    return { x1: along0, y1: perp, x2: along1, y2: perp, thicknessMm, confidence, miert };
   }
-  return { x1: perp, y1: along0, x2: perp, y2: along1, thicknessMm, confidence };
+  return { x1: perp, y1: along0, x2: perp, y2: along1, thicknessMm, confidence, miert };
 }
 
 function perpCenterPx(edge: Edge): number {
@@ -383,4 +436,160 @@ function clamp01(value: number): number {
   if (value < 0) return 0;
   if (value > 1) return 1;
   return value;
+}
+
+/** Mindkét végén rövid, a vonalra merőleges sötét kereszt: kótavonal. */
+function dimensionEdge(raster: Raster, edge: Edge): boolean {
+  return tickAt(raster, edge, true) && tickAt(raster, edge, false);
+}
+
+function tickAt(raster: Raster, edge: Edge, atStart: boolean): boolean {
+  const along = atStart ? edge.a0 : edge.a1;
+  const limit = edge.vizszintes ? raster.height : raster.width;
+  let p0 = edge.p0;
+  let p1 = edge.p1;
+  while (p0 > 0 && darkNearAlong(raster, edge.vizszintes, along, p0 - 1)) p0--;
+  while (p1 + 1 < limit && darkNearAlong(raster, edge.vizszintes, along, p1 + 1)) p1++;
+  const lenPx = p1 - p0 + 1;
+  const thick = edge.p1 - edge.p0 + 1;
+  if (lenPx < thick + 2) return false;
+  const lenMm = (lenPx - 1) * raster.mmPerPixel;
+  return lenMm > 0 && lenMm < raster.minLengthMm;
+}
+
+function darkNearAlong(raster: Raster, vizszintes: boolean, along: number, perp: number): boolean {
+  const limit = vizszintes ? raster.width : raster.height;
+  for (let delta = -1; delta <= 1; delta++) {
+    const next = along + delta;
+    if (next < 0 || next >= limit) continue;
+    if (darkAt(raster, vizszintes, next, perp)) return true;
+  }
+  return false;
+}
+
+/** Sűrű, 40 mm-nél közelebbi, átfedő párhuzamosok. A lánc egy sraff. */
+function hatchMask(raster: Raster, edges: readonly Edge[]): boolean[] {
+  const parent = edges.map((_, index) => index);
+  const find = (index: number): number => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root];
+    let cursor = index;
+    while (parent[cursor] !== root) {
+      const next = parent[cursor];
+      parent[cursor] = root;
+      cursor = next;
+    }
+    return root;
+  };
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      if (!hatchPair(raster, edges[i], edges[j])) continue;
+      const left = find(i);
+      const right = find(j);
+      if (left !== right) parent[right] = left;
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < edges.length; i++) {
+    const root = find(i);
+    const list = groups.get(root);
+    if (list) list.push(i);
+    else groups.set(root, [i]);
+  }
+  const drop = new Array<boolean>(edges.length).fill(false);
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    for (const index of list) drop[index] = true;
+  }
+  return drop;
+}
+
+function hatchPair(raster: Raster, a: Edge, b: Edge): boolean {
+  if (a.vizszintes !== b.vizszintes) return false;
+  const dist = Math.abs(perpCenterPx(a) - perpCenterPx(b)) * raster.mmPerPixel;
+  if (!(dist > 0) || dist >= HATCH_GAP_MM) return false;
+  const a0 = Math.max(a.a0, b.a0);
+  const a1 = Math.min(a.a1, b.a1);
+  const overlap = a1 - a0 + 1;
+  if (overlap < 4) return false;
+  const shorter = Math.min(a.a1 - a.a0, b.a1 - b.a0) + 1;
+  return overlap >= shorter * 0.45;
+}
+
+/**
+ * A vastag fal középvonala a sarok előtt fél vastagsággal ér véget.
+ * A merőleges szomszédig húzzuk, ha az a falvastagságon belül van.
+ * A 80 mm-nél vékonyabb és a nulla vastagságú vonal a helyén marad.
+ */
+export function sarokraHuz(falak: readonly FalJelolt[]): void {
+  const vizszintes = falak.filter((fal) => Math.abs(fal.y1 - fal.y2) <= SAROK_MM);
+  const fuggoleges = falak.filter((fal) => Math.abs(fal.x1 - fal.x2) <= SAROK_MM);
+  for (const viz of vizszintes) {
+    for (const fug of fuggoleges) huzSarok(viz, fug);
+  }
+}
+
+function huzSarok(viz: FalJelolt, fug: FalJelolt): void {
+  if (viz.thicknessMm < MIN_WALL_THICKNESS_MM || fug.thicknessMm < MIN_WALL_THICKNESS_MM) return;
+  const tol = Math.max(viz.thicknessMm, fug.thicknessMm);
+  const x = (fug.x1 + fug.x2) / 2;
+  const y = (viz.y1 + viz.y2) / 2;
+  const vizEleje = Math.abs(viz.x1 - x) <= Math.abs(viz.x2 - x);
+  const fugEleje = Math.abs(fug.y1 - y) <= Math.abs(fug.y2 - y);
+  const vx = vizEleje ? viz.x1 : viz.x2;
+  const fy = fugEleje ? fug.y1 : fug.y2;
+  if (Math.abs(vx - x) > tol || Math.abs(fy - y) > tol) return;
+  if (Math.hypot(vx - x, fy - y) > tol * Math.SQRT2 + 1e-6) return;
+  const vizMasik = vizEleje ? viz.x2 : viz.x1;
+  const fugMasik = fugEleje ? fug.y2 : fug.y1;
+  if (Math.abs(x - vizMasik) < DEFAULT_MIN_LENGTH_MM) return;
+  if (Math.abs(y - fugMasik) < DEFAULT_MIN_LENGTH_MM) return;
+  if (vizEleje) viz.x1 = x;
+  else viz.x2 = x;
+  if (fugEleje) fug.y1 = y;
+  else fug.y2 = y;
+}
+
+/** Négy középvonal, amelyek négy sarkon találkoznak. Nyolc él helyett egy helyiség. */
+export function zartHelyisegek(falak: readonly FalJelolt[]): HelyisegJelolt[] {
+  const vizszintes = falak.filter((fal) => (
+    Math.abs(fal.y1 - fal.y2) <= SAROK_MM && Math.abs(fal.x2 - fal.x1) >= DEFAULT_MIN_LENGTH_MM
+  ));
+  const fuggoleges = falak.filter((fal) => (
+    Math.abs(fal.x1 - fal.x2) <= SAROK_MM && Math.abs(fal.y2 - fal.y1) >= DEFAULT_MIN_LENGTH_MM
+  ));
+  const foglalt = new Set<FalJelolt>();
+  const helyisegek: HelyisegJelolt[] = [];
+  for (let i = 0; i < vizszintes.length; i++) {
+    for (let j = i + 1; j < vizszintes.length; j++) {
+      for (let a = 0; a < fuggoleges.length; a++) {
+        for (let b = a + 1; b < fuggoleges.length; b++) {
+          const csoport = [vizszintes[i], vizszintes[j], fuggoleges[a], fuggoleges[b]];
+          if (csoport.some((fal) => foglalt.has(fal))) continue;
+          if (!teglalap(vizszintes[i], vizszintes[j], fuggoleges[a], fuggoleges[b])) continue;
+          for (const fal of csoport) foglalt.add(fal);
+          helyisegek.push({ falak: csoport });
+        }
+      }
+    }
+  }
+  return helyisegek;
+}
+
+function teglalap(elso: FalJelolt, masodik: FalJelolt, bal: FalJelolt, jobb: FalJelolt): boolean {
+  const y1 = (elso.y1 + elso.y2) / 2;
+  const y2 = (masodik.y1 + masodik.y2) / 2;
+  const x1 = (bal.x1 + bal.x2) / 2;
+  const x2 = (jobb.x1 + jobb.x2) / 2;
+  if (Math.abs(y1 - y2) <= SAROK_MM || Math.abs(x1 - x2) <= SAROK_MM) return false;
+  return erintX(elso, x1) && erintX(elso, x2) && erintX(masodik, x1) && erintX(masodik, x2)
+    && erintY(bal, y1) && erintY(bal, y2) && erintY(jobb, y1) && erintY(jobb, y2);
+}
+
+function erintX(fal: FalJelolt, x: number): boolean {
+  return Math.abs(fal.x1 - x) <= SAROK_MM || Math.abs(fal.x2 - x) <= SAROK_MM;
+}
+
+function erintY(fal: FalJelolt, y: number): boolean {
+  return Math.abs(fal.y1 - y) <= SAROK_MM || Math.abs(fal.y2 - y) <= SAROK_MM;
 }

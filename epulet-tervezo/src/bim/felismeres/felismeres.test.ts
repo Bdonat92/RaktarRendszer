@@ -55,9 +55,12 @@ describe("falJelolt", () => {
     vLine(pixels, width, 180, 30, 150);
     const before = Uint8Array.from(pixels);
 
-    const { candidates } = falJelolt({ width, height, pixels, mmPerPixel: mm });
+    const eredmeny = falJelolt({ width, height, pixels, mmPerPixel: mm });
+    const { candidates } = eredmeny;
     expect(pixels).toEqual(before);
     expect(candidates).toHaveLength(4);
+    expect(eredmeny.helyisegek).toHaveLength(1);
+    expect(eredmeny.helyisegek[0].falak).toHaveLength(4);
 
     const pool = [...candidates];
     const top = take(pool, 20, 30, 180, 30, mm);
@@ -228,6 +231,46 @@ describe("falJelolt", () => {
     const { candidates } = falJelolt({ width, height, pixels, mmPerPixel: 10 });
     expect(candidates).toHaveLength(1);
     expect(candidates[0].thicknessMm).toBe(0);
+  });
+
+  it("a kótavonal mindkét végén rövid kereszttel nem jelölt", () => {
+    const width = 120;
+    const height = 40;
+    const pixels = blank(width, height);
+    hLine(pixels, width, 10, 90, 20);
+    vLine(pixels, width, 10, 16, 24);
+    vLine(pixels, width, 90, 16, 24);
+    const eredmeny = falJelolt({ width, height, pixels, mmPerPixel: 10 });
+    expect(eredmeny.candidates).toEqual([]);
+    expect(eredmeny.kottaElhagyva).toBeGreaterThan(0);
+  });
+
+  it("a 40 mm-nél sűrűbb párhuzamos sraff, nem fal", () => {
+    const width = 100;
+    const height = 40;
+    const pixels = blank(width, height);
+    for (const y of [8, 10, 12, 14, 16]) hLine(pixels, width, 4, 80, y);
+    const eredmeny = falJelolt({ width, height, pixels, mmPerPixel: 10 });
+    expect(eredmeny.candidates).toEqual([]);
+    expect(eredmeny.sraffElhagyva).toBeGreaterThan(0);
+  });
+
+  it("a két képpontnál nagyobb rés két jelöltre szakítja a falat", () => {
+    const width = 130;
+    const height = 40;
+    const pixels = blank(width, height);
+    for (const y of [10, 25]) {
+      hLine(pixels, width, 5, 50, y);
+      hLine(pixels, width, 54, 110, y);
+    }
+    const { candidates } = falJelolt({ width, height, pixels, mmPerPixel: 10 });
+    expect(candidates).toHaveLength(2);
+    for (const candidate of candidates) {
+      const a = Math.min(candidate.x1, candidate.x2);
+      const b = Math.max(candidate.x1, candidate.x2);
+      const gap = a < 51 * 10 && b > 53 * 10;
+      expect(gap).toBe(false);
+    }
   });
 });
 

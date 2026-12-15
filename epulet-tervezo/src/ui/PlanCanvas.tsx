@@ -1002,12 +1002,16 @@ function drawJeloltek(
   ctx.save();
   ctx.lineCap = "round";
   ctx.setLineDash([5, 4]);
+  const kijelolt = jeloltek[selected];
   jeloltek.forEach((jelolt, index) => {
+    const aktiv = kijelolt?.csoport != null && jelolt.csoport != null
+      ? jelolt.csoport === kijelolt.csoport
+      : index === selected;
     const a = worldToScreen(view, jelolt.x1, jelolt.y1);
     const b = worldToScreen(view, jelolt.x2, jelolt.y2);
-    ctx.globalAlpha = index === selected ? 0.85 : 0.32;
+    ctx.globalAlpha = aktiv ? 0.85 : 0.32;
     ctx.strokeStyle = "#1d4e89";
-    ctx.lineWidth = index === selected ? 2.4 : 1.3;
+    ctx.lineWidth = aktiv ? 2.4 : 1.3;
     ctx.beginPath();
     ctx.moveTo(a.sx, a.sy);
     ctx.lineTo(b.sx, b.sy);

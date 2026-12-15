@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type FalAllapot } from "./bim/bontas";
-import { falJelolt, type FalJelolt } from "./bim/felismeres";
+import { falJelolt, falJeloltVonalak, type FalJelolt, type FalJeloltEredmeny } from "./bim/felismeres";
 import { huzFogopont, type Fogopont } from "./bim/fogopont/fogopont";
 import {
   meresElonezet,
@@ -102,21 +102,28 @@ import {
   lepcsoTalalat,
   mozgatLepcsok,
   mozgatPillerek,
-  pdfVonalJeloltek,
   pillerOsszeg,
   pillerekAModellen,
   pillerTalalat,
   ujLepcso,
   ujPiller,
   type Lepcso,
-  type PdfVonalValasz,
   type Piller,
 } from "./ui/szerkezet";
 import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
 import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
-import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
+import {
+  KOTTA_ELHAGYVA,
+  SRAFF_ELHAGYVA,
+  jeloltElfogadas,
+  jeloltLista,
+  jeloltRajz,
+  jeloltStatusz,
+  szurkePixelek,
+  type JeloltListaElem,
+} from "./ui/lapNezet";
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
 import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz } from "./ui/katalogusFa";
@@ -276,8 +283,10 @@ export function App() {
   );
   const [kalibralas, setKalibralas] = useState<Kalibracio | null>(null);
   const [kotak, setKotak] = useState(true);
-  const [jeloltek, setJeloltek] = useState<FalJelolt[]>([]);
+  const [jeloltek, setJeloltek] = useState<JeloltListaElem[]>([]);
   const [jeloltIndex, setJeloltIndex] = useState(0);
+  const [kottaElhagyva, setKottaElhagyva] = useState(0);
+  const [sraffElhagyva, setSraffElhagyva] = useState(0);
   const [lengthText, setLengthText] = useState("");
   const skipSave = useRef(true);
   const hatterForras = useRef<HatterForras>("none");
@@ -1367,6 +1376,28 @@ export function App() {
     return true;
   }
 
+  function rogzitHelyiseg(falak: readonly FalJelolt[], eszkoz: EszkozSor): boolean {
+    let next = modelRef.current;
+    const before = new Set(detectRooms(next).map((room) => room.id));
+    for (const fal of falak) {
+      const step = falKetPontbol(next, { x: fal.x1, y: fal.y1 }, { x: fal.x2, y: fal.y2 }, eszkoz);
+      if (step === next) {
+        setStatus("A pontok egybeesnek.");
+        return false;
+      }
+      next = step;
+    }
+    rogzit(next);
+    uresitRajz();
+    const created = detectRooms(next).filter((room) => !before.has(room.id));
+    if (created[0]) {
+      setStatus(`Helyiség: ${created[0].name}, ${created[0].areaM2.toFixed(2)} m².`);
+      return true;
+    }
+    setStatus(`${falak.length} fal rögzítve a kiválasztott eszközzel.`);
+    return true;
+  }
+
   function meresRogzit() {
     const lezar = meresLezar(meresVazlatRef.current);
     if (!lezar) {
@@ -1436,35 +1467,39 @@ export function App() {
       setStatus(kalibralas ? "Előbb adja meg a rajz méretarányát." : "Nincs betöltött alaprajz.");
       return;
     }
+    let szakaszok = pdfHatter.current ? await pdfFalSzakaszok(background.mmPerPixel) : [];
+    if (szakaszok.length === 0 && pdfHatter.current && pdfVonalak.length > 0) szakaszok = pdfVonalak;
+    if (szakaszok.length > 0) {
+      alkalmazJelolteket(falJeloltVonalak(szakaszok));
+      return;
+    }
     const pixels = alaprajzPixelek(background.image, background.widthPx, background.heightPx);
-    const raster = pixels
-      ? falJelolt({
-        width: background.widthPx,
-        height: background.heightPx,
-        pixels,
-        mmPerPixel: background.mmPerPixel,
-      }).candidates
-      : [];
-    const pdf = pdfHatter.current ? await pdfFalJeloltek(background.mmPerPixel) : [];
-    if (!pixels && pdf.length === 0) {
+    if (!pixels) {
       setJeloltek([]);
       setJeloltIndex(0);
+      setKottaElhagyva(0);
+      setSraffElhagyva(0);
       setStatus("A rajz képpontjai nem olvashatók.");
       return;
     }
-    const candidates = [...raster, ...pdf];
-    setJeloltek(candidates);
-    setJeloltIndex(0);
-    if (candidates.length === 0) {
-      setStatus("A rajzon nincs tengelypárhuzamos faljelölt.");
-      return;
-    }
-    setStatus(candidates.length === 1
-      ? "1 faljelölt. Az elfogadás egy falat ír a kiválasztott eszközzel."
-      : `${candidates.length} faljelölt. Az elfogadás a kijelölt jelöltből egy falat ír.`);
+    alkalmazJelolteket(falJelolt({
+      width: background.widthPx,
+      height: background.heightPx,
+      pixels,
+      mmPerPixel: background.mmPerPixel,
+    }));
   }
 
-  function torolKijeloltJeloltet(): FalJelolt | null {
+  function alkalmazJelolteket(eredmeny: FalJeloltEredmeny) {
+    const lista = jeloltLista(eredmeny);
+    setJeloltek(lista);
+    setJeloltIndex(0);
+    setKottaElhagyva(eredmeny.kottaElhagyva);
+    setSraffElhagyva(eredmeny.sraffElhagyva);
+    setStatus(jeloltStatusz(lista, eredmeny.kottaElhagyva, eredmeny.sraffElhagyva));
+  }
+
+  function torolKijeloltJeloltet(): JeloltListaElem | null {
     const jelolt = jeloltek[jeloltIndex];
     if (!jelolt) return null;
     const next = jeloltek.filter((_, index) => index !== jeloltIndex);
@@ -1474,8 +1509,8 @@ export function App() {
   }
 
   function elfogadJelolt() {
-    const jelolt = jeloltek[jeloltIndex];
-    if (!jelolt) return;
+    const elem = jeloltek[jeloltIndex];
+    if (!elem) return;
     const eszkoz = aktivFalEszkoz();
     const dontes = jeloltElfogadas(vanAlaprajz(), eszkoz != null);
     if (dontes === "nincs-eszkoz") {
@@ -1483,9 +1518,12 @@ export function App() {
       return;
     }
     if (dontes !== "fal" || !eszkoz) return;
-    if (rogzitKetPontFal({ x: jelolt.x1, y: jelolt.y1 }, { x: jelolt.x2, y: jelolt.y2 }, eszkoz)) {
-      torolKijeloltJeloltet();
-    }
+    const fal = elem.falak[0];
+    if (!fal) return;
+    const kesz = elem.fajta === "helyiseg"
+      ? rogzitHelyiseg(elem.falak, eszkoz)
+      : rogzitKetPontFal({ x: fal.x1, y: fal.y1 }, { x: fal.x2, y: fal.y2 }, eszkoz);
+    if (kesz) torolKijeloltJeloltet();
   }
 
   function elvetJelolt() {
@@ -1974,6 +2012,8 @@ export function App() {
       uresitRajz();
       setJeloltek([]);
       setJeloltIndex(0);
+      setKottaElhagyva(0);
+      setSraffElhagyva(0);
       setPdfValasz(valasz);
       setKalibralas({
         image: megjelenito,
@@ -2173,6 +2213,7 @@ export function App() {
     ? nezetModell.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
     : [];
   const kivalasztottEszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
+  const jeloltVaszon = jeloltRajz(jeloltek, jeloltIndex);
 
   return (
     <div className={mutat3d ? "app" : "app nezet-3d-ki"}>
@@ -2277,8 +2318,8 @@ export function App() {
         pdfVonalak={pdfVonalak}
         calibration={calibrationUi}
         kotak={kotak}
-        jeloltek={jeloltek}
-        jeloltIndex={jeloltIndex}
+        jeloltek={jeloltVaszon.falak}
+        jeloltIndex={jeloltVaszon.index}
         onPrimary={onPrimary}
         onCommit={commitDraft}
         onDragStart={onDragStart}
@@ -2322,27 +2363,33 @@ export function App() {
             {kivalasztottEszkoz.szerep ? <p>Szerep: {kivalasztottEszkoz.szerep}</p> : null}
           </section>
         ) : null}
-        {jeloltek.length > 0 ? (
+        {jeloltek.length > 0 || kottaElhagyva > 0 || sraffElhagyva > 0 ? (
           <section className="room" aria-label="Faljelöltek">
             <h2>Faljelöltek</h2>
-            <ul className="jelolt-lista">
-              {jeloltek.map((jelolt, index) => (
-                <li key={`${jelolt.x1}-${jelolt.y1}-${jelolt.x2}-${jelolt.y2}-${index}`}>
-                  <button
-                    type="button"
-                    className={index === jeloltIndex ? "aktiv" : ""}
-                    aria-pressed={index === jeloltIndex}
-                    onClick={() => setJeloltIndex(index)}
-                  >
-                    {jeloltSor(jelolt)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="room-actions">
-              <button type="button" onClick={elfogadJelolt}>Elfogadás</button>
-              <button type="button" onClick={elvetJelolt}>Elvetés</button>
-            </div>
+            {jeloltek.length > 0 ? (
+              <ul className="jelolt-lista">
+                {jeloltek.map((jelolt, index) => (
+                  <li key={`${jelolt.fajta}-${jelolt.szoveg}-${index}`}>
+                    <button
+                      type="button"
+                      className={index === jeloltIndex ? "aktiv" : ""}
+                      aria-pressed={index === jeloltIndex}
+                      onClick={() => setJeloltIndex(index)}
+                    >
+                      {jelolt.szoveg}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {kottaElhagyva > 0 ? <p>{KOTTA_ELHAGYVA}</p> : null}
+            {sraffElhagyva > 0 ? <p>{SRAFF_ELHAGYVA}</p> : null}
+            {jeloltek.length > 0 ? (
+              <div className="room-actions">
+                <button type="button" onClick={elfogadJelolt}>Elfogadás</button>
+                <button type="button" onClick={elvetJelolt}>Elvetés</button>
+              </div>
+            ) : null}
           </section>
         ) : null}
         <h2>Szintek</h2>
@@ -3305,12 +3352,12 @@ async function pdfElesKep(): Promise<HTMLImageElement | null> {
   }
 }
 
-async function pdfFalJeloltek(mmPerPixel: number): Promise<FalJelolt[]> {
+async function pdfFalSzakaszok(mmPerPixel: number) {
   try {
     const response = await fetch(API_PDF_VONALAK, { cache: "no-store" });
     if (!response.ok) return [];
-    const body = await response.json() as PdfVonalValasz;
-    return pdfVonalJeloltek(body, mmPerPixel);
+    const olvasott = pdfHatterOlvasas(await response.json());
+    return pdfHatterSzakaszok(olvasott.valasz, mmPerPixel);
   } catch {
     return [];
   }

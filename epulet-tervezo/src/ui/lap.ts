@@ -2,6 +2,7 @@
  * Nyomtatható alaprajzlap. Tiszta függvény: a modell milliméteréből SVG szöveg,
  * a háttér rasztere nélkül. A felirat papírarány, 1:50 vagy 1:100.
  * A mennyiséget nem számolja: a hívó kész sorait írja a táblába.
+ * Ami az első oldal felirata fölötti sávjába nem fér, ugyanannak a fájlnak a második oldalára kerül.
  */
 import { planSymbol } from "../bim/butor/jel";
 import { sugo } from "../bim/sugo";
@@ -76,6 +77,8 @@ export interface LapBemenet {
   /**
    * A hívó kész mennyiségsorai. A lap nem mér újra. Hiányzó vagy üres tömb:
    * nincs mennyiségtábla, a rajz és a felirat a régi lap.
+   * A felirat fölötti sávba férő sorok az első oldalon maradnak. A többi
+   * ugyanennek az SVG-nek a második oldalára kerül, a rajz méretaránya nélkül.
    */
   quantityRows?: readonly LapMennyisegSor[];
   /**
@@ -242,9 +245,8 @@ export function lapSvg(input: LapBemenet): string {
   const mennyiseg = lapraIrandoSorok(input.quantityRows);
   const rajz = helyezes ? papirHatar(elemek, helyezes.tr) : null;
   const sorok = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${LAP_MAGAS}mm" viewBox="0 0 ${LAP_SZELES} ${LAP_MAGAS}" font-family="sans-serif">`,
     `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
-    `<rect x="${KERET}" y="${KERET}" width="${szam(LAP_SZELES - KERET * 2)}" height="${szam(LAP_MAGAS - KERET * 2)}" fill="none" stroke="${KERET_SZIN}" stroke-width="0.35"/>`,
+    lapKeret(),
   ];
   if (helyezes) sorok.push(...elemek.map((elem) => rajzol(elem, helyezes.tr)));
   let jegyzekAlja: number | null = null;
@@ -253,15 +255,25 @@ export function lapSvg(input: LapBemenet): string {
     jegyzekAlja = blokk.alja;
     sorok.push(blokk.svg);
   }
-  if (mennyiseg.length > 0) sorok.push(mennyisegSvg(mennyiseg, rajz, jegyzekAlja));
+  const tabla = mennyiseg.length > 0 ? mennyisegElsoOldal(mennyiseg, rajz, jegyzekAlja) : { svg: "", maradek: [] as LapMennyisegSor[] };
+  if (tabla.svg) sorok.push(tabla.svg);
   if (elemek.length === 0 && jegyzek.length === 0) {
     sorok.push(
       `<text x="${LAP_SZELES / 2}" y="${LAP_MAGAS / 2}" text-anchor="middle" font-size="4.2" fill="#5c656e" data-szerep="ures">${xml(sugo.uresTerv)}</text>`,
     );
   }
   sorok.push(feliratmezo(input.szintNev, arany, lapDatum(input.datum)));
+  if (tabla.maradek.length > 0) sorok.push(mennyisegMasodikOldal(input.szintNev, tabla.maradek));
+  const magas = tabla.maradek.length > 0 ? LAP_MAGAS * 2 : LAP_MAGAS;
+  sorok.unshift(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${magas}mm" viewBox="0 0 ${LAP_SZELES} ${magas}" font-family="sans-serif">`,
+  );
   sorok.push("</svg>");
   return sorok.join("");
+}
+
+function lapKeret(): string {
+  return `<rect x="${KERET}" y="${KERET}" width="${szam(LAP_SZELES - KERET * 2)}" height="${szam(LAP_MAGAS - KERET * 2)}" fill="none" stroke="${KERET_SZIN}" stroke-width="0.35"/>`;
 }
 
 /** A méretarány szövege egy helyen áll: a feliratmezőben. */
@@ -462,6 +474,8 @@ const MENNY_OSZLOP = [
 ] as const;
 
 const MENNY_SZELES = 148;
+/** Olvasható sormagasság. Ami ennél sűrűbben férne csak be, a második oldalra kerül. */
+const MENNY_PITCH = 4;
 
 /** Üres vagy hiányzó tömb: nincs tábla. A szöveg a hívóé, a lap nem számol belőle. */
 function lapraIrandoSorok(rows: LapBemenet["quantityRows"]): LapMennyisegSor[] {
@@ -483,37 +497,81 @@ function szovegMezo(value: unknown): string {
 }
 
 /**
- * A mennyiségtábla a jegyzék alatt, a feliratmező fölött, a keretben.
- * Szűk sávban a betű kisebb. A rajz méretarányát nem módosítja.
+ * Az első oldal annyi sort ír, amennyi a jegyzék alatt, a felirat fölött elfér.
+ * A maradék a második oldalra kerül. A rajz méretarányát ez nem módosítja.
  */
-function mennyisegSvg(sorok: readonly LapMennyisegSor[], rajz: Keret | null, jegyzekAlja: number | null): string {
+function mennyisegElsoOldal(
+  sorok: readonly LapMennyisegSor[],
+  rajz: Keret | null,
+  jegyzekAlja: number | null,
+): { svg: string; maradek: LapMennyisegSor[] } {
   const belsoBal = KERET + 3;
   const belsoJobb = LAP_SZELES - KERET - 3;
   const belsoTeto = KERET + 2.4;
   const belsoAlj = FELIRAT_Y - 1.2;
   const kezdo = jegyzekAlja != null ? jegyzekAlja + 2.2 : rajz ? rajz.maxY + 4 : belsoTeto + 3.2;
-  const darab = sorok.length + 2;
-  let y = Math.max(belsoTeto + 3, kezdo);
-  if (y > belsoAlj - darab * 2.2) y = Math.max(belsoTeto + 2, belsoAlj - darab * 2.2);
-  const hely = Math.max(belsoAlj - y, 1);
-  const pitch = Math.min(4, hely / darab);
-  const cimMeret = Math.max(1.6, Math.min(3.1, pitch * 0.78));
-  const fejMeret = Math.max(1.5, Math.min(2.7, pitch * 0.68));
-  const cellaMeret = Math.max(1.5, Math.min(2.6, pitch * 0.66));
+  const y = Math.max(belsoTeto + 3, kezdo);
+  let db = 0;
+  for (let i = 0; i < sorok.length; i++) {
+    if (y + (i + 2) * MENNY_PITCH > belsoAlj + 1e-6) break;
+    db++;
+  }
+  if (db === 0) return { svg: "", maradek: [...sorok] };
+  let x = belsoBal;
+  if (x + MENNY_SZELES > belsoJobb) x = belsoJobb - MENNY_SZELES;
+  return {
+    svg: mennyisegTabla(sorok.slice(0, db), x, { cimY: y, fejY: y + MENNY_PITCH, pitch: MENNY_PITCH }),
+    maradek: sorok.slice(db),
+  };
+}
+
+/**
+ * A maradék sorok második A4-e. Fejléc: Mennyiség és a szint neve.
+ * Nincs rajz, ezért a méretarány az első oldal 1:50 vagy 1:100 értéke marad.
+ */
+function mennyisegMasodikOldal(szintNev: string, sorok: readonly LapMennyisegSor[]): string {
+  const belsoBal = KERET + 3;
+  const belsoJobb = LAP_SZELES - KERET - 3;
+  const felso = KERET + 8;
+  const also = LAP_MAGAS - KERET - 3;
+  const cimY = felso + 3.2;
+  const szintY = cimY + 5;
+  const fejY = szintY + 5.2;
+  const hely = Math.max(also - fejY, 1);
+  const pitch = Math.min(MENNY_PITCH, hely / Math.max(sorok.length, 1));
   let x = belsoBal;
   if (x + MENNY_SZELES > belsoJobb) x = belsoJobb - MENNY_SZELES;
   const vonalak = [
-    `<g data-szerep="mennyisegtabla">`,
-    `<text data-szerep="mennyiseg-cim" x="${szam(x)}" y="${szam(y)}" font-size="${szam(cimMeret)}" fill="#24303a">Mennyiség</text>`,
+    `<g data-szerep="lap" data-lap="2" transform="translate(0 ${LAP_MAGAS})">`,
+    `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
+    lapKeret(),
+    `<text data-szerep="mennyiseg-lap-cim" x="${szam(x)}" y="${szam(cimY)}" font-size="3.6" fill="#24303a">Mennyiség</text>`,
+    `<text data-szerep="mennyiseg-lap-szint" x="${szam(x)}" y="${szam(szintY)}" font-size="3.2" fill="#24303a">${xml(szintCim(szintNev))}</text>`,
+    mennyisegTabla(sorok, x, { fejY, pitch }),
+    `</g>`,
   ];
-  const fejY = y + pitch;
+  return vonalak.join("");
+}
+
+function mennyisegTabla(
+  sorok: readonly LapMennyisegSor[],
+  x: number,
+  hely: { cimY?: number; fejY: number; pitch: number },
+): string {
+  const meret = mennyisegMeret(hely.pitch);
+  const vonalak = [`<g data-szerep="mennyisegtabla">`];
+  if (hely.cimY != null) {
+    vonalak.push(
+      `<text data-szerep="mennyiseg-cim" x="${szam(x)}" y="${szam(hely.cimY)}" font-size="${szam(meret.cim)}" fill="#24303a">Mennyiség</text>`,
+    );
+  }
   for (const oszlop of MENNY_OSZLOP) {
     vonalak.push(
-      `<text data-szerep="mennyiseg-fej" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(fejY)}" font-size="${szam(fejMeret)}" fill="#24303a">${xml(oszlop.cim)}</text>`,
+      `<text data-szerep="mennyiseg-fej" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(hely.fejY)}" font-size="${szam(meret.fej)}" fill="#24303a">${xml(oszlop.cim)}</text>`,
     );
   }
   sorok.forEach((sor, index) => {
-    const yy = y + (index + 2) * pitch;
+    const yy = hely.fejY + (index + 1) * hely.pitch;
     const ertek: Record<(typeof MENNY_OSZLOP)[number]["id"], string> = {
       label: sor.label,
       mennyiseg: sor.quantity,
@@ -523,12 +581,20 @@ function mennyisegSvg(sorok: readonly LapMennyisegSor[], rajz: Keret | null, jeg
       const szoveg = ertek[oszlop.id];
       if (!szoveg) continue;
       vonalak.push(
-        `<text data-szerep="mennyiseg-cella" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(yy)}" font-size="${szam(cellaMeret)}" fill="#24303a">${xml(szoveg)}</text>`,
+        `<text data-szerep="mennyiseg-cella" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(yy)}" font-size="${szam(meret.cella)}" fill="#24303a">${xml(szoveg)}</text>`,
       );
     }
   });
   vonalak.push("</g>");
   return vonalak.join("");
+}
+
+function mennyisegMeret(pitch: number): { cim: number; fej: number; cella: number } {
+  return {
+    cim: Math.max(1.6, Math.min(3.1, pitch * 0.78)),
+    fej: Math.max(1.5, Math.min(2.7, pitch * 0.68)),
+    cella: Math.max(1.5, Math.min(2.6, pitch * 0.66)),
+  };
 }
 
 function gyujt(input: LapBemenet): Elem[] {

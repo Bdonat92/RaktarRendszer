@@ -455,10 +455,17 @@ describe("lapSvg", () => {
     });
     expect(mennyisegCellak(svg, "label")).toEqual(["Falazat", "Ajtó 900×2100"]);
     expect(mennyisegCellak(svg, "mennyiseg")).toEqual(["35.91", "1"]);
+    expect(mennyisegCellak(svg, "egyseg")).toEqual(["m²", "db"]);
     expect(mennyisegBlokk(svg)).toContain("Falazat");
     expect(mennyisegBlokk(svg)).toContain("35.91");
     expect(mennyisegBlokk(svg)).toContain("Ajtó 900×2100");
     expect(mennyisegBlokk(svg)).not.toContain("Új fal");
+    expect(svg).not.toContain("Új fal");
+    expect(svg).not.toContain('data-lap="2"');
+    expect(svg.match(/<svg\b/g)).toHaveLength(1);
+    expect(svg.match(/<\/svg>/g)).toHaveLength(1);
+    expect(svg).toContain('height="210mm"');
+    expect(svg).toContain('viewBox="0 0 297 210"');
     expect(svg).toContain('data-szerep="helyisegjegyzek"');
     expect(svg).toContain("Méretarány 1:50");
     expect(svg.match(/Méretarány 1:/g)).toHaveLength(1);
@@ -476,6 +483,51 @@ describe("lapSvg", () => {
     expect(butorral.some((sor) => sor.label === "Berendezés Ágy 2000×1600" && sor.quantity === "1" && sor.unit === "db")).toBe(true);
     const fal = butorral.filter((sor) => sor.unit === "m²").map((sor) => sor.quantity);
     expect(fal).toEqual(["35.91"]);
+  });
+
+  it("a hosszú mennyiséglista maradéka a második oldalra kerül, a rajz 1:50 marad", () => {
+    const sorok = Array.from({ length: 40 }, (_, index) => ({
+      label: `Tétel-${String(index + 1).padStart(3, "0")}`,
+      quantity: String(index + 1),
+      unit: "db",
+    }));
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model: sampleModel(),
+      kotak: true,
+      datum: "2026-12-15",
+      quantityRows: sorok,
+    });
+    expect(svg.startsWith("<svg ")).toBe(true);
+    expect(svg.endsWith("</svg>")).toBe(true);
+    expect(svg.match(/<svg\b/g)).toHaveLength(1);
+    expect(svg).toContain('width="297mm" height="420mm"');
+    expect(svg).toContain('viewBox="0 0 297 420"');
+    const reszek = svg.split('data-lap="2"');
+    expect(reszek).toHaveLength(2);
+    const elso = reszek[0];
+    const masodik = reszek[1];
+    expect(mennyisegCellak(elso, "label")).toContain("Tétel-001");
+    expect(elso).not.toContain("Tétel-040");
+    expect(masodik).toContain("Tétel-040");
+    expect(masodik).not.toContain("Tétel-001");
+    expect(szerepSzoveg(masodik, "mennyiseg-lap-cim")).toEqual(["Mennyiség"]);
+    expect(szerepSzoveg(masodik, "mennyiseg-lap-szint")).toEqual(["Földszint"]);
+    expect(masodik).not.toContain("Méretarány");
+    expect(masodik).not.toContain('data-szerep="fal"');
+    expect(masodik).not.toContain('data-szerep="kota"');
+    expect(elso).toContain("Méretarány 1:50");
+    expect(svg.match(/Méretarány 1:/g)).toHaveLength(1);
+    expect(elso).toContain('data-szerep="helyisegjegyzek"');
+    expect(elso).toContain("Helyiség 1");
+    const kota = vonalak(elso, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    expect(vizszintes.length).toBeGreaterThan(0);
+    expect(fuggoleges.length).toBeGreaterThan(0);
+    for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+    for (const vonal of fuggoleges) expect(Math.abs(szakaszHossz(vonal) - 60)).toBeLessThanOrEqual(1);
+    expect(lapFajlnev("Földszint")).toBe("foldszint-lap.svg");
   });
 
   it("Új fal és Bontandó együtt kimegy, az egyező szárazépítés Új fala nem", () => {

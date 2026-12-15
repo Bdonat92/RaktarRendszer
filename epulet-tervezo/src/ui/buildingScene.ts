@@ -8,7 +8,9 @@ import { falMagassag3dMm, metszetSikY } from "../bim/szint";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
-import type { BuildingModel, Roof, Room } from "../model/types";
+import type { BuildingModel, ElectricalDevice, Roof, Room } from "../model/types";
+import { butorHalo } from "../bim/butor/test3d/halo";
+import { alapMagassagMm } from "../bim/villamos/falSzerelveny";
 import { butorJelenet, type Butor } from "./butor";
 import { sectionPlane } from "./viewLayers";
 
@@ -195,13 +197,11 @@ export function addOpenings(group: THREE.Group, model: BuildingModel): void {
 /** Devices and routes stay in the live view. The glTF file is the building shell only. */
 export function addBuildingServices(group: THREE.Group, model: BuildingModel): void {
   for (const device of model.electrical) {
-    const geometry = new THREE.BoxGeometry(90, 90, 90);
-    const material = standardMaterial(device.kind === "LAMPA" ? 0xf0d36a : 0x2b2926);
-    const mesh = new THREE.Mesh(geometry, material);
-    const height = device.kind === "LAMPA" ? 2500 : device.kind === "SZEKRENY" ? 1400 : 300;
-    mesh.position.set(device.x, height, device.y);
-    mesh.name = `szerelveny-${device.id}`;
-    group.add(mesh);
+    const mount = typeof device.mountMm === "number" && Number.isFinite(device.mountMm)
+      ? device.mountMm
+      : alapMagassagMm(device.kind);
+    if (device.kind === "LAMPA") addLampaTest(group, model, device, mount);
+    else addFaliLemez(group, model, device, mount);
   }
 
   const routeColor: Record<BuildingModel["routes"][number]["system"], number> = {
@@ -220,6 +220,73 @@ export function addBuildingServices(group: THREE.Group, model: BuildingModel): v
     line.name = `nyomvonal-${route.id}`;
     group.add(line);
   }
+}
+
+/** Socket and switch are a thin plate on the wall face. The lamp is a rod and a head. */
+function addFaliLemez(group: THREE.Group, model: BuildingModel, device: ElectricalDevice, mount: number): void {
+  const szekreny = device.kind === "SZEKRENY";
+  const span = szekreny ? 360 : 80;
+  const tall = szekreny ? 500 : 80;
+  const deep = szekreny ? 70 : 14;
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(span, tall, deep),
+    standardMaterial(szekreny ? 0x4a463f : 0x2b2926),
+  );
+  const irany = falIrany(model, device);
+  if (irany) mesh.rotation.y = -Math.atan2(irany.dy, irany.dx);
+  const eltolas = irany ? deep / 2 : 0;
+  mesh.position.set(
+    device.x + (irany?.nx ?? 0) * eltolas,
+    mount,
+    device.y + (irany?.ny ?? 0) * eltolas,
+  );
+  mesh.name = `szerelveny-${device.id}`;
+  group.add(mesh);
+}
+
+function addLampaTest(group: THREE.Group, model: BuildingModel, device: ElectricalDevice, mount: number): void {
+  const rod = device.ceiling ? 420 : 360;
+  const halo = butorHalo("lampa", 180, 180, rod);
+  if (halo.indices.length === 0 || halo.positions.length === 0) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(halo.positions, 3));
+  geometry.setIndex(halo.indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, standardMaterial(0xf0d36a));
+  mesh.scale.setScalar(1000);
+  const irany = falIrany(model, device);
+  const eltolas = irany ? 40 : 0;
+  mesh.position.set(
+    device.x + (irany?.nx ?? 0) * eltolas,
+    mount - rod,
+    device.y + (irany?.ny ?? 0) * eltolas,
+  );
+  mesh.name = `szerelveny-${device.id}`;
+  group.add(mesh);
+}
+
+function falIrany(
+  model: BuildingModel,
+  device: ElectricalDevice,
+): { dx: number; dy: number; nx: number; ny: number } | null {
+  if (!device.wallId) return null;
+  const wall = model.walls.find((item) => item.id === device.wallId);
+  if (!wall) return null;
+  const segments = wallSegments(model, wall);
+  if (segments.length === 0) return null;
+  const offset = device.offsetMm ?? 0;
+  let segment = segments[segments.length - 1];
+  for (const candidate of segments) {
+    if (offset <= candidate.startMm + candidate.lengthMm + 1e-6) {
+      segment = candidate;
+      break;
+    }
+  }
+  if (segment.lengthMm <= 1e-6) return null;
+  const dx = (segment.bx - segment.ax) / segment.lengthMm;
+  const dy = (segment.by - segment.ay) / segment.lengthMm;
+  const side = device.faceSide ?? 1;
+  return { dx, dy, nx: -dy * side, ny: dx * side };
 }
 
 const BUTOR_SZIN: Record<Butor["kind"], number> = {

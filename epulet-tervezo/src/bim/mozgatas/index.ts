@@ -7,6 +7,7 @@ import {
   wallLengthMm,
   wallSegments,
 } from "../../model/geometry";
+import { mozgatSzerelvenyek } from "../villamos/falSzerelveny";
 import { freshId } from "../../model/mutate";
 import { detectRooms, roomAtPoint } from "../../model/rooms";
 import type { BuildingModel, Meres, Opening, Room, Tengely } from "../../model/types";
@@ -48,7 +49,8 @@ export function moveNode(model: BuildingModel, nodeId: string, dx: number, dy: n
  * Nyílás: a fal középvonalára vetített eltolás, a fal végein és a szomszédos
  * nyílás előtt megáll. Ha a fogadó fal is kijelölt, a nyílás a falon marad,
  * az offset nem változik.
- * Villamos pont és nyomvonal: síkbeli eltolás.
+ * Villamos pont a falon a fal síkján csúszik, a fal végén megáll.
+ * Fal nélküli pont és nyomvonal: síkbeli eltolás.
  * Ismeretlen azonosító kimarad. Nulla vagy érvénytelen eltolásnál a modell maga jön vissza.
  */
 export function moveSelection(
@@ -65,7 +67,7 @@ export function moveSelection(
   const next = cloneModel(model);
   const wallsChanged = translateWalls(next, groups.walls, dx, dy);
   const openingsChanged = slideOpenings(next, groups.openings, groups.walls, dx, dy);
-  const electricalChanged = translateElectrical(next, groups.electrical, dx, dy);
+  const electricalChanged = translateElectrical(next, groups.electrical, groups.walls, dx, dy);
   const routesChanged = translateRoutes(next, groups.routes, dx, dy);
   if (!wallsChanged && !openingsChanged && !electricalChanged && !routesChanged) return model;
   return next;
@@ -290,16 +292,17 @@ function offsetClearOfOthers(model: BuildingModel, opening: Opening, desired: nu
   return opening.offsetMm + (desired - opening.offsetMm) * lo;
 }
 
-function translateElectrical(model: BuildingModel, ids: ReadonlySet<string>, dx: number, dy: number): boolean {
-  if (ids.size === 0) return false;
-  let changed = false;
-  for (const device of model.electrical) {
-    if (!ids.has(device.id)) continue;
-    device.x += dx;
-    device.y += dy;
-    changed = true;
-  }
-  return changed;
+function translateElectrical(
+  model: BuildingModel,
+  ids: ReadonlySet<string>,
+  movedWallIds: ReadonlySet<string>,
+  dx: number,
+  dy: number,
+): boolean {
+  const listed = mozgatSzerelvenyek(model, ids, dx, dy, movedWallIds);
+  if (!listed) return false;
+  model.electrical = listed;
+  return true;
 }
 
 function translateRoutes(model: BuildingModel, ids: ReadonlySet<string>, dx: number, dy: number): boolean {

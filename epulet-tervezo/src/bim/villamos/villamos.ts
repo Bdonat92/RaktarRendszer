@@ -1,7 +1,25 @@
+import {
+  falKotes,
+  pontAFalon,
+  szabadOffsetMm,
+  szerelesiMagassagMm,
+  szoritMagassagMm,
+} from "./falSzerelveny";
 import { nodeMap, pointInPolygon, segmentLength } from "../../model/geometry";
 import { addElectrical, addRoute } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
+
+export {
+  DUGALJ_MAGASSAG_MM,
+  FALI_LAMPA_MAGASSAG_MM,
+  KAPCSZO_MAGASSAG_MM,
+  alapMagassagMm,
+  magassagANevbol,
+  mozgatSzerelvenyek,
+  szerelesiMagassagMm,
+  szerelvenyHosszMm,
+} from "./falSzerelveny";
 
 /** Snap radius from the cursor to a wall face, in plan millimetres. */
 export const WALL_FACE_SNAP_MM = 200;
@@ -134,6 +152,195 @@ export function placeDevice(model: BuildingModel, placement: DevicePlacement): B
  * Moves one device. Only x and y change; id, kind, eszkozId and roomId stay.
  * The new coordinates still snap to a wall face within 200 mm.
  */
+export const NINCS_VILLAMOS_JEL = "A régi tervben nincs villamos jel.";
+
+export interface SzerelvenyLerakas {
+  kind: ElectricalKind;
+  x: number;
+  y: number;
+  eszkozId: number | null;
+  name?: string | null;
+  belmagassagMm?: number;
+  /** When set, this height wins over the name and the kind default. */
+  mountMm?: number;
+  id?: string;
+  forrasId?: string;
+}
+
+/**
+ * Places one catalog fixture. A click within 200 mm of a wall sits on the
+ * inner face. A lamp clicked inside the room, away from the wall, is a
+ * ceiling lamp at the clear height. The mounting height is stored on the
+ * same electrical point.
+ */
+export function lerakSzerelveny(model: BuildingModel, placement: SzerelvenyLerakas): BuildingModel {
+  if (!isElectricalKind(placement.kind)) return model;
+  if (!Number.isFinite(placement.x) || !Number.isFinite(placement.y)) return model;
+  const hit = snapToWallFace(model, placement.x, placement.y);
+  const inside = roomContaining(model, placement.x, placement.y);
+  const ceiling = placement.kind === "LAMPA" && !hit && inside != null;
+  let x = placement.x;
+  let y = placement.y;
+  let wallId: string | undefined;
+  let offsetMm: number | undefined;
+  let faceSide: 1 | -1 | undefined;
+  if (hit && !ceiling) {
+    const tied = falKotes(model, hit.wallId, hit.x, hit.y);
+    if (!tied) return model;
+    const offset = szabadOffsetMm(model, hit.wallId, tied.offsetMm, placement.kind);
+    if (offset == null) return model;
+    const point = pontAFalon(model, hit.wallId, offset, tied.faceSide);
+    if (!point) return model;
+    x = point.x;
+    y = point.y;
+    wallId = hit.wallId;
+    offsetMm = offset;
+    faceSide = tied.faceSide;
+  }
+  const mount = placement.mountMm != null && Number.isFinite(placement.mountMm)
+    ? szoritMagassagMm(placement.mountMm, placement.belmagassagMm ?? 2700) ?? szerelesiMagassagMm(
+      placement.kind,
+      placement.name,
+      placement.belmagassagMm ?? 2700,
+      ceiling,
+    )
+    : szerelesiMagassagMm(placement.kind, placement.name, placement.belmagassagMm ?? 2700, ceiling);
+  const roomId = roomContaining(model, x, y) ?? inside;
+  return addElectrical(model, {
+    id: placement.id,
+    roomId,
+    eszkozId: normalizeEszkozId(placement.eszkozId),
+    kind: placement.kind,
+    x,
+    y,
+    wallId,
+    offsetMm,
+    mountMm: mount,
+    faceSide,
+    ceiling: ceiling ? true : undefined,
+    forrasId: placement.forrasId,
+  });
+}
+
+/** Writes the mounting height. 0 is the floor, the clear height is the top. */
+export function allitSzereles(
+  model: BuildingModel,
+  deviceId: string,
+  mountMm: number,
+  belmagassagMm: number,
+): BuildingModel {
+  const height = szoritMagassagMm(mountMm, belmagassagMm);
+  if (height == null) return model;
+  const index = model.electrical.findIndex((device) => device.id === deviceId);
+  if (index < 0) return model;
+  if (model.electrical[index].mountMm === height) return model;
+  const electrical = model.electrical.map((device, i) => (
+    i === index ? { ...device, mountMm: height } : { ...device }
+  ));
+  return copyWithElectrical(model, electrical);
+}
+
+export interface RegiVillamosJel {
+  id: string;
+  kind: ElectricalKind;
+  /** Stored drawing pixels. Millimetres are pixel × mmPerPixel. */
+  x: number;
+  y: number;
+  name?: string;
+  eszkozId?: number | null;
+  mountMm?: number;
+}
+
+export interface VillamosAtvetel {
+  model: BuildingModel;
+  irt: boolean;
+  uzenet: string;
+}
+
+/**
+ * Copies old Nyomvonal symbols into the electrical list, in millimetres.
+ * Without acceptance the model is the same object. An empty list does not write.
+ * A symbol already stored under the same source id is not added again.
+ */
+export function villamosAtvetel(
+  model: BuildingModel,
+  jelek: readonly RegiVillamosJel[],
+  mmPerPixel: number,
+  elfogad: boolean,
+  belmagassagMm = 2700,
+): VillamosAtvetel {
+  if (!elfogad) {
+    return { model, irt: false, uzenet: "A villamos átvétele nem történt meg." };
+  }
+  const hasznos = jelek.filter((jel) => (
+    isElectricalKind(jel.kind)
+    && typeof jel.id === "string"
+    && jel.id.trim() !== ""
+    && Number.isFinite(jel.x)
+    && Number.isFinite(jel.y)
+  ));
+  if (hasznos.length === 0 || !(mmPerPixel > 0)) {
+    return { model, irt: false, uzenet: NINCS_VILLAMOS_JEL };
+  }
+  let next = model;
+  let db = 0;
+  for (const jel of hasznos) {
+    const forrasId = jel.id.trim();
+    if (next.electrical.some((device) => device.forrasId === forrasId)) continue;
+    const x = jel.x * mmPerPixel;
+    const y = jel.y * mmPerPixel;
+    const hit = snapToWallFace(next, x, y);
+    const cel = hit ?? { x, y };
+    const marBenne = next.electrical.some((device) => (
+      device.kind === jel.kind && Math.hypot(device.x - cel.x, device.y - cel.y) <= 30
+    ));
+    if (marBenne) continue;
+    const placed = lerakSzerelveny(next, {
+      kind: jel.kind,
+      x,
+      y,
+      eszkozId: normalizeEszkozId(jel.eszkozId ?? null),
+      name: jel.name,
+      belmagassagMm,
+      mountMm: jel.mountMm,
+      forrasId,
+    });
+    if (placed === next) continue;
+    next = placed;
+    db += 1;
+  }
+  if (db === 0) {
+    return { model, irt: false, uzenet: "A jelek már a tervben vannak." };
+  }
+  return { model: next, irt: true, uzenet: `${db} villamos jel milliméterben a tervre került.` };
+}
+
+export function olvasVillamosJelek(data: unknown): { jelek: RegiVillamosJel[]; mmPerPixel: number } {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { jelek: [], mmPerPixel: 0 };
+  const root = data as { jelek?: unknown; mmPerPixel?: unknown };
+  const mmPerPixel = typeof root.mmPerPixel === "number" && root.mmPerPixel > 0 ? root.mmPerPixel : 0;
+  if (!Array.isArray(root.jelek)) return { jelek: [], mmPerPixel };
+  const jelek: RegiVillamosJel[] = [];
+  for (const item of root.jelek) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    const kind = row.kind;
+    if (typeof kind !== "string" || !isElectricalKind(kind)) continue;
+    const x = typeof row.x === "number" ? row.x : Number(row.x);
+    const y = typeof row.y === "number" ? row.y : Number(row.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const id = typeof row.id === "string" && row.id.trim() ? row.id.trim() : String(row.id ?? "");
+    if (!id) continue;
+    const name = typeof row.nev === "string" ? row.nev : typeof row.name === "string" ? row.name : undefined;
+    const eszkozRaw = row.eszkozId;
+    const eszkozId = typeof eszkozRaw === "number" && Number.isFinite(eszkozRaw) ? eszkozRaw : null;
+    const mountRaw = row.mountMm;
+    const mountMm = typeof mountRaw === "number" && Number.isFinite(mountRaw) ? mountRaw : undefined;
+    jelek.push({ id, kind, x, y, name, eszkozId, mountMm });
+  }
+  return { jelek, mmPerPixel };
+}
+
 export function moveDevice(model: BuildingModel, deviceId: string, x: number, y: number): BuildingModel {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return model;
   const index = model.electrical.findIndex((device) => device.id === deviceId);

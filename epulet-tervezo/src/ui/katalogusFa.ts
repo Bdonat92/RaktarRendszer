@@ -8,6 +8,9 @@ export const NINCS_TALALAT = "Nincs találat.";
 /** A fában nincs olyan tétel, amiből fal rajzolható. */
 export const NINCS_FALAZO = "Nincs falazó eszköz.";
 
+/** Villamos lerakás katalógus-eszköz nélkül. Néma jel nincs. */
+export const NINCS_VILLAMOS_ESZKOZ = "Nincs kiválasztott eszköz.";
+
 /**
  * A tervező eddigi fala: a minta 300 mm-es falazata és a 2700 mm-es falmagasság.
  * A katalógusnak nincs külön magasságmezője, a vastagság a vastagsagMm.
@@ -83,6 +86,40 @@ function festekEszkoz(eszkoz: EszkozSor): boolean {
 
 function burkolatEszkoz(eszkoz: EszkozSor): boolean {
   return /burkol|csempe/.test(katalogusSzoveg(eszkoz));
+}
+
+/** A Villamos ág tétele. A lámpa, a dugalj és a kapcsoló előbb számít, mint a fal. */
+export function villamosEszkoz(eszkoz: EszkozSor): boolean {
+  return groupEszkozok([eszkoz]).some((group) => group.section === "Villamos");
+}
+
+/** A név dönti el a jelet. Ismeretlen villamos tétel dugalj marad, nem néma jel. */
+export function villamosFajta(eszkoz: EszkozSor): "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" {
+  const text = fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`);
+  if (/dugalj|konnektor|schuko|dugasz/.test(text)) return "DUGALJ";
+  if (/kapcsolo/.test(text)) return "KAPCSZO";
+  if (/lampa|vilagit|mennyezeti|falikar|spot|csillar/.test(text)) return "LAMPA";
+  if (/szekreny|eloszto/.test(text)) return "SZEKRENY";
+  return "DUGALJ";
+}
+
+/**
+ * A már kiválasztott villamos eszköz, vagy a kért fajta első tétele.
+ * Fajta nélkül nem választ magától: nincs néma jel.
+ */
+export function villamosValasztas(
+  rows: readonly EszkozSor[],
+  kivalasztottId: number | null,
+  fajta?: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" | null,
+): EszkozSor | null {
+  const ag = eszkozFaAgak(rows).find((item) => item.section === "Villamos");
+  if (!ag) return null;
+  const jelen = ag.items.find((item) => item.id === kivalasztottId) ?? null;
+  if (fajta) {
+    if (jelen && villamosFajta(jelen) === fajta) return jelen;
+    return ag.items.find((item) => villamosFajta(item) === fajta) ?? null;
+  }
+  return jelen;
 }
 
 /** A Fal ág tétele. Az ajtó, a festék és a dugalj nem az. */

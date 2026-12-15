@@ -108,25 +108,43 @@ export function quantities(
     });
   }
 
+  const villamosCsoport = new Map<string, BuildingModel["electrical"]>();
   for (const device of model.electrical) {
-    const room = device.roomId ? rooms.find((item) => item.id === device.roomId) : undefined;
+    const key = device.eszkozId != null ? `id:${device.eszkozId}` : `egy:${device.id}`;
+    const list = villamosCsoport.get(key);
+    if (list) list.push(device);
+    else villamosCsoport.set(key, [device]);
+  }
+  for (const group of villamosCsoport.values()) {
+    if (group.length === 0) continue;
+    const first = group[0];
+    const katalogusNev = first.eszkozId != null ? eszkozNevek?.[first.eszkozId]?.trim() ?? "" : "";
+    const label = katalogusNev
+      || (group.length === 1 ? `${DEVICE_LABEL[first.kind]} ${first.id}` : DEVICE_LABEL[first.kind]);
+    const roomNames = new Set<string>();
+    for (const device of group) {
+      const room = device.roomId ? rooms.find((item) => item.id === device.roomId) : undefined;
+      if (room) roomNames.add(roomLabel(room, names));
+    }
     lines.push({
       discipline: "VILLAMOS",
-      roomName: room ? roomLabel(room, names) : "",
-      eszkozId: device.eszkozId,
+      roomName: [...roomNames].join(", "),
+      eszkozId: first.eszkozId,
       unit: "db",
-      quantity: 1,
-      label: `${DEVICE_LABEL[device.kind]} ${device.id}`,
+      quantity: group.length,
+      label,
     });
   }
 
   for (const route of model.routes) {
+    const quantity = round2(polylineLengthMm(route.points) / 1000);
+    if (!(quantity > 0)) continue;
     lines.push({
       discipline: route.system === "VILLAMOS" ? "VILLAMOS" : "GEPESZET",
       roomName: "",
       eszkozId: route.eszkozId,
       unit: "m",
-      quantity: round2(polylineLengthMm(route.points) / 1000),
+      quantity,
       label: `${ROUTE_LABEL[route.system]} ${route.id}`,
     });
   }

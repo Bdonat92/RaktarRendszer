@@ -5,7 +5,7 @@ import { createPiller, type Piller } from "../bim/piller";
 import { clampFodemMm, type FodemReteg, type FodemRetegek } from "../bim/fodem";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import { feliratoz } from "../bim/tengely";
-import type { BuildingModel, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely } from "./types";
+import type { BuildingModel, ElectricalDevice, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -189,7 +189,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
     walls: walls as BuildingModel["walls"],
     openings: openings as BuildingModel["openings"],
     surfaces: surfaces as BuildingModel["surfaces"],
-    electrical: electrical as BuildingModel["electrical"],
+    electrical: cleanElectricalList(electrical),
     routes: routes as BuildingModel["routes"],
   };
   if (Object.prototype.hasOwnProperty.call(source, "roofs")) {
@@ -204,6 +204,45 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignHelyisegKiosztas(model, source);
   assignFodemRetegek(model, source);
   return { ok: true, model };
+}
+
+/** Missing mount fields stay missing. A bad optional field is dropped. schemaVersion stays 1. */
+function cleanElectricalList(value: unknown[]): BuildingModel["electrical"] {
+  const list: BuildingModel["electrical"] = [];
+  for (const item of value) {
+    const device = cleanElectrical(item);
+    if (device) list.push(device);
+  }
+  return list;
+}
+
+function cleanElectrical(value: unknown): ElectricalDevice | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const kind = raw.kind;
+  if (kind !== "DUGALJ" && kind !== "KAPCSZO" && kind !== "LAMPA" && kind !== "SZEKRENY") return null;
+  const x = typeof raw.x === "number" ? raw.x : Number(raw.x);
+  const y = typeof raw.y === "number" ? raw.y : Number(raw.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const id = typeof raw.id === "string" && raw.id.trim() ? raw.id : "";
+  if (!id) return null;
+  const eszkozRaw = raw.eszkozId;
+  const eszkozId = eszkozRaw == null || eszkozRaw === ""
+    ? null
+    : typeof eszkozRaw === "number" && Number.isFinite(eszkozRaw)
+      ? eszkozRaw
+      : Number.isFinite(Number(eszkozRaw))
+        ? Number(eszkozRaw)
+        : null;
+  const roomId = typeof raw.roomId === "string" ? raw.roomId : null;
+  const device: ElectricalDevice = { id, roomId, eszkozId, kind, x, y };
+  if (typeof raw.wallId === "string" && raw.wallId.trim()) device.wallId = raw.wallId;
+  if (typeof raw.offsetMm === "number" && Number.isFinite(raw.offsetMm)) device.offsetMm = raw.offsetMm;
+  if (typeof raw.mountMm === "number" && Number.isFinite(raw.mountMm)) device.mountMm = raw.mountMm;
+  if (raw.faceSide === 1 || raw.faceSide === -1) device.faceSide = raw.faceSide;
+  if (raw.ceiling === true) device.ceiling = true;
+  if (typeof raw.forrasId === "string" && raw.forrasId.trim()) device.forrasId = raw.forrasId.trim();
+  return device;
 }
 
 function assignHelyisegKiosztas(model: BuildingModel, source: object): void {

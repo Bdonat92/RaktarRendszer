@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { addNode, addRoute, addWall, emptyModel } from "../../model/mutate";
+import { addNode, addOpening, addRoute, addWall, emptyModel, translateSelection } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
+import { quantities } from "../../model/quantities";
+import { parseApiDocument } from "../../model/io";
 import type { BuildingModel, WallDraft } from "../../model/types";
+import { addLevel } from "../szint";
+import { kozosPillanat, lepes, uresTortenet, visszavon } from "../../ui/tortenet";
+import { addBuildingServices } from "../../ui/buildingScene";
+import * as THREE from "three";
 import {
   ELECTRICAL_KINDS,
+  NINCS_VILLAMOS_JEL,
   WALL_FACE_SNAP_MM,
   addVillamosRoute,
+  allitSzereles,
+  lerakSzerelveny,
   moveDevice,
   placeDevice,
   snapToWallFace,
+  villamosAtvetel,
 } from "./villamos";
 
 function box(thicknessMm = 200): BuildingModel {
@@ -217,5 +227,337 @@ describe("villamos polyline", () => {
     const model = emptyModel();
     expect(addVillamosRoute(model, [{ x: 1, y: 1 }], 1)).toBe(model);
     expect(addVillamosRoute(model, [{ x: Number.NaN, y: 0 }, { x: 1, y: 1 }], 1)).toBe(model);
+  });
+});
+
+const HUZAS = { wallIds: [] as string[], openingIds: [] as string[], routeIds: [] as string[] };
+
+describe("wall fixture", () => {
+  it("puts a socket on the inner face at 300 mm with the catalog device", () => {
+    const next = lerakSzerelveny(box(), {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Moduláris dugalj",
+      belmagassagMm: 2700,
+    });
+    const device = next.electrical[0];
+    expect(device).toMatchObject({
+      kind: "DUGALJ",
+      eszkozId: 21,
+      wallId: "w1",
+      x: 2000,
+      y: 100,
+      mountMm: 300,
+      faceSide: 1,
+    });
+    const sor = quantities(next, undefined, { 21: "Moduláris dugalj" })
+      .filter((line) => line.discipline === "VILLAMOS" && line.unit === "db");
+    expect(sor).toEqual([
+      expect.objectContaining({
+        label: "Moduláris dugalj",
+        quantity: 1,
+        eszkozId: 21,
+        unit: "db",
+      }),
+    ]);
+  });
+
+  it("stops a drag at the wall end and keeps the fixture on the face", () => {
+    const placed = lerakSzerelveny(box(), {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+    });
+    const id = placed.electrical[0].id;
+    const dragged = translateSelection(placed, { ...HUZAS, electricalIds: [id] }, 5000, 800);
+    expect(dragged.electrical[0].x).toBeCloseTo(3960, 3);
+    expect(dragged.electrical[0].y).toBeCloseTo(100, 3);
+    expect(dragged.electrical[0].wallId).toBe("w1");
+    const sideways = translateSelection(placed, { ...HUZAS, electricalIds: [id] }, 0, 500);
+    expect(sideways.electrical[0]).toMatchObject({ x: 2000, y: 100 });
+  });
+
+  it("stops before a door and before another fixture, and does not land inside the opening", () => {
+    const opened = addOpening(box(), {
+      id: "o1",
+      wallId: "w1",
+      eszkozId: null,
+      kind: "AJTO",
+      offsetMm: 500,
+      widthMm: 900,
+      heightMm: 2100,
+      sillMm: 0,
+    });
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+    const inDoor = lerakSzerelveny(opened.model, {
+      kind: "DUGALJ",
+      x: 800,
+      y: 50,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+    });
+    expect(inDoor.electrical[0].x).toBeCloseTo(460, 0);
+    const placed = lerakSzerelveny(opened.model, {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+      id: "e-fal",
+    });
+    const towardDoor = translateSelection(placed, { ...HUZAS, electricalIds: ["e-fal"] }, -2000, 0);
+    expect(towardDoor.electrical[0].x).toBeCloseTo(1440, 0);
+    const pair = lerakSzerelveny(placed, {
+      kind: "DUGALJ",
+      x: 2500,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+      id: "e-masik",
+    });
+    const towardOther = translateSelection(pair, { ...HUZAS, electricalIds: ["e-fal"] }, 2000, 0);
+    const first = towardOther.electrical.find((device) => device.id === "e-fal");
+    expect(first?.x).toBeCloseTo(2420, 0);
+    expect(towardOther.electrical.find((device) => device.id === "e-masik")?.x).toBeCloseTo(2500, 3);
+  });
+
+  it("uses 1100 for a switch, 2000 for a wall lamp, and the clear height for a ceiling lamp", () => {
+    const model = box();
+    const kapcsolo = lerakSzerelveny(model, {
+      kind: "KAPCSZO",
+      x: 2000,
+      y: 80,
+      eszkozId: 22,
+      name: "Kapcsoló",
+      belmagassagMm: 2700,
+    });
+    expect(kapcsolo.electrical[0].mountMm).toBe(1100);
+    expect(kapcsolo.electrical[0].wallId).toBe("w1");
+    const lampa = lerakSzerelveny(model, {
+      kind: "LAMPA",
+      x: 2000,
+      y: 80,
+      eszkozId: 23,
+      name: "Fali lámpa",
+      belmagassagMm: 2700,
+    });
+    expect(lampa.electrical[0]).toMatchObject({ wallId: "w1", mountMm: 2000 });
+    expect(lampa.electrical[0].ceiling).toBeUndefined();
+    const mennyezet = lerakSzerelveny(model, {
+      kind: "LAMPA",
+      x: 2000,
+      y: 1500,
+      eszkozId: 23,
+      name: "Mennyezeti lámpa 450 mm",
+      belmagassagMm: 2700,
+    });
+    expect(mennyezet.electrical[0]).toMatchObject({
+      x: 2000,
+      y: 1500,
+      mountMm: 2700,
+      ceiling: true,
+    });
+    expect(mennyezet.electrical[0].wallId).toBeUndefined();
+    const neves = lerakSzerelveny(model, {
+      kind: "DUGALJ",
+      x: 1800,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj 450 mm",
+      belmagassagMm: 2700,
+    });
+    expect(neves.electrical[0].mountMm).toBe(450);
+  });
+
+  it("sums two of the same device and hides an empty electrical list", () => {
+    let model = box();
+    model = lerakSzerelveny(model, {
+      kind: "DUGALJ",
+      x: 1200,
+      y: 80,
+      eszkozId: 21,
+      name: "Moduláris dugalj",
+      belmagassagMm: 2700,
+    });
+    model = lerakSzerelveny(model, {
+      kind: "DUGALJ",
+      x: 2200,
+      y: 80,
+      eszkozId: 21,
+      name: "Moduláris dugalj",
+      belmagassagMm: 2700,
+    });
+    const sorok = quantities(model, undefined, { 21: "Moduláris dugalj" })
+      .filter((line) => line.discipline === "VILLAMOS");
+    expect(sorok).toEqual([
+      expect.objectContaining({ label: "Moduláris dugalj", quantity: 2, eszkozId: 21, unit: "db" }),
+    ]);
+    expect(quantities(box()).some((line) => line.discipline === "VILLAMOS")).toBe(false);
+  });
+
+  it("does not write without acceptance, converts accepted pixels to millimetres, and does not duplicate", () => {
+    const model = box();
+    const jelek = [{ id: "elem-9", kind: "DUGALJ" as const, x: 200, y: 8, name: "Dugalj", eszkozId: 21 }];
+    const elutasitva = villamosAtvetel(model, jelek, 10, false, 2700);
+    expect(elutasitva.irt).toBe(false);
+    expect(elutasitva.model).toBe(model);
+    expect(model.electrical).toEqual([]);
+    const ures = villamosAtvetel(model, [], 10, true, 2700);
+    expect(ures.model).toBe(model);
+    expect(ures.uzenet).toBe(NINCS_VILLAMOS_JEL);
+    const atvett = villamosAtvetel(model, jelek, 10, true, 2700);
+    expect(atvett.irt).toBe(true);
+    expect(atvett.model.electrical).toHaveLength(1);
+    expect(atvett.model.electrical[0]).toMatchObject({
+      x: 2000,
+      y: 100,
+      mountMm: 300,
+      eszkozId: 21,
+      forrasId: "elem-9",
+      kind: "DUGALJ",
+    });
+    const masodik = villamosAtvetel(atvett.model, jelek, 10, true, 2700);
+    expect(masodik.irt).toBe(false);
+    expect(masodik.model.electrical).toHaveLength(1);
+    const kozel = villamosAtvetel(atvett.model, [{ ...jelek[0], id: "elem-10" }], 10, true, 2700);
+    expect(kozel.irt).toBe(false);
+    expect(kozel.model).toBe(atvett.model);
+  });
+
+  it("loads an old plan without the new fields at schemaVersion 1", () => {
+    const parsed = parseApiDocument({
+      schemaVersion: 1,
+      unit: "mm",
+      name: "régi",
+      nodes: [],
+      walls: [],
+      openings: [],
+      surfaces: [],
+      electrical: [{ id: "e1", roomId: null, eszkozId: null, kind: "DUGALJ", x: 10, y: 20 }],
+      routes: [],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model.schemaVersion).toBe(1);
+    expect(parsed.model.electrical[0]).toEqual({
+      id: "e1",
+      roomId: null,
+      eszkozId: null,
+      kind: "DUGALJ",
+      x: 10,
+      y: 20,
+    });
+    expect(parsed.model.electrical[0].wallId).toBeUndefined();
+    expect(parsed.model.electrical[0].mountMm).toBeUndefined();
+  });
+
+  it("clamps the mounting height from the floor to the clear height", () => {
+    const placed = lerakSzerelveny(box(), {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+    });
+    const id = placed.electrical[0].id;
+    expect(allitSzereles(placed, id, Number.NaN, 2700)).toBe(placed);
+    expect(allitSzereles(placed, id, -20, 2700).electrical[0].mountMm).toBe(0);
+    expect(allitSzereles(placed, id, 4000, 2700).electrical[0].mountMm).toBe(2700);
+    expect(allitSzereles(placed, id, 900, 2700).electrical[0].mountMm).toBe(900);
+  });
+
+  it("records one undo step for a placement and one for a drag, with both storeys and the room name", () => {
+    const elotte = box();
+    const lerakott = lerakSzerelveny(elotte, {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+    });
+    const id = lerakott.electrical[0].id;
+    const huzott = translateSelection(lerakott, { ...HUZAS, electricalIds: [id] }, 400, 0);
+    const alap = addLevel(addLevel({ szintek: [] }, "Földszint", 0, elotte), "Emelet", 3000);
+    const lerakottEpulet = {
+      szintek: alap.szintek.map((szint) => (szint.name === "Földszint" ? { ...szint, model: lerakott } : szint)),
+    };
+    const huzottEpulet = {
+      szintek: lerakottEpulet.szintek.map((szint) => (szint.name === "Földszint" ? { ...szint, model: huzott } : szint)),
+    };
+    const nevek = { r1: "Nappali" };
+    const tortenet = lepes(
+      lepes(
+        lepes(uresTortenet<ReturnType<typeof kozosPillanat<typeof alap>>>(), kozosPillanat(alap, nevek)),
+        kozosPillanat(lerakottEpulet, nevek),
+      ),
+      kozosPillanat(huzottEpulet, nevek),
+    );
+    expect(tortenet.mult).toHaveLength(2);
+    const huzasElott = visszavon(tortenet);
+    expect(huzasElott.jelen?.roomNames).toEqual(nevek);
+    expect(huzasElott.jelen?.epulet.szintek).toHaveLength(2);
+    expect(huzasElott.jelen?.epulet.szintek.map((szint) => szint.name)).toEqual(["Földszint", "Emelet"]);
+    expect(huzasElott.jelen?.epulet.szintek[0].model.electrical).toHaveLength(1);
+    expect(huzasElott.jelen?.epulet.szintek[0].model.electrical[0].x).toBeCloseTo(2000, 3);
+    const lerakasElott = visszavon(huzasElott);
+    expect(lerakasElott.jelen?.epulet.szintek[0].model.electrical).toEqual([]);
+    expect(lerakasElott.jelen?.roomNames).toEqual(nevek);
+    expect(lerakasElott.jelen?.epulet.szintek[1].model.walls).toEqual([]);
+  });
+
+  it("draws the lamp as a rod and a head, and the socket as a thin plate", () => {
+    const lampa = lerakSzerelveny(box(), {
+      kind: "LAMPA",
+      x: 2000,
+      y: 1500,
+      eszkozId: 23,
+      name: "Mennyezeti lámpa",
+      belmagassagMm: 2700,
+      id: "l1",
+    });
+    const csoport = new THREE.Group();
+    addBuildingServices(csoport, lampa);
+    const lampMesh = csoport.getObjectByName("szerelveny-l1") as THREE.Mesh;
+    expect(lampMesh).toBeTruthy();
+    expect(lampMesh.geometry).toBeInstanceOf(THREE.BufferGeometry);
+    expect(lampMesh.geometry).not.toBeInstanceOf(THREE.BoxGeometry);
+    const dugalj = lerakSzerelveny(box(), {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+      id: "d1",
+    });
+    const masik = new THREE.Group();
+    addBuildingServices(masik, dugalj);
+    const plate = masik.getObjectByName("szerelveny-d1") as THREE.Mesh<THREE.BoxGeometry>;
+    expect(plate.geometry).toBeInstanceOf(THREE.BoxGeometry);
+    expect(plate.geometry.parameters.depth).toBe(14);
+    expect(plate.geometry.parameters.width).toBe(80);
+    csoport.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | undefined;
+      material?.dispose();
+    });
+    masik.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | undefined;
+      material?.dispose();
+    });
   });
 });

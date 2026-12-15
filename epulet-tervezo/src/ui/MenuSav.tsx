@@ -69,6 +69,8 @@ export interface MenuSavProps {
   onPiller: () => void;
   onTengely: () => void;
   onVillamos: (kind: DeviceKind) => void;
+  onVillamosSzakag: () => void;
+  onVillamosAtvetel: () => void;
   onVillamosNyomvonal: () => void;
   onGepeszet: (system: "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES") => void;
   onKesz: () => void;
@@ -374,7 +376,7 @@ export function MenuSav(props: MenuSavProps) {
                         role="menuitem"
                         className={props.tool === "dugalj" || (props.tool === "nyomvonal" && props.routeSystem === "VILLAMOS") ? "aktiv" : ""}
                         aria-expanded={almenu === "villamos"}
-                        onClick={() => setAlmenu(almenu === "villamos" ? null : "villamos")}
+                        onClick={() => { props.onVillamosSzakag(); setAlmenu(almenu === "villamos" ? null : "villamos"); }}
                       >
                         {menu.tetelek[0]}
                       </button>
@@ -391,6 +393,11 @@ export function MenuSav(props: MenuSavProps) {
                               </button>
                             </li>
                           ))}
+                          <li>
+                            <button type="button" onClick={() => { props.onVillamosAtvetel(); zar(); }}>
+                              Villamos átvétele
+                            </button>
+                          </li>
                           <li>
                             <button type="button" className={props.tool === "nyomvonal" && props.routeSystem === "VILLAMOS" ? "aktiv" : ""} onClick={() => { props.onVillamosNyomvonal(); zar(); }}>
                               Nyomvonal

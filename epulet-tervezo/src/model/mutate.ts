@@ -4,6 +4,7 @@ import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
 import type { FodemReteg, FodemRetegek } from "../bim/fodem";
 import type { Reteg } from "../bim/retegrad";
+import { mozgatSzerelvenyek } from "../bim/villamos/falSzerelveny";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -378,11 +379,10 @@ export function translateSelection(model: BuildingModel, drag: PlanDrag, dx: num
   const electrical = new Set(drag.electricalIds);
   const routes = new Set(drag.routeIds);
   if (electrical.size === 0 && routes.size === 0) return next;
+  const slid = mozgatSzerelvenyek(next, electrical, dx, dy, movedWalls);
   return {
     ...next,
-    electrical: next.electrical.map((device) => (
-      electrical.has(device.id) ? { ...device, x: device.x + dx, y: device.y + dy } : device
-    )),
+    electrical: slid ?? next.electrical,
     routes: next.routes.map((route) => (
       routes.has(route.id)
         ? { ...route, points: route.points.map((point) => ({ x: point.x + dx, y: point.y + dy })) }
@@ -652,14 +652,21 @@ export function addElectrical(
   const id = device.id && !next.electrical.some((item) => item.id === device.id)
     ? device.id
     : freshId("e", next.electrical.map((item) => item.id));
-  next.electrical.push({
+  const stored: ElectricalDevice = {
     id,
     roomId: device.roomId,
     eszkozId: device.eszkozId,
     kind: device.kind,
     x: device.x,
     y: device.y,
-  });
+  };
+  if (device.wallId) stored.wallId = device.wallId;
+  if (typeof device.offsetMm === "number" && Number.isFinite(device.offsetMm)) stored.offsetMm = device.offsetMm;
+  if (typeof device.mountMm === "number" && Number.isFinite(device.mountMm)) stored.mountMm = device.mountMm;
+  if (device.faceSide === 1 || device.faceSide === -1) stored.faceSide = device.faceSide;
+  if (device.ceiling) stored.ceiling = true;
+  if (device.forrasId) stored.forrasId = device.forrasId;
+  next.electrical.push(stored);
   return next;
 }
 

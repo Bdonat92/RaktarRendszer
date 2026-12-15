@@ -204,6 +204,10 @@ public final class EpuletTervezoKapu {
             eszkozok(csere, modszer);
             return;
         }
+        if ("/api/villamos-jelek".equals(ut)) {
+            villamosJelek(csere, modszer);
+            return;
+        }
         if (!"/api/model".equals(ut)) {
             valasz(csere, 404, "application/json; charset=utf-8",
                     "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
@@ -430,6 +434,34 @@ public final class EpuletTervezoKapu {
         }
         json.append("]}");
         return json.toString();
+    }
+
+    private static void villamosJelek(HttpExchange csere, String modszer) throws IOException {
+        if (!"GET".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    EpuletVillamosJelek.ures(0).getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String json = villamosJelJson();
+        csere.getResponseHeaders().set("Cache-Control", "no-store");
+        valasz(csere, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Olvasás az eseményszálon. A rajz elemeit nem módosítja. */
+    private static String villamosJelJson() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return EpuletVillamosJelek.aNyitottRajzhoz(foAblak, aktualisRajz());
+        }
+        String[] doboz = new String[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> doboz[0] = EpuletVillamosJelek.aNyitottRajzhoz(foAblak, aktualisRajz()));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return EpuletVillamosJelek.ures(0);
+        } catch (InvocationTargetException ex) {
+            return EpuletVillamosJelek.ures(0);
+        }
+        return doboz[0] == null ? EpuletVillamosJelek.ures(0) : doboz[0];
     }
 
     private static void eszkozok(HttpExchange csere, String modszer) throws IOException {

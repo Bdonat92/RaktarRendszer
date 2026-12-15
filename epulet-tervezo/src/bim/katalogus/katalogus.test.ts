@@ -46,6 +46,15 @@ describe("groupDevices", () => {
     expect(groups[0].items[0]).toBe(list[0]);
   });
 
+  it("puts a lamp, a socket and a switch in Villamos before the wall section", () => {
+    const list = [
+      row(1, "Fali lámpa", "Falak / beltéri"),
+      row(2, "Dugalj", "Falazat"),
+      row(3, "Kapcsoló", "Falak"),
+    ];
+    expect(groupDevices(list)).toEqual([{ section: "Villamos", items: list }]);
+  });
+
   it("keeps an unknown row in Egyéb and does not treat the catalog root as a wall", () => {
     const list = [row(1, "CW75 profil", "Gipszkartonszerelés")];
     expect(groupDevices(list)).toEqual([{ section: "Egyéb", items: list }]);

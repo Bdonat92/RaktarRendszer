@@ -93,6 +93,19 @@ export interface BuildingModel {
     kind: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY";
     x: number;
     y: number;
+    /**
+     * Optional wall mount. schemaVersion stays 1, so a saved plan without
+     * these fields still loads. `mountMm` is the height from the floor.
+     * `offsetMm` is the centre along the wall. `ceiling` is a lamp at the
+     * clear height, at the click, not on a wall.
+     */
+    wallId?: string;
+    offsetMm?: number;
+    mountMm?: number;
+    faceSide?: 1 | -1;
+    ceiling?: boolean;
+    /** Old Nyomvonal symbol id, so a second import does not add it again. */
+    forrasId?: string;
   }[];
   routes: {
     id: string;

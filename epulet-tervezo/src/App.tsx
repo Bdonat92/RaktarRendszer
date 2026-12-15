@@ -45,7 +45,7 @@ import {
   type Szint,
   type SzintesEpulet,
 } from "./bim/szint";
-import { moveDevice, placeDevice } from "./bim/villamos/villamos";
+import { allitSzereles, alapMagassagMm, lerakSzerelveny, moveDevice, olvasVillamosJelek, villamosAtvetel } from "./bim/villamos/villamos";
 import { nearestWall } from "./model/geometry";
 import { thicknessMmOf, parseEszkozLista, wallDisciplineOf, type EszkozSor } from "./model/eszkoz";
 import { buildingDocument, parseApiDocument, parseBuildingModel, type HatterDokumentum } from "./model/io";
@@ -134,7 +134,7 @@ import {
 } from "./ui/lapNezet";
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
-import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek } from "./ui/katalogusFa";
+import { NINCS_FALAZO, NINCS_VILLAMOS_ESZKOZ, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek, villamosEszkoz, villamosFajta, villamosValasztas } from "./ui/katalogusFa";
 import {
   duplaVisszavon,
   falCelPont,
@@ -291,6 +291,7 @@ export function App() {
   const [heightText, setHeightText] = useState("2100");
   const [sillText, setSillText] = useState("0");
   const [electricalKind, setElectricalKind] = useState<DeviceKind>("DUGALJ");
+  const [mountText, setMountText] = useState("");
   const [routeSystem, setRouteSystem] = useState<RouteSystem>("VILLAMOS");
   const [pitchText, setPitchText] = useState("300");
   const [eaveText, setEaveText] = useState("0");
@@ -559,6 +560,9 @@ export function App() {
   const selectedWall = objectCount === 1 && selection.wallIds.length === 1
     ? model.walls.find((wall) => wall.id === selection.wallIds[0]) ?? null
     : null;
+  const selectedElectrical = objectCount === 1 && selection.electricalIds.length === 1
+    ? model.electrical.find((device) => device.id === selection.electricalIds[0]) ?? null
+    : null;
   const falRetegAdat = selectedWall ? falRetegPanel(selectedWall) : null;
   const selectedRoom = objectCount === 0
     ? namedRooms.find((room) => room.id === selection.roomId) ?? null
@@ -678,6 +682,12 @@ export function App() {
     setThicknessText(selectedWall ? String(selectedWall.thicknessMm) : "");
     setWallHeightText(selectedWall ? String(selectedWall.heightMm) : "");
   }, [selectedWall, selectedWall?.thicknessMm, selectedWall?.heightMm]);
+
+  useEffect(() => {
+    if (!selectedElectrical) return;
+    const mount = selectedElectrical.mountMm ?? alapMagassagMm(selectedElectrical.kind);
+    setMountText(String(Math.round(mount)));
+  }, [selectedElectrical, selectedElectrical?.mountMm, selectedElectrical?.kind]);
 
   useEffect(() => {
     if (!selectedOpening) return;
@@ -947,6 +957,13 @@ export function App() {
     setEszkozId(id);
     const eszkoz = eszkozok.find((item) => item.id === id);
     if (!eszkoz) return;
+    if (villamosEszkoz(eszkoz)) {
+      setElectricalKind(villamosFajta(eszkoz));
+      setTool("dugalj");
+      uresitRajz();
+      setStatus(eszkoz.name);
+      return;
+    }
     const discipline = wallDisciplineOf(eszkoz);
     const thickness = thicknessMmOf(eszkoz);
     if (selectedWall) {
@@ -988,6 +1005,61 @@ export function App() {
     setTool("fal");
     uresitRajz();
     setStatus(parancs.status);
+  }
+
+  function inditVillamos(kind?: DeviceKind) {
+    palettaNyit("eszkozfa");
+    setNyitottAg((prev) => (prev.has("Villamos") ? prev : new Set(prev).add("Villamos")));
+    setTool("dugalj");
+    uresitRajz();
+    const valasztott = villamosValasztas(eszkozok, eszkozId, kind ?? null);
+    if (!valasztott) {
+      setStatus(NINCS_VILLAMOS_ESZKOZ);
+      return;
+    }
+    setEszkozId(valasztott.id);
+    setElectricalKind(villamosFajta(valasztott));
+    setStatus(valasztott.name);
+  }
+
+  async function atveszVillamost() {
+    let body: unknown = null;
+    try {
+      const response = await fetch("/api/villamos-jelek", { cache: "no-store", headers: { Accept: "application/json" } });
+      if (response.ok) body = await response.json();
+    } catch {
+      body = null;
+    }
+    const olvasott = olvasVillamosJelek(body);
+    if (olvasott.jelek.length === 0) {
+      setStatus("A régi tervben nincs villamos jel.");
+      return;
+    }
+    const elfogad = window.confirm("A régi villamos jeleket milliméterbe tesszük a rajz méretarányával. A régi réteg megmarad.");
+    const eredmeny = villamosAtvetel(
+      modelRef.current,
+      olvasott.jelek,
+      olvasott.mmPerPixel,
+      elfogad,
+      aktivBelmagassagMost(),
+    );
+    if (!eredmeny.irt) {
+      setStatus(eredmeny.uzenet);
+      return;
+    }
+    rogzit(eredmeny.model);
+    setStatus(eredmeny.uzenet);
+  }
+
+  function commitSzereles() {
+    if (!selectedElectrical) return;
+    const value = Number(mountText.trim().replace(",", "."));
+    const next = allitSzereles(modelRef.current, selectedElectrical.id, value, aktivBelmagassagMost());
+    if (next === modelRef.current) return;
+    rogzit(next);
+    const mentett = next.electrical.find((device) => device.id === selectedElectrical.id);
+    if (mentett?.mountMm != null) setMountText(String(Math.round(mentett.mountMm)));
+    setStatus(`Szerelési magasság ${Math.round(mentett?.mountMm ?? value)} mm.`);
   }
 
   function chooseTool(next: Tool) {
@@ -1293,7 +1365,7 @@ export function App() {
     let next = modelRef.current;
     for (const id of selectionRef.current.electricalIds) {
       const device = next.electrical.find((item) => item.id === id);
-      if (!device) continue;
+      if (!device || device.wallId || device.ceiling) continue;
       next = moveDevice(next, id, device.x, device.y);
     }
     rogzit(next);
@@ -2131,16 +2203,28 @@ export function App() {
       setStatus("Kattintson egy zárt helyiségbe vagy annak falára.");
       return;
     }
-    const next = placeDevice(modelRef.current, {
-      kind: electricalKind,
+    const eszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
+    if (!eszkoz || !villamosEszkoz(eszkoz)) {
+      setStatus(NINCS_VILLAMOS_ESZKOZ);
+      return;
+    }
+    const next = lerakSzerelveny(modelRef.current, {
+      kind: villamosFajta(eszkoz),
       x: raw.x,
       y: raw.y,
-      eszkozId,
+      eszkozId: eszkoz.id,
+      name: eszkoz.name,
+      belmagassagMm: aktivBelmagassagMost(),
     });
+    if (next === modelRef.current) {
+      setStatus("A szerelvény nem fér el a falon.");
+      return;
+    }
     rogzit(next);
     const placed = next.electrical[next.electrical.length - 1];
-    const snappedToWall = Boolean(placed && (placed.x !== raw.x || placed.y !== raw.y));
-    setStatus(snappedToWall ? "Villamos pont a fal síkjára illesztve." : "Villamos pont elhelyezve.");
+    if (placed?.ceiling) setStatus(`${eszkoz.name} a mennyezeten, ${Math.round(placed.mountMm ?? 0)} mm.`);
+    else if (placed?.wallId) setStatus(`${eszkoz.name} a fal síkján, ${Math.round(placed.mountMm ?? 0)} mm.`);
+    else setStatus(`${eszkoz.name} elhelyezve.`);
   }
 
   function applyScale() {
@@ -2447,7 +2531,9 @@ export function App() {
         onLepcso={chooseLepcso}
         onPiller={choosePiller}
         onTengely={() => chooseTool("tengely")}
-        onVillamos={(kind) => { setElectricalKind(kind); chooseTool("dugalj"); }}
+        onVillamos={(kind) => inditVillamos(kind)}
+        onVillamosSzakag={() => inditVillamos()}
+        onVillamosAtvetel={() => { void atveszVillamost(); }}
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
         onKesz={() => commitDraft()}
@@ -2701,6 +2787,22 @@ export function App() {
               </button>
             )) : null}
             <button type="button" onClick={removeSelection}>Kijelölés törlése</button>
+          </section>
+        ) : selectedElectrical ? (
+          <section className="room" aria-label="Villamos szerelvény">
+            <p>{eszkozCimke(selectedElectrical.eszkozId) || selectedElectrical.kind}</p>
+            <p className="muted">{selectedElectrical.ceiling ? "Mennyezeti lámpa" : selectedElectrical.wallId ? "A fal síkján" : "Szabad pont"}</p>
+            <label>
+              Szerelési magasság (mm)
+              <input
+                aria-label="Szerelési magasság milliméterben"
+                value={mountText}
+                onChange={(event) => setMountText(event.target.value)}
+                onBlur={commitSzereles}
+              />
+            </label>
+            <p className="muted">0–{aktivBelmagassag} mm a padlótól</p>
+            <button type="button" onClick={removeSelection}>Szerelvény törlése</button>
           </section>
         ) : selectedWall ? (
           <section className="room">

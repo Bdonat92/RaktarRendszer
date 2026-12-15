@@ -68,6 +68,7 @@ interface PlanCanvasProps {
   onDragEnd: () => void;
   onNodeDragStart: () => void;
   onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
+  onNodeDragEnd: () => void;
   onButorPointerDown: (id: string, shift: boolean) => void;
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
 }
@@ -110,6 +111,7 @@ export function PlanCanvas({
   onDragEnd,
   onNodeDragStart,
   onNodeDragMove,
+  onNodeDragEnd,
   onButorPointerDown,
   onSzerkezetPointerDown,
 }: PlanCanvasProps) {
@@ -379,7 +381,8 @@ export function PlanCanvas({
           const kind = drag.current?.kind;
           const didMove = moved.current;
           drag.current = null;
-          if (kind === "selection" && didMove) onDragEnd();
+          if (kind === "node" && didMove) onNodeDragEnd();
+          else if (kind === "selection" && didMove) onDragEnd();
         }}
         onClick={(event) => {
           if (event.button !== 0 || moved.current || skipClick.current) return;

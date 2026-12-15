@@ -88,6 +88,8 @@ export interface MenuSavProps {
   on3d: () => void;
   onKotak: () => void;
   onFalJelolt: () => void;
+  onVisszavon: () => void;
+  onUjra: () => void;
 }
 
 export function MenuSav(props: MenuSavProps) {
@@ -191,6 +193,34 @@ export function MenuSav(props: MenuSavProps) {
                         <button type="button" role="menuitem" onClick={() => fajlParancs(cimke)}>{cimke}</button>
                       </li>
                     ))}
+                  </>
+                ) : null}
+                {menu.id === "szerkesztes" ? (
+                  <>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-parancs"
+                        aria-keyshortcuts="Control+Z"
+                        onClick={() => { props.onVisszavon(); zar(); }}
+                      >
+                        <span>{menu.tetelek[0]}</span>
+                        <span className="menu-billentyu">Ctrl+Z</span>
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-parancs"
+                        aria-keyshortcuts="Control+Y"
+                        onClick={() => { props.onUjra(); zar(); }}
+                      >
+                        <span>{menu.tetelek[1]}</span>
+                        <span className="menu-billentyu">Ctrl+Y</span>
+                      </button>
+                    </li>
                   </>
                 ) : null}
                 {menu.id === "epites" ? (

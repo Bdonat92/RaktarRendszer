@@ -57,7 +57,7 @@ describe("nyílászáró panel", () => {
   });
 
   it("a menüsáv és a faljelölt elfogadása a helyén marad", () => {
-    expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Építés", "Berendezés", "Szakág", "Nézet"]);
+    expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Szerkesztés", "Építés", "Berendezés", "Szakág", "Nézet"]);
     expect(MENU_SAV.find((menu) => menu.id === "nezet")?.tetelek).toContain("Kóták");
     expect(MENU_SAV.flatMap((menu) => [...menu.tetelek])).not.toContain("Nyílászárók");
     expect(jeloltElfogadas(true, true)).toBe("fal");

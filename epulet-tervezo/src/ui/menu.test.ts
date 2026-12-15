@@ -3,9 +3,10 @@ import { EXPORT_TETELEK, FAJL_TOVABBI, MENU_SAV } from "./menu";
 
 describe("menüsáv", () => {
   it("a fő sáv a kért magyar menüket adja", () => {
-    expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Építés", "Berendezés", "Szakág", "Nézet"]);
+    expect(MENU_SAV.map((menu) => menu.cimke)).toEqual(["Fájl", "Szerkesztés", "Építés", "Berendezés", "Szakág", "Nézet"]);
     expect(MENU_SAV.map((menu) => [...menu.tetelek])).toEqual([
       ["Alaprajz betöltése", "Export", "Import", "Lap letöltése"],
+      ["Visszavonás", "Újra"],
       ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],

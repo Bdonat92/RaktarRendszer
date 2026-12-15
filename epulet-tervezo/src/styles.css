@@ -93,6 +93,15 @@ button, input, select { font: inherit; }
 
 .menu-lista button:disabled { opacity: 0.45; cursor: default; }
 
+.menu-lista button.menu-parancs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.menu-billentyu { color: #5c6770; font-size: 12px; }
+
 .almenu-belul {
   list-style: none;
   margin: 0;

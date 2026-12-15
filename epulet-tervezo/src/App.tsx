@@ -79,6 +79,7 @@ import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
+import { lepes, ujra, uresTortenet, visszavon, type Tortenet } from "./ui/tortenet";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
@@ -222,6 +223,53 @@ export function App() {
   const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
   selectionRef.current = selection;
+  const tortenetek = useRef<Map<string, Tortenet<BuildingModel>> | null>(null);
+  if (tortenetek.current === null) {
+    const kezdo = new Map<string, Tortenet<BuildingModel>>();
+    kezdo.set(kezdet.aktivId, lepes(uresTortenet(), kezdet.model));
+    tortenetek.current = kezdo;
+  }
+  const aktivSzintRef = useRef(kezdet.aktivId);
+  aktivSzintRef.current = aktivSzintId;
+
+  function jegyezSzint(szintId: string, elotte: BuildingModel, utana: BuildingModel) {
+    const tar = tortenetek.current;
+    if (!tar) return;
+    let tortenet = tar.get(szintId) ?? lepes(uresTortenet(), elotte);
+    if (tortenet.jelen === null || !modellAzonos(tortenet.jelen, utana)) tortenet = lepes(tortenet, utana);
+    tar.set(szintId, tortenet);
+  }
+
+  function jegyez(utana: BuildingModel) {
+    jegyezSzint(aktivSzintRef.current, modelRef.current, utana);
+  }
+
+  function rogzit(utana: BuildingModel) {
+    jegyez(utana);
+    modelRef.current = utana;
+    setModel(utana);
+  }
+
+  function csereAlap(utana: BuildingModel) {
+    tortenetek.current?.set(aktivSzintRef.current, lepes(uresTortenet(), utana));
+    modelRef.current = utana;
+    setModel(utana);
+  }
+
+  function tortenetAllapot(irany: "vissza" | "ujra") {
+    const tar = tortenetek.current;
+    if (!tar) return;
+    const id = aktivSzintRef.current;
+    const tortenet = tar.get(id);
+    if (!tortenet) return;
+    const next = irany === "vissza" ? visszavon(tortenet) : ujra(tortenet);
+    if (next === tortenet || next.jelen === null) return;
+    tar.set(id, next);
+    const masolat = structuredClone(next.jelen);
+    modelRef.current = masolat;
+    setModel(masolat);
+    setStatus(irany === "vissza" ? "Visszavonva." : "Újra.");
+  }
 
   const rooms = useMemo(() => detectRooms(model), [model]);
   const namedRooms = useMemo(
@@ -395,7 +443,7 @@ export function App() {
         if (cancelled) return;
         const betoltott = butorokHaHianyzik(parsed.model, modelRef.current.butorok);
         if (betoltott === parsed.model) skipSave.current = true;
-        setModel(betoltott);
+        csereAlap(betoltott);
         setRoomNames(parsed.roomNames);
         setFitToken((value) => value + 1);
         setApiReady("on");
@@ -522,6 +570,19 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (event.ctrlKey && !event.altKey && !event.shiftKey) {
+        const key = event.key.toLowerCase();
+        if (key === "z") {
+          event.preventDefault();
+          tortenetAllapot("vissza");
+          return;
+        }
+        if (key === "y") {
+          event.preventDefault();
+          tortenetAllapot("ujra");
+          return;
+        }
+      }
       if (event.key === "F11") {
         event.preventDefault();
         valtTeljesKepernyo("valt");
@@ -544,7 +605,7 @@ export function App() {
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
         const current = selectionRef.current;
-        setModel((live) => listaNelkul(deleteSelection(live, current), current));
+        rogzit(listaNelkul(deleteSelection(modelRef.current, current), current));
         const cleared = URES_KIJELOLES;
         selectionRef.current = cleared;
         setSelection(cleared);
@@ -580,7 +641,7 @@ export function App() {
       setDraft([]);
     }
     if (selectedWall) {
-      setModel((current) => updateWall(current, selectedWall.id, {
+      rogzit(updateWall(modelRef.current, selectedWall.id, {
         eszkozId: id,
         ...(discipline ? { discipline } : {}),
         ...(thickness ? { thicknessMm: thickness } : {}),
@@ -642,15 +703,15 @@ export function App() {
   }
 
   function setAktivButorok(next: readonly Butor[]) {
-    setModel((current) => butorokAModellen(current, next));
+    rogzit(butorokAModellen(modelRef.current, next));
   }
 
   function setAktivLepcsok(next: readonly Lepcso[]) {
-    setModel((current) => lepcokAModellen(current, next));
+    rogzit(lepcokAModellen(modelRef.current, next));
   }
 
   function setAktivPillerek(next: readonly Piller[]) {
-    setModel((current) => pillerekAModellen(current, next));
+    rogzit(pillerekAModellen(modelRef.current, next));
   }
 
   function kezdoHuzas() {
@@ -662,7 +723,7 @@ export function App() {
 
   function removeSelection() {
     const current = selectionRef.current;
-    setModel((live) => listaNelkul(deleteSelection(live, current), current));
+    rogzit(listaNelkul(deleteSelection(modelRef.current, current), current));
     applySelection(URES_KIJELOLES, "Kijelölés törölve.");
   }
 
@@ -735,21 +796,18 @@ export function App() {
     if (dragPiller.current && sel.pillerIds.length > 0) {
       next = pillerekAModellen(next, mozgatPillerek(dragPiller.current, sel.pillerIds, dx, dy));
     }
+    modelRef.current = next;
     setModel(next);
   }
 
   function onDragEnd() {
-    const ids = selectionRef.current.electricalIds;
-    if (ids.length === 0) return;
-    setModel((current) => {
-      let next = current;
-      for (const id of ids) {
-        const device = next.electrical.find((item) => item.id === id);
-        if (!device) continue;
-        next = moveDevice(next, id, device.x, device.y);
-      }
-      return next;
-    });
+    let next = modelRef.current;
+    for (const id of selectionRef.current.electricalIds) {
+      const device = next.electrical.find((item) => item.id === id);
+      if (!device) continue;
+      next = moveDevice(next, id, device.x, device.y);
+    }
+    rogzit(next);
   }
 
   function onNodeDragStart() {
@@ -761,7 +819,13 @@ export function App() {
     if (!base) return;
     const node = base.nodes.find((item) => item.id === nodeId);
     if (!node) return;
-    setModel(moveNode(base, nodeId, node.x + dx, node.y + dy));
+    const next = moveNode(base, nodeId, node.x + dx, node.y + dy);
+    modelRef.current = next;
+    setModel(next);
+  }
+
+  function onNodeDragEnd() {
+    jegyez(modelRef.current);
   }
 
   function commitWallSize() {
@@ -772,13 +836,13 @@ export function App() {
       setStatus("A vastagság és a magasság legyen pozitív.");
       return;
     }
-    setModel((current) => updateWall(current, selectedWall.id, { thicknessMm: thickness, heightMm: height }));
+    rogzit(updateWall(modelRef.current, selectedWall.id, { thicknessMm: thickness, heightMm: height }));
     setStatus("A fal mérete frissült. A többi fal nem mozdult.");
   }
 
   function commitFalAllapot(allapot: FalAllapot) {
     if (!selectedWall) return;
-    setModel((current) => setFalAllapot(current, selectedWall.id, allapot));
+    rogzit(setFalAllapot(modelRef.current, selectedWall.id, allapot));
     const cimke = allapot === "BONTANDO" ? "Bontandó" : allapot === "MEGLEVO" ? "Meglévő" : "Új";
     setStatus(`A fal állapota: ${cimke}.`);
   }
@@ -787,24 +851,22 @@ export function App() {
     if (!selectedWall) return;
     const wallId = selectedWall.id;
     const thicknessMm = Number(ujRetegMm.trim().replace(",", "."));
-    setModel((current) => {
-      const wall = current.walls.find((item) => item.id === wallId);
-      if (!wall) return current;
-      const ids = current.walls.flatMap((item) => (item.retegek ?? []).map((reteg) => reteg.id));
-      const reteg = createReteg({ id: freshId("rt", ids), anyag: ujRetegAnyag, thicknessMm, nev: "" });
-      if (!reteg) return current;
-      return setFalRetegsorok(current, wallId, [...(wall.retegek ?? []), reteg]);
-    });
+    const current = modelRef.current;
+    const wall = current.walls.find((item) => item.id === wallId);
+    if (!wall) return;
+    const ids = current.walls.flatMap((item) => (item.retegek ?? []).map((reteg) => reteg.id));
+    const reteg = createReteg({ id: freshId("rt", ids), anyag: ujRetegAnyag, thicknessMm, nev: "" });
+    if (!reteg) return;
+    rogzit(setFalRetegsorok(current, wallId, [...(wall.retegek ?? []), reteg]));
   }
 
   function torolFalReteg(retegId: string) {
     if (!selectedWall) return;
     const wallId = selectedWall.id;
-    setModel((current) => {
-      const wall = current.walls.find((item) => item.id === wallId);
-      if (!wall) return current;
-      return setFalRetegsorok(current, wallId, (wall.retegek ?? []).filter((reteg) => reteg.id !== retegId));
-    });
+    const current = modelRef.current;
+    const wall = current.walls.find((item) => item.id === wallId);
+    if (!wall) return;
+    rogzit(setFalRetegsorok(current, wallId, (wall.retegek ?? []).filter((reteg) => reteg.id !== retegId)));
   }
 
   function commitButorMeret() {
@@ -937,12 +999,12 @@ export function App() {
           system: routeSystem,
           points,
         });
-        setModel(withMepRoute(model, route));
+        rogzit(withMepRoute(modelRef.current, route));
         setDraft([]);
         setStatus(`Nyomvonal rögzítve, ${routeLengthM(route).toFixed(2)} m.`);
         return;
       }
-      setModel(addRoute(model, { eszkozId, system: routeSystem, points }));
+      rogzit(addRoute(modelRef.current, { eszkozId, system: routeSystem, points }));
       setDraft([]);
       setStatus(`Nyomvonal rögzítve, ${routeLengthM({ points }).toFixed(2)} m.`);
       return;
@@ -952,18 +1014,18 @@ export function App() {
       setStatus("Válassz eszközt.");
       return;
     }
-    const before = new Set(detectRooms(model).map((room) => room.id));
-    const next = addPolylineWall(model, source, {
+    const before = new Set(detectRooms(modelRef.current).map((room) => room.id));
+    const next = addPolylineWall(modelRef.current, source, {
       discipline: spec.discipline,
       thicknessMm: spec.thicknessMm,
       heightMm: 2700,
       eszkozId,
     });
-    if (next === model) {
+    if (next === modelRef.current) {
       setStatus("A pontok egybeesnek.");
       return;
     }
-    setModel(next);
+    rogzit(next);
     setDraft([]);
     const created = detectRooms(next).filter((room) => !before.has(room.id));
     if (created.length > 0) {
@@ -1030,8 +1092,8 @@ export function App() {
       return;
     }
     if (dontes !== "fal" || !spec) return;
-    const before = new Set(detectRooms(model).map((room) => room.id));
-    const next = addPolylineWall(model, [
+    const before = new Set(detectRooms(modelRef.current).map((room) => room.id));
+    const next = addPolylineWall(modelRef.current, [
       { x: jelolt.x1, y: jelolt.y1 },
       { x: jelolt.x2, y: jelolt.y2 },
     ], {
@@ -1040,11 +1102,11 @@ export function App() {
       heightMm: 2700,
       eszkozId,
     });
-    if (next === model) {
+    if (next === modelRef.current) {
       setStatus("A pontok egybeesnek.");
       return;
     }
-    setModel(next);
+    rogzit(next);
     torolKijeloltJeloltet();
     const created = detectRooms(next).filter((room) => !before.has(room.id));
     if (created.length > 0) {
@@ -1068,7 +1130,7 @@ export function App() {
       return;
     }
     const id = freshId("t", []);
-    setModel(withRoofs(model, [{
+    rogzit(withRoofs(modelRef.current, [{
       id,
       kind,
       eszkozId,
@@ -1093,7 +1155,7 @@ export function App() {
       setStatus("Először jelöljön ki egy falat.");
       return;
     }
-    const result = addOpening(model, {
+    const result = addOpening(modelRef.current, {
       wallId,
       eszkozId,
       kind: openingKind,
@@ -1106,7 +1168,7 @@ export function App() {
       setStatus(result.error);
       return;
     }
-    setModel(result.model);
+    rogzit(result.model);
     setStatus("Nyílászáró elhelyezve.");
   }
 
@@ -1120,23 +1182,27 @@ export function App() {
     if (!room) return;
     if (kind === "FAL") {
       if (!wallId) return;
-      setModel(feluletHozzarendel(model, room, { kind: "FAL", wallId }, { eszkozId, discipline }));
+      rogzit(feluletHozzarendel(modelRef.current, room, { kind: "FAL", wallId }, { eszkozId, discipline }));
     } else {
-      setModel(feluletHozzarendel(model, room, { kind }, { eszkozId, discipline }));
+      rogzit(feluletHozzarendel(modelRef.current, room, { kind }, { eszkozId, discipline }));
     }
     setStatus("Felület hozzárendelve. A többi oldal megmaradt.");
   }
 
   function valtsSzint(id: string) {
     if (id === aktivSzintId) return;
+    jegyez(modelRef.current);
     const szintek = epulet.szintek.map((szint) => (
       szint.id === aktivSzintId ? { ...szint, model: modelRef.current } : szint
     ));
     const cel = szintek.find((szint) => szint.id === id);
     if (!cel) return;
     setEpulet({ szintek });
+    aktivSzintRef.current = id;
     setAktivSzintId(id);
+    modelRef.current = cel.model;
     setModel(cel.model);
+    jegyezSzint(id, cel.model, cel.model);
     setDraft([]);
     applySelection(URES_KIJELOLES, `${cel.name} szint.`);
     setFitToken((value) => value + 1);
@@ -1150,9 +1216,11 @@ export function App() {
     if (ids.length === 0 || celId === aktivSzintId) return;
     const cel = epulet.szintek.find((szint) => szint.id === celId);
     if (!cel) return;
+    const forrasElotte = modelRef.current;
+    const celElotte = cel.model;
     let building: SzintesEpulet = {
       szintek: epulet.szintek.map((szint) => (
-        szint.id === aktivSzintId ? { ...szint, model: modelRef.current } : szint
+        szint.id === aktivSzintId ? { ...szint, model: forrasElotte } : szint
       )),
     };
     for (const id of ids) {
@@ -1160,12 +1228,16 @@ export function App() {
       if (moved !== building) building = moved;
     }
     const aktiv = building.szintek.find((szint) => szint.id === aktivSzintId);
-    if (!aktiv) return;
+    const celUtan = building.szintek.find((szint) => szint.id === celId);
+    if (!aktiv || !celUtan) return;
     const maradt = ids.filter((id) => aktiv.model.walls.some((wall) => wall.id === id));
     if (maradt.length === ids.length) {
       setStatus("A fal maradt ezen a szinten.");
       return;
     }
+    jegyezSzint(aktivSzintId, forrasElotte, aktiv.model);
+    jegyezSzint(celId, celElotte, celUtan.model);
+    modelRef.current = aktiv.model;
     setEpulet(building);
     setModel(aktiv.model);
     applySelection(
@@ -1266,16 +1338,17 @@ export function App() {
       if (tool === "fal") {
         const spec = wallSpec();
         if (spec && nextPoints.length >= 2) {
-          const before = new Set(detectRooms(model).map((room) => room.id));
-          const preview = addPolylineWall(model, nextPoints, {
+          const elo = modelRef.current;
+          const before = new Set(detectRooms(elo).map((room) => room.id));
+          const preview = addPolylineWall(elo, nextPoints, {
             discipline: spec.discipline,
             thicknessMm: spec.thicknessMm,
             heightMm: 2700,
             eszkozId,
           });
-          const created = preview === model ? [] : detectRooms(preview).filter((room) => !before.has(room.id));
+          const created = preview === elo ? [] : detectRooms(preview).filter((room) => !before.has(room.id));
           if (created.length > 0) {
-            setModel(preview);
+            rogzit(preview);
             setDraft([]);
             const room = created[0];
             setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
@@ -1315,26 +1388,26 @@ export function App() {
           setStatus("Ehhez a falhoz nincs zárt helyiség.");
           return;
         }
-        setModel(feluletHozzarendel(model, host, { kind: "FAL", wallId: hit.id }, { eszkozId, discipline }));
+        rogzit(feluletHozzarendel(modelRef.current, host, { kind: "FAL", wallId: hit.id }, { eszkozId, discipline }));
         setStatus("Falfelület hozzárendelve. A többi oldal megmaradt.");
         return;
       }
       if (room) {
         const host = rooms.find((item) => item.id === room.id) ?? room;
-        setModel(feluletHozzarendel(model, host, { kind: "PADLO" }, { eszkozId, discipline }));
+        rogzit(feluletHozzarendel(modelRef.current, host, { kind: "PADLO" }, { eszkozId, discipline }));
         setStatus(discipline === "FESTES" ? "Padló festése hozzárendelve." : "Padló burkolata hozzárendelve.");
         return;
       }
       setStatus("Kattintson egy zárt helyiségbe vagy annak falára.");
       return;
     }
-    const next = placeDevice(model, {
+    const next = placeDevice(modelRef.current, {
       kind: electricalKind,
       x: raw.x,
       y: raw.y,
       eszkozId,
     });
-    setModel(next);
+    rogzit(next);
     const placed = next.electrical[next.electrical.length - 1];
     const snappedToWall = Boolean(placed && (placed.x !== raw.x || placed.y !== raw.y));
     setStatus(snappedToWall ? "Villamos pont a fal síkjára illesztve." : "Villamos pont elhelyezve.");
@@ -1432,7 +1505,7 @@ export function App() {
   }
 
   function loadSample() {
-    setModel(sampleModel());
+    rogzit(sampleModel());
     setRoomNames({});
     setDraft([]);
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
@@ -1441,7 +1514,7 @@ export function App() {
   }
 
   function newModel() {
-    setModel(emptyModel("Új épület"));
+    rogzit(emptyModel("Új épület"));
     setRoomNames({});
     setDraft([]);
     applySelection(URES_KIJELOLES);
@@ -1495,7 +1568,7 @@ export function App() {
         setStatus(parsed.error);
         return;
       }
-      setModel(parsed.model);
+      rogzit(parsed.model);
       setRoomNames(parsed.roomNames);
       setDraft([]);
       applySelection(URES_KIJELOLES);
@@ -1603,7 +1676,9 @@ export function App() {
         onImportJson={(file) => void importJson(file)}
         onMinta={loadSample}
         onUj={newModel}
-        onIllesztes={() => { setModel(snapCloseNodes(model, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}
+        onIllesztes={() => { rogzit(snapCloseNodes(modelRef.current, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}
+        onVisszavon={() => tortenetAllapot("vissza")}
+        onUjra={() => tortenetAllapot("ujra")}
         onTeljesKepernyo={() => valtTeljesKepernyo("valt")}
         onSzint={valtsSzint}
         onReteg={valtReteg}
@@ -1641,6 +1716,7 @@ export function App() {
         onDragEnd={onDragEnd}
         onNodeDragStart={onNodeDragStart}
         onNodeDragMove={onNodeDragMove}
+        onNodeDragEnd={onNodeDragEnd}
         onButorPointerDown={onButorPointerDown}
         onSzerkezetPointerDown={onSzerkezetPointerDown}
       />
@@ -1714,7 +1790,12 @@ export function App() {
           Modellnév
           <input
             value={model.name}
-            onChange={(event) => setModel({ ...model, name: event.target.value })}
+            onChange={(event) => {
+              const next = { ...modelRef.current, name: event.target.value };
+              modelRef.current = next;
+              setModel(next);
+            }}
+            onBlur={() => jegyez(modelRef.current)}
           />
         </label>
         {apiReady === "on" && eszkozok.length === 0 ? (
@@ -1815,10 +1896,8 @@ export function App() {
                     onBlur={(event) => {
                       const x = Number(event.target.value.replace(",", "."));
                       if (!Number.isFinite(x)) return;
-                      setModel((current) => {
-                        const live = current.nodes.find((item) => item.id === nodeId);
-                        return live ? moveNode(current, nodeId, x, live.y) : current;
-                      });
+                      const live = modelRef.current.nodes.find((item) => item.id === nodeId);
+                      if (live) rogzit(moveNode(modelRef.current, nodeId, x, live.y));
                     }}
                   />
                   <input
@@ -1828,10 +1907,8 @@ export function App() {
                     onBlur={(event) => {
                       const y = Number(event.target.value.replace(",", "."));
                       if (!Number.isFinite(y)) return;
-                      setModel((current) => {
-                        const live = current.nodes.find((item) => item.id === nodeId);
-                        return live ? moveNode(current, nodeId, live.x, y) : current;
-                      });
+                      const live = modelRef.current.nodes.find((item) => item.id === nodeId);
+                      if (live) rogzit(moveNode(modelRef.current, nodeId, live.x, y));
                     }}
                   />
                 </div>
@@ -2209,6 +2286,25 @@ function kijelolesSzam(selection: Selection): number {
 
 function szam(value: string): number {
   return Number(value.trim().replace(",", "."));
+}
+
+function modellAzonos(a: BuildingModel, b: BuildingModel): boolean {
+  return kanonikus(a) === kanonikus(b);
+}
+
+function kanonikus(value: unknown): string {
+  return JSON.stringify(rendezett(value));
+}
+
+function rendezett(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(rendezett);
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(obj).sort()) out[key] = rendezett(obj[key]);
+    return out;
+  }
+  return value;
 }
 
 function listaNelkul(model: BuildingModel, selection: Selection): BuildingModel {

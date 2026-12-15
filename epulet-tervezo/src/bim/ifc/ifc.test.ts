@@ -8,7 +8,7 @@ import { addNode, addOpening, addWall, emptyModel } from "../../model/mutate";
 import { quantities } from "../../model/quantities";
 import { sampleModel } from "../../model/sample";
 import type { BuildingModel } from "../../model/types";
-import { IFC_FAJLNEV, ifcSzoveg } from "./index";
+import { IFC_FAJLNEV, ifcFajlnev, ifcSzoveg } from "./index";
 
 function entitas(szoveg: string, tipus: string): number {
   if (tipus === "IFCWALL") return szoveg.match(/IFCWALLSTANDARDCASE\(|IFCWALL\(/g)?.length ?? 0;
@@ -23,12 +23,39 @@ function ervenyesStep(szoveg: string): void {
 }
 
 describe("IFC letöltés", () => {
-  it("a fájl neve foldszint.ifc", () => {
+  it("a fájlnév a nézett szint neve", () => {
+    expect(ifcFajlnev("Földszint")).toBe("foldszint.ifc");
+    expect(ifcFajlnev("Emelet")).toBe("emelet.ifc");
+    expect(ifcFajlnev("1. emelet")).toBe("1-emelet.ifc");
+    expect(ifcFajlnev("")).toBe("szint.ifc");
+    expect(ifcFajlnev("   ")).toBe("szint.ifc");
     expect(IFC_FAJLNEV).toBe("foldszint.ifc");
   });
 
+  it("az emelet egy fala egy fal az IFC-ben, a fájlnév emelet.ifc", () => {
+    const fajlnev = ifcFajlnev("Emelet");
+    expect(fajlnev).toBe("emelet.ifc");
+    let model = emptyModel("Emelet");
+    model = addNode(model, 0, 0, "n1");
+    model = addNode(model, 2000, 0, "n2");
+    model = addWall(model, ["n1", "n2"], {
+      id: "w1",
+      discipline: "FALAZAT",
+      thicknessMm: 300,
+      heightMm: 2700,
+      eszkozId: null,
+    });
+    const szoveg = ifcSzoveg(model, fajlnev);
+    expect(szoveg).toContain(`FILE_NAME('${fajlnev}'`);
+    expect(entitas(szoveg, "IFCWALL")).toBe(1);
+    expect(entitas(szoveg, "IFCDOOR")).toBe(0);
+    expect(entitas(szoveg, "IFCWINDOW")).toBe(0);
+  });
+
   it("a 4×3 m minta négy falat és egy ajtót ír", () => {
-    const szoveg = ifcSzoveg(sampleModel());
+    const fajlnev = ifcFajlnev("Földszint");
+    expect(fajlnev).toBe("foldszint.ifc");
+    const szoveg = ifcSzoveg(sampleModel(), fajlnev);
     ervenyesStep(szoveg);
     expect(entitas(szoveg, "IFCWALL")).toBe(4);
     expect(entitas(szoveg, "IFCDOOR")).toBe(1);

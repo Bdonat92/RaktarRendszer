@@ -1,1 +1,1 @@
-export { IFC_FAJLNEV, ifcSzoveg } from "./ifc";
+export { IFC_FAJLNEV, ifcFajlnev, ifcSzoveg } from "./ifc";

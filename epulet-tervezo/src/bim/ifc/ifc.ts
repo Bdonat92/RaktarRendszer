@@ -10,8 +10,26 @@ import { roofBaseMm, roofPlanRect, roomsForRoof } from "../../model/roof";
 import { detectRooms } from "../../model/rooms";
 import type { BuildingModel, Point, Room } from "../../model/types";
 
-/** A Fájl menü letöltésének neve. A szint nevétől független. */
-export const IFC_FAJLNEV = "foldszint.ifc";
+/**
+ * A szint megjelenített nevéből fájlnév.
+ * Ékezet nélkül, kisbetű, a szóköz és az írásjel kötőjel. Üres név: szint.ifc.
+ * Földszint → foldszint.ifc, Emelet → emelet.ifc, 1. emelet → 1-emelet.ifc.
+ */
+export function ifcFajlnev(szintNev: string): string {
+  const slug = szintNev
+    .toLowerCase()
+    .replace(/á/g, "a")
+    .replace(/é/g, "e")
+    .replace(/í/g, "i")
+    .replace(/ó|ö|ő/g, "o")
+    .replace(/ú|ü|ű/g, "u")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${slug || "szint"}.ifc`;
+}
+
+/** A földszint letöltése, ha a hívó nem ad szintnevet. */
+export const IFC_FAJLNEV = ifcFajlnev("Földszint");
 
 /** Födém vastagsága, ha a zárt helyiség padlója lesz az IFCSLAB. */
 const FODEM_VASTAGSAG_MM = 200;
@@ -54,16 +72,16 @@ const EKEZET: Record<string, string> = {
  * Ajtó vagy ablak a fajta szerint, a falhoz kötve.
  * Zárt helyiség padlója egy födém. Tető, lépcső, pillér és bútor, ha van a modellen.
  */
-export function ifcSzoveg(model: BuildingModel): string {
-  return `${fejlec()}\n${osszerak(model)}\nENDSEC;\nEND-ISO-10303-21;\n`;
+export function ifcSzoveg(model: BuildingModel, fajlnev = IFC_FAJLNEV): string {
+  return `${fejlec(fajlnev)}\n${osszerak(model)}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }
 
-function fejlec(): string {
+function fejlec(fajlnev: string): string {
   return [
     "ISO-10303-21;",
     "HEADER;",
     "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');",
-    `FILE_NAME('${IFC_FAJLNEV}','2026-12-15T00:00:00',('Epulet tervezo'),('Epulet tervezo'),'Epulet tervezo','Epulet tervezo','');`,
+    `FILE_NAME(${idezo(fajlnev)},'2026-12-15T00:00:00',('Epulet tervezo'),('Epulet tervezo'),'Epulet tervezo','Epulet tervezo','');`,
     "FILE_SCHEMA(('IFC2X3'));",
     "ENDSEC;",
     "DATA;",

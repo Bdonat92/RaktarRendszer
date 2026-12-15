@@ -119,7 +119,7 @@ import { utkozesLista } from "./bim/utkozes";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
-import { IFC_FAJLNEV, ifcSzoveg } from "./bim/ifc";
+import { ifcFajlnev, ifcSzoveg } from "./bim/ifc";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
 const MODEL_KEY = "epulet-modell";
@@ -1999,15 +1999,17 @@ export function App() {
   }
 
   function ifcLetoltes() {
-    const szoveg = ifcSzoveg(model);
+    const szintNev = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.name ?? "";
+    const fajlnev = ifcFajlnev(szintNev);
+    const szoveg = ifcSzoveg(model, fajlnev);
     const blob = new Blob([szoveg], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = IFC_FAJLNEV;
+    link.download = fajlnev;
     link.click();
     URL.revokeObjectURL(url);
-    setStatus(`IFC letöltve: ${IFC_FAJLNEV}`);
+    setStatus(`IFC letöltve: ${fajlnev}`);
   }
 
   function exportJson() {

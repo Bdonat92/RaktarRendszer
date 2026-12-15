@@ -23,6 +23,7 @@ const RETEG_CIMKE: Record<Reteg, string> = {
   VILLAMOS: "Villamos",
   GEPESZET: "Gépészet",
   TETO: "Tető",
+  BERENDEZES: "Berendezés",
 };
 
 const BERENDEZES: { kind: ButorKind; cimke: string }[] = [

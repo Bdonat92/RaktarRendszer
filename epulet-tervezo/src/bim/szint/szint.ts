@@ -13,9 +13,10 @@ import type { BuildingModel, Node, Opening, Surface, Wall } from "../../model/ty
  * VILLAMOS → electrical, plus routes whose system is VILLAMOS
  * GEPESZET → routes whose system is VIZ, LEFOLYO, FUTES or SZELLOZES
  * TETO → roofs
+ * BERENDEZES → furniture, stairs and columns
  * Nodes stay on the model as the coordinate frame. They are not a layer.
  */
-export const RETEGEK = ["FAL", "NYILAS", "FELULET", "VILLAMOS", "GEPESZET", "TETO"] as const;
+export const RETEGEK = ["FAL", "NYILAS", "FELULET", "VILLAMOS", "GEPESZET", "TETO", "BERENDEZES"] as const;
 
 export type Reteg = (typeof RETEGEK)[number];
 
@@ -28,6 +29,7 @@ export const MINDEN_RETEG_LATHATO: RetegLathatosag = Object.freeze({
   VILLAMOS: true,
   GEPESZET: true,
   TETO: true,
+  BERENDEZES: true,
 });
 
 export interface Szint {
@@ -124,6 +126,11 @@ export function visibleElements(
     route.system === "VILLAMOS" ? isShown(layers, "VILLAMOS") : isShown(layers, "GEPESZET"),
   );
   if (!isShown(layers, "TETO")) delete next.roofs;
+  if (!isShown(layers, "BERENDEZES")) {
+    next.butorok = [];
+    next.lepcok = [];
+    next.pillerek = [];
+  }
   return next;
 }
 

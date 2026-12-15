@@ -48,8 +48,8 @@ export interface LapBemenet {
   mmPerPixel?: number | null;
   roomNames?: Readonly<Record<string, string>>;
   /**
-   * Nézet → Rétegek. A kulcs a tervezőé: FAL, NYILAS, FELULET, VILLAMOS, GEPESZET, TETO.
-   * Ha hiányzik, mind be van kapcsolva, ahogy a nézet alapból mutatja.
+   * Nézet → Rétegek. A kulcs a tervezőé: FAL, NYILAS, FELULET, VILLAMOS, GEPESZET, TETO, BERENDEZES.
+   * BERENDEZES a bútor, a lépcső és a pillér. Ha hiányzik, mind be van kapcsolva, ahogy a nézet alapból mutatja.
    */
   retegek?: Partial<RetegLathatosag>;
 }
@@ -107,6 +107,7 @@ export function lapSvg(input: LapBemenet): string {
   const helyezes = keret ? illeszt(keret) : null;
   const arany = helyezes?.arany ?? lapArany(0, 0);
   const cim = `${szintCim(input.szintNev)} · Méretarány 1:${arany}`;
+  const jegyzek = helyisegJegyzek(input);
   const sorok = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${LAP_MAGAS}mm" viewBox="0 0 ${LAP_SZELES} ${LAP_MAGAS}" font-family="sans-serif">`,
     `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
@@ -114,7 +115,11 @@ export function lapSvg(input: LapBemenet): string {
     `<text x="12" y="12" font-size="3.4" fill="#24303a">${xml(cim)}</text>`,
   ];
   if (helyezes) sorok.push(...elemek.map((elem) => rajzol(elem, helyezes.tr)));
-  if (elemek.length === 0) {
+  if (jegyzek.length > 0) {
+    const rajz = helyezes ? papirHatar(elemek, helyezes.tr) : null;
+    sorok.push(jegyzekSvg(jegyzek, rajz));
+  }
+  if (elemek.length === 0 && jegyzek.length === 0) {
     sorok.push(
       `<text x="${LAP_SZELES / 2}" y="${LAP_MAGAS / 2}" text-anchor="middle" font-size="4.2" fill="#5c656e" data-szerep="ures">${xml(sugo.uresTerv)}</text>`,
     );
@@ -137,6 +142,78 @@ function nezetRetegek(input: LapBemenet): RetegLathatosag {
     if (typeof ertek === "boolean") next[kulcs] = ertek;
   }
   return next;
+}
+
+interface JegyzekSor {
+  id: string;
+  nev: string;
+  terulet: string;
+}
+
+/** Zárt helyiségek. A terület a helyiségmodul száma, két tizedre, ahogy a lapi felirat. */
+function helyisegJegyzek(input: LapBemenet): JegyzekSor[] {
+  return detectRooms(input.model)
+    .filter((szoba) => szoba.polygon.length >= 3 && Number.isFinite(szoba.areaM2))
+    .map((szoba) => ({
+      id: szoba.id,
+      nev: input.roomNames?.[szoba.id]?.trim() || szoba.name,
+      terulet: `${szoba.areaM2.toFixed(2)} m²`,
+    }));
+}
+
+function papirHatar(elemek: Elem[], tr: Transzform): Keret | null {
+  const modell = hatar(elemek);
+  if (!modell) return null;
+  const a = hely(tr, { x: modell.minX, y: modell.minY });
+  const b = hely(tr, { x: modell.maxX, y: modell.maxY });
+  return {
+    minX: Math.min(a.x, b.x),
+    minY: Math.min(a.y, b.y),
+    maxX: Math.max(a.x, b.x),
+    maxY: Math.max(a.y, b.y),
+  };
+}
+
+const JEGYZEK_SOR = 4.4;
+
+/** A jegyzék papírmilliméterben áll, a rajz befoglalóján kívül, a kereten belül. A méretarányt nem módosítja. */
+function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): string {
+  const belsoBal = KERET + 3;
+  const belsoJobb = LAP_SZELES - KERET - 3;
+  const belsoTeto = 16;
+  const belsoAlj = LAP_MAGAS - KERET - 3;
+  const blokkMagas = (sorok.length + 1) * JEGYZEK_SOR;
+  let x = belsoBal;
+  let y = belsoTeto + 3.2;
+  if (rajz) {
+    const jobb = belsoJobb - rajz.maxX;
+    const lent = belsoAlj - rajz.maxY;
+    if (jobb >= 52) {
+      x = rajz.maxX + 4;
+      y = Math.max(belsoTeto + 3.2, rajz.minY + 3.2);
+    } else if (lent >= blokkMagas) {
+      x = Math.max(belsoBal, rajz.minX);
+      y = rajz.maxY + 6;
+    } else {
+      y = Math.max(belsoTeto + 3.2, belsoAlj - blokkMagas);
+    }
+  }
+  if (y + blokkMagas > belsoAlj) y = Math.max(belsoTeto + 3.2, belsoAlj - blokkMagas);
+  if (x > belsoJobb - 20) x = Math.max(belsoBal, belsoJobb - 40);
+  const maxSor = Math.max(1, Math.floor((belsoAlj - y) / JEGYZEK_SOR) - 1);
+  const lathato = sorok.slice(0, maxSor);
+  const vonalak = [
+    `<g data-szerep="helyisegjegyzek">`,
+    `<text data-szerep="jegyzek-cim" x="${szam(x)}" y="${szam(y)}" font-size="3.2" fill="#24303a">Helyiségjegyzék</text>`,
+  ];
+  lathato.forEach((sor, index) => {
+    const yy = y + (index + 1) * JEGYZEK_SOR;
+    vonalak.push(
+      `<text data-szerep="jegyzek-sor" data-helyiseg="${xml(sor.id)}" x="${szam(x)}" y="${szam(yy)}" font-size="3" fill="#24303a">${xml(`${sor.nev} ${sor.terulet}`)}</text>`,
+    );
+  });
+  vonalak.push("</g>");
+  return vonalak.join("");
 }
 
 function gyujt(input: LapBemenet): Elem[] {
@@ -165,6 +242,7 @@ function gyujt(input: LapBemenet): Elem[] {
       }
     }
   }
+  if (retegek.BERENDEZES) {
   for (const lepcso of model.lepcok ?? []) {
     if (!Number.isFinite(lepcso.x) || !Number.isFinite(lepcso.y) || !(lepcso.stepCount > 0)) continue;
     const rajz = lepcsoRajz(lepcso);
@@ -250,6 +328,7 @@ function gyujt(input: LapBemenet): Elem[] {
         halo: false,
       });
     }
+  }
   }
   const szobak = fal || retegek.TETO ? detectRooms(model) : [];
   if (fal) {

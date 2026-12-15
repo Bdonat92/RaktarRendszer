@@ -158,6 +158,7 @@ const RETEG_CIMKE: Record<Reteg, string> = {
   VILLAMOS: "Villamos",
   GEPESZET: "Gépészet",
   TETO: "Tető",
+  BERENDEZES: "Berendezés",
 };
 
 export function App() {
@@ -1607,10 +1608,10 @@ export function App() {
         selectedElectricalIds={selection.electricalIds}
         selectedRouteIds={selection.routeIds}
         selectedRoomId={selection.roomId}
-        butorok={butorok}
+        butorok={nezetModell.butorok ?? []}
         selectedButorIds={selection.butorIds}
-        lepcok={lepcok}
-        pillerek={pillerek}
+        lepcok={nezetModell.lepcok ?? []}
+        pillerek={nezetModell.pillerek ?? []}
         selectedLepcsoIds={selection.lepcsoIds}
         selectedPillerIds={selection.pillerIds}
         dragEnabled={tool === "kijeloles" && !kalibralas}
@@ -1636,7 +1637,7 @@ export function App() {
       <div className="view-wrap">
         <View3D
           model={nezetModell}
-          butorok={butorok}
+          butorok={nezetModell.butorok ?? []}
           fitToken={fitToken}
           selectedWallId={selection.wallIds[0] ?? null}
           selectedButorIds={selection.butorIds}

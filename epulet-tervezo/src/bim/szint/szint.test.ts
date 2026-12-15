@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createButor } from "../butor/model";
+import { createLepcso } from "../lepcso";
+import { createPiller } from "../piller";
 import { addNode, addRoute, addWall, emptyModel, withRoofs } from "../../model/mutate";
 import { sampleModel } from "../../model/sample";
 import type { BuildingModel } from "../../model/types";
@@ -65,7 +68,7 @@ function ground(model: BuildingModel = furnished()): SzintesEpulet {
 
 describe("BIM szintek és rétegek", () => {
   it("adds storeys on the schemaVersion 1 catalog", () => {
-    expect(RETEGEK).toEqual(["FAL", "NYILAS", "FELULET", "VILLAMOS", "GEPESZET", "TETO"]);
+    expect(RETEGEK).toEqual(["FAL", "NYILAS", "FELULET", "VILLAMOS", "GEPESZET", "TETO", "BERENDEZES"]);
     const source = sampleModel();
     const before = structuredClone(source);
     const base: SzintesEpulet = { szintek: [] };
@@ -184,6 +187,24 @@ describe("BIM szintek és rétegek", () => {
     expect(visibleElements(building, "sz1", hide("GEPESZET")).routes.map((route) => route.system)).toEqual(["VILLAMOS"]);
     expect(visibleElements(building, "sz1", hide("GEPESZET")).electrical.map((device) => device.id)).toEqual(["e1"]);
     expect(visibleElements(building, "sz1", hide("TETO")).roofs).toBeUndefined();
+
+    const agy = createButor({ id: "agy1", kind: "AGY", x: 1000, y: 1000 });
+    const lepcso = createLepcso({ id: "lc1", x: 500, y: 500, stepCount: 4 });
+    const piller = createPiller({ id: "pl1", x: 300, y: 300, kind: "TEGLALAP" });
+    expect(agy && lepcso && piller).toBeTruthy();
+    if (!agy || !lepcso || !piller) return;
+    const butorozott = ground({ ...sampleModel(), butorok: [agy], lepcok: [lepcso], pillerek: [piller] });
+    const butorElotte = structuredClone(butorozott);
+    const rejtettBerendezes = visibleElements(butorozott, "sz1", hide("BERENDEZES"));
+    expect(rejtettBerendezes.butorok).toEqual([]);
+    expect(rejtettBerendezes.lepcok).toEqual([]);
+    expect(rejtettBerendezes.pillerek).toEqual([]);
+    expect(rejtettBerendezes.walls).toHaveLength(4);
+    const lathatoBerendezes = visibleElements(butorozott, "sz1", MINDEN_RETEG_LATHATO);
+    expect(lathatoBerendezes.butorok?.map((item) => item.id)).toEqual(["agy1"]);
+    expect(lathatoBerendezes.lepcok?.map((item) => item.id)).toEqual(["lc1"]);
+    expect(lathatoBerendezes.pillerek?.map((item) => item.id)).toEqual(["pl1"]);
+    expect(butorozott).toEqual(butorElotte);
 
     const none = Object.fromEntries(RETEGEK.map((reteg) => [reteg, false])) as RetegLathatosag;
     const hidden = visibleElements(building, "sz1", none);

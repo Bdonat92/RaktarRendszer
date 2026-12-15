@@ -6,6 +6,7 @@ import { createPiller } from "../bim/piller";
 import { sugo } from "../bim/sugo";
 import { MINDEN_RETEG_LATHATO, type Reteg } from "../bim/szint";
 import { addElectrical, addNode, addOpening, addRoute, addWall, emptyModel, withRoofs } from "../model/mutate";
+import { detectRooms } from "../model/rooms";
 import { sampleModel } from "../model/sample";
 import type { Route } from "../model/types";
 import { lepcsoRajz } from "./szerkezet";
@@ -146,6 +147,7 @@ describe("lapSvg", () => {
     expect(svg.endsWith("</svg>")).toBe(true);
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(svg).toContain(sugo.uresTerv);
+    expect(svg).not.toContain('data-szerep="helyisegjegyzek"');
     expect(svg).toContain("Méretarány 1:50");
     expect(svg).not.toContain("mm/képpont");
     expect(svg).not.toContain("4000");
@@ -261,6 +263,52 @@ describe("lapSvg", () => {
     const ki = lapSvg({ szintNev: "Földszint", model, kotak: false, retegek: retegKi("TETO") });
     expect(ki).not.toContain('data-szerep="teto"');
     expect(ki).toContain("12.00 m²");
+  });
+
+  it("a berendezés réteg ki rejti az ágy planSymbolját, be kirajzolja", () => {
+    const agy = createButor({ id: "agy1", kind: "AGY", x: 1000, y: 1000 });
+    const lepcso = createLepcso({ id: "s1", x: 800, y: 800, stepCount: 5 });
+    const piller = createPiller({ id: "k1", x: 200, y: 200, kind: "KOR" });
+    expect(agy && lepcso && piller).toBeTruthy();
+    if (!agy || !lepcso || !piller) return;
+    const model = { ...sampleModel(), butorok: [agy], lepcok: [lepcso], pillerek: [piller] };
+    const symbol = planSymbol(agy);
+    const ki = lapSvg({ szintNev: "Földszint", model, kotak: true, retegek: retegKi("BERENDEZES") });
+    expect(vonalak(ki, (a) => a["data-butor"] === "agy1" && a["data-szerep"] === "butor")).toHaveLength(0);
+    expect(ki).not.toContain('data-szerep="butor"');
+    expect(ki).not.toContain('data-lepcso="s1"');
+    expect(ki).not.toContain('data-piller="k1"');
+    expect(ki).toContain("Méretarány 1:50");
+    expect(ki).toContain("4000");
+    expect(ki).toContain("3000");
+
+    const be = lapSvg({ szintNev: "Földszint", model, kotak: false });
+    const rajz = vonalak(be, (a) => a["data-butor"] === "agy1" && a["data-szerep"] === "butor");
+    expect(rajz.length).toBe(symbol.segments.length);
+    expect(rajz.length).toBeGreaterThan(4);
+    expect(alak(rajz)).toBe(alak(symbol.segments));
+    expect(be).toContain('data-lepcso="s1"');
+    expect(be).toContain('data-piller="k1"');
+  });
+
+  it("a zárt minta helyiségjegyzéke a nevet és a területet írja", () => {
+    const model = sampleModel();
+    const szobak = detectRooms(model).filter((szoba) => szoba.polygon.length >= 3 && Number.isFinite(szoba.areaM2));
+    expect(szobak).toHaveLength(1);
+    const szoba = szobak[0];
+    const terulet = `${szoba.areaM2.toFixed(2)} m²`;
+    const svg = lapSvg({ szintNev: "Földszint", model, kotak: true });
+    const jegyzek = svg.match(/<g\b[^>]*data-szerep="helyisegjegyzek"[\s\S]*?<\/g>/);
+    expect(jegyzek).not.toBeNull();
+    const blokk = jegyzek?.[0] ?? "";
+    expect(blokk).toContain(szoba.name);
+    expect(blokk).toContain(terulet);
+    expect(svg).toContain("Méretarány 1:50");
+    const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+    for (const vonal of fuggoleges) expect(Math.abs(szakaszHossz(vonal) - 60)).toBeLessThanOrEqual(1);
   });
 
   it("a letöltött fájl neve a szintből készül", () => {

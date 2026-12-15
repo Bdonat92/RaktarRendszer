@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
 import { metszetVagoSik } from "../bim/metszet";
+import { fodemRetegekOf, fodemRetegCsoport, type FodemRetegCsoport } from "../bim/fodem";
 import { falRetegSavok, type RetegAnyag } from "../bim/retegrad";
 import { falMagassag3dMm, metszetSikY } from "../bim/szint";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
@@ -23,7 +24,7 @@ export function shellGroup(model: BuildingModel): THREE.Group {
 /** Walls with opening gaps, room floors, and roofs. No maps, no service routes. */
 export function addBuildingShell(group: THREE.Group, model: BuildingModel): void {
   const rooms = detectRooms(model);
-  addFloors(group, rooms);
+  addFloors(group, model, rooms);
   addWalls(group, model);
   addRoofs(group, model, rooms);
 }
@@ -348,18 +349,45 @@ export function disposeObject(object: THREE.Object3D): void {
   });
 }
 
-function addFloors(group: THREE.Group, rooms: readonly Room[]): void {
+const FODEM_SZIN: Record<FodemRetegCsoport, number> = {
+  burkolat: 0xc4a574,
+  felulet: 0xe7dfd2,
+  teherhordo: 0x8d8f93,
+  retegrad: 0xb7a48a,
+};
+
+/**
+ * Rétegrend nélkül a régi lap. Rétegekkel külön testek, alulról felfelé,
+ * a járófelület teteje a régi padló síkján.
+ */
+function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Room[]): void {
   for (const room of rooms) {
     if (room.polygon.length < 3) continue;
-    const shape = new THREE.Shape();
-    shape.moveTo(room.polygon[0].x, room.polygon[0].y);
-    for (const point of room.polygon.slice(1)) shape.lineTo(point.x, point.y);
-    const geometry = new THREE.ShapeGeometry(shape);
-    geometry.rotateX(Math.PI / 2);
-    const mesh = new THREE.Mesh(geometry, standardMaterial(0xe4d3ae));
-    mesh.position.y = 8;
-    mesh.name = `padlo-${room.id}`;
-    group.add(mesh);
+    const retegek = fodemRetegekOf(model.fodemRetegek, room.id);
+    if (retegek.length === 0) {
+      const shape = new THREE.Shape();
+      shape.moveTo(room.polygon[0].x, room.polygon[0].y);
+      for (const point of room.polygon.slice(1)) shape.lineTo(point.x, point.y);
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(Math.PI / 2);
+      const mesh = new THREE.Mesh(geometry, standardMaterial(0xe4d3ae));
+      mesh.position.y = 8;
+      mesh.name = `padlo-${room.id}`;
+      group.add(mesh);
+      continue;
+    }
+    let top = 8;
+    for (let index = retegek.length - 1; index >= 0; index -= 1) {
+      const reteg = retegek[index];
+      if (!(reteg.thicknessMm > 0)) continue;
+      const geometry = shapeSlab(room.polygon, reteg.thicknessMm);
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, standardMaterial(FODEM_SZIN[fodemRetegCsoport(reteg.szerep)]));
+      mesh.position.y = top - reteg.thicknessMm;
+      mesh.name = `padlo-${room.id}-${reteg.id}`;
+      group.add(mesh);
+      top -= reteg.thicknessMm;
+    }
   }
 }
 

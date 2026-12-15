@@ -3,6 +3,8 @@ import { butorMennyisegek } from "../bim/butor/kimutatas";
 import { nyilaszaroKonszignacio } from "../bim/konszignacio";
 import { lepcsoMennyiseg } from "../bim/lepcso";
 import { pillerOsszes } from "../bim/piller";
+import { fodemMennyiseg, fodemRetegekOf } from "../bim/fodem";
+import { helyisegMezoEszkozId } from "../bim/felulet";
 import { retegradMennyiseg } from "../bim/retegrad";
 import { netWallAreaM2, polylineLengthMm, round2 } from "./geometry";
 import { roofSurfaceM2, roomsForRoof } from "./roof";
@@ -180,6 +182,24 @@ export function quantities(
         unit: "m3",
         quantity: reteg.volumeM3,
         label: `${reteg.nev} ${reteg.thicknessMm} mm`,
+      });
+    }
+  }
+
+  for (const room of rooms) {
+    const retegek = fodemRetegekOf(model.fodemRetegek, room.id);
+    if (retegek.length === 0) continue;
+    const padloId = helyisegMezoEszkozId(model, room.id, "PADLOBURKOLAT");
+    const roomName = roomLabel(room, names);
+    for (const reteg of fodemMennyiseg(retegek, room.areaM2, padloId)) {
+      const katalogusNev = eszkozNevek?.[reteg.eszkozId]?.trim() ?? "";
+      lines.push({
+        discipline: reteg.discipline,
+        roomName,
+        eszkozId: reteg.eszkozId,
+        unit: reteg.unit,
+        quantity: reteg.quantity,
+        label: katalogusNev || reteg.nev,
       });
     }
   }

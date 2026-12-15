@@ -387,6 +387,12 @@ function cloneModel(model: BuildingModel): BuildingModel {
       ...(typeof sor.padloBurkolatId === "number" ? { padloBurkolatId: sor.padloBurkolatId } : {}),
     }));
   }
+  if (model.fodemRetegek) {
+    next.fodemRetegek = model.fodemRetegek.map((sor) => ({
+      roomId: sor.roomId,
+      retegek: sor.retegek.map((reteg) => ({ ...reteg })),
+    }));
+  }
   return next;
 }
 

@@ -3,6 +3,7 @@ import type { Butor } from "../bim/butor/model/butor";
 import type { Lepcso } from "../bim/lepcso";
 import type { MeresFajta } from "../bim/meres";
 import type { Piller } from "../bim/piller";
+import type { FodemRetegek } from "../bim/fodem";
 import type { Reteg } from "../bim/retegrad";
 
 export type Discipline =
@@ -141,6 +142,13 @@ export interface BuildingModel {
    * on the wall and is not added into the paint line.
    */
   helyisegKiosztas?: HelyisegKiosztas[];
+  /**
+   * Optional floor build-up per detected room. schemaVersion stays 1.
+   * A saved model without this field still loads as an empty list.
+   * Layers run bottom to top; the last one is the walking surface.
+   * Thickness is 1..600 mm. A layer is not a drywall surface.
+   */
+  fodemRetegek?: FodemRetegek[];
 }
 
 /** Betűs (V) vagy számos (H) tengely. A felirat a sorrendből számolódik. */

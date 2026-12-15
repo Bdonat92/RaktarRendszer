@@ -28,7 +28,7 @@ import {
 import { assignFinish as feluletHozzarendel, helyisegMezoEszkozId, irHelyisegMezo, type HelyisegMezo } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
-import { bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
+import { azonosEszkozEgySor, bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
 import {
   addLevel,
   MINDEN_RETEG_LATHATO,
@@ -58,6 +58,7 @@ import {
   moveNode,
   setFalAllapot,
   setFalRetegsorok,
+  setFodemRetegek,
   snapCloseNodes,
   translateSelection,
   updateOpening,
@@ -113,6 +114,13 @@ import {
 import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
 import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
+import {
+  NINCS_VASTAGSAG,
+  clampFodemMm,
+  fodemMennyiseg,
+  fodemRetegekOf,
+  fodemRetegSor,
+} from "./bim/fodem";
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import {
   KOTTA_ELHAGYVA,
@@ -261,6 +269,7 @@ export function App() {
   const [pillerFajta, setPillerFajta] = useState<PillerKind>("TEGLALAP");
   const [ujRetegAnyag, setUjRetegAnyag] = useState<RetegAnyag>("VAKOLAT");
   const [ujRetegMm, setUjRetegMm] = useState("");
+  const [ujFodemEszkoz, setUjFodemEszkoz] = useState("");
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
@@ -467,6 +476,25 @@ export function App() {
   const falfestekek = useMemo(() => feluletValasztek(eszkozok, "festek"), [eszkozok]);
   const padloburkolatok = useMemo(() => feluletValasztek(eszkozok, "burkolat"), [eszkozok]);
   const kimutatas = useMemo(() => bimKimutatas(model, roomNames, eszkozNevek), [model, roomNames, eszkozNevek]);
+  const fodemTabla = useMemo(() => {
+    const rows: { key: string; roomName: string; nev: string; quantity: number; unit: "m3" }[] = [];
+    for (const room of namedRooms) {
+      const retegek = fodemRetegekOf(model.fodemRetegek, room.id);
+      if (retegek.length === 0) continue;
+      const padloId = helyisegMezoEszkozId(model, room.id, "PADLOBURKOLAT");
+      for (const sor of fodemMennyiseg(retegek, room.areaM2, padloId)) {
+        if (sor.unit !== "m3") continue;
+        rows.push({
+          key: `${room.id}-${sor.id}`,
+          roomName: room.name,
+          nev: eszkozNevek[sor.eszkozId] || sor.nev,
+          quantity: sor.quantity,
+          unit: "m3",
+        });
+      }
+    }
+    return rows;
+  }, [model, namedRooms, eszkozNevek]);
   const nezetModell = useMemo(
     () => visibleElements({ szintek: [{ id: aktivSzintId, name: "", elevationMm: 0, model }] }, aktivSzintId, retegek),
     [model, aktivSzintId, retegek],
@@ -535,6 +563,7 @@ export function App() {
   const selectedRoom = objectCount === 0
     ? namedRooms.find((room) => room.id === selection.roomId) ?? null
     : null;
+  const fodemLista = selectedRoom ? fodemRetegekOf(model.fodemRetegek, selectedRoom.id) : [];
 
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
@@ -1770,6 +1799,47 @@ export function App() {
     setStatus(eszkozId === null ? "A mező üres, nincs mennyiségsor." : "A helyiség eszköze frissült.");
   }
 
+  function hozzaadFodemReteg(roomId: string) {
+    const room = detectRooms(modelRef.current).find((item) => item.id === roomId);
+    if (!room) return;
+    const eszkoz = eszkozok.find((item) => String(item.id) === ujFodemEszkoz);
+    if (!eszkoz) {
+      setStatus("Válasszon eszközt a katalógusból.");
+      return;
+    }
+    const current = modelRef.current;
+    const ids = (current.fodemRetegek ?? []).flatMap((sor) => sor.retegek.map((reteg) => reteg.id));
+    const kesz = fodemRetegSor({
+      id: freshId("fr", ids),
+      eszkozId: eszkoz.id,
+      nev: eszkoz.name,
+      vastagsagMm: eszkoz.vastagsagMm,
+      szerep: eszkoz.szerep,
+    });
+    if (!kesz) return;
+    const meglevo = fodemRetegekOf(current.fodemRetegek, roomId);
+    rogzit(setFodemRetegek(current, roomId, [...meglevo, kesz.reteg]));
+    setStatus(kesz.hianyzoVastagsag ? NINCS_VASTAGSAG : `${eszkoz.name} a födém rétegrendjében.`);
+  }
+
+  function commitFodemVastagsag(roomId: string, retegId: string, nyers: string) {
+    const current = modelRef.current;
+    const lista = fodemRetegekOf(current.fodemRetegek, roomId);
+    const sor = lista.find((reteg) => reteg.id === retegId);
+    if (!sor) return;
+    const thicknessMm = clampFodemMm(Number(nyers.trim().replace(",", ".")));
+    if (thicknessMm === sor.thicknessMm) return;
+    rogzit(setFodemRetegek(current, roomId, lista.map((reteg) => (
+      reteg.id === retegId ? { ...reteg, thicknessMm } : reteg
+    ))));
+  }
+
+  function torolFodemReteg(roomId: string, retegId: string) {
+    const current = modelRef.current;
+    const lista = fodemRetegekOf(current.fodemRetegek, roomId).filter((reteg) => reteg.id !== retegId);
+    rogzit(setFodemRetegek(current, roomId, lista));
+  }
+
   function mezoErtek(roomId: string, mezo: HelyisegMezo, lista: readonly { id: number }[]): string {
     const id = helyisegMezoEszkozId(model, roomId, mezo);
     if (id === null || !lista.some((item) => item.id === id)) return "";
@@ -2864,6 +2934,39 @@ export function App() {
                   ))}
                 </select>
               </label>
+              <fieldset className="opening-form">
+                <legend>Rétegrend</legend>
+                <p className="muted">Alulról felfelé. A legfelső a járófelület.</p>
+                <label>
+                  Eszköz
+                  <select
+                    aria-label="Födém réteg eszköze"
+                    value={ujFodemEszkoz}
+                    onChange={(event) => setUjFodemEszkoz(event.target.value)}
+                  >
+                    <option value="">—</option>
+                    {eszkozok.map((eszkoz) => (
+                      <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" onClick={() => hozzaadFodemReteg(selectedRoom.id)}>Réteg hozzáadása</button>
+                {fodemLista.map((reteg, index) => (
+                  <div className="inline" key={reteg.id}>
+                    <span>
+                      {reteg.nev} · {reteg.thicknessMm} mm
+                      {index === fodemLista.length - 1 ? " · járófelület" : ""}
+                    </span>
+                    <input
+                      key={`${reteg.id}-${reteg.thicknessMm}`}
+                      aria-label={`${reteg.nev} vastagsága milliméterben`}
+                      defaultValue={reteg.thicknessMm}
+                      onBlur={(event) => commitFodemVastagsag(selectedRoom.id, reteg.id, event.target.value)}
+                    />
+                    <button type="button" onClick={() => torolFodemReteg(selectedRoom.id, reteg.id)}>Törlés</button>
+                  </div>
+                ))}
+              </fieldset>
             </div>
             <h3>Felületek</h3>
             {roomSurfaces.length === 0 ? <p className="muted">Nincs hozzárendelt felület.</p> : roomSurfaces.map((surface) => (
@@ -3002,14 +3105,19 @@ export function App() {
                       <td />
                       <td colSpan={3}>{helyiseg.roomName || "Helyiség nélkül"}</td>
                     </tr>
-                    {helyiseg.csoportok.flatMap((csoport) => csoport.lines.map((line, index) => (
-                      <tr key={`${szakag.discipline}-${helyiseg.roomName}-${line.label}-${index}`}>
-                        <td />
-                        <td>{line.roomName || "—"}</td>
-                        <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
-                        <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
-                      </tr>
-                    )))}
+                    {helyiseg.csoportok.flatMap((csoport) => {
+                      const sorok = csoport.discipline === "FESTES" || csoport.discipline === "BURKOLAS"
+                        ? azonosEszkozEgySor(csoport.lines)
+                        : csoport.lines;
+                      return sorok.map((line, index) => (
+                        <tr key={`${szakag.discipline}-${helyiseg.roomName}-${line.eszkozId ?? "nincs"}-${line.label}-${index}`}>
+                          <td />
+                          <td>{line.roomName || "—"}</td>
+                          <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
+                          <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
+                        </tr>
+                      ));
+                    })}
                   </Fragment>
                 ))}
               </tbody>
@@ -3033,6 +3141,21 @@ export function App() {
                     <td>{sor.jel}</td>
                     <td>{sor.label}</td>
                     <td className="num">{mennyisegSzoveg(sor.db, "db")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {fodemTabla.length === 0 ? null : (
+          <section className="berendezes-blokk" aria-label="Födémrétegek">
+            <h3>Födémrétegek</h3>
+            <table>
+              <tbody>
+                {fodemTabla.map((sor) => (
+                  <tr key={sor.key}>
+                    <td>{sor.roomName ? `${sor.roomName} · ` : ""}{sor.nev}</td>
+                    <td className="num">{sor.quantity.toFixed(3)} m³</td>
                   </tr>
                 ))}
               </tbody>

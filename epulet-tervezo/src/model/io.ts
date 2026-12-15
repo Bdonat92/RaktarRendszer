@@ -2,6 +2,7 @@ import { FAL_ALLAPOTOK, type FalAllapot } from "../bim/bontas";
 import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
 import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
+import { clampFodemMm, type FodemReteg, type FodemRetegek } from "../bim/fodem";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import { feliratoz } from "../bim/tengely";
 import type { BuildingModel, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely } from "./types";
@@ -59,6 +60,11 @@ export interface HatterDokumentum {
  * covering catalog ids. A missing id writes no quantity line. A bad list is
  * dropped. The ids are not a second price list.
  *
+ * `fodemRetegek` is optional. schemaVersion stays 1. A model without the
+ * field still loads with an empty floor build-up. Layers are bottom to top.
+ * A bad row is dropped. Thickness is clamped to 1..600 mm. The rows are not
+ * a drywall surface and do not seed a catalog.
+ *
  * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
  * `UJ` and the field stays on the wall.
  *
@@ -114,6 +120,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignMeresek(record, record);
   assignTengelyek(record, record);
   assignHelyisegKiosztas(record, record);
+  assignFodemRetegek(record, record);
   return { ok: true, model: record };
 }
 
@@ -195,6 +202,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignMeresek(model, source);
   assignTengelyek(model, source);
   assignHelyisegKiosztas(model, source);
+  assignFodemRetegek(model, source);
   return { ok: true, model };
 }
 
@@ -203,6 +211,57 @@ function assignHelyisegKiosztas(model: BuildingModel, source: object): void {
   const lista = normalizeHelyisegKiosztas((source as { helyisegKiosztas?: unknown }).helyisegKiosztas);
   if (lista === undefined || lista.length === 0) delete model.helyisegKiosztas;
   else model.helyisegKiosztas = lista;
+}
+
+/** Hiányzó mező marad hiányzó: a régi terv üres födémlistával tölt. Hibás sor kiesik. */
+function assignFodemRetegek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "fodemRetegek")) return;
+  const lista = normalizeFodemRetegek((source as { fodemRetegek?: unknown }).fodemRetegek);
+  if (!lista || lista.length === 0) delete model.fodemRetegek;
+  else model.fodemRetegek = lista;
+}
+
+function normalizeFodemRetegek(value: unknown): FodemRetegek[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lista: FodemRetegek[] = [];
+  for (const item of value) {
+    const sor = normalizeFodemSor(item);
+    if (sor) lista.push(sor);
+  }
+  return lista;
+}
+
+function normalizeFodemSor(value: unknown): FodemRetegek | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.roomId !== "string" || raw.roomId.trim() === "") return null;
+  if (!Array.isArray(raw.retegek)) return null;
+  const retegek: FodemReteg[] = [];
+  for (const item of raw.retegek) {
+    const reteg = normalizeFodemReteg(item);
+    if (reteg) retegek.push(reteg);
+  }
+  if (retegek.length === 0) return null;
+  return { roomId: raw.roomId, retegek };
+}
+
+function normalizeFodemReteg(value: unknown): FodemReteg | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  const eszkozId = typeof raw.eszkozId === "number" ? raw.eszkozId : Number(raw.eszkozId);
+  if (!Number.isFinite(eszkozId)) return null;
+  const thickness = typeof raw.thicknessMm === "number" ? raw.thicknessMm : Number(raw.thicknessMm);
+  if (!Number.isFinite(thickness)) return null;
+  const nev = typeof raw.nev === "string" && raw.nev.trim() !== "" ? raw.nev.trim() : "Réteg";
+  const szerep = typeof raw.szerep === "string" && raw.szerep.trim() !== "" ? raw.szerep.trim() : null;
+  return {
+    id: raw.id.trim(),
+    eszkozId,
+    nev,
+    thicknessMm: clampFodemMm(thickness),
+    szerep,
+  };
 }
 
 function normalizeHelyisegKiosztas(value: unknown): HelyisegKiosztas[] | undefined {

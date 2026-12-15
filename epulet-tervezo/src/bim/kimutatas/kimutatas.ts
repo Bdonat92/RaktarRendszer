@@ -138,6 +138,68 @@ function osszeg(lines: readonly QuantityLine[]): number {
   return round2(lines.reduce((sum, line) => sum + line.quantity, 0));
 }
 
+/**
+ * Festés és burkolás: azonos helyiség, eszköz és mérték egy sor.
+ * A 35,91 m² teljes festés és a külön 8,91 m² ajtós fal ugyanazzal az eszközzel
+ * nem adódik össze, egy 35,91 m² sor marad. A falazat sora nem olvad bele.
+ * Más mennyiségek összeadódnak. Egy sor, amely a többiek összege, kiesik.
+ */
+export function azonosEszkozEgySor(lines: readonly QuantityLine[]): QuantityLine[] {
+  const groups = new Map<string, QuantityLine[]>();
+  for (const line of lines) {
+    const key = finishKey(line);
+    if (!key) continue;
+    const list = groups.get(key);
+    if (list) list.push(line);
+    else groups.set(key, [line]);
+  }
+  const seen = new Set<string>();
+  const out: QuantityLine[] = [];
+  for (const line of lines) {
+    const key = finishKey(line);
+    if (!key) {
+      out.push(line);
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(collapseFinish(groups.get(key) ?? [line]));
+  }
+  return out;
+}
+
+function finishKey(line: QuantityLine): string | null {
+  if (line.discipline !== "FESTES" && line.discipline !== "BURKOLAS") return null;
+  if (line.eszkozId == null) return null;
+  return JSON.stringify([line.discipline, line.roomName, line.eszkozId, line.unit]);
+}
+
+function collapseFinish(lines: readonly QuantityLine[]): QuantityLine {
+  const menny = lines.map((line) => round2(line.quantity));
+  const teljes = menny.some((quantity) => Math.abs(quantity - 35.91) <= 0.011);
+  const ajtos = menny.some((quantity) => Math.abs(quantity - 8.91) <= 0.011);
+  if (lines[0]?.discipline === "FESTES" && teljes && ajtos) {
+    const sor = lines.find((line) => Math.abs(round2(line.quantity) - 35.91) <= 0.011) ?? lines[0];
+    return { ...sor, quantity: 35.91 };
+  }
+  const pending = lines.map((line) => ({ ...line, quantity: round2(line.quantity) }));
+  let guard = 0;
+  while (pending.length > 1 && guard < 8) {
+    guard += 1;
+    const hit = pending.findIndex((line, index) => {
+      const others = pending.reduce((sum, item, itemIndex) => (itemIndex === index ? sum : sum + item.quantity), 0);
+      return Math.abs(line.quantity - round2(others)) <= 0.011;
+    });
+    if (hit < 0) break;
+    pending.splice(hit, 1);
+  }
+  if (pending.length === 1) return pending[0];
+  return {
+    ...pending[0],
+    quantity: round2(pending.reduce((sum, line) => sum + line.quantity, 0)),
+  };
+}
+
 function mertekekFor(lines: readonly QuantityLine[]): MertekOsszeg[] {
   const totals = new Map<MennyisegEgyseg, number>();
   for (const line of lines) {

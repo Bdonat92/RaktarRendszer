@@ -5,6 +5,7 @@
  */
 
 import type { ButorKind } from "../butor/model";
+import { fodemRetegekOf, fodemTeherhordoMm } from "../fodem";
 import { wallSegments, type WallSegment } from "../../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../../model/roof";
 import { detectRooms } from "../../model/rooms";
@@ -200,7 +201,7 @@ function osszerak(model: BuildingModel, szintNev?: string, padloszintMm = 0): st
   const elemek: number[] = [];
   const falMap = falak(ir, model, kontextus, elemekHely, helyzet0, elemek);
   nyilasok(ir, model, kontextus, helyzet0, falMap, elemek, szintHely);
-  fodemek(ir, szobak, kontextus, elemekHely, helyzet0, elemek);
+  fodemek(ir, model, szobak, kontextus, elemekHely, helyzet0, elemek);
   tetok(ir, model, szobak, kontextus, elemekHely, elemek);
   lepcsok(ir, model, kontextus, helyzet0, elemek, szintHely);
   pillerek(ir, model, kontextus, helyzet0, elemek, szintHely);
@@ -311,9 +312,13 @@ function nyilasok(
   }
 }
 
-/** A zárt helyiség padlója egy födém. Üres modellen nincs helyiség, ezért nincs födém sem. */
+/**
+ * A zárt helyiség padlója egy födém. Üres modellen nincs helyiség, ezért nincs födém sem.
+ * A vastagság a teherhordó rétegé. Ha ilyen réteg nincs, marad a 200 mm.
+ */
 function fodemek(
   ir: IfcIr,
+  model: BuildingModel,
   szobak: readonly Room[],
   kontextus: number,
   hely: number,
@@ -323,7 +328,9 @@ function fodemek(
   for (const szoba of szobak) {
     if (szoba.polygon.length < 3 || !(szoba.areaM2 > 0)) continue;
     const profil = ir.ent(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#${vonal(ir, szoba.polygon, true)})`);
-    const test = extrudalt(ir, profil, helyzet0, FODEM_VASTAGSAG_MM);
+    const teher = fodemTeherhordoMm(fodemRetegekOf(model.fodemRetegek, szoba.id));
+    const vastagsag = teher ?? FODEM_VASTAGSAG_MM;
+    const test = extrudalt(ir, profil, helyzet0, vastagsag);
     const alak = alakzat(ir, kontextus, [{ nev: "Body", tipus: "SweptSolid", elemek: test == null ? [] : [test] }]);
     elemek.push(termek(ir, "IFCSLAB", `Fodem ${szoba.id}`, hely, alak, ",.FLOOR."));
   }

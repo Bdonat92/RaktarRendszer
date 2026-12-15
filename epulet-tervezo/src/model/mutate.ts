@@ -2,6 +2,7 @@ import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
+import type { FodemReteg, FodemRetegek } from "../bim/fodem";
 import type { Reteg } from "../bim/retegrad";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
@@ -64,6 +65,14 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.meresek ? { meresek: model.meresek.map(copyMeres) } : {}),
     ...(model.tengelyek ? { tengelyek: model.tengelyek.map(copyTengely) } : {}),
     ...(model.helyisegKiosztas ? { helyisegKiosztas: model.helyisegKiosztas.map(copyHelyisegKiosztas) } : {}),
+    ...(model.fodemRetegek ? { fodemRetegek: model.fodemRetegek.map(copyFodemRetegek) } : {}),
+  };
+}
+
+function copyFodemRetegek(sor: FodemRetegek): FodemRetegek {
+  return {
+    roomId: sor.roomId,
+    retegek: sor.retegek.map((reteg) => ({ ...reteg })),
   };
 }
 
@@ -187,6 +196,33 @@ export function setFalRetegsorok(model: BuildingModel, wallId: string, retegek: 
     }
     return { ...wall, retegek: stored };
   });
+  return next;
+}
+
+/**
+ * A helyiség födém rétegrendje. Üres lista leveszi a helyiség sorát.
+ * A falak és a schemaVersion nem változnak. Egy hívás egy visszavonási lépés a hívónál.
+ */
+export function setFodemRetegek(
+  model: BuildingModel,
+  roomId: string,
+  retegek: readonly FodemReteg[],
+): BuildingModel {
+  if (!roomId) return model;
+  const stored = retegek.map((reteg) => ({ ...reteg, szerep: reteg.szerep ?? null }));
+  const lista = (model.fodemRetegek ?? []).map(copyFodemRetegek);
+  const index = lista.findIndex((sor) => sor.roomId === roomId);
+  if (stored.length === 0) {
+    if (index < 0) return model;
+    lista.splice(index, 1);
+  } else if (index >= 0) {
+    lista[index] = { roomId, retegek: stored };
+  } else {
+    lista.push({ roomId, retegek: stored });
+  }
+  const next = cloneModel(model);
+  if (lista.length === 0) delete next.fodemRetegek;
+  else next.fodemRetegek = lista;
   return next;
 }
 

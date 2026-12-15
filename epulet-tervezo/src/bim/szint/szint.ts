@@ -287,6 +287,7 @@ export function visibleElements(
     route.system === "VILLAMOS" ? isShown(layers, "VILLAMOS") : isShown(layers, "GEPESZET"),
   );
   if (!isShown(layers, "TETO")) delete next.roofs;
+  if (!isShown(layers, "GEPESZET")) delete next.szerelvenyek;
   if (!isShown(layers, "BERENDEZES")) {
     next.butorok = [];
     next.lepcok = [];

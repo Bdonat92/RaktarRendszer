@@ -4,8 +4,9 @@ import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
 import { clampFodemMm, type FodemReteg, type FodemRetegek } from "../bim/fodem";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
+import { olvasSzerelveny } from "../bim/gepeszet/szerelveny";
 import { feliratoz } from "../bim/tengely";
-import type { BuildingModel, ElectricalDevice, EszkozTextura, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely, VillamosKotes } from "./types";
+import type { BuildingModel, ElectricalDevice, EszkozTextura, GepeszetSzerelveny, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely, VillamosKotes } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -38,7 +39,11 @@ export interface HatterDokumentum {
  * `butorok` is optional on the model. schemaVersion stays 1. A model without
  * the field, or with an empty list, has no furniture. An item with a missing
  * id, an unknown kind or a non-finite number is dropped. Side lengths are
- * clamped to 50..6000 mm. Wall edits do not move the list.
+ * clamped to 50..6000 mm. A piece without wallId stays put when a wall moves.
+ *
+ * `szerelvenyek` is optional. schemaVersion stays 1. A model without the
+ * field still loads. A fixture is a body, not a VIZ / LEFOLYO / FUTES /
+ * SZELLOZES polyline. A bad row is dropped. Sides are clamped to 50..3000 mm.
  *
  * `lepcok` and `pillerek` are optional the same way. A model without them
  * still loads. A bad item is dropped; sizes are clamped by the stair and
@@ -130,6 +135,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   }
   if (Array.isArray(record.openings)) normalizeNyilasSpalettak(record.openings);
   assignButorok(record, record);
+  assignSzerelvenyek(record, record);
   assignLepcsok(record, record);
   assignPillerek(record, record);
   assignMeresek(record, record);
@@ -215,6 +221,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
     if (roofs !== undefined) model.roofs = roofs;
   }
   assignButorok(model, source);
+  assignSzerelvenyek(model, source);
   assignLepcsok(model, source);
   assignPillerek(model, source);
   assignMeresek(model, source);
@@ -672,12 +679,36 @@ function normalizeButor(value: unknown): Butor | null {
   ) {
     return null;
   }
-  return setSize(
+  const butor = setSize(
     { id: raw.id, kind: raw.kind, eszkozId, x, y, widthMm, depthMm, heightMm, rotationDeg },
     widthMm,
     depthMm,
     heightMm,
   );
+  if (typeof raw.name === "string" && raw.name.trim() !== "") butor.name = raw.name.trim();
+  if (typeof raw.wallId === "string" && raw.wallId.trim() !== "") {
+    butor.wallId = raw.wallId;
+    if (typeof raw.offsetMm === "number" && Number.isFinite(raw.offsetMm)) butor.offsetMm = raw.offsetMm;
+    if (raw.faceSide === 1 || raw.faceSide === -1) butor.faceSide = raw.faceSide;
+  }
+  return butor;
+}
+
+function assignSzerelvenyek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "szerelvenyek")) return;
+  const lista = normalizeSzerelvenyek((source as { szerelvenyek?: unknown }).szerelvenyek);
+  if (lista === undefined) delete model.szerelvenyek;
+  else model.szerelvenyek = lista;
+}
+
+function normalizeSzerelvenyek(value: unknown): GepeszetSzerelveny[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lista: GepeszetSzerelveny[] = [];
+  for (const item of value) {
+    const szerelveny = olvasSzerelveny(item);
+    if (szerelveny) lista.push(szerelveny);
+  }
+  return lista;
 }
 
 function readStoredEszkozId(value: unknown): number | null | undefined {

@@ -36,7 +36,7 @@ const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
   { kind: "SZEK", cimke: butorCimke("SZEK") },
 ];
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "szerelveny" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
 type DeviceKind = ElectricalDevice["kind"];
 type RouteSystem = Route["system"];
 
@@ -80,6 +80,7 @@ export interface MenuSavProps {
   onVillamosAtvetel: () => void;
   onVillamosNyomvonal: () => void;
   onGepeszet: (system: "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES") => void;
+  onGepeszetSzakag: () => void;
   onKesz: () => void;
   onMegse: () => void;
   onAlaprajz: (file: File) => void;
@@ -464,9 +465,9 @@ export function MenuSav(props: MenuSavProps) {
                       <button
                         type="button"
                         role="menuitem"
-                        className={props.tool === "nyomvonal" && props.routeSystem !== "VILLAMOS" ? "aktiv" : ""}
+                        className={props.tool === "szerelveny" || (props.tool === "nyomvonal" && props.routeSystem !== "VILLAMOS") ? "aktiv" : ""}
                         aria-expanded={almenu === "gepeszet"}
-                        onClick={() => setAlmenu(almenu === "gepeszet" ? null : "gepeszet")}
+                        onClick={() => { props.onGepeszetSzakag(); setAlmenu(almenu === "gepeszet" ? null : "gepeszet"); }}
                       >
                         {menu.tetelek[1]}
                       </button>

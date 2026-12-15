@@ -17,6 +17,18 @@ export interface Butor {
   depthMm: number;
   heightMm: number;
   rotationDeg: number;
+  /**
+   * Optional catalog name. schemaVersion stays 1: a saved piece without
+   * this field still loads, and the kind label is used instead.
+   */
+  name?: string;
+  /**
+   * Optional wall binding. schemaVersion stays 1. A missing wallId means
+   * the piece stands on the floor. `offsetMm` is the centre along the wall.
+   */
+  wallId?: string;
+  offsetMm?: number;
+  faceSide?: 1 | -1;
 }
 
 /** Szélesség × mélység × magasság, mm. */
@@ -159,6 +171,7 @@ function readButor(value: Butor): Butor | null {
 }
 
 function copyButor(butor: Butor): Butor {
+  const name = typeof butor.name === "string" && butor.name.trim() !== "" ? butor.name : undefined;
   return {
     id: butor.id,
     kind: butor.kind,
@@ -169,6 +182,14 @@ function copyButor(butor: Butor): Butor {
     depthMm: butor.depthMm,
     heightMm: butor.heightMm,
     rotationDeg: butor.rotationDeg,
+    ...(name ? { name } : {}),
+    ...(butor.wallId
+      ? {
+        wallId: butor.wallId,
+        ...(typeof butor.offsetMm === "number" ? { offsetMm: butor.offsetMm } : {}),
+        ...(butor.faceSide === 1 || butor.faceSide === -1 ? { faceSide: butor.faceSide } : {}),
+      }
+      : {}),
   };
 }
 

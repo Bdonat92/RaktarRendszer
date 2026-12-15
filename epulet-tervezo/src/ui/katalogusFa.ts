@@ -88,6 +88,16 @@ function burkolatEszkoz(eszkoz: EszkozSor): boolean {
   return /burkol|csempe/.test(katalogusSzoveg(eszkoz));
 }
 
+/** A Gépészet ág tétele. A nyomvonal menü ettől külön marad. */
+export function gepeszetEszkoz(eszkoz: EszkozSor): boolean {
+  return groupEszkozok([eszkoz]).some((group) => group.section === "Gépészet");
+}
+
+/** A Berendezés ág tétele. A bútorfajta a névből jön, új gomb nincs. */
+export function berendezesEszkoz(eszkoz: EszkozSor): boolean {
+  return groupEszkozok([eszkoz]).some((group) => group.section === "Berendezés");
+}
+
 /** A Villamos ág tétele. A lámpa, a dugalj és a kapcsoló előbb számít, mint a fal. */
 export function villamosEszkoz(eszkoz: EszkozSor): boolean {
   return groupEszkozok([eszkoz]).some((group) => group.section === "Villamos");

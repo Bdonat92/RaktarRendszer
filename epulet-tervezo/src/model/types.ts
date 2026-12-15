@@ -1,5 +1,22 @@
 import type { FalAllapot } from "../bim/bontas";
 import type { Butor } from "../bim/butor/model/butor";
+
+/** Gépészeti test a nyomvonaltól külön. A mező nélküli terv továbbra is 1-es séma. */
+export interface GepeszetSzerelveny {
+  id: string;
+  eszkozId: number;
+  name: string;
+  fajta: "RADIATOR" | "SZANITER" | "TEST";
+  x: number;
+  y: number;
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  rotationDeg: number;
+  wallId?: string;
+  offsetMm?: number;
+  faceSide?: 1 | -1;
+}
 import type { Lepcso } from "../bim/lepcso";
 import type { MeresFajta } from "../bim/meres";
 import type { Piller } from "../bim/piller";
@@ -145,9 +162,17 @@ export interface BuildingModel {
   /**
    * Optional furniture. schemaVersion stays 1, so a saved model without this
    * field still loads. A missing or empty list means there is no furniture.
-   * Sizes are millimetres. Moving a wall does not move these items.
+   * Sizes are millimetres. A piece without `wallId` stays put when a wall
+   * moves. A piece bound to a wall follows that wall.
    */
   butorok?: Butor[];
+  /**
+   * Optional mechanical fixtures, separate from the VIZ / LEFOLYO / FUTES /
+   * SZELLOZES polylines. schemaVersion stays 1, so a saved model without
+   * this field still loads. Sizes are millimetres. The same eszkozId is one
+   * quantity row in db, named by the catalog device.
+   */
+  szerelvenyek?: GepeszetSzerelveny[];
   /**
    * Optional stairs. schemaVersion stays 1. A saved model without this
    * field still loads. Moving a wall does not move these items.

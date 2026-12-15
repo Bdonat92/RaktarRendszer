@@ -5,6 +5,7 @@
  * Ami az első oldal felirata fölötti sávjába nem fér, ugyanannak a fájlnak a második oldalára kerül.
  */
 import { planSymbol } from "../bim/butor/jel";
+import { teglalapSarkok } from "../bim/gepeszet/szerelveny";
 import { sugo } from "../bim/sugo";
 import { MINDEN_RETEG_LATHATO, RETEGEK, type RetegLathatosag } from "../bim/szint";
 import { segmentFootprint, wallFootprints, wallSegments } from "../model/geometry";
@@ -740,6 +741,20 @@ function gyujt(input: LapBemenet): Elem[] {
     const villamos = route.system === "VILLAMOS";
     if (villamos ? !retegek.VILLAMOS : !retegek.GEPESZET) continue;
     nyomvonal(elemek, route, villamos ? "villamos" : "gepeszet");
+  }
+  if (retegek.GEPESZET) {
+    for (const szerelveny of model.szerelvenyek ?? []) {
+      const sarkok = teglalapSarkok(szerelveny);
+      if (sarkok.length < 3) continue;
+      elemek.push({
+        tipus: "polygon",
+        pontok: sarkok,
+        fill: "none",
+        stroke: gepeszetSzin("FUTES"),
+        vastagsag: 0.35,
+        attrs: `data-szerep="gepeszet" data-fajta="szerelveny" data-szerelveny="${xml(szerelveny.id)}"`,
+      });
+    }
   }
   if (input.kotak && fal) {
     for (const rajz of kotaRajzok(model)) {

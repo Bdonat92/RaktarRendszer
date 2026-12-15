@@ -62,6 +62,7 @@ function cloneModel(model: BuildingModel): BuildingModel {
     })),
     ...(model.roofs ? { roofs: model.roofs.map(copyRoof) } : {}),
     ...(model.butorok ? { butorok: model.butorok.map(copyButor) } : {}),
+    ...(model.szerelvenyek ? { szerelvenyek: model.szerelvenyek.map((item) => ({ ...item })) } : {}),
     ...(model.lepcok ? { lepcok: model.lepcok.map(copyLepcso) } : {}),
     ...(model.pillerek ? { pillerek: model.pillerek.map(copyPiller) } : {}),
     ...(model.meresek ? { meresek: model.meresek.map(copyMeres) } : {}),
@@ -166,6 +167,14 @@ function copyButor(butor: Butor): Butor {
     depthMm: butor.depthMm,
     heightMm: butor.heightMm,
     rotationDeg: butor.rotationDeg,
+    ...(butor.name ? { name: butor.name } : {}),
+    ...(butor.wallId
+      ? {
+        wallId: butor.wallId,
+        ...(typeof butor.offsetMm === "number" ? { offsetMm: butor.offsetMm } : {}),
+        ...(butor.faceSide === 1 || butor.faceSide === -1 ? { faceSide: butor.faceSide } : {}),
+      }
+      : {}),
   };
 }
 
@@ -342,6 +351,16 @@ export function moveWalls(model: BuildingModel, wallIds: readonly string[], dx: 
   ));
   const vitt = viszFalSzerelveny(next.electrical, selected, dx, dy);
   if (vitt) next.electrical = vitt;
+  if (next.butorok) {
+    next.butorok = next.butorok.map((item) => (
+      item.wallId && selected.has(item.wallId) ? { ...item, x: item.x + dx, y: item.y + dy } : item
+    ));
+  }
+  if (next.szerelvenyek) {
+    next.szerelvenyek = next.szerelvenyek.map((item) => (
+      item.wallId && selected.has(item.wallId) ? { ...item, x: item.x + dx, y: item.y + dy } : item
+    ));
+  }
   return next;
 }
 

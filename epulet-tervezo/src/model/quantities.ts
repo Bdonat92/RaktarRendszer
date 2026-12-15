@@ -1,5 +1,6 @@
 import { falAllapotSorok, type FalAllapot } from "../bim/bontas";
 import { butorMennyisegek } from "../bim/butor/kimutatas";
+import { gepeszetDarabSorok } from "../bim/gepeszet/szerelveny";
 import { nyilaszaroKonszignacio } from "../bim/konszignacio";
 import { lepcsoMennyiseg } from "../bim/lepcso";
 import { pillerOsszes } from "../bim/piller";
@@ -260,14 +261,20 @@ export function quantities(
   }
 
   for (const butor of butorMennyisegek({ butorok: model.butorok })) {
+    const katalogusNev = butor.eszkozId != null ? eszkozNevek?.[butor.eszkozId]?.trim() ?? "" : "";
     lines.push({
       discipline: butor.discipline,
       roomName: butor.roomName,
       eszkozId: butor.eszkozId,
       unit: butor.unit,
       quantity: butor.quantity,
-      label: butor.label,
+      label: katalogusNev || butor.label,
     });
+  }
+
+  for (const sor of gepeszetDarabSorok(model.szerelvenyek, eszkozNevek)) {
+    if (!(sor.quantity > 0)) continue;
+    lines.push(sor);
   }
 
   for (const konszig of nyilaszaroKonszignacio(model.openings)) {

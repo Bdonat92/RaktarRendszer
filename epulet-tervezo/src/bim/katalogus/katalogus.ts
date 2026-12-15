@@ -32,8 +32,8 @@ const SZABALYOK: readonly { section: Exclude<KatalogusSzekcio, "Egyéb">; minta:
   { section: "Nyílászáró", minta: /nyilaszaro|ajto|ablak/ },
   { section: "Felület", minta: /felulet|festes|festek|burkol|csempe/ },
   { section: "Villamos", minta: /villamos|dugalj|kapcsolo|lampa|kabel|kotodoboz|kotesdoboz|eloszto/ },
-  { section: "Gépészet", minta: /gepeszet|vizvezetek|lefolyo|futes|szelloz|\bviz\b/ },
-  { section: "Berendezés", minta: /berendezes/ },
+  { section: "Gépészet", minta: /gepeszet|vizvezetek|lefolyo|futes|szelloz|\bviz\b|radiator|szaniter|\bwc\b|mosdo|mosogato|zuhany|bide|\bkad\b/ },
+  { section: "Berendezés", minta: /berendezes|\bagy\b|kanape|szekreny|\basztal\b|\bszek\b|\bbutor\b|komod/ },
   {
     section: "Fal",
     minta: /gipszkarton|valaszfal|elotet|szarazepites|falazat|tegla|ytong|zsaluko|porotherm|komuves|\bfalak\b|\bfal\b/,

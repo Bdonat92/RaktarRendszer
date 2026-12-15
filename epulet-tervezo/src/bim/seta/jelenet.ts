@@ -21,10 +21,10 @@ import {
   tokVastagsagMm,
   type TokEszkoz,
 } from "../nyilas/spaletta";
-import { openingFitsOnWall, wallPieces, wallSegments } from "../../model/geometry";
+import { openingFitsOnWall, pointInPolygon, wallPieces, wallSegments } from "../../model/geometry";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
 import { butorJelenet, type Butor } from "../../ui/butor";
-import { RETEG_SZIN } from "../../ui/buildingScene";
+import { RETEG_SZIN, addGepeszetTestek } from "../../ui/buildingScene";
 import {
   belsoKontur,
   burkolatSzin,
@@ -70,6 +70,7 @@ export function setaCsoport(
   addFalak(group, model, room, lathato.wallIds, szinek);
   addNyilasok(group, model, room, lathato.openingIds, katalogus, nyitottSzarnyak);
   addButorok(group, model, lathato.butorIds);
+  addGepeszetTestek(group, model, gepeszetAHelyisegben(model, room));
   addSzerelvenyek(group, model, lathato.szerelvenyIds, magas);
   if (villamos) addKotesek(group, model, lathato.kotesIds);
   return group;
@@ -324,6 +325,15 @@ function setaKivagasAnyag(): THREE.MeshStandardMaterial {
     metalness: 0,
     side: THREE.DoubleSide,
   });
+}
+
+function gepeszetAHelyisegben(model: BuildingModel, room: Room): Set<string> {
+  const ids = new Set<string>();
+  for (const item of model.szerelvenyek ?? []) {
+    const falon = item.wallId != null && room.wallIds.includes(item.wallId);
+    if (falon || pointInPolygon(item.x, item.y, room.polygon)) ids.add(item.id);
+  }
+  return ids;
 }
 
 function addButorok(group: THREE.Group, model: BuildingModel, ids: readonly string[]): void {

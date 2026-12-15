@@ -1,7 +1,7 @@
 import { illesztButor } from "../bim/butor/illesztes";
 import { planSymbol, type PlanSymbol } from "../bim/butor/jel";
 import { butorMennyisegek, type ButorMennyisegSor } from "../bim/butor/kimutatas";
-import { createButor, setSize, type Butor, type ButorKind } from "../bim/butor/model/butor";
+import { createButor, rotate, setSize, type Butor, type ButorKind } from "../bim/butor/model/butor";
 import { hitButor, moveButor } from "../bim/butor/mozgatas";
 import { butorHalo } from "../bim/butor/test3d";
 import type { BuildingModel } from "../model/types";
@@ -42,6 +42,11 @@ export function ujButor(id: string, kind: ButorKind, x: number, y: number, eszko
 
 export function butorUjMeret(butor: Butor, meret: { widthMm: number; depthMm: number; heightMm: number }): Butor {
   return setSize(butor, meret.widthMm, meret.depthMm, meret.heightMm);
+}
+
+/** A panel abszolút szöge. A 50…6000 mm-es motort nem írja újra. */
+export function butorElforgat(butor: Butor, rotationDeg: number): Butor {
+  return rotate(butor, rotationDeg);
 }
 
 export function mozgatButorok(list: readonly Butor[], ids: readonly string[], dx: number, dy: number): Butor[] {
@@ -190,6 +195,14 @@ function masolButor(butor: Butor): Butor {
     depthMm: butor.depthMm,
     heightMm: butor.heightMm,
     rotationDeg: butor.rotationDeg,
+    ...(butor.name ? { name: butor.name } : {}),
+    ...(butor.wallId
+      ? {
+        wallId: butor.wallId,
+        ...(typeof butor.offsetMm === "number" ? { offsetMm: butor.offsetMm } : {}),
+        ...(butor.faceSide === 1 || butor.faceSide === -1 ? { faceSide: butor.faceSide } : {}),
+      }
+      : {}),
   };
 }
 
@@ -210,7 +223,7 @@ function readButor(item: unknown): Butor | null {
   const row = item as Partial<Butor>;
   if (typeof row.id !== "string" || typeof row.kind !== "string") return null;
   if (typeof row.x !== "number" || typeof row.y !== "number") return null;
-  return createButor({
+  const butor = createButor({
     id: row.id,
     kind: row.kind as ButorKind,
     x: row.x,
@@ -221,4 +234,14 @@ function readButor(item: unknown): Butor | null {
     heightMm: typeof row.heightMm === "number" ? row.heightMm : undefined,
     rotationDeg: typeof row.rotationDeg === "number" ? row.rotationDeg : undefined,
   });
+  if (!butor) return null;
+  const name = typeof row.name === "string" && row.name.trim() !== "" ? row.name : undefined;
+  const wallId = typeof row.wallId === "string" && row.wallId.trim() !== "" ? row.wallId : undefined;
+  const offsetMm = typeof row.offsetMm === "number" && Number.isFinite(row.offsetMm) ? row.offsetMm : undefined;
+  const faceSide = row.faceSide === 1 || row.faceSide === -1 ? row.faceSide : undefined;
+  return {
+    ...butor,
+    ...(name ? { name } : {}),
+    ...(wallId ? { wallId, offsetMm, faceSide } : {}),
+  };
 }

@@ -73,6 +73,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   addOpenings(group, rajz, szint.tokKatalogus);
   addBuildingServices(group, rajz);
   addButorok(group, rajz.butorok ?? [], rajz);
+  addGepeszetTestek(group, rajz);
   addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
   parent.add(group);
   return group;
@@ -360,6 +361,34 @@ const BUTOR_SZIN: Record<Butor["kind"], number> = {
   ASZTAL: 0x8a6a45,
   SZEK: 0x6a4b38,
 };
+
+/**
+ * Gépészeti test. A radiátor a fal alatt, a talpa a padlón.
+ * A szaniter a padlón áll. A minta a milliméteres ismétlés.
+ */
+export function addGepeszetTestek(
+  group: THREE.Group,
+  model: BuildingModel,
+  ids?: ReadonlySet<string>,
+): void {
+  for (const item of model.szerelvenyek ?? []) {
+    if (ids && !ids.has(item.id)) continue;
+    if (!(item.widthMm > 0) || !(item.depthMm > 0) || !(item.heightMm > 0)) continue;
+    const geometry = new THREE.BoxGeometry(item.widthMm, item.heightMm, item.depthMm);
+    const szin = item.fajta === "RADIATOR" ? 0xb7c0c7 : item.fajta === "SZANITER" ? 0xf4f7fb : 0xc5ccd1;
+    const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, szin, model, item.eszkozId, 1));
+    mesh.position.set(finiteOrZero(item.x), item.heightMm / 2, finiteOrZero(item.y));
+    mesh.rotation.y = planYaw(item.rotationDeg);
+    mesh.name = `gepeszet-${item.id}`;
+    mesh.userData.fajta = item.fajta;
+    mesh.userData.hely = item.fajta === "SZANITER" || !item.wallId
+      ? "padlo"
+      : item.fajta === "RADIATOR"
+        ? "fal-alatt"
+        : "fal";
+    group.add(mesh);
+  }
+}
 
 /** Bútor a butorHalo hálójából. A lámpa rúd és fej, a nézet milliméteres skáláján. */
 export function addButorok(group: THREE.Group, butorok: readonly Butor[], model?: BuildingModel): void {

@@ -7,6 +7,7 @@ import { falRetegSavok } from "../bim/retegrad";
 import { falRetegSavPoligonok, modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
 import type { BuildingModel, Meres, Point, Room } from "../model/types";
+import { szerelvenyTalalat, teglalapSarkok } from "../bim/gepeszet/szerelveny";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
@@ -58,6 +59,7 @@ interface PlanCanvasProps {
   selectedRoomId: string | null;
   butorok: readonly Butor[];
   selectedButorIds: readonly string[];
+  selectedSzerelvenyIds?: readonly string[];
   lepcok: readonly Lepcso[];
   pillerek: readonly Piller[];
   selectedLepcsoIds: readonly string[];
@@ -101,6 +103,7 @@ interface PlanCanvasProps {
   onFogopontMove: (grip: Fogopont, x: number, y: number, dx: number, dy: number) => void;
   onFogopontEnd: () => void;
   onButorPointerDown: (id: string, shift: boolean) => void;
+  onSzerelvenyPointerDown?: (id: string, shift: boolean) => void;
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
   onMeresPointerDown: (id: string, shift: boolean) => void;
   onTengelyPointerDown: (id: string, shift: boolean) => void;
@@ -131,6 +134,7 @@ export function PlanCanvas({
   selectedRoomId,
   butorok,
   selectedButorIds,
+  selectedSzerelvenyIds = [],
   lepcok,
   pillerek,
   selectedLepcsoIds,
@@ -167,6 +171,7 @@ export function PlanCanvas({
   onFogopontMove,
   onFogopontEnd,
   onButorPointerDown,
+  onSzerelvenyPointerDown,
   onSzerkezetPointerDown,
   onMeresPointerDown,
   onTengelyPointerDown,
@@ -265,6 +270,7 @@ export function PlanCanvas({
       selectedRoomId,
       butorok,
       selectedButorIds,
+      selectedSzerelvenyIds,
       lepcok,
       pillerek,
       selectedLepcsoIds,
@@ -296,6 +302,7 @@ export function PlanCanvas({
     selectedRoomId,
     butorok,
     selectedButorIds,
+    selectedSzerelvenyIds,
     lepcok,
     pillerek,
     selectedLepcsoIds,
@@ -445,6 +452,14 @@ export function PlanCanvas({
           const metszetId = metszetTalalat(metszetek, raw.x, raw.y);
           if (metszetId) {
             onMetszetPointerDown(metszetId, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
+          const szerelveny = szerelvenyTalalat(model.szerelvenyek ?? [], raw.x, raw.y);
+          if (szerelveny && onSzerelvenyPointerDown) {
+            onSzerelvenyPointerDown(szerelveny.id, event.shiftKey);
             skipClick.current = true;
             drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -609,6 +624,7 @@ function drawPlan(
   selectedRoomId: string | null,
   butorok: readonly Butor[],
   selectedButorIds: readonly string[],
+  selectedSzerelvenyIds: readonly string[] = [],
   lepcok: readonly Lepcso[],
   pillerek: readonly Piller[],
   selectedLepcsoIds: readonly string[],
@@ -736,6 +752,10 @@ function drawPlan(
   }
 
   const selectedButor = new Set(selectedButorIds);
+  const selectedSzerelveny = new Set(selectedSzerelvenyIds);
+  for (const szerelveny of model.szerelvenyek ?? []) {
+    drawSzerelveny(ctx, view, szerelveny, selectedSzerelveny.has(szerelveny.id));
+  }
   for (const butor of butorok) drawButor(ctx, view, butor, selectedButor.has(butor.id));
   const selectedLepcso = new Set(selectedLepcsoIds);
   for (const lepcso of lepcok) drawLepcso(ctx, view, lepcso, selectedLepcso.has(lepcso.id));
@@ -992,6 +1012,26 @@ function drawMeresFelirat(ctx: CanvasRenderingContext2D, view: View, felirat: st
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(felirat, screen.sx, screen.sy);
+}
+
+function drawSzerelveny(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  szerelveny: NonNullable<BuildingModel["szerelvenyek"]>[number],
+  selected: boolean,
+) {
+  const sarkok = teglalapSarkok(szerelveny);
+  if (sarkok.length < 3) return;
+  ctx.beginPath();
+  sarkok.forEach((pont, index) => {
+    const screen = worldToScreen(view, pont.x, pont.y);
+    if (index === 0) ctx.moveTo(screen.sx, screen.sy);
+    else ctx.lineTo(screen.sx, screen.sy);
+  });
+  ctx.closePath();
+  ctx.strokeStyle = selected ? "#1d4e89" : "#3d6f8f";
+  ctx.lineWidth = selected ? 2.4 : 1.2;
+  ctx.stroke();
 }
 
 function drawButor(ctx: CanvasRenderingContext2D, view: View, butor: Butor, selected: boolean) {

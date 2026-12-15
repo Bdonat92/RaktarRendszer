@@ -27,7 +27,21 @@ import {
 } from "./bim/metszet";
 import { assignFinish as feluletHozzarendel, helyisegMezoEszkozId, irHelyisegMezo, type HelyisegMezo } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
-import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
+import {
+  NINCS_KIVALASZTOTT_ESZKOZ,
+  butorAFalra,
+  butorFajtaANevbol,
+  fajtaANevbol,
+  isMepSystem,
+  lerakGepeszet,
+  mepRoute,
+  mozgatButorTervben,
+  mozgatSzerelvenyLista,
+  routeLengthM,
+  szerelvenyUjMeret,
+  withMepRoute,
+  type GepeszetSzerelveny,
+} from "./bim/gepeszet";
 import { bimKimutatas, eszkozSorok, helyisegOsszesito } from "./bim/kimutatas/kimutatas";
 import {
   addLevel,
@@ -74,12 +88,12 @@ import { sampleModel } from "./model/sample";
 import type { BuildingModel, Discipline, ElectricalDevice, Point, QuantityLine, Route, Surface } from "./model/types";
 import {
   butorCimke,
+  butorElforgat,
   butorTalalat,
   butorUjMeret,
   butorokAModellen,
   butorokHaHianyzik,
   lerakButor,
-  mozgatButorok,
   readButorSzint,
   ujButor,
   type Butor,
@@ -131,7 +145,7 @@ import {
 } from "./ui/lapNezet";
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
-import { NINCS_FALAZO, NINCS_VILLAMOS_ESZKOZ, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek, kabelEszkoz, villamosEszkoz, villamosFajta, villamosValasztas } from "./ui/katalogusFa";
+import { NINCS_FALAZO, NINCS_VILLAMOS_ESZKOZ, berendezesEszkoz, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek, gepeszetEszkoz, kabelEszkoz, villamosEszkoz, villamosFajta, villamosValasztas } from "./ui/katalogusFa";
 import {
   duplaVisszavon,
   falCelPont,
@@ -176,7 +190,7 @@ const PDF_HATTER_KEY = "epulet-pdf-hatter";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "szerelveny" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
 
 interface Selection {
   wallIds: string[];
@@ -185,6 +199,7 @@ interface Selection {
   routeIds: string[];
   roomId: string | null;
   butorIds: string[];
+  szerelvenyIds: string[];
   lepcsoIds: string[];
   pillerIds: string[];
   meresIds: string[];
@@ -199,6 +214,7 @@ const URES_KIJELOLES: Selection = {
   routeIds: [],
   roomId: null,
   butorIds: [],
+  szerelvenyIds: [],
   lepcsoIds: [],
   pillerIds: [],
   meresIds: [],
@@ -269,6 +285,13 @@ export function App() {
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
   const [butorMagassag, setButorMagassag] = useState("");
+  const [butorNev, setButorNev] = useState("");
+  const [butorForgatas, setButorForgatas] = useState("");
+  const [szerelvenySzelesseg, setSzerelvenySzelesseg] = useState("");
+  const [szerelvenyMelyseg, setSzerelvenyMelyseg] = useState("");
+  const [szerelvenyMagassag, setSzerelvenyMagassag] = useState("");
+  const [szerelvenyNev, setSzerelvenyNev] = useState("");
+  const [szerelvenyForgatas, setSzerelvenyForgatas] = useState("");
   const [lepcsoSzelesseg, setLepcsoSzelesseg] = useState("");
   const [lepcsoFellepes, setLepcsoFellepes] = useState("");
   const [lepcsoBelepes, setLepcsoBelepes] = useState("");
@@ -331,6 +354,7 @@ export function App() {
   const selectionRef = useRef(selection);
   const dragBase = useRef<BuildingModel | null>(null);
   const dragButor = useRef<Butor[] | null>(null);
+  const dragSzerelveny = useRef<GepeszetSzerelveny[] | null>(null);
   const dragLepcso = useRef<Lepcso[] | null>(null);
   const dragPiller = useRef<Piller[] | null>(null);
   const dragMetszet = useRef<MetszetVonal[] | null>(null);
@@ -592,23 +616,28 @@ export function App() {
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
     : null;
   const butorok = useMemo(() => model.butorok ?? [], [model.butorok]);
+  const szerelvenyek = useMemo(() => model.szerelvenyek ?? [], [model.szerelvenyek]);
   const lepcok = useMemo(() => model.lepcok ?? [], [model.lepcok]);
   const pillerek = useMemo(() => model.pillerek ?? [], [model.pillerek]);
   const lepcsoMenny = useMemo(() => lepcsoSorok(lepcok), [lepcok]);
   const utkozesek = useMemo(() => utkozesLista(model), [model]);
   butorRef.current = butorok;
-  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
+  const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.szerelvenyIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
   const egyebKijeloles = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
+  const selectedSzerelveny = selection.szerelvenyIds.length === 1
+    && egyebKijeloles + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length === 0
+    ? szerelvenyek.find((item) => item.id === selection.szerelvenyIds[0]) ?? null
+    : null;
   const selectedButor = selection.butorIds.length === 1
-    && egyebKijeloles + selection.lepcsoIds.length + selection.pillerIds.length === 0
+    && egyebKijeloles + selection.szerelvenyIds.length + selection.lepcsoIds.length + selection.pillerIds.length === 0
     ? butorok.find((item) => item.id === selection.butorIds[0]) ?? null
     : null;
   const selectedLepcso = selection.lepcsoIds.length === 1
-    && egyebKijeloles + selection.butorIds.length + selection.pillerIds.length === 0
+    && egyebKijeloles + selection.butorIds.length + selection.szerelvenyIds.length + selection.pillerIds.length === 0
     ? lepcok.find((item) => item.id === selection.lepcsoIds[0]) ?? null
     : null;
   const selectedPiller = selection.pillerIds.length === 1
-    && egyebKijeloles + selection.butorIds.length + selection.lepcsoIds.length === 0
+    && egyebKijeloles + selection.butorIds.length + selection.szerelvenyIds.length + selection.lepcsoIds.length === 0
     ? pillerek.find((item) => item.id === selection.pillerIds[0]) ?? null
     : null;
   const selectedWall = objectCount === 1 && selection.wallIds.length === 1
@@ -675,7 +704,18 @@ export function App() {
     setButorSzelesseg(String(selectedButor.widthMm));
     setButorMelyseg(String(selectedButor.depthMm));
     setButorMagassag(String(selectedButor.heightMm));
+    setButorNev(selectedButor.name ?? butorCimke(selectedButor.kind));
+    setButorForgatas(String(selectedButor.rotationDeg));
   }, [selectedButor]);
+
+  useEffect(() => {
+    if (!selectedSzerelveny) return;
+    setSzerelvenySzelesseg(String(selectedSzerelveny.widthMm));
+    setSzerelvenyMelyseg(String(selectedSzerelveny.depthMm));
+    setSzerelvenyMagassag(String(selectedSzerelveny.heightMm));
+    setSzerelvenyNev(selectedSzerelveny.name);
+    setSzerelvenyForgatas(String(selectedSzerelveny.rotationDeg));
+  }, [selectedSzerelveny]);
 
   useEffect(() => {
     if (!selectedLepcso) return;
@@ -1031,6 +1071,19 @@ export function App() {
     setEszkozId(id);
     const eszkoz = eszkozok.find((item) => item.id === id);
     if (!eszkoz) return;
+    if (gepeszetEszkoz(eszkoz)) {
+      setTool("szerelveny");
+      uresitRajz();
+      setStatus(eszkoz.name);
+      return;
+    }
+    if (berendezesEszkoz(eszkoz)) {
+      setButorKind(butorFajtaANevbol(eszkoz.name) ?? "SZEKRENY");
+      setTool("butor");
+      uresitRajz();
+      setStatus(eszkoz.name);
+      return;
+    }
     if (villamosEszkoz(eszkoz)) {
       if (kabelEszkoz(eszkoz)) {
         setRouteSystem("VILLAMOS");
@@ -1205,6 +1258,7 @@ export function App() {
   function kezdoHuzas() {
     dragBase.current = modelRef.current;
     dragButor.current = butorRef.current.map((item) => ({ ...item }));
+    dragSzerelveny.current = (modelRef.current.szerelvenyek ?? []).map((item) => ({ ...item }));
     dragLepcso.current = (modelRef.current.lepcok ?? []).map((item) => ({ ...item }));
     dragPiller.current = (modelRef.current.pillerek ?? []).map((item) => ({ ...item }));
   }
@@ -1299,6 +1353,23 @@ export function App() {
     setSelection(next);
     kezdoHuzas();
     if (kijelolesSzam(next) > 0) setStatus("Húzd a kijelölt elemet.");
+  }
+
+  function onSzerelvenyPointerDown(id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = shift
+      ? {
+        ...current,
+        roomId: null,
+        szerelvenyIds: current.szerelvenyIds.includes(id)
+          ? current.szerelvenyIds.filter((item) => item !== id)
+          : [...current.szerelvenyIds, id],
+      }
+      : { ...URES_KIJELOLES, szerelvenyIds: [id] };
+    selectionRef.current = next;
+    setSelection(next);
+    kezdoHuzas();
+    if (next.szerelvenyIds.length > 0) setStatus("Húzd a szerelvényt a falon vagy a helyiségben.");
   }
 
   function onButorPointerDown(id: string, shift: boolean) {
@@ -1422,8 +1493,12 @@ export function App() {
     if (!base) return;
     const sel = selectionRef.current;
     let next = translateSelection(base, sel, dx, dy);
+    const mozgoFal = new Set(sel.wallIds);
     if (dragButor.current && sel.butorIds.length > 0) {
-      next = butorokAModellen(next, mozgatButorok(dragButor.current, sel.butorIds, dx, dy));
+      next = butorokAModellen(next, mozgatButorTervben(base, dragButor.current, sel.butorIds, dx, dy, mozgoFal));
+    }
+    if (dragSzerelveny.current && sel.szerelvenyIds.length > 0) {
+      next = { ...next, szerelvenyek: mozgatSzerelvenyLista(base, dragSzerelveny.current, sel.szerelvenyIds, dx, dy, mozgoFal) };
     }
     if (dragLepcso.current && sel.lepcsoIds.length > 0) {
       next = lepcokAModellen(next, mozgatLepcsok(dragLepcso.current, sel.lepcsoIds, dx, dy));
@@ -1522,9 +1597,56 @@ export function App() {
     const widthMm = Number(butorSzelesseg.trim().replace(",", "."));
     const depthMm = Number(butorMelyseg.trim().replace(",", "."));
     const heightMm = Number(butorMagassag.trim().replace(",", "."));
-    const next = butorUjMeret(selectedButor, { widthMm, depthMm, heightMm });
+    const forgatas = Number(butorForgatas.trim().replace(",", "."));
+    let next = butorUjMeret(selectedButor, { widthMm, depthMm, heightMm });
+    if (Number.isFinite(forgatas)) next = butorElforgat(next, forgatas);
+    const nev = butorNev.trim();
+    next = nev ? { ...next, name: nev } : { ...next, name: undefined };
     setAktivButorok(butorok.map((item) => (item.id === selectedButor.id ? next : item)));
-    setStatus(`${butorCimke(next.kind)}: ${next.widthMm} × ${next.depthMm} × ${next.heightMm} mm.`);
+    setStatus(`${next.name || butorCimke(next.kind)}: ${next.widthMm} × ${next.depthMm} × ${next.heightMm} mm.`);
+  }
+
+  function commitSzerelvenyMeret() {
+    if (!selectedSzerelveny) return;
+    const widthMm = Number(szerelvenySzelesseg.trim().replace(",", "."));
+    const depthMm = Number(szerelvenyMelyseg.trim().replace(",", "."));
+    const heightMm = Number(szerelvenyMagassag.trim().replace(",", "."));
+    const forgatas = Number(szerelvenyForgatas.trim().replace(",", "."));
+    let next = szerelvenyUjMeret(selectedSzerelveny, widthMm, depthMm, heightMm);
+    if (Number.isFinite(forgatas)) next = { ...next, rotationDeg: forgatas };
+    const nev = szerelvenyNev.trim();
+    if (nev) next = { ...next, name: nev };
+    const lista = szerelvenyek.map((item) => (item.id === next.id ? next : item));
+    rogzit({ ...modelRef.current, szerelvenyek: lista });
+    setStatus(`${next.name}: ${next.widthMm} × ${next.depthMm} × ${next.heightMm} mm.`);
+  }
+
+  function irElemEszkoz(fajta: "butor" | "szerelveny", idSzoveg: string) {
+    const id = idSzoveg === "" ? null : Number(idSzoveg);
+    const eszkoz = id == null ? null : eszkozok.find((item) => item.id === id) ?? null;
+    if (fajta === "butor" && selectedButor) {
+      const kind = eszkoz && berendezesEszkoz(eszkoz) ? butorFajtaANevbol(eszkoz.name) ?? selectedButor.kind : selectedButor.kind;
+      const next: Butor = {
+        ...selectedButor,
+        eszkozId: id,
+        kind,
+        ...(eszkoz ? { name: eszkoz.name } : {}),
+      };
+      setAktivButorok(butorok.map((item) => (item.id === next.id ? next : item)));
+      return;
+    }
+    if (fajta === "szerelveny" && selectedSzerelveny && eszkoz && gepeszetEszkoz(eszkoz)) {
+      const next: GepeszetSzerelveny = {
+        ...selectedSzerelveny,
+        eszkozId: eszkoz.id,
+        name: eszkoz.name,
+        fajta: fajtaANevbol(eszkoz.name),
+      };
+      rogzit({
+        ...modelRef.current,
+        szerelvenyek: szerelvenyek.map((item) => (item.id === next.id ? next : item)),
+      });
+    }
   }
 
   function commitLepcsoMeret() {
@@ -1573,7 +1695,18 @@ export function App() {
     setButorKind(kind);
     setTool("butor");
     uresitRajz();
-    setStatus(`${butorCimke(kind)}: kattintson a helyére.`);
+    setNyitottAg((prev) => (prev.has("Berendezés") ? prev : new Set(prev).add("Berendezés")));
+    setStatus(`${butorCimke(kind)}: kattintson a falra vagy a helyiségbe.`);
+  }
+
+  function inditGepeszetSzakag() {
+    palettaNyit("eszkozfa");
+    setNyitottAg((prev) => (prev.has("Gépészet") ? prev : new Set(prev).add("Gépészet")));
+    setTool("szerelveny");
+    uresitRajz();
+    const eszkoz = eszkozok.find((item) => item.id === eszkozId) ?? null;
+    if (eszkoz && gepeszetEszkoz(eszkoz)) setStatus(eszkoz.name);
+    else setStatus(NINCS_KIVALASZTOTT_ESZKOZ);
   }
 
   function chooseLepcso() {
@@ -1587,19 +1720,49 @@ export function App() {
   }
 
   function placeButorAt(x: number, y: number) {
-    if (!butorKind) return;
+    if (!butorKind) {
+      setStatus(NINCS_KIVALASZTOTT_ESZKOZ);
+      return;
+    }
     const ids = epulet.szintek.flatMap((szint) => {
       const forras = szint.id === aktivSzintId ? model : szint.model;
       return (forras.butorok ?? []).map((item) => item.id);
     });
-    const draft = ujButor(freshId("b", ids), butorKind, x, y, eszkozId);
-    const snap = falhozIllesztes && model.walls.length > 0;
-    const butor = lerakButor(model, draft, snap);
+    const eszkoz = eszkozok.find((item) => item.id === eszkozId) ?? null;
+    const berendezes = eszkoz && berendezesEszkoz(eszkoz) ? eszkoz : null;
+    const draft = ujButor(freshId("b", ids), butorKind, x, y, berendezes ? berendezes.id : eszkozId);
+    const named = berendezes ? { ...draft, name: berendezes.name } : draft;
+    const falon = butorAFalra(model, named, x, y);
+    const szobak = detectRooms(model);
+    const padlon = !falon && roomAtPoint(szobak, x, y);
+    const butor = falon ?? (padlon ? named : falhozIllesztes ? lerakButor(model, named, model.walls.length > 0) : null);
+    if (!butor) {
+      setStatus("A bútor a falra vagy a helyiségbe tehető.");
+      return;
+    }
     setAktivButorok([...butorok, butor]);
     applySelection(
       { ...URES_KIJELOLES, butorIds: [butor.id] },
-      `${butorCimke(butor.kind)} elhelyezve. A szélesség, a mélység és a magasság milliméterben szerkeszthető.`,
+      `${butor.name || butorCimke(butor.kind)} elhelyezve. A szélesség, a mélység és a magasság milliméterben szerkeszthető.`,
     );
+  }
+
+  function placeSzerelvenyAt(x: number, y: number) {
+    const eszkoz = eszkozok.find((item) => item.id === eszkozId) ?? null;
+    if (!eszkoz || !gepeszetEszkoz(eszkoz)) {
+      setStatus(NINCS_KIVALASZTOTT_ESZKOZ);
+      return;
+    }
+    const elozo = modelRef.current;
+    const next = lerakGepeszet(elozo, { eszkoz, x, y });
+    if (next === elozo) {
+      setStatus("A szerelvény a falra vagy a helyiségbe tehető.");
+      return;
+    }
+    const uj = (next.szerelvenyek ?? []).find((item) => !(elozo.szerelvenyek ?? []).some((regi) => regi.id === item.id));
+    rogzit(next);
+    if (uj) applySelection({ ...URES_KIJELOLES, szerelvenyIds: [uj.id] }, `${eszkoz.name} lerakva.`);
+    else setStatus(`${eszkoz.name} lerakva.`);
   }
 
   function placeLepcsoAt(x: number, y: number) {
@@ -2189,6 +2352,10 @@ export function App() {
       placeButorAt(raw.x, raw.y);
       return;
     }
+    if (tool === "szerelveny") {
+      placeSzerelvenyAt(raw.x, raw.y);
+      return;
+    }
     if (tool === "lepcso") {
       placeLepcsoAt(raw.x, raw.y);
       return;
@@ -2578,7 +2745,9 @@ export function App() {
       : tool === "tolas"
         ? "Tolás: húzd a rajzot."
         : tool === "butor"
-      ? "Kattintson a bútor helyére. A kijelölt darab szélessége, mélysége és magassága milliméterben szerkeszthető."
+      ? "Kattintson a falra vagy a helyiségbe. A kijelölt darab neve, eszköze, textúrája és mérete írható."
+      : tool === "szerelveny"
+        ? "Kattintson a falra vagy a helyiségbe. Eszköz nélkül a státusz jelzi, hogy nincs kiválasztott eszköz."
       : tool === "lepcso"
         ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a Tulajdonságok palettán szerkeszthető."
         : tool === "piller"
@@ -2660,6 +2829,7 @@ export function App() {
         onVillamosAtvetel={() => { void atveszVillamost(); }}
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
+        onGepeszetSzakag={inditGepeszetSzakag}
         onKesz={() => commitDraft()}
         onMegse={() => {
           if (tool === "fal" && falLancRef.current) elvetGumivonal();
@@ -2723,6 +2893,7 @@ export function App() {
         selectedRoomId={selection.roomId}
         butorok={nezetModell.butorok ?? []}
         selectedButorIds={selection.butorIds}
+        selectedSzerelvenyIds={selection.szerelvenyIds}
         lepcok={nezetModell.lepcok ?? []}
         pillerek={nezetModell.pillerek ?? []}
         selectedLepcsoIds={selection.lepcsoIds}
@@ -2766,6 +2937,7 @@ export function App() {
         onFogopontMove={onFogopontMove}
         onFogopontEnd={onFogopontEnd}
         onButorPointerDown={onButorPointerDown}
+        onSzerelvenyPointerDown={onSzerelvenyPointerDown}
         onSzerkezetPointerDown={onSzerkezetPointerDown}
         onMeresPointerDown={onMeresPointerDown}
         onTengelyPointerDown={onTengelyPointerDown}
@@ -3075,11 +3247,96 @@ export function App() {
             })}
             <p className="muted">Húzd a kijelölt elemet. A kék fogó a fal két vége: a húzás ezt a véget mozgatja, a másik vég marad. Közös csomópontot a szomszéd fal is követi. A vastagság itt írható.</p>
           </section>
+        ) : selectedSzerelveny ? (
+          <section className="room selected">
+            <p>{selectedSzerelveny.name}</p>
+            <div className="opening-form">
+              <label>
+                Név
+                <input aria-label="Szerelvény neve" value={szerelvenyNev} onChange={(event) => setSzerelvenyNev(event.target.value)} onBlur={commitSzerelvenyMeret} />
+              </label>
+              <label>
+                Eszköz
+                <select aria-label="Szerelvény eszköze" value={selectedSzerelveny.eszkozId} onChange={(event) => irElemEszkoz("szerelveny", event.target.value)}>
+                  {eszkozok.filter(gepeszetEszkoz).map((eszkoz) => (
+                    <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Textúra
+                <select
+                  aria-label="Szerelvény textúrája"
+                  value={texturaEszkozre(model, selectedSzerelveny.eszkozId, eszkozok) ?? ""}
+                  onChange={(event) => {
+                    const ertek = event.target.value;
+                    rogzit(irEszkozTextura(modelRef.current, selectedSzerelveny.eszkozId, ertek === "" ? null : ertek));
+                  }}
+                >
+                  <option value="">Sík szín</option>
+                  {TEXTURA_VALASZTEK.map((minta) => (
+                    <option key={minta.kulcs} value={minta.kulcs}>{minta.nev}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Szélesség (mm)
+                <input aria-label="Szerelvény szélessége" value={szerelvenySzelesseg} onChange={(event) => setSzerelvenySzelesseg(event.target.value)} onBlur={commitSzerelvenyMeret} />
+              </label>
+              <label>
+                Mélység (mm)
+                <input aria-label="Szerelvény mélysége" value={szerelvenyMelyseg} onChange={(event) => setSzerelvenyMelyseg(event.target.value)} onBlur={commitSzerelvenyMeret} />
+              </label>
+              <label>
+                Magasság (mm)
+                <input aria-label="Szerelvény magassága" value={szerelvenyMagassag} onChange={(event) => setSzerelvenyMagassag(event.target.value)} onBlur={commitSzerelvenyMeret} />
+              </label>
+              <label>
+                Elforgatás (°)
+                <input aria-label="Szerelvény elforgatása" value={szerelvenyForgatas} onChange={(event) => setSzerelvenyForgatas(event.target.value)} onBlur={commitSzerelvenyMeret} />
+              </label>
+              <button type="button" onClick={removeSelection}>Szerelvény törlése</button>
+            </div>
+          </section>
         ) : selectedButor ? (
           <section className="room selected">
-            <p>{butorCimke(selectedButor.kind)}</p>
-            <p className="muted">{selectedButor.eszkozId != null ? eszkozCimke(selectedButor.eszkozId) : "Nincs eszköz"}</p>
+            <p>{selectedButor.name || butorCimke(selectedButor.kind)}</p>
             <div className="opening-form">
+              <label>
+                Név
+                <input aria-label="Bútor neve" value={butorNev} onChange={(event) => setButorNev(event.target.value)} onBlur={commitButorMeret} />
+              </label>
+              <label>
+                Eszköz
+                <select
+                  aria-label="Bútor eszköze"
+                  value={selectedButor.eszkozId ?? ""}
+                  onChange={(event) => irElemEszkoz("butor", event.target.value)}
+                >
+                  <option value="">Nincs eszköz</option>
+                  {eszkozok.filter(berendezesEszkoz).map((eszkoz) => (
+                    <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Textúra
+                <select
+                  aria-label="Bútor textúrája"
+                  value={selectedButor.eszkozId == null ? "" : texturaEszkozre(model, selectedButor.eszkozId, eszkozok) ?? ""}
+                  disabled={selectedButor.eszkozId == null}
+                  onChange={(event) => {
+                    if (selectedButor.eszkozId == null) return;
+                    const ertek = event.target.value;
+                    rogzit(irEszkozTextura(modelRef.current, selectedButor.eszkozId, ertek === "" ? null : ertek));
+                  }}
+                >
+                  <option value="">Sík szín</option>
+                  {TEXTURA_VALASZTEK.map((minta) => (
+                    <option key={minta.kulcs} value={minta.kulcs}>{minta.nev}</option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Szélesség (mm)
                 <input aria-label="Szélesség milliméterben" value={butorSzelesseg} onChange={(event) => setButorSzelesseg(event.target.value)} onBlur={commitButorMeret} />
@@ -3091,6 +3348,10 @@ export function App() {
               <label>
                 Magasság (mm)
                 <input aria-label="Magasság milliméterben" value={butorMagassag} onChange={(event) => setButorMagassag(event.target.value)} onBlur={commitButorMeret} />
+              </label>
+              <label>
+                Elforgatás (°)
+                <input aria-label="Bútor elforgatása" value={butorForgatas} onChange={(event) => setButorForgatas(event.target.value)} onBlur={commitButorMeret} />
               </label>
               <label className="illesztes">
                 <input
@@ -3417,6 +3678,7 @@ function kijelolesSzam(selection: Selection): number {
     + selection.electricalIds.length
     + selection.routeIds.length
     + selection.butorIds.length
+    + selection.szerelvenyIds.length
     + selection.lepcsoIds.length
     + selection.pillerIds.length
     + selection.meresIds.length
@@ -3452,6 +3714,10 @@ function listaNelkul(model: BuildingModel, selection: Selection): BuildingModel 
   if (selection.butorIds.length > 0) {
     const drop = new Set(selection.butorIds);
     next = butorokAModellen(next, (next.butorok ?? []).filter((item) => !drop.has(item.id)));
+  }
+  if (selection.szerelvenyIds.length > 0) {
+    const drop = new Set(selection.szerelvenyIds);
+    next = { ...next, szerelvenyek: (next.szerelvenyek ?? []).filter((item) => !drop.has(item.id)) };
   }
   if (selection.lepcsoIds.length > 0) {
     const drop = new Set(selection.lepcsoIds);

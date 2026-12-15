@@ -115,6 +115,7 @@ import { MenuSav } from "./ui/MenuSav";
 import { Paletta, PalettaTer } from "./ui/PalettaTer";
 import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes, type PalettaId } from "./ui/paletta";
 import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat, type Tortenet } from "./ui/tortenet";
+import { utkozesLista } from "./bim/utkozes";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
@@ -416,6 +417,7 @@ export function App() {
   const falAllapotok = useMemo(() => falAllapotMennyiseg(model), [model]);
   const falRetegek = useMemo(() => falRetegMennyiseg(model), [model]);
   const nyilaszarok = useMemo(() => nyilaszaroPanelSorok(model.openings), [model.openings]);
+  const utkozesek = useMemo(() => utkozesLista(model), [model]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
   const egyebKijeloles = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length;
@@ -2815,6 +2817,16 @@ export function App() {
           </section>
         )}
         <p className="muted">Csomópont: {model.nodes.length} · Fal: {model.walls.length}</p>
+        {utkozesek.length === 0 ? null : (
+          <section className="utkozes-blokk" aria-label="Ütközések">
+            <h3>Ütközések</h3>
+            <ul>
+              {utkozesek.map((sor) => (
+                <li key={sor.id}>{sor.szoveg}</li>
+              ))}
+            </ul>
+          </section>
+        )}
       </Paletta>
       </PalettaTer>
     </div>

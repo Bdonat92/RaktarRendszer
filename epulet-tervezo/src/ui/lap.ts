@@ -8,17 +8,24 @@ import { MINDEN_RETEG_LATHATO, RETEGEK, type RetegLathatosag } from "../bim/szin
 import { segmentFootprint, wallFootprints, wallSegments } from "../model/geometry";
 import { roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
-import type { BuildingModel, Opening, Point, Room, Route, Wall } from "../model/types";
+import type { BuildingModel, Opening, Point, Room, Route, Surface, Wall } from "../model/types";
 import { kotaRajzok } from "./lapNezet";
 import { lepcsoRajz, pillerRajz } from "./szerkezet";
 
 const LAP_SZELES = 297;
 const LAP_MAGAS = 210;
 const KERET = 6;
+/** Feliratmező a kereten belül, alul: négy sor. */
+const FELIRAT_SOR = 4.1;
+const FELIRAT_BELUL = 1.8;
+const FELIRAT_MAGAS = FELIRAT_BELUL * 2 + FELIRAT_SOR * 4;
+const FELIRAT_X = KERET + 0.8;
+const FELIRAT_Y = LAP_MAGAS - KERET - 0.6 - FELIRAT_MAGAS;
+const FELIRAT_W = LAP_SZELES - FELIRAT_X - (KERET + 0.8);
 const RAJZ_X = 12;
-const RAJZ_Y = 18;
+const RAJZ_Y = 14;
 const RAJZ_W = LAP_SZELES - 24;
-const RAJZ_H = LAP_MAGAS - 30;
+const RAJZ_H = FELIRAT_Y - 2 - RAJZ_Y;
 /** A kótafelirat ennyi papírmillimétert kér a befoglalón kívül, körben. */
 const KOTA_MARGO = 4;
 
@@ -52,6 +59,16 @@ export interface LapBemenet {
    * BERENDEZES a bútor, a lépcső és a pillér. Ha hiányzik, mind be van kapcsolva, ahogy a nézet alapból mutatja.
    */
   retegek?: Partial<RetegLathatosag>;
+  /**
+   * A hívó ISO napja, YYYY-MM-DD. Ha hiányzik vagy nem ilyen alakú, a feliratmező
+   * dátumhelye üres. A lap nem olvassa a gépidőt.
+   */
+  datum?: string | null;
+  /**
+   * A kiosztott felület neve az eszköz `name` mezője, az `eszkozId` szerint.
+   * Név nélkül a jegyzék padló- és falcellája üres.
+   */
+  eszkozok?: readonly { id: number; name: string }[];
 }
 
 interface Transzform {
@@ -100,19 +117,17 @@ export function lapFajlnev(szintNev: string): string {
   return `${slug || "szint"}-lap.svg`;
 }
 
-/** Fehér lap, keret, felirat és a nézetben látható vonalrajz. A raszter kimarad. */
+/** Fehér lap, keret, feliratmező és a nézetben látható vonalrajz. A raszter kimarad. */
 export function lapSvg(input: LapBemenet): string {
   const elemek = gyujt(input);
   const keret = hatar(elemek);
   const helyezes = keret ? illeszt(keret) : null;
   const arany = helyezes?.arany ?? lapArany(0, 0);
-  const cim = `${szintCim(input.szintNev)} · Méretarány 1:${arany}`;
   const jegyzek = helyisegJegyzek(input);
   const sorok = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${LAP_MAGAS}mm" viewBox="0 0 ${LAP_SZELES} ${LAP_MAGAS}" font-family="sans-serif">`,
     `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
     `<rect x="${KERET}" y="${KERET}" width="${szam(LAP_SZELES - KERET * 2)}" height="${szam(LAP_MAGAS - KERET * 2)}" fill="none" stroke="${KERET_SZIN}" stroke-width="0.35"/>`,
-    `<text x="12" y="12" font-size="3.4" fill="#24303a">${xml(cim)}</text>`,
   ];
   if (helyezes) sorok.push(...elemek.map((elem) => rajzol(elem, helyezes.tr)));
   if (jegyzek.length > 0) {
@@ -124,8 +139,38 @@ export function lapSvg(input: LapBemenet): string {
       `<text x="${LAP_SZELES / 2}" y="${LAP_MAGAS / 2}" text-anchor="middle" font-size="4.2" fill="#5c656e" data-szerep="ures">${xml(sugo.uresTerv)}</text>`,
     );
   }
+  sorok.push(feliratmezo(input.szintNev, arany, lapDatum(input.datum)));
   sorok.push("</svg>");
   return sorok.join("");
+}
+
+/** A méretarány szövege egy helyen áll: a feliratmezőben. */
+function feliratmezo(szintNev: string, arany: 50 | 100, datum: string): string {
+  const sorok = [
+    { szerep: "felirat-cim", szoveg: "Alaprajz" },
+    { szerep: "felirat-szint", szoveg: szintCim(szintNev) },
+    { szerep: "felirat-arany", szoveg: `Méretarány 1:${arany}` },
+    { szerep: "felirat-datum", szoveg: datum },
+  ];
+  const x = FELIRAT_X + 2.2;
+  const vonalak = [
+    `<g data-szerep="feliratmezo">`,
+    `<rect x="${szam(FELIRAT_X)}" y="${szam(FELIRAT_Y)}" width="${szam(FELIRAT_W)}" height="${szam(FELIRAT_MAGAS)}" fill="#ffffff" stroke="${KERET_SZIN}" stroke-width="0.3"/>`,
+  ];
+  sorok.forEach((sor, index) => {
+    const y = FELIRAT_Y + FELIRAT_BELUL + 3.2 + index * FELIRAT_SOR;
+    vonalak.push(
+      `<text data-szerep="${sor.szerep}" x="${szam(x)}" y="${szam(y)}" font-size="3.2" fill="#24303a">${xml(sor.szoveg)}</text>`,
+    );
+  });
+  vonalak.push("</g>");
+  return vonalak.join("");
+}
+
+function lapDatum(datum: string | null | undefined): string {
+  if (typeof datum !== "string") return "";
+  const nap = datum.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(nap) ? nap : "";
 }
 
 function szintCim(nev: string): string {
@@ -148,17 +193,66 @@ interface JegyzekSor {
   id: string;
   nev: string;
   terulet: string;
+  padlo: string;
+  fal: string;
 }
 
-/** Zárt helyiségek. A terület a helyiségmodul száma, két tizedre, ahogy a lapi felirat. */
+const JEGYZEK_OSZLOP = [
+  { id: "helyiseg", cim: "Helyiség", dx: 0 },
+  { id: "terulet", cim: "Terület m²", dx: 36 },
+  { id: "padlo", cim: "Padló", dx: 64 },
+  { id: "fal", cim: "Fal", dx: 108 },
+] as const;
+
+const JEGYZEK_SZELES = 150;
+
+/** Zárt helyiségek. A terület a helyiségmodul száma, két tizedre. A padló és a fal a kiosztott eszköz neve. */
 function helyisegJegyzek(input: LapBemenet): JegyzekSor[] {
+  const nevek = eszkozNevMap(input.eszkozok);
   return detectRooms(input.model)
     .filter((szoba) => szoba.polygon.length >= 3 && Number.isFinite(szoba.areaM2))
     .map((szoba) => ({
       id: szoba.id,
       nev: input.roomNames?.[szoba.id]?.trim() || szoba.name,
-      terulet: `${szoba.areaM2.toFixed(2)} m²`,
+      terulet: szoba.areaM2.toFixed(2),
+      padlo: feluletFelirat(input.model, szoba.id, "PADLO", nevek),
+      fal: feluletFelirat(input.model, szoba.id, "FAL", nevek),
     }));
+}
+
+function eszkozNevMap(eszkozok: LapBemenet["eszkozok"]): Map<number, string> {
+  const map = new Map<number, string>();
+  if (!eszkozok) return map;
+  for (const eszkoz of eszkozok) {
+    if (!eszkoz || typeof eszkoz.id !== "number" || !Number.isFinite(eszkoz.id)) continue;
+    const nev = typeof eszkoz.name === "string" ? eszkoz.name.trim() : "";
+    if (nev) map.set(eszkoz.id, nev);
+  }
+  return map;
+}
+
+/** A felület modul kiosztása. Név nélkül, vagy felület nélkül, a cella üres. */
+function feluletFelirat(
+  model: BuildingModel,
+  roomId: string,
+  kind: "PADLO" | "FAL",
+  nevek: ReadonlyMap<number, string>,
+): string {
+  const talalt: string[] = [];
+  for (const surface of feluletek(model)) {
+    if (surface.roomId !== roomId || surface.kind !== kind) continue;
+    if (surface.discipline !== "FESTES" && surface.discipline !== "BURKOLAS") continue;
+    if (typeof surface.eszkozId !== "number" || !Number.isFinite(surface.eszkozId)) continue;
+    const nev = nevek.get(surface.eszkozId);
+    if (!nev || talalt.includes(nev)) continue;
+    talalt.push(nev);
+  }
+  return talalt.join(", ");
+}
+
+function feluletek(model: BuildingModel): readonly Surface[] {
+  const lista = model.surfaces;
+  return Array.isArray(lista) ? lista : [];
 }
 
 function papirHatar(elemek: Elem[], tr: Transzform): Keret | null {
@@ -176,19 +270,19 @@ function papirHatar(elemek: Elem[], tr: Transzform): Keret | null {
 
 const JEGYZEK_SOR = 4.4;
 
-/** A jegyzék papírmilliméterben áll, a rajz befoglalóján kívül, a kereten belül. A méretarányt nem módosítja. */
+/** A jegyzék papírmilliméterben áll, a rajz befoglalóján kívül, a feliratmező fölött. A méretarányt nem módosítja. */
 function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): string {
   const belsoBal = KERET + 3;
   const belsoJobb = LAP_SZELES - KERET - 3;
-  const belsoTeto = 16;
-  const belsoAlj = LAP_MAGAS - KERET - 3;
-  const blokkMagas = (sorok.length + 1) * JEGYZEK_SOR;
+  const belsoTeto = 12;
+  const belsoAlj = FELIRAT_Y - 1.2;
+  const blokkMagas = (sorok.length + 2) * JEGYZEK_SOR;
   let x = belsoBal;
   let y = belsoTeto + 3.2;
   if (rajz) {
     const jobb = belsoJobb - rajz.maxX;
     const lent = belsoAlj - rajz.maxY;
-    if (jobb >= 52) {
+    if (jobb >= JEGYZEK_SZELES + 4) {
       x = rajz.maxX + 4;
       y = Math.max(belsoTeto + 3.2, rajz.minY + 3.2);
     } else if (lent >= blokkMagas) {
@@ -199,18 +293,34 @@ function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): string {
     }
   }
   if (y + blokkMagas > belsoAlj) y = Math.max(belsoTeto + 3.2, belsoAlj - blokkMagas);
-  if (x > belsoJobb - 20) x = Math.max(belsoBal, belsoJobb - 40);
-  const maxSor = Math.max(1, Math.floor((belsoAlj - y) / JEGYZEK_SOR) - 1);
+  if (x + JEGYZEK_SZELES > belsoJobb) x = Math.max(belsoBal, belsoJobb - JEGYZEK_SZELES);
+  const maxSor = Math.max(1, Math.floor((belsoAlj - y) / JEGYZEK_SOR) - 2);
   const lathato = sorok.slice(0, maxSor);
   const vonalak = [
     `<g data-szerep="helyisegjegyzek">`,
     `<text data-szerep="jegyzek-cim" x="${szam(x)}" y="${szam(y)}" font-size="3.2" fill="#24303a">Helyiségjegyzék</text>`,
   ];
-  lathato.forEach((sor, index) => {
-    const yy = y + (index + 1) * JEGYZEK_SOR;
+  const fejY = y + JEGYZEK_SOR;
+  for (const oszlop of JEGYZEK_OSZLOP) {
     vonalak.push(
-      `<text data-szerep="jegyzek-sor" data-helyiseg="${xml(sor.id)}" x="${szam(x)}" y="${szam(yy)}" font-size="3" fill="#24303a">${xml(`${sor.nev} ${sor.terulet}`)}</text>`,
+      `<text data-szerep="jegyzek-fej" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(fejY)}" font-size="2.8" fill="#24303a">${xml(oszlop.cim)}</text>`,
     );
+  }
+  lathato.forEach((sor, index) => {
+    const yy = y + (index + 2) * JEGYZEK_SOR;
+    const ertek: Record<(typeof JEGYZEK_OSZLOP)[number]["id"], string> = {
+      helyiseg: sor.nev,
+      terulet: sor.terulet,
+      padlo: sor.padlo,
+      fal: sor.fal,
+    };
+    for (const oszlop of JEGYZEK_OSZLOP) {
+      const szoveg = ertek[oszlop.id];
+      if (!szoveg) continue;
+      vonalak.push(
+        `<text data-szerep="jegyzek-cella" data-helyiseg="${xml(sor.id)}" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(yy)}" font-size="3" fill="#24303a">${xml(szoveg)}</text>`,
+      );
+    }
   });
   vonalak.push("</g>");
   return vonalak.join("");

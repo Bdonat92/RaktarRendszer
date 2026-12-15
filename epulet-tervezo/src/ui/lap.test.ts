@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { planSymbol } from "../bim/butor/jel";
 import { createButor } from "../bim/butor/model";
+import { assignFinish } from "../bim/felulet";
 import { createLepcso } from "../bim/lepcso";
 import { createPiller } from "../bim/piller";
 import { sugo } from "../bim/sugo";
 import { MINDEN_RETEG_LATHATO, type Reteg } from "../bim/szint";
+import { parseApiDocument } from "../model/io";
 import { addElectrical, addNode, addOpening, addRoute, addWall, emptyModel, withRoofs } from "../model/mutate";
 import { detectRooms } from "../model/rooms";
 import { sampleModel } from "../model/sample";
-import type { Route } from "../model/types";
+import type { BuildingModel, Route } from "../model/types";
 import { lepcsoRajz } from "./szerkezet";
 import { LAP_HASZNOS_MM, lapFajlnev, lapSvg } from "./lap";
 
@@ -26,7 +28,12 @@ describe("lapSvg", () => {
       ? 50
       : 100;
     expect(be).toContain(`Méretarány 1:${papir}`);
+    expect(be.match(/Méretarány 1:/g)).toHaveLength(1);
     expect(be).not.toContain(`Méretarány 1:${papir === 50 ? 100 : 50}`);
+    expect(szerepSzoveg(be, "felirat-cim")).toEqual(["Alaprajz"]);
+    expect(szerepSzoveg(be, "felirat-szint")).toEqual(["Földszint"]);
+    expect(szerepSzoveg(be, "felirat-arany")).toEqual([`Méretarány 1:${papir}`]);
+    expect(szerepSzoveg(be, "felirat-datum")).toEqual([""]);
     expect(be).not.toContain("mm/képpont");
     expect(be).not.toContain("Méretearány");
     const kota = vonalak(be, (a) => a["data-szerep"] === "kota");
@@ -296,19 +303,94 @@ describe("lapSvg", () => {
     const szobak = detectRooms(model).filter((szoba) => szoba.polygon.length >= 3 && Number.isFinite(szoba.areaM2));
     expect(szobak).toHaveLength(1);
     const szoba = szobak[0];
-    const terulet = `${szoba.areaM2.toFixed(2)} m²`;
-    const svg = lapSvg({ szintNev: "Földszint", model, kotak: true });
-    const jegyzek = svg.match(/<g\b[^>]*data-szerep="helyisegjegyzek"[\s\S]*?<\/g>/);
-    expect(jegyzek).not.toBeNull();
-    const blokk = jegyzek?.[0] ?? "";
+    const svg = lapSvg({ szintNev: "Földszint", model, kotak: true, datum: "2026-12-15" });
+    const blokk = jegyzekBlokk(svg);
     expect(blokk).toContain(szoba.name);
-    expect(blokk).toContain(terulet);
+    expect(blokk).toContain("Helyiség");
+    expect(blokk).toContain("Terület m²");
+    expect(blokk).toContain("Padló");
+    expect(blokk).toContain("Fal");
+    expect(jegyzekCellak(svg, "helyiseg")).toEqual([szoba.name]);
+    expect(jegyzekCellak(svg, "terulet")).toEqual([szoba.areaM2.toFixed(2)]);
+    expect(jegyzekCellak(svg, "padlo")).toEqual([]);
+    expect(jegyzekCellak(svg, "fal")).toEqual([]);
+    expect(svg).not.toContain("Festés");
+    expect(svg).not.toContain("Burkol");
+    expect(szerepSzoveg(svg, "felirat-cim")).toEqual(["Alaprajz"]);
+    expect(szerepSzoveg(svg, "felirat-szint")).toEqual(["Földszint"]);
+    expect(szerepSzoveg(svg, "felirat-arany")).toEqual(["Méretarány 1:50"]);
+    expect(szerepSzoveg(svg, "felirat-datum")).toEqual(["2026-12-15"]);
+    expect(svg.match(/Méretarány 1:/g)).toHaveLength(1);
+    const felirat = feliratDoboz(svg);
+    expect(felirat.y).toBeGreaterThan(210 / 2);
+    expect(felirat.x).toBeGreaterThanOrEqual(6);
+    expect(felirat.y).toBeGreaterThanOrEqual(6);
+    expect(felirat.x + felirat.w).toBeLessThanOrEqual(297 - 6 + 0.05);
+    expect(felirat.y + felirat.h).toBeLessThanOrEqual(210 - 6 + 0.05);
+    const jegyzekY = szovegY(blokk);
+    expect(jegyzekY.length).toBeGreaterThan(0);
+    expect(Math.max(...jegyzekY)).toBeLessThan(felirat.y);
     expect(svg).toContain("Méretarány 1:50");
     const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
     const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
     const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
     for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
     for (const vonal of fuggoleges) expect(Math.abs(szakaszHossz(vonal) - 60)).toBeLessThanOrEqual(1);
+  });
+
+  it("a jegyzék a kiosztott padlóburkolat és falfestés nevét írja", () => {
+    const forras = sampleModel();
+    const szoba = detectRooms(forras).find((room) => room.polygon.length >= 3);
+    expect(szoba).toBeDefined();
+    if (!szoba) return;
+    const padloNev = "Tölgy svédpadló";
+    const falNev = "Fehér diszperziós festék";
+    let model = assignFinish(forras, szoba, { kind: "PADLO" }, { eszkozId: 41, discipline: "BURKOLAS" });
+    model = assignFinish(model, szoba, { kind: "FAL", wallId: "w1" }, { eszkozId: 42, discipline: "FESTES" });
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model,
+      kotak: true,
+      datum: "2026-12-15",
+      eszkozok: [
+        { id: 41, name: padloNev },
+        { id: 42, name: falNev },
+      ],
+    });
+    expect(jegyzekCellak(svg, "padlo")).toEqual([padloNev]);
+    expect(jegyzekCellak(svg, "fal")).toEqual([falNev]);
+    expect(jegyzekCellak(svg, "terulet")).toEqual(["12.00"]);
+    expect(svg).toContain(padloNev);
+    expect(svg).toContain(falNev);
+    expect(szerepSzoveg(svg, "felirat-datum")).toEqual(["2026-12-15"]);
+    const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+    for (const vonal of fuggoleges) expect(Math.abs(szakaszHossz(vonal) - 60)).toBeLessThanOrEqual(1);
+  });
+
+  it("régi modell felület nélkül betölt, a jegyzék két cellája üres", () => {
+    const minta = sampleModel();
+    const torzs: Record<string, unknown> = { ...minta };
+    delete torzs.surfaces;
+    const parsed = parseApiDocument(torzs);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.model.schemaVersion).toBe(1);
+    expect(parsed.model.surfaces).toEqual([]);
+    const svg = lapSvg({ szintNev: "Földszint", model: parsed.model, kotak: false });
+    expect(jegyzekCellak(svg, "helyiseg")).toEqual(["Helyiség 1"]);
+    expect(jegyzekCellak(svg, "terulet")).toEqual(["12.00"]);
+    expect(jegyzekCellak(svg, "padlo")).toEqual([]);
+    expect(jegyzekCellak(svg, "fal")).toEqual([]);
+    expect(szerepSzoveg(svg, "felirat-datum")).toEqual([""]);
+
+    const uresFeluletek = { ...minta, surfaces: undefined } as unknown as BuildingModel;
+    const svg2 = lapSvg({ szintNev: "Emelet", model: uresFeluletek, kotak: false });
+    expect(jegyzekCellak(svg2, "padlo")).toEqual([]);
+    expect(jegyzekCellak(svg2, "fal")).toEqual([]);
+    expect(szerepSzoveg(svg2, "felirat-szint")).toEqual(["Emelet"]);
   });
 
   it("a letöltött fájl neve a szintből készül", () => {
@@ -319,6 +401,42 @@ describe("lapSvg", () => {
 
 function retegKi(reteg: Reteg) {
   return { ...MINDEN_RETEG_LATHATO, [reteg]: false };
+}
+
+function jegyzekBlokk(svg: string): string {
+  return svg.match(/<g\b[^>]*data-szerep="helyisegjegyzek"[\s\S]*?<\/g>/)?.[0] ?? "";
+}
+
+function szerepSzoveg(svg: string, szerep: string): string[] {
+  const out: string[] = [];
+  for (const match of svg.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)) {
+    if (attributumok(match[1])["data-szerep"] === szerep) out.push(match[2]);
+  }
+  return out;
+}
+
+function jegyzekCellak(svg: string, oszlop: string): string[] {
+  const out: string[] = [];
+  for (const match of jegyzekBlokk(svg).matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)) {
+    const attrs = attributumok(match[1]);
+    if (attrs["data-szerep"] === "jegyzek-cella" && attrs["data-oszlop"] === oszlop) out.push(match[2]);
+  }
+  return out;
+}
+
+function feliratDoboz(svg: string): { x: number; y: number; w: number; h: number } {
+  const csoport = svg.match(/<g\b[^>]*data-szerep="feliratmezo"[\s\S]*?<\/g>/)?.[0] ?? "";
+  const rect = attributumok(csoport.match(/<rect\b([^>]*)\/>/)?.[1] ?? "");
+  return {
+    x: Number(rect.x),
+    y: Number(rect.y),
+    w: Number(rect.width),
+    h: Number(rect.height),
+  };
+}
+
+function szovegY(blokk: string): number[] {
+  return [...blokk.matchAll(/<text\b([^>]*)>/g)].map((match) => Number(attributumok(match[1]).y));
 }
 
 function szakaszHossz(vonal: { x1: number; y1: number; x2: number; y2: number }): number {

@@ -1,8 +1,9 @@
 /**
- * Visszavonható lépések. Egy lépés egy kész állapot.
+ * Visszavonható lépések. Egy lépés a teljes terv: a szintek modellje együtt.
  * Legfeljebb 50 marad meg; a régebbi eldobható.
  * Új lépés a jelen állapotból indul, a korábbi újra ág elvész.
  * Üres történetnél a visszavonás és az újra ugyanaz az állapot.
+ * A nézet (kóta, réteg, kamera, metszet) nem kerül a lépésbe.
  */
 
 const MAX_LEPES = 50;

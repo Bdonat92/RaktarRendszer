@@ -223,25 +223,33 @@ export function App() {
   const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
   selectionRef.current = selection;
-  const tortenetek = useRef<Map<string, Tortenet<BuildingModel>> | null>(null);
-  if (tortenetek.current === null) {
-    const kezdo = new Map<string, Tortenet<BuildingModel>>();
-    kezdo.set(kezdet.aktivId, lepes(uresTortenet(), kezdet.model));
-    tortenetek.current = kezdo;
+  const tortenetRef = useRef<Tortenet<SzintesEpulet> | null>(null);
+  if (tortenetRef.current === null) {
+    tortenetRef.current = lepes(uresTortenet(), kezdet.epulet);
   }
+  const epuletRef = useRef(kezdet.epulet);
+  epuletRef.current = epulet;
   const aktivSzintRef = useRef(kezdet.aktivId);
   aktivSzintRef.current = aktivSzintId;
 
-  function jegyezSzint(szintId: string, elotte: BuildingModel, utana: BuildingModel) {
-    const tar = tortenetek.current;
+  function aktivEpulet(utana: BuildingModel): SzintesEpulet {
+    const szintId = aktivSzintRef.current;
+    return {
+      szintek: epuletRef.current.szintek.map((szint) => (
+        szint.id === szintId ? { ...szint, model: utana } : szint
+      )),
+    };
+  }
+
+  function jegyezEpulet(utana: SzintesEpulet) {
+    const tar = tortenetRef.current;
     if (!tar) return;
-    let tortenet = tar.get(szintId) ?? lepes(uresTortenet(), elotte);
-    if (tortenet.jelen === null || !modellAzonos(tortenet.jelen, utana)) tortenet = lepes(tortenet, utana);
-    tar.set(szintId, tortenet);
+    if (tar.jelen !== null && allapotAzonos(tar.jelen, utana)) return;
+    tortenetRef.current = lepes(tar, utana);
   }
 
   function jegyez(utana: BuildingModel) {
-    jegyezSzint(aktivSzintRef.current, modelRef.current, utana);
+    jegyezEpulet(aktivEpulet(utana));
   }
 
   function rogzit(utana: BuildingModel) {
@@ -251,23 +259,27 @@ export function App() {
   }
 
   function csereAlap(utana: BuildingModel) {
-    tortenetek.current?.set(aktivSzintRef.current, lepes(uresTortenet(), utana));
+    const kovetkezo = aktivEpulet(utana);
+    tortenetRef.current = lepes(uresTortenet(), kovetkezo);
+    epuletRef.current = kovetkezo;
     modelRef.current = utana;
+    setEpulet(kovetkezo);
     setModel(utana);
   }
 
   function tortenetAllapot(irany: "vissza" | "ujra") {
-    const tar = tortenetek.current;
+    const tar = tortenetRef.current;
     if (!tar) return;
-    const id = aktivSzintRef.current;
-    const tortenet = tar.get(id);
-    if (!tortenet) return;
-    const next = irany === "vissza" ? visszavon(tortenet) : ujra(tortenet);
-    if (next === tortenet || next.jelen === null) return;
-    tar.set(id, next);
+    const next = irany === "vissza" ? visszavon(tar) : ujra(tar);
+    if (next === tar || next.jelen === null) return;
+    tortenetRef.current = next;
     const masolat = structuredClone(next.jelen);
-    modelRef.current = masolat;
-    setModel(masolat);
+    const aktiv = masolat.szintek.find((szint) => szint.id === aktivSzintRef.current) ?? masolat.szintek[0];
+    if (!aktiv) return;
+    epuletRef.current = masolat;
+    modelRef.current = aktiv.model;
+    setEpulet(masolat);
+    setModel(aktiv.model);
     setStatus(irany === "vissza" ? "Visszavonva." : "Újra.");
   }
 
@@ -1191,18 +1203,19 @@ export function App() {
 
   function valtsSzint(id: string) {
     if (id === aktivSzintId) return;
-    jegyez(modelRef.current);
     const szintek = epulet.szintek.map((szint) => (
       szint.id === aktivSzintId ? { ...szint, model: modelRef.current } : szint
     ));
     const cel = szintek.find((szint) => szint.id === id);
     if (!cel) return;
-    setEpulet({ szintek });
+    const kovetkezo = { szintek };
+    jegyezEpulet(kovetkezo);
+    epuletRef.current = kovetkezo;
+    setEpulet(kovetkezo);
     aktivSzintRef.current = id;
     setAktivSzintId(id);
     modelRef.current = cel.model;
     setModel(cel.model);
-    jegyezSzint(id, cel.model, cel.model);
     setDraft([]);
     applySelection(URES_KIJELOLES, `${cel.name} szint.`);
     setFitToken((value) => value + 1);
@@ -1217,7 +1230,6 @@ export function App() {
     const cel = epulet.szintek.find((szint) => szint.id === celId);
     if (!cel) return;
     const forrasElotte = modelRef.current;
-    const celElotte = cel.model;
     let building: SzintesEpulet = {
       szintek: epulet.szintek.map((szint) => (
         szint.id === aktivSzintId ? { ...szint, model: forrasElotte } : szint
@@ -1235,8 +1247,8 @@ export function App() {
       setStatus("A fal maradt ezen a szinten.");
       return;
     }
-    jegyezSzint(aktivSzintId, forrasElotte, aktiv.model);
-    jegyezSzint(celId, celElotte, celUtan.model);
+    jegyezEpulet(building);
+    epuletRef.current = building;
     modelRef.current = aktiv.model;
     setEpulet(building);
     setModel(aktiv.model);
@@ -2288,7 +2300,7 @@ function szam(value: string): number {
   return Number(value.trim().replace(",", "."));
 }
 
-function modellAzonos(a: BuildingModel, b: BuildingModel): boolean {
+function allapotAzonos(a: unknown, b: unknown): boolean {
   return kanonikus(a) === kanonikus(b);
 }
 

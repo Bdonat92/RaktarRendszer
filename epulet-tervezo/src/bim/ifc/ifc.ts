@@ -72,9 +72,17 @@ const EKEZET: Record<string, string> = {
  * Ajtó vagy ablak a fajta szerint, a falhoz kötve.
  * Zárt helyiség padlója egy födém. Tető, lépcső, pillér és bútor, ha van a modellen.
  * A szintfelirat a nézett szint neve. Ha a hívó nem adja meg, a modell neve; az is üresen Földszint.
+ * A szint magassága az IFCBUILDINGSTOREY Elevation: a nézett szint padlója, milliméterben.
+ * Hiányzó vagy nem véges padló: 0. A falak talpa a szinthez képest 0;
+ * a szint elhelyezése teszi őket a világban a padló magasságára.
  */
-export function ifcSzoveg(model: BuildingModel, fajlnev = IFC_FAJLNEV, szintNev?: string): string {
-  return `${fejlec(fajlnev)}\n${osszerak(model, szintNev)}\nENDSEC;\nEND-ISO-10303-21;\n`;
+export function ifcSzoveg(
+  model: BuildingModel,
+  fajlnev = IFC_FAJLNEV,
+  szintNev?: string,
+  padloszintMm = 0,
+): string {
+  return `${fejlec(fajlnev)}\n${osszerak(model, szintNev, padloszintMm)}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }
 
 /** A megjelenített szintnév az IFC szövegben, ékezet nélkül. */
@@ -150,13 +158,15 @@ class IfcIr {
     return this.ent(`IFCAXIS2PLACEMENT3D(#${pont},#${this.fel},#${ref})`);
   }
 
-  elhelyezes(axis: number): number {
-    return this.ent(`IFCLOCALPLACEMENT($,#${axis})`);
+  elhelyezes(axis: number, szulo?: number): number {
+    const rel = szulo == null ? "$" : `#${szulo}`;
+    return this.ent(`IFCLOCALPLACEMENT(${rel},#${axis})`);
   }
 }
 
-function osszerak(model: BuildingModel, szintNev?: string): string {
+function osszerak(model: BuildingModel, szintNev?: string, padloszintMm = 0): string {
   const ir = new IfcIr();
+  const magassag = Number.isFinite(padloszintMm) ? padloszintMm : 0;
   const origo = ir.pont3(0, 0, 0);
   ir.fel = ir.irany3(0, 0, 1);
   const helyzet0 = ir.ent(`IFCAXIS2PLACEMENT3D(#${origo},$,$)`);
@@ -176,20 +186,25 @@ function osszerak(model: BuildingModel, szintNev?: string): string {
   );
   const telek = ir.ent(`IFCSITE('${ir.guid()}',#${ir.owner},'Telek',$,$,#${vilag},$,$,.ELEMENT.,$,$,$,$,$)`);
   const epulet = ir.ent(`IFCBUILDING('${ir.guid()}',#${ir.owner},'Epulet',$,$,#${vilag},$,$,.ELEMENT.,$,$,$)`);
-  const szint = ir.ent(`IFCBUILDINGSTOREY('${ir.guid()}',#${ir.owner},${idezo(felirat)},$,$,#${vilag},$,$,.ELEMENT.,0.)`);
+  const szintAxis = magassag === 0 ? helyzet0 : ir.axis3(0, 0, magassag);
+  const szintHely = ir.elhelyezes(szintAxis, vilag);
+  const elemekHely = ir.elhelyezes(helyzet0, szintHely);
+  const szint = ir.ent(
+    `IFCBUILDINGSTOREY('${ir.guid()}',#${ir.owner},${idezo(felirat)},$,$,#${szintHely},$,$,.ELEMENT.,${szam(magassag)})`,
+  );
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${projekt},(#${telek}))`);
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${telek},(#${epulet}))`);
   ir.ent(`IFCRELAGGREGATES('${ir.guid()}',#${ir.owner},$,$,#${epulet},(#${szint}))`);
 
   const szobak = detectRooms(model);
   const elemek: number[] = [];
-  const falMap = falak(ir, model, kontextus, vilag, helyzet0, elemek);
-  nyilasok(ir, model, kontextus, helyzet0, falMap, elemek);
-  fodemek(ir, szobak, kontextus, vilag, helyzet0, elemek);
-  tetok(ir, model, szobak, kontextus, vilag, elemek);
-  lepcsok(ir, model, kontextus, helyzet0, elemek);
-  pillerek(ir, model, kontextus, helyzet0, elemek);
-  butorok(ir, model, kontextus, helyzet0, elemek);
+  const falMap = falak(ir, model, kontextus, elemekHely, helyzet0, elemek);
+  nyilasok(ir, model, kontextus, helyzet0, falMap, elemek, szintHely);
+  fodemek(ir, szobak, kontextus, elemekHely, helyzet0, elemek);
+  tetok(ir, model, szobak, kontextus, elemekHely, elemek);
+  lepcsok(ir, model, kontextus, helyzet0, elemek, szintHely);
+  pillerek(ir, model, kontextus, helyzet0, elemek, szintHely);
+  butorok(ir, model, kontextus, helyzet0, elemek, szintHely);
   if (elemek.length > 0) {
     const lista = elemek.map((id) => `#${id}`).join(",");
     ir.ent(`IFCRELCONTAINEDINSPATIALSTRUCTURE('${ir.guid()}',#${ir.owner},$,$,(${lista}),#${szint})`);
@@ -201,7 +216,7 @@ function falak(
   ir: IfcIr,
   model: BuildingModel,
   kontextus: number,
-  vilag: number,
+  hely: number,
   helyzet0: number,
   elemek: number[],
 ): Map<string, number> {
@@ -230,7 +245,7 @@ function falak(
       { nev: "Axis", tipus: "Curve2D", elemek: [vonal(ir, pontok, false)] },
       { nev: "Body", tipus: "SweptSolid", elemek: testek },
     ]);
-    const id = termek(ir, "IFCWALLSTANDARDCASE", `Fal ${wall.id}`, vilag, alak);
+    const id = termek(ir, "IFCWALLSTANDARDCASE", `Fal ${wall.id}`, hely, alak);
     falMeret(ir, id, wall.thicknessMm, wall.heightMm);
     map.set(wall.id, id);
     elemek.push(id);
@@ -254,6 +269,7 @@ function nyilasok(
   helyzet0: number,
   falMap: ReadonlyMap<string, number>,
   elemek: number[],
+  szintHely: number,
 ): void {
   for (const opening of model.openings) {
     const wall = model.walls.find((jelolt) => jelolt.id === opening.wallId);
@@ -266,7 +282,7 @@ function nyilasok(
       kozep?.dx ?? 1,
       kozep?.dy ?? 0,
     );
-    const placement = ir.elhelyezes(axis);
+    const placement = ir.elhelyezes(axis, szintHely);
     const vastagsag = wall && pozitiv(wall.thicknessMm) ? wall.thicknessMm : 100;
     const testek: number[] = [];
     const profil = teglalap(ir, 0, 0, 1, 0, opening.widthMm, vastagsag);
@@ -300,7 +316,7 @@ function fodemek(
   ir: IfcIr,
   szobak: readonly Room[],
   kontextus: number,
-  vilag: number,
+  hely: number,
   helyzet0: number,
   elemek: number[],
 ): void {
@@ -309,7 +325,7 @@ function fodemek(
     const profil = ir.ent(`IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#${vonal(ir, szoba.polygon, true)})`);
     const test = extrudalt(ir, profil, helyzet0, FODEM_VASTAGSAG_MM);
     const alak = alakzat(ir, kontextus, [{ nev: "Body", tipus: "SweptSolid", elemek: test == null ? [] : [test] }]);
-    elemek.push(termek(ir, "IFCSLAB", `Fodem ${szoba.id}`, vilag, alak, ",.FLOOR."));
+    elemek.push(termek(ir, "IFCSLAB", `Fodem ${szoba.id}`, hely, alak, ",.FLOOR."));
   }
 }
 
@@ -318,7 +334,7 @@ function tetok(
   model: BuildingModel,
   szobak: readonly Room[],
   kontextus: number,
-  vilag: number,
+  hely: number,
   elemek: number[],
 ): void {
   for (const teto of model.roofs ?? []) {
@@ -340,11 +356,18 @@ function tetok(
     }
     const alak = alakzat(ir, kontextus, [{ nev: "Body", tipus: "SweptSolid", elemek: testek }]);
     const nev = teto.kind === "NYEREG" ? `Teto ${teto.id} nyereg` : `Teto ${teto.id} lapos`;
-    elemek.push(termek(ir, "IFCROOF", nev, vilag, alak));
+    elemek.push(termek(ir, "IFCROOF", nev, hely, alak));
   }
 }
 
-function lepcsok(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: number, elemek: number[]): void {
+function lepcsok(
+  ir: IfcIr,
+  model: BuildingModel,
+  kontextus: number,
+  helyzet0: number,
+  elemek: number[],
+  szintHely: number,
+): void {
   for (const lepcso of model.lepcok ?? []) {
     if (!lepcso?.id) continue;
     const test = doboz(
@@ -358,12 +381,20 @@ function lepcsok(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: n
       lepcso.runMm * lepcso.stepCount,
       lepcso.widthMm,
       lepcso.riseMm * lepcso.stepCount,
+      szintHely,
     );
     elemek.push(termek(ir, "IFCSTAIR", `Lepcso ${lepcso.id}`, test.placement, test.alak, ",.STRAIGHT_RUN_STAIR."));
   }
 }
 
-function pillerek(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: number, elemek: number[]): void {
+function pillerek(
+  ir: IfcIr,
+  model: BuildingModel,
+  kontextus: number,
+  helyzet0: number,
+  elemek: number[],
+  szintHely: number,
+): void {
   for (const piller of model.pillerek ?? []) {
     if (!piller?.id) continue;
     const kor = piller.kind === "KOR";
@@ -378,13 +409,21 @@ function pillerek(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: 
       piller.widthMm,
       kor ? piller.widthMm : piller.depthMm,
       piller.heightMm,
+      szintHely,
       kor ? piller.widthMm / 2 : undefined,
     );
     elemek.push(termek(ir, "IFCCOLUMN", `Piller ${piller.id}`, test.placement, test.alak));
   }
 }
 
-function butorok(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: number, elemek: number[]): void {
+function butorok(
+  ir: IfcIr,
+  model: BuildingModel,
+  kontextus: number,
+  helyzet0: number,
+  elemek: number[],
+  szintHely: number,
+): void {
   for (const butor of model.butorok ?? []) {
     if (!butor?.id) continue;
     const test = doboz(
@@ -398,6 +437,7 @@ function butorok(ir: IfcIr, model: BuildingModel, kontextus: number, helyzet0: n
       butor.widthMm,
       butor.depthMm,
       butor.heightMm,
+      szintHely,
     );
     elemek.push(termek(ir, "IFCFURNISHINGELEMENT", `${BUTOR_NEV[butor.kind] ?? "Butor"} ${butor.id}`, test.placement, test.alak));
   }
@@ -414,11 +454,12 @@ function doboz(
   xDim: number,
   yDim: number,
   zDim: number,
+  szintHely: number,
   korSugar?: number,
 ): { placement: number; alak: number | null } {
   const szog = (forgatasFok * Math.PI) / 180;
   const irany = egyseg(Math.cos(szog), Math.sin(szog)) ?? { dx: 1, dy: 0 };
-  const placement = ir.elhelyezes(ir.axis3(x, y, z, irany.dx, irany.dy));
+  const placement = ir.elhelyezes(ir.axis3(x, y, z, irany.dx, irany.dy), szintHely);
   const profil = korSugar != null && pozitiv(korSugar)
     ? ir.ent(`IFCCIRCLEPROFILEDEF(.AREA.,$,#${ir.axis2(0, 0, 1, 0)},${szam(korSugar)})`)
     : teglalap(ir, 0, 0, 1, 0, xDim, yDim);

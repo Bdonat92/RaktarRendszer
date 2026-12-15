@@ -1999,9 +1999,11 @@ export function App() {
   }
 
   function ifcLetoltes() {
-    const szintNev = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.name ?? "";
+    const index = epulet.szintek.findIndex((szint) => szint.id === aktivSzintId);
+    const szint = index >= 0 ? epulet.szintek[index] : undefined;
+    const szintNev = szint?.name ?? "";
     const fajlnev = ifcFajlnev(szintNev);
-    const szoveg = ifcSzoveg(model, fajlnev, szintNev);
+    const szoveg = ifcSzoveg(model, fajlnev, szintNev, szint ? padloYMm(szint, index) : 0);
     const blob = new Blob([szoveg], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

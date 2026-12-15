@@ -22,6 +22,38 @@ function ervenyesStep(szoveg: string): void {
   expect(szoveg).toContain("FILE_SCHEMA(('IFC2X3'));");
 }
 
+function sor(szoveg: string, id: string): string | undefined {
+  return szoveg.match(new RegExp(`#${id}=([^;]*);`))?.[1];
+}
+
+function pontZ(szoveg: string, id: string): number {
+  const belso = sor(szoveg, id)?.match(/IFCCARTESIANPOINT\(\((.*)\)\)/)?.[1];
+  if (!belso) return 0;
+  const tag = belso.split(",");
+  return tag.length >= 3 ? Number(tag[2]) : 0;
+}
+
+/** A helyi elhelyezés Z-je a világban, milliméterben. A szülő lánc összeadódik. */
+function helyZ(szoveg: string, id: string, melyseg = 0): number {
+  if (melyseg > 8) return Number.NaN;
+  const helyi = sor(szoveg, id)?.match(/^IFCLOCALPLACEMENT\((\$|#(\d+)),#(\d+)\)$/);
+  if (!helyi) return Number.NaN;
+  const szulo = helyi[1] === "$" ? 0 : helyZ(szoveg, helyi[2], melyseg + 1);
+  const pontId = sor(szoveg, helyi[3])?.match(/^IFCAXIS2PLACEMENT3D\(#(\d+)/)?.[1];
+  return szulo + (pontId ? pontZ(szoveg, pontId) : 0);
+}
+
+function termekHely(szoveg: string, tipus: string): string[] {
+  return [...szoveg.matchAll(new RegExp(`${tipus}\\('[^']*',#\\d+,'[^']*',\\$,\\$,#(\\d+)`, "g"))].map((talalat) => talalat[1]);
+}
+
+/** A szint Elevation mezője és az elhelyezés azonosítója. A fájl millimétert tárol. */
+function szintSor(szoveg: string): { hely: string; elevation: string } | null {
+  const talalat = szoveg.match(/IFCBUILDINGSTOREY\('[^']*',#\d+,'[^']*',\$,\$,#(\d+),\$,\$,\.ELEMENT\.,([^)]+)\)/);
+  if (!talalat) return null;
+  return { hely: talalat[1], elevation: talalat[2] };
+}
+
 describe("IFC letöltés", () => {
   it("a fájlnév a nézett szint neve", () => {
     expect(ifcFajlnev("Földszint")).toBe("foldszint.ifc");
@@ -50,12 +82,22 @@ describe("IFC letöltés", () => {
       heightMm: 2700,
       eszkozId: null,
     });
-    const szoveg = ifcSzoveg(model, fajlnev, "Emelet");
+    const szoveg = ifcSzoveg(model, fajlnev, "Emelet", 3000);
     expect(szoveg).toContain(`FILE_NAME('${fajlnev}'`);
     expect(szoveg).toContain("Emelet");
     expect(szoveg).not.toContain("Foldszint");
     expect(szoveg).not.toContain("Földszint");
     expect(szoveg).toMatch(/IFCBUILDINGSTOREY\('[^']*',#\d+,'Emelet',/);
+    const szint = szintSor(szoveg);
+    expect(szint?.elevation).toBe("3000.");
+    expect(szint && helyZ(szoveg, szint.hely)).toBe(3000);
+    const falHely = termekHely(szoveg, "IFCWALLSTANDARDCASE");
+    expect(falHely).toHaveLength(1);
+    expect(helyZ(szoveg, falHely[0]) - (szint ? helyZ(szoveg, szint.hely) : Number.NaN)).toBe(0);
+    expect(helyZ(szoveg, falHely[0])).toBe(3000);
+    expect(szoveg).toContain("IFCCARTESIANPOINT((0.,0.,3000.))");
+    expect(szoveg).toMatch(/IFCEXTRUDEDAREASOLID\(#\d+,#\d+,#\d+,2700\.\)/);
+    expect(szintSor(ifcSzoveg(model, fajlnev, "Emelet", 3200))?.elevation).toBe("3200.");
     expect(entitas(szoveg, "IFCWALL")).toBe(1);
     expect(entitas(szoveg, "IFCDOOR")).toBe(0);
     expect(entitas(szoveg, "IFCWINDOW")).toBe(0);
@@ -64,8 +106,12 @@ describe("IFC letöltés", () => {
   it("a 4×3 m minta négy falat és egy ajtót ír", () => {
     const fajlnev = ifcFajlnev("Földszint");
     expect(fajlnev).toBe("foldszint.ifc");
-    const szoveg = ifcSzoveg(sampleModel(), fajlnev, "Földszint");
+    const szoveg = ifcSzoveg(sampleModel(), fajlnev, "Földszint", 0);
     ervenyesStep(szoveg);
+    const szint = szintSor(szoveg);
+    expect(szint?.elevation).toBe("0.");
+    expect(szint && helyZ(szoveg, szint.hely)).toBe(0);
+    for (const fal of termekHely(szoveg, "IFCWALLSTANDARDCASE")) expect(helyZ(szoveg, fal)).toBe(0);
     expect(entitas(szoveg, "IFCWALL")).toBe(4);
     expect(entitas(szoveg, "IFCDOOR")).toBe(1);
     expect(entitas(szoveg, "IFCWINDOW")).toBe(0);

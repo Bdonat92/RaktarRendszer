@@ -153,6 +153,8 @@ import { SetaNezet } from "./ui/SetaNezet";
 import {
   SETA_STATUSZ,
   setaBelepes,
+  setaElhagy,
+  setaEscape,
   type SetaKamera,
   type SetaSzin,
 } from "./bim/seta";
@@ -278,6 +280,7 @@ export function App() {
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [seta, setSeta] = useState<SetaKamera | null>(null);
+  const [nyitottSzarnyak, setNyitottSzarnyak] = useState<ReadonlySet<string>>(() => new Set());
   const [bemutato, setBemutato] = useState(false);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
   const [gumi, setGumi] = useState<DraftPoint | null>(null);
@@ -348,9 +351,11 @@ export function App() {
   const [meresZart, setMeresZart] = useState(false);
   const falLancRef = useRef<FalLanc | null>(null);
   const setaRef = useRef<SetaKamera | null>(null);
+  const nyitottSzarnyakRef = useRef<ReadonlySet<string>>(new Set());
   const bemutatoRef = useRef(false);
   const szobakRef = useRef<ReturnType<typeof detectRooms>>([]);
   setaRef.current = seta;
+  nyitottSzarnyakRef.current = nyitottSzarnyak;
   bemutatoRef.current = bemutato;
   const kurzorRef = useRef<Point | null>(null);
   const shiftRef = useRef(false);
@@ -392,10 +397,17 @@ export function App() {
   }
 
   function zarSeta() {
+    const kov = setaElhagy({
+      seta: setaRef.current,
+      tool: "kijeloles",
+      nyitottSzarnyak: nyitottSzarnyakRef.current,
+    });
     setaRef.current = null;
     bemutatoRef.current = false;
+    nyitottSzarnyakRef.current = kov.nyitottSzarnyak ?? new Set();
     setSeta(null);
     setBemutato(false);
+    setNyitottSzarnyak(nyitottSzarnyakRef.current);
     jelezGumivonal(falLancRef.current != null);
     setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
   }
@@ -410,9 +422,11 @@ export function App() {
     const kamera = setaBelepes("kijeloles", modelRef.current, room, pont, padlo);
     if (!kamera) return false;
     setaRef.current = kamera;
+    nyitottSzarnyakRef.current = new Set();
     setSeta(kamera);
+    setNyitottSzarnyak(nyitottSzarnyakRef.current);
     jelezGumivonal(true);
-    setStatus("Séta. WASD léptet, az egér néz. Escape a lapra.");
+    setStatus("Séta. WASD léptet, az egér néz. Az ajtószárny kattintásra nyílik. Escape a lapra.");
     return true;
   }
 
@@ -932,7 +946,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (setaRef.current || bemutatoRef.current)) {
+      if (event.key === "Escape" && setaEscape(Boolean(setaRef.current || bemutatoRef.current), Boolean(document.fullscreenElement)) === "lap") {
         event.preventDefault();
         event.stopPropagation();
         zarSeta();
@@ -2768,6 +2782,11 @@ export function App() {
           villamos={retegek.VILLAMOS}
           szinek={setaSzinek}
           tokKatalogus={eszkozok}
+          nyitottSzarnyak={nyitottSzarnyak}
+          onSzarny={(kov) => {
+            nyitottSzarnyakRef.current = kov;
+            setNyitottSzarnyak(kov);
+          }}
         />
       ) : null}
 

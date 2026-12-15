@@ -39,11 +39,14 @@ import {
   jaroFeluletEszkozId,
   texturaEszkozre,
 } from "../textura/textura";
+import { ajtoSzarnyHely, type SzarnyHely } from "./szarny";
 
 const FALAZAT_SZIN = 0xb4633a;
 const SZARAZ_SZIN = 0xd5dde3;
 const PADLO_VASTAGSAG_MM = 20;
 const MENNYEZET_VASTAGSAG_MM = 40;
+/** Festett fa, ha a nyílászáró eszközének nincs mintája. */
+const SZARNY_SZIN = 0x8a6a45;
 
 export function setaCsoport(
   model: BuildingModel,
@@ -51,6 +54,7 @@ export function setaCsoport(
   villamos: boolean,
   szinek: readonly SetaSzin[] = [],
   katalogus?: readonly TokEszkoz[],
+  nyitottSzarnyak?: ReadonlySet<string>,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `seta-${room.id}`;
@@ -62,7 +66,7 @@ export function setaCsoport(
   addPadlo(group, model, room, jaroszint, szinek);
   addMennyezet(group, model, room, jaroszint, magas, szinek);
   addFalak(group, model, room, lathato.wallIds, szinek);
-  addNyilasok(group, model, room, lathato.openingIds, katalogus);
+  addNyilasok(group, model, room, lathato.openingIds, katalogus, nyitottSzarnyak);
   addButorok(group, model, lathato.butorIds);
   addSzerelvenyek(group, model, lathato.szerelvenyIds, magas);
   if (villamos) addKotesek(group, model, lathato.kotesIds);
@@ -187,7 +191,7 @@ function belsoAPozitivZ(
 /**
  * A tok a helyiség felőli spalettában ül. A kivágás a teljes falvastagság,
  * az oldala sötét, hogy a mélység a halk alapfénynél látszódjon.
- * Az ajtószárny nem nyílik.
+ * Az ajtószárny a tok síkjából a pánt körül nyílik. Az ablaknak nincs szárnya.
  */
 function addNyilasok(
   group: THREE.Group,
@@ -195,6 +199,7 @@ function addNyilasok(
   room: Room,
   openingIds: readonly string[],
   katalogus?: readonly TokEszkoz[],
+  nyitottSzarnyak?: ReadonlySet<string>,
 ): void {
   const kell = new Set(openingIds);
   const kozep = sokszogKozep(room.polygon);
@@ -232,13 +237,68 @@ function addNyilasok(
         const elotag = kivagas ? "seta-kivagas" : "seta-nyilas";
         mesh.name = sorszam === 0 ? `${elotag}-${opening.id}` : `${elotag}-${opening.id}-${sorszam}`;
         mesh.userData.szerep = test.szerep;
+        mesh.userData.kind = opening.kind;
+        mesh.userData.openingId = opening.id;
         mesh.userData.melysegMm = test.melyMm;
         if (kivagas) kivagasDb += 1;
-        else tokDb += 1;
+        else {
+          if (opening.kind === "AJTO" && tokDb === 0) {
+            group.add(ajtoSzarny(
+              model,
+              opening.id,
+              opening.eszkozId,
+              test,
+              irany,
+              nyitottSzarnyak?.has(opening.id) === true,
+            ));
+          }
+          tokDb += 1;
+        }
         group.add(mesh);
       }
     }
   }
+}
+
+/**
+ * A szárny a pánt csoportjában ül. Zárva a tok helyiség felőli síkján,
+ * nyitva a csoport 90°-kal a helyiség felé fordul. A minta az eszközé,
+ * kulcs nélkül festett fa: a lap szélessége mentén ismétlődik.
+ */
+function ajtoSzarny(
+  model: BuildingModel,
+  openingId: string,
+  eszkozId: number | null,
+  tok: { x: number; y: number; z: number; rotY: number; szelesMm: number; magasMm: number; melyMm: number },
+  irany: 1 | -1,
+  nyitva: boolean,
+): THREE.Group {
+  const hely: SzarnyHely = ajtoSzarnyHely(tok, irany, nyitva);
+  const pivot = new THREE.Group();
+  pivot.name = `seta-szarny-${openingId}`;
+  pivot.position.set(hely.pantX, hely.pantY, hely.pantZ);
+  pivot.rotation.y = hely.rotY;
+  pivot.userData.szerep = "szarny";
+  pivot.userData.kind = "AJTO";
+  pivot.userData.openingId = openingId;
+  pivot.userData.nyitva = nyitva;
+  pivot.userData.szogY = hely.szogY;
+
+  const geometry = new THREE.BoxGeometry(hely.szelesMm, hely.magasMm, hely.vastagsagMm);
+  const kulcs = texturaEszkozre(model, eszkozId) ?? "fa";
+  const material = anyag(geometry, SZARNY_SZIN, false, kulcs);
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -2;
+  material.polygonOffsetUnits = -2;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(hely.lapX, 0, hely.lapZ);
+  mesh.name = `seta-szarny-lap-${openingId}`;
+  mesh.userData.szerep = "szarny";
+  mesh.userData.kind = "AJTO";
+  mesh.userData.openingId = openingId;
+  mesh.userData.vastagsagMm = hely.vastagsagMm;
+  pivot.add(mesh);
+  return pivot;
 }
 
 function setaKivagasMesh(szelesMm: number, magasMm: number, falMm: number): THREE.BufferGeometry {

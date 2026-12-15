@@ -231,7 +231,7 @@ interface NyilasSzakasz {
 /**
  * A nyílás egy falszakaszra eső tokja és kivágása.
  * A tok a spalettában ül. A kivágás mélysége a fal vastagsága.
- * Az ajtószárny nem nyílik: a tok a fallal együtt forog.
+ * A tok a fallal együtt forog. Az ajtószárny a séta nézete, nem ez a test.
  */
 export function nyilasTestek(
   szakasz: NyilasSzakasz,

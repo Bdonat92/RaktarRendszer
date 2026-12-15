@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { belsoKontur, setaCsoport, setaLepes, setaNez, type SetaKamera, type SetaSzin } from "../bim/seta";
+import { belsoKontur, setaCsoport, setaLepes, setaNez, szarnyKattintas, szarnySugar, type SetaKamera, type SetaSzin } from "../bim/seta";
 import type { TokEszkoz } from "../bim/nyilas/spaletta";
 import type { BuildingModel, Room } from "../model/types";
 import { disposeObject } from "./buildingScene";
@@ -13,23 +13,51 @@ interface SetaNezetProps {
   szinek: readonly SetaSzin[];
   /** A nyílás eszközének vastagsagMm mezője. Hiányzó lista: 70 mm tok. */
   tokKatalogus?: readonly TokEszkoz[];
+  /** Nyitott ajtók. A séta tartja, a lapra lépés üríti. Ablak nincs benne. */
+  nyitottSzarnyak?: ReadonlySet<string>;
+  /** Szárnykattintás. A Bemutató ugyan ezt a nézetet használja. */
+  onSzarny?: (nyitva: ReadonlySet<string>) => void;
 }
 
 const SEBESSEG_MM = 1600;
 const EGER = 0.0022;
 
+function kattintasNdc(event: MouseEvent, canvas: HTMLCanvasElement): { x: number; y: number } {
+  if (document.pointerLockElement === canvas) return { x: 0, y: 0 };
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    y: -((event.clientY - rect.top) / rect.height) * 2 + 1,
+  };
+}
+
 /**
  * Első személyű nézet. A WASD léptet, az egér néz, a fal a belső síknál megállít.
  * A kamera itt él: a terv és a történet nem kap belőle lépést.
  */
-export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus }: SetaNezetProps) {
+export function SetaNezet({
+  model,
+  room,
+  kamera,
+  villamos,
+  szinek,
+  tokKatalogus,
+  nyitottSzarnyak,
+  onSzarny,
+}: SetaNezetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const kameraRef = useRef(kamera);
   const modelRef = useRef(model);
   const roomRef = useRef(room);
   const tartalomRef = useRef<THREE.Group | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const szarnyRef = useRef(nyitottSzarnyak);
+  const onSzarnyRef = useRef(onSzarny);
   modelRef.current = model;
   roomRef.current = room;
+  szarnyRef.current = nyitottSzarnyak;
+  onSzarnyRef.current = onSzarny;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -44,6 +72,7 @@ export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#cfc6b8");
     const camera = new THREE.PerspectiveCamera(68, 1, 0.5, 200_000);
+    cameraRef.current = camera;
     scene.add(new THREE.AmbientLight(0xffffff, 0.42));
     scene.add(new THREE.HemisphereLight(0xf4efe6, 0x8a8175, 0.35));
 
@@ -78,7 +107,22 @@ export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus 
       if (document.pointerLockElement !== renderer.domElement) return;
       kameraRef.current = setaNez(kameraRef.current, -event.movementX * EGER, -event.movementY * EGER);
     };
-    const onClick = () => {
+    const onClick = (event: MouseEvent) => {
+      const nez = cameraRef.current;
+      const tartalom = tartalomRef.current;
+      if (nez && tartalom) {
+        const ndc = kattintasNdc(event, renderer.domElement);
+        const id = szarnySugar(tartalom, nez, ndc.x, ndc.y);
+        if (id) {
+          const kov = szarnyKattintas(szarnyRef.current ?? new Set<string>(), [{
+            szerep: "szarny",
+            kind: "AJTO",
+            openingId: id,
+          }]);
+          szarnyRef.current = kov;
+          onSzarnyRef.current?.(kov);
+        }
+      }
       if (document.pointerLockElement !== renderer.domElement) void renderer.domElement.requestPointerLock();
     };
 
@@ -147,6 +191,7 @@ export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus 
       tartalomRef.current = null;
       renderer.dispose();
       renderer.domElement.remove();
+      cameraRef.current = null;
     };
   }, [room.id]);
 
@@ -158,12 +203,12 @@ export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus 
       tartalom.remove(child);
       disposeObject(child);
     }
-    tartalom.add(setaCsoport(model, room, villamos, szinek, tokKatalogus));
-  }, [model, room, villamos, szinek, tokKatalogus]);
+    tartalom.add(setaCsoport(model, room, villamos, szinek, tokKatalogus, nyitottSzarnyak));
+  }, [model, room, villamos, szinek, tokKatalogus, nyitottSzarnyak]);
 
   return (
     <div className="seta-nezet" ref={hostRef}>
-      <p className="seta-seged">WASD léptet, kattintás után az egér néz. Escape a lapra.</p>
+      <p className="seta-seged">WASD léptet, az egér néz. Az ajtószárny kattintásra nyílik. Escape a lapra.</p>
     </div>
   );
 }

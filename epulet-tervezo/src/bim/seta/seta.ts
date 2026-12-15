@@ -109,6 +109,27 @@ export function setaVissza<T extends SetaAllapot>(allapot: T): T {
   return { ...allapot, seta: null };
 }
 
+/**
+ * A lapra lépés becsukja a szárnyat. A szög a séta nézete: a mennyiség
+ * és a történet nem kap belőle lépést. Séta és nyitott szárny nélkül ugyanaz az objektum.
+ */
+export function setaElhagy<T extends SetaAllapot & { nyitottSzarnyak?: ReadonlySet<string> }>(allapot: T): T {
+  const vissza = setaVissza(allapot);
+  const voltSzarny = (allapot.nyitottSzarnyak?.size ?? 0) > 0;
+  if (vissza === allapot && !voltSzarny) return allapot;
+  return { ...vissza, nyitottSzarnyak: new Set<string>() };
+}
+
+/**
+ * Az Escape a sétából a lapra lép. A teljes képernyő ettől nem kapcsol ki,
+ * és a terv nem zárul. Séta nélkül a teljes képernyő a régi úton megy tovább.
+ */
+export function setaEscape(setaAktiv: boolean, teljesKepernyo: boolean): "lap" | "kepernyo" | "tovabb" {
+  if (setaAktiv) return "lap";
+  if (teljesKepernyo) return "kepernyo";
+  return "tovabb";
+}
+
 /** A séta nem történeti lépés: a kapott történet változatlan. */
 export function setaNemLepes<T>(tortenet: T): T {
   return tortenet;

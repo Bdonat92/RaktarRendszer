@@ -11,6 +11,8 @@ export {
   setaAllj,
   setaBelepes,
   setaDupla,
+  setaElhagy,
+  setaEscape,
   setaLathato,
   setaLepes,
   setaNemLepes,
@@ -21,3 +23,13 @@ export {
 } from "./seta";
 export type { SetaAllapot, SetaKamera, SetaLathato, SetaSzin } from "./seta";
 export { setaCsoport } from "./jelenet";
+export {
+  SZARNY_NYITOTT_RAD,
+  SZARNY_VASTAGSAG_MM,
+  ajtoSzarnyHely,
+  szarnyATalalatbol,
+  szarnyKattintas,
+  szarnySugar,
+  szarnyValt,
+} from "./szarny";
+export type { SzarnyHely, SzarnyTalalat, SzarnyTok } from "./szarny";

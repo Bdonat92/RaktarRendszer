@@ -21,6 +21,9 @@ import java.util.Map;
  * A berendezés, a lépcső, a pillér, a falállapot, a falréteg és a konszignáció
  * akkor sem lesz {@link GipszFelulet} vagy {@link GipszNyilas}, ha az egység m²
  * vagy a soron van szélesség és magasság. A haszonkulcsot ez az osztály nem írja.
+ * Az összesítő szövegéből az Új fal kimarad, ha nincs másik nem nulla állapot,
+ * és a mennyisége a szárazépítés vagy a falazat m² összegével 0,01-en belül egyezik.
+ * A gipszkarton tétel és a nyílás ilyenkor is megmarad.
  */
 public final class EpuletAjanlatBeemel {
 
@@ -80,6 +83,7 @@ public final class EpuletAjanlatBeemel {
         if (sorok == null) {
             return osszeg;
         }
+        boolean ujFalKimarad = azonosUjFalKimarad(sorok);
         Map<String, GipszFelulet> szarazCel = new LinkedHashMap<>();
         Map<String, GipszFelulet> falSzerint = new LinkedHashMap<>();
         List<EpuletMennyisegSor> nyilasSorok = new ArrayList<>();
@@ -114,6 +118,9 @@ public final class EpuletAjanlatBeemel {
             } else if ("GEPESZET".equals(szak) && "m".equals(egyseg)) {
                 osszeg.gepeszetM += sor.quantity;
             } else if (!szak.isEmpty() && sor.quantity != 0) {
+                if (ujFalKimarad && "FALALLAPOT".equals(szak) && "m2".equals(egyseg) && ujFalFelirat(sor)) {
+                    continue;
+                }
                 osszeg.egyeb.add(osszesitoSor(szak, sor, egyseg));
             }
         }
@@ -246,6 +253,62 @@ public final class EpuletAjanlatBeemel {
     private static String rovid(String nev) {
         String tiszta = nev == null ? "" : nev.trim();
         return tiszta.length() > 255 ? tiszta.substring(0, 255).trim() : tiszta;
+    }
+
+    /**
+     * Az összesítő ne írja ki kétszer ugyanazt a falterületet.
+     * Egy nem nulla Új fal, másik állapot nélkül, akkor marad ki, ha a mennyisége
+     * a szárazépítés vagy a falazat m² összegével 0,01-en belül egyezik.
+     * Meglévő vagy bontandó fal mellett, és ha mindkét fal-m² megvan, a sor megmarad.
+     */
+    private static boolean azonosUjFalKimarad(List<EpuletMennyisegSor> sorok) {
+        int ujDb = 0;
+        double ujMenny = 0;
+        boolean masAllapot = false;
+        double szaraz = 0;
+        double falazat = 0;
+        for (EpuletMennyisegSor sor : sorok) {
+            if (sor == null || !Double.isFinite(sor.quantity)) {
+                continue;
+            }
+            String szak = EpuletMennyiseg.szakag(sor.discipline);
+            String egyseg = EpuletMennyiseg.egyseg(sor.unit);
+            if ("FALALLAPOT".equals(szak) && "m2".equals(egyseg)) {
+                if (sor.quantity == 0) {
+                    continue;
+                }
+                String nev = sor.label == null ? "" : sor.label.trim();
+                if ("Új fal".equals(nev)) {
+                    ujDb++;
+                    ujMenny = sor.quantity;
+                } else if ("Meglévő fal".equals(nev) || "Bontandó fal".equals(nev)) {
+                    masAllapot = true;
+                }
+                continue;
+            }
+            if (!"m2".equals(egyseg) || sor.quantity == 0) {
+                continue;
+            }
+            if ("SZARAZEPITES".equals(szak)) {
+                szaraz += sor.quantity;
+            } else if ("FALAZAT".equals(szak)) {
+                falazat += sor.quantity;
+            }
+        }
+        if (masAllapot || ujDb != 1) {
+            return false;
+        }
+        boolean vanSzaraz = szaraz != 0;
+        boolean vanFalazat = falazat != 0;
+        if (vanSzaraz == vanFalazat) {
+            return false;
+        }
+        double referencia = vanSzaraz ? szaraz : falazat;
+        return Math.abs(ujMenny - referencia) <= 0.01 + 1e-9;
+    }
+
+    private static boolean ujFalFelirat(EpuletMennyisegSor sor) {
+        return "Új fal".equals(sor.label == null ? "" : sor.label.trim());
     }
 
     /**

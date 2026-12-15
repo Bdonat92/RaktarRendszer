@@ -566,18 +566,40 @@ class EpuletMennyisegTest {
         assertFalse(osszegzes.szoveg().contains("Új fal"));
         assertFalse(tartalmaz(osszegzes.egyeb, "Új fal"));
         assertTrue(tartalmaz(osszegzes.egyeb, "Konszignáció", "Ajtó 900×2100", "1 db"));
+        String szoveg = osszegzes.szoveg();
+        assertFalse(szoveg.contains("0,00"));
+        assertFalse(szoveg.contains("0 db"));
+        assertTrue(szoveg.contains("35,91"));
+        assertTrue(szoveg.contains("Nyílászáró: 1 db"));
+        assertTrue(szoveg.contains("Ajtó 900×2100"));
         assertEquals("""
                 Szárazépítés: 35,91 m² bekerült az ajánlatba (4 tétel).
                 Nyílászáró: 1 db, 1 nyílás mérettel rögzítve.
 
                 Generálkivitelezői összesítő (nem kerül a szárazépítő kalkulációba):
-                Kőműves: 0,00 m²
-                Festés: 0,00 m²
-                Burkolat: 0,00 m²
-                Villamos: 0 db
-                Gépészet: 0,00 m
                 Konszignáció: Ajtó 900×2100 1 db
-                """.stripIndent().strip(), osszegzes.szoveg());
+                """.stripIndent().strip(), szoveg);
+    }
+
+    @Test
+    void festesSorMegjelenikNullaKomuvesNem() {
+        String json = """
+                {
+                  "quantityLines": [
+                    {"discipline": "FESTES", "unit": "m2", "quantity": 8.91, "label": "Festés nappali"}
+                  ]
+                }
+                """;
+        GipszArajanlat ajanlat = new GipszArajanlat();
+        ajanlat.helyisegek = new ArrayList<>();
+        EpuletAjanlatBeemel.Osszegzes osszegzes = EpuletAjanlatBeemel.beemel(
+                ajanlat, EpuletMennyiseg.importSorok(json), List.of(), 0.05);
+        assertEquals(8.91, osszegzes.festesM2, 0.001);
+        assertEquals(0, osszegzes.komuvesM2, 0.001);
+        assertTrue(ajanlat.helyisegek.isEmpty());
+        String szoveg = osszegzes.szoveg();
+        assertTrue(szoveg.contains("Festés: 8,91 m²"));
+        assertFalse(szoveg.contains("Kőműves"));
     }
 
     @Test

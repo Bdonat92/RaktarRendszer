@@ -24,6 +24,7 @@ import java.util.Map;
  * Az összesítő szövegéből az Új fal kimarad, ha nincs másik nem nulla állapot,
  * és a mennyisége a szárazépítés vagy a falazat m² összegével 0,01-en belül egyezik.
  * A gipszkarton tétel és a nyílás ilyenkor is megmarad.
+ * A nulla kőműves, festés, burkolat, villamos és gépészet sor nem kerül az összesítőbe.
  */
 public final class EpuletAjanlatBeemel {
 
@@ -58,14 +59,28 @@ public final class EpuletAjanlatBeemel {
             } else {
                 sb.append(".");
             }
-            sb.append("\n\nGenerálkivitelezői összesítő (nem kerül a szárazépítő kalkulációba):");
-            sb.append("\nKőműves: ").append(meret(komuvesM2)).append(" m²");
-            sb.append("\nFestés: ").append(meret(festesM2)).append(" m²");
-            sb.append("\nBurkolat: ").append(meret(burkolatM2)).append(" m²");
-            sb.append("\nVillamos: ").append(darab(villamosDb)).append(" db");
-            sb.append("\nGépészet: ").append(meret(gepeszetM)).append(" m");
+            StringBuilder generalt = new StringBuilder();
+            if (komuvesM2 != 0) {
+                generalt.append("\nKőműves: ").append(meret(komuvesM2)).append(" m²");
+            }
+            if (festesM2 != 0) {
+                generalt.append("\nFestés: ").append(meret(festesM2)).append(" m²");
+            }
+            if (burkolatM2 != 0) {
+                generalt.append("\nBurkolat: ").append(meret(burkolatM2)).append(" m²");
+            }
+            if (villamosDb != 0) {
+                generalt.append("\nVillamos: ").append(darab(villamosDb)).append(" db");
+            }
+            if (gepeszetM != 0) {
+                generalt.append("\nGépészet: ").append(meret(gepeszetM)).append(" m");
+            }
             for (String sor : egyeb) {
-                sb.append("\n").append(sor);
+                generalt.append("\n").append(sor);
+            }
+            if (generalt.length() > 0) {
+                sb.append("\n\nGenerálkivitelezői összesítő (nem kerül a szárazépítő kalkulációba):");
+                sb.append(generalt);
             }
             return sb.toString();
         }

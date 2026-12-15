@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type FalAllapot } from "./bim/bontas";
 import { falJelolt, type FalJelolt } from "./bim/felismeres";
+import { huzFogopont, type Fogopont } from "./bim/fogopont/fogopont";
 import {
   meresElonezet,
   meresFelirata,
@@ -41,6 +42,7 @@ import {
   setFalRetegsorok,
   snapCloseNodes,
   translateSelection,
+  updateOpening,
   updateWall,
   withRoofs,
 } from "./model/mutate";
@@ -933,21 +935,27 @@ export function App() {
     rogzit(next);
   }
 
-  function onNodeDragStart() {
-    dragBase.current = modelRef.current;
+  function onFogopontStart() {
+    kezdoHuzas();
   }
 
-  function onNodeDragMove(nodeId: string, dx: number, dy: number) {
+  function onFogopontMove(grip: Fogopont, x: number, y: number, dx: number, dy: number) {
     const base = dragBase.current;
     if (!base) return;
-    const node = base.nodes.find((item) => item.id === nodeId);
-    if (!node) return;
-    const next = moveNode(base, nodeId, node.x + dx, node.y + dy);
-    modelRef.current = next;
-    setModel(next);
+    let eredmeny;
+    try {
+      eredmeny = huzFogopont(base, grip, x, y, dx, dy);
+    } catch {
+      setStatus("A nyílás a fal végén megáll.");
+      return;
+    }
+    modelRef.current = eredmeny.model;
+    setModel(eredmeny.model);
+    if (eredmeny.status) setStatus(eredmeny.status);
+    else if (grip.elem === "nyilas") setStatus("A nyílás a falon marad.");
   }
 
-  function onNodeDragEnd() {
+  function onFogopontEnd() {
     jegyez(modelRef.current);
   }
 
@@ -1280,6 +1288,37 @@ export function App() {
       () => setStatus("glTF letöltve."),
       () => setStatus("A glTF export nem sikerült."),
     );
+  }
+
+  function commitKijeloltNyilas() {
+    const openingId = selectionRef.current.openingIds.length === 1 ? selectionRef.current.openingIds[0] : null;
+    if (!openingId) return;
+    const opening = modelRef.current.openings.find((item) => item.id === openingId);
+    if (!opening) return;
+    const offsetMm = szam(offsetText);
+    const widthMm = szam(widthText);
+    const heightMm = szam(heightText);
+    const sillMm = szam(sillText);
+    if (
+      offsetMm === opening.offsetMm
+      && widthMm === opening.widthMm
+      && heightMm === opening.heightMm
+      && sillMm === opening.sillMm
+      && openingKind === opening.kind
+    ) return;
+    const result = updateOpening(modelRef.current, opening.id, {
+      offsetMm,
+      widthMm,
+      heightMm,
+      sillMm,
+      kind: openingKind,
+    });
+    if (!result.ok) {
+      setStatus(result.error);
+      return;
+    }
+    rogzit(result.model);
+    setStatus("A nyílás mérete frissült.");
   }
 
   function placeOpening() {
@@ -1879,9 +1918,9 @@ export function App() {
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDragMove={onNodeDragMove}
-        onNodeDragEnd={onNodeDragEnd}
+        onFogopontStart={onFogopontStart}
+        onFogopontMove={onFogopontMove}
+        onFogopontEnd={onFogopontEnd}
         onButorPointerDown={onButorPointerDown}
         onSzerkezetPointerDown={onSzerkezetPointerDown}
         onMeresPointerDown={onMeresPointerDown}
@@ -2084,7 +2123,7 @@ export function App() {
                 </div>
               );
             })}
-            <p className="muted">Húzd a kijelölt elemet. A kék fogó a csomópont: azt minden fal követi, amelyik használja. A fal teste csak a kijelölt falakat viszi.</p>
+            <p className="muted">Húzd a kijelölt elemet. A kék fogó a fal két vége: a húzás ezt a véget mozgatja, a másik vég marad. Közös csomópontot a szomszéd fal is követi. A vastagság itt írható.</p>
           </section>
         ) : selectedButor ? (
           <section className="room selected">
@@ -2192,30 +2231,45 @@ export function App() {
         )}
 
         <h2>Nyílászáró</h2>
-        <p className="muted">{selection.wallIds[0] ? `Kijelölt fal: ${selection.wallIds[0]}` : "Ajtó vagy ablak eszközzel kattintson egy falra. A lerakott nyílás a falon húzható."}</p>
+        <p className="muted">{selection.wallIds[0] ? `Kijelölt fal: ${selection.wallIds[0]}` : selectedOpening ? "A kijelölt nyílás két széle fogópont. A méret itt is írható." : "Ajtó vagy ablak eszközzel kattintson egy falra. A lerakott nyílás a falon húzható."}</p>
         <div className="opening-form">
           <label>
             Típus
-            <select value={openingKind} onChange={(event) => setOpeningKind(event.target.value as "AJTO" | "ABLAK")}>
+            <select
+              value={openingKind}
+              onChange={(event) => {
+                const kind = event.target.value as "AJTO" | "ABLAK";
+                setOpeningKind(kind);
+                const openingId = selectionRef.current.openingIds.length === 1 ? selectionRef.current.openingIds[0] : null;
+                if (!openingId) return;
+                const result = updateOpening(modelRef.current, openingId, { kind });
+                if (!result.ok) {
+                  setStatus(result.error);
+                  return;
+                }
+                rogzit(result.model);
+                setStatus("A nyílás mérete frissült.");
+              }}
+            >
               <option value="AJTO">Ajtó</option>
               <option value="ABLAK">Ablak</option>
             </select>
           </label>
           <label>
             Eltolás (mm)
-            <input value={offsetText} onChange={(event) => setOffsetText(event.target.value)} />
+            <input value={offsetText} onChange={(event) => setOffsetText(event.target.value)} onBlur={commitKijeloltNyilas} />
           </label>
           <label>
             Szélesség (mm)
-            <input value={widthText} onChange={(event) => setWidthText(event.target.value)} />
+            <input value={widthText} onChange={(event) => setWidthText(event.target.value)} onBlur={commitKijeloltNyilas} />
           </label>
           <label>
             Magasság (mm)
-            <input value={heightText} onChange={(event) => setHeightText(event.target.value)} />
+            <input value={heightText} onChange={(event) => setHeightText(event.target.value)} onBlur={commitKijeloltNyilas} />
           </label>
           <label>
             Parapet (mm)
-            <input value={sillText} onChange={(event) => setSillText(event.target.value)} />
+            <input value={sillText} onChange={(event) => setSillText(event.target.value)} onBlur={commitKijeloltNyilas} />
           </label>
           <button onClick={placeOpening}>Nyílászáró elhelyezése</button>
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { FalJelolt } from "../bim/felismeres";
 import { epiteszOsztaly } from "../bim/stilus/epitesz";
+import { fogopontok, type Fogopont } from "../bim/fogopont/fogopont";
 import { meresElonezetRajz, meresFelirata, meresFeliratHelye, meresTalalat } from "../bim/meres/gesztus";
 import { modelBounds, outlineLoops, segmentFootprint, snapWorld, wallFootprints, wallSegments } from "../model/geometry";
 import { hitPlan, type DragHit } from "../model/selection";
@@ -73,20 +74,20 @@ interface PlanCanvasProps {
   onDragStart: (hit: DragHit, shift: boolean) => void;
   onDragMove: (dx: number, dy: number) => void;
   onDragEnd: () => void;
-  onNodeDragStart: () => void;
-  onNodeDragMove: (nodeId: string, dx: number, dy: number) => void;
-  onNodeDragEnd: () => void;
+  onFogopontStart: () => void;
+  onFogopontMove: (grip: Fogopont, x: number, y: number, dx: number, dy: number) => void;
+  onFogopontEnd: () => void;
   onButorPointerDown: (id: string, shift: boolean) => void;
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
   onMeresPointerDown: (id: string, shift: boolean) => void;
 }
 
 interface DragState {
-  kind: "pan" | "node" | "selection";
+  kind: "pan" | "selection" | "fogopont";
   x: number;
   y: number;
-  nodeId?: string;
   shift: boolean;
+  fogopont?: Fogopont;
 }
 
 export function PlanCanvas({
@@ -121,9 +122,9 @@ export function PlanCanvas({
   onDragStart,
   onDragMove,
   onDragEnd,
-  onNodeDragStart,
-  onNodeDragMove,
-  onNodeDragEnd,
+  onFogopontStart,
+  onFogopontMove,
+  onFogopontEnd,
   onButorPointerDown,
   onSzerkezetPointerDown,
   onMeresPointerDown,
@@ -228,6 +229,7 @@ export function PlanCanvas({
       kotak,
       jeloltek,
       jeloltIndex,
+      dragEnabled,
     );
   }, [
     model,
@@ -254,6 +256,7 @@ export function PlanCanvas({
     kotak,
     jeloltek,
     jeloltIndex,
+    dragEnabled,
   ]);
 
   const localPoint = (event: ReactPointerEvent<HTMLCanvasElement> | ReactMouseEvent<HTMLCanvasElement>) => {
@@ -261,21 +264,28 @@ export function PlanCanvas({
     return { sx: event.clientX - rect.left, sy: event.clientY - rect.top };
   };
 
-  const nodeUnderCursor = (sx: number, sy: number) => {
-    const selected = new Set(selectedWallIds);
-    let best: string | null = null;
+  const fogopontAKurzoron = (sx: number, sy: number): Fogopont | null => {
+    if (!dragEnabled) return null;
+    const pontok = fogopontok({
+      model,
+      wallIds: selectedWallIds,
+      openingIds: selectedOpeningIds,
+      butorok,
+      butorIds: selectedButorIds,
+      lepcok,
+      lepcsoIds: selectedLepcsoIds,
+      pillerek,
+      pillerIds: selectedPillerIds,
+    });
+    let best: Fogopont | null = null;
     let bestDistance = 10;
-    for (const wall of model.walls) {
-      if (!selected.has(wall.id)) continue;
-      for (const nodeId of wall.nodeIds) {
-        const node = model.nodes.find((item) => item.id === nodeId);
-        if (!node) continue;
-        const screen = worldToScreen(view, node.x, node.y);
-        const distance = Math.hypot(screen.sx - sx, screen.sy - sy);
-        if (distance <= bestDistance) {
-          bestDistance = distance;
-          best = nodeId;
-        }
+    const current = viewRef.current;
+    for (const pont of pontok) {
+      const screen = worldToScreen(current, pont.x, pont.y);
+      const distance = Math.hypot(screen.sx - sx, screen.sy - sy);
+      if (distance <= bestDistance) {
+        bestDistance = distance;
+        best = pont;
       }
     }
     return best;
@@ -333,11 +343,11 @@ export function PlanCanvas({
             drag.current = null;
             return;
           }
-          const nodeId = nodeUnderCursor(sx, sy);
-          if (nodeId) {
-            onNodeDragStart();
+          const fogopont = fogopontAKurzoron(sx, sy);
+          if (fogopont) {
+            onFogopontStart();
             skipClick.current = true;
-            drag.current = { kind: "node", x: sx, y: sy, nodeId, shift: false };
+            drag.current = { kind: "fogopont", x: sx, y: sy, shift: false, fogopont };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
           }
@@ -400,14 +410,17 @@ export function PlanCanvas({
           if (!moved.current) return;
           const now = screenToWorld(viewRef.current, sx, sy);
           const origin = screenToWorld(viewRef.current, current.x, current.y);
-          if (current.kind === "node" && current.nodeId) onNodeDragMove(current.nodeId, now.x - origin.x, now.y - origin.y);
-          else onDragMove(now.x - origin.x, now.y - origin.y);
+          const dx = now.x - origin.x;
+          const dy = now.y - origin.y;
+          if (current.kind === "fogopont" && current.fogopont) {
+            onFogopontMove(current.fogopont, current.fogopont.x + dx, current.fogopont.y + dy, dx, dy);
+          } else onDragMove(dx, dy);
         }}
         onPointerUp={() => {
           const kind = drag.current?.kind;
           const didMove = moved.current;
           drag.current = null;
-          if (kind === "node" && didMove) onNodeDragEnd();
+          if (kind === "fogopont" && didMove) onFogopontEnd();
           else if (kind === "selection" && didMove) onDragEnd();
         }}
         onClick={(event) => {
@@ -478,6 +491,7 @@ function drawPlan(
   kotak: boolean,
   jeloltek: readonly FalJelolt[],
   jeloltIndex: number,
+  mutatFogopont: boolean,
 ) {
   const selectedWalls = new Set(selectedWallIds);
   const selectedOpenings = new Set(selectedOpeningIds);
@@ -577,19 +591,10 @@ function drawPlan(
   const selectedPiller = new Set(selectedPillerIds);
   for (const piller of pillerek) drawPiller(ctx, view, piller, selectedPiller.has(piller.id));
 
-  const handleNodes = new Set<string>();
-  for (const wall of model.walls) {
-    if (selectedWalls.has(wall.id)) wall.nodeIds.forEach((id) => handleNodes.add(id));
-  }
   for (const node of model.nodes) {
     const screen = worldToScreen(view, node.x, node.y);
-    if (handleNodes.has(node.id)) {
-      ctx.fillStyle = "#1d4e89";
-      ctx.fillRect(screen.sx - 4, screen.sy - 4, 8, 8);
-    } else {
-      ctx.fillStyle = "#5c656e";
-      ctx.fillRect(screen.sx - 1.5, screen.sy - 1.5, 3, 3);
-    }
+    ctx.fillStyle = "#5c656e";
+    ctx.fillRect(screen.sx - 1.5, screen.sy - 1.5, 3, 3);
   }
 
   const selectedMeres = new Set(selectedMeresIds);
@@ -624,6 +629,19 @@ function drawPlan(
 
   if (jeloltek.length > 0) drawJeloltek(ctx, view, jeloltek, jeloltIndex);
   if (kotak) drawKotak(ctx, view, kotaRajzok(model));
+  if (mutatFogopont) {
+    drawFogopontok(ctx, view, fogopontok({
+      model,
+      wallIds: selectedWallIds,
+      openingIds: selectedOpeningIds,
+      butorok,
+      butorIds: selectedButorIds,
+      lepcok,
+      lepcsoIds: selectedLepcsoIds,
+      pillerek,
+      pillerIds: selectedPillerIds,
+    }));
+  }
 
   ctx.fillStyle = "#8b9198";
   ctx.font = "12px Segoe UI, sans-serif";
@@ -636,6 +654,14 @@ function drawPlan(
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+}
+
+function drawFogopontok(ctx: CanvasRenderingContext2D, view: View, pontok: readonly Fogopont[]) {
+  for (const pont of pontok) {
+    const screen = worldToScreen(view, pont.x, pont.y);
+    ctx.fillStyle = "#1d4e89";
+    ctx.fillRect(screen.sx - 4, screen.sy - 4, 8, 8);
+  }
 }
 
 function drawMeresVonal(ctx: CanvasRenderingContext2D, view: View, meres: Meres, selected: boolean) {

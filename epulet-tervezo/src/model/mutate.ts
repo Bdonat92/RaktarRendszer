@@ -8,6 +8,7 @@ import type {
   AddOpeningResult,
   BuildingModel,
   ElectricalDevice,
+  Opening,
   OpeningDraft,
   Meres,
   Roof,
@@ -493,6 +494,44 @@ export function openingError(model: BuildingModel, draft: OpeningDraft, ignoreId
   }
   if (!openingFitsOnWall(model, wall, draft)) return "A nyílás túlnyúlik a falon.";
   return null;
+}
+
+/**
+ * A kijelölt nyílás mérete a tulajdonság panelről. A fal, a magasság és a
+ * többi nyílás ellenőrzése az `openingError`. Hibás méretnél a modell marad.
+ */
+export function updateOpening(
+  model: BuildingModel,
+  openingId: string,
+  patch: Partial<Pick<Opening, "offsetMm" | "widthMm" | "heightMm" | "sillMm" | "kind" | "eszkozId">>,
+): AddOpeningResult {
+  const opening = model.openings.find((item) => item.id === openingId);
+  if (!opening) return { ok: false, error: "Nincs ilyen nyílás." };
+  const draft: OpeningDraft = {
+    id: opening.id,
+    wallId: opening.wallId,
+    eszkozId: patch.eszkozId === undefined ? opening.eszkozId : patch.eszkozId,
+    kind: patch.kind ?? opening.kind,
+    offsetMm: patch.offsetMm ?? opening.offsetMm,
+    widthMm: patch.widthMm ?? opening.widthMm,
+    heightMm: patch.heightMm ?? opening.heightMm,
+    sillMm: patch.sillMm ?? opening.sillMm,
+  };
+  const error = openingError(model, draft, openingId);
+  if (error) return { ok: false, error };
+  const next = cloneModel(model);
+  next.openings = next.openings.map((item) => (item.id === openingId
+    ? {
+      ...item,
+      eszkozId: draft.eszkozId,
+      kind: draft.kind,
+      offsetMm: draft.offsetMm,
+      widthMm: draft.widthMm,
+      heightMm: draft.heightMm,
+      sillMm: draft.sillMm,
+    }
+    : item));
+  return { ok: true, model: next };
 }
 
 export function addOpening(model: BuildingModel, draft: OpeningDraft): AddOpeningResult {

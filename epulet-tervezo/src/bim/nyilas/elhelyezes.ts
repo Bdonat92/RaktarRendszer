@@ -112,6 +112,111 @@ export function placeOpeningAtPoint(
   return acceptOffset(model, wall, station, widthMm, openings, ignoreId);
 }
 
+/** A nyílás széle ennél keskenyebbre nem húzható. A fal végét ez nem lépi át. */
+const NYILAS_MIN_SZELLESSEG_MM = 1;
+
+export type NyilasSzel = "kezdet" | "veg";
+
+export interface NyilasHuzas {
+  model: BuildingModel;
+  /** A fal vége vagy egy másik nyílás megállította a húzást. Különben null. */
+  status: string | null;
+}
+
+/**
+ * A nyílás egyik fal menti szélét húzza. A másik szél marad, a nyílás a falon marad,
+ * és egy másik nyílásba nem lóg. A falon túllógó húzás a státuszban megáll.
+ * Nem dob hibát: hiányzó falnál vagy nem véges eltolásnál a modell változatlan.
+ */
+export function huzNyilasSzel(
+  model: BuildingModel,
+  openingId: string,
+  szel: NyilasSzel,
+  dx: number,
+  dy: number,
+): NyilasHuzas {
+  const valtozatlan = { model, status: null as string | null };
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return valtozatlan;
+  const opening = model.openings.find((item) => item.id === openingId);
+  if (!opening) return valtozatlan;
+  const wall = model.walls.find((item) => item.id === opening.wallId);
+  if (!wall || wallSegments(model, wall).length === 0) return { model, status: NYILAS_NINCS_FAL };
+
+  const falHossz = wallLengthMm(model, wall);
+  const kezdet = opening.offsetMm;
+  const veg = opening.offsetMm + opening.widthMm;
+  const along = projectDragAlongWall(model, wall, szel === "kezdet" ? kezdet : veg, dx, dy);
+  const tobbi = model.openings.filter((item) => item.id !== opening.id && item.wallId === wall.id);
+
+  let offset = kezdet;
+  let width = opening.widthMm;
+  let status: string | null = null;
+
+  if (szel === "veg") {
+    let cel = veg + along;
+    let maxVeg = falHossz;
+    let szomszed = false;
+    for (const masik of tobbi) {
+      if (masik.offsetMm + masik.widthMm <= kezdet + FIT_EPS_MM) continue;
+      if (masik.offsetMm >= kezdet - FIT_EPS_MM && masik.offsetMm < maxVeg) {
+        maxVeg = masik.offsetMm;
+        szomszed = true;
+      }
+    }
+    if (cel > maxVeg + FIT_EPS_MM) {
+      status = szomszed ? NYILAS_ATFED : NYILAS_TULNYULIK;
+      cel = maxVeg;
+    }
+    const minVeg = kezdet + NYILAS_MIN_SZELLESSEG_MM;
+    if (cel < minVeg) cel = minVeg;
+    offset = kezdet;
+    width = cel - kezdet;
+  } else {
+    let cel = kezdet + along;
+    let minKezdet = 0;
+    let szomszed = false;
+    for (const masik of tobbi) {
+      const masikVeg = masik.offsetMm + masik.widthMm;
+      if (masik.offsetMm >= veg - FIT_EPS_MM) continue;
+      if (masikVeg <= veg + FIT_EPS_MM && masikVeg > minKezdet) {
+        minKezdet = masikVeg;
+        szomszed = true;
+      }
+    }
+    if (cel < minKezdet - FIT_EPS_MM) {
+      status = szomszed ? NYILAS_ATFED : NYILAS_TULNYULIK;
+      cel = minKezdet;
+    }
+    const maxKezdet = veg - NYILAS_MIN_SZELLESSEG_MM;
+    if (cel > maxKezdet) cel = maxKezdet;
+    offset = cel;
+    width = veg - cel;
+  }
+
+  const clamped = clampOpeningOffset(offset, width, falHossz);
+  if (clamped == null) return { model, status: status ?? NYILAS_TULNYULIK };
+  offset = clamped;
+  if (overlappingOpeningOnWall(
+    { id: opening.id, wallId: wall.id, offsetMm: offset, widthMm: width },
+    model.openings,
+    opening.id,
+  )) {
+    return { model, status: NYILAS_ATFED };
+  }
+  if (Math.abs(offset - opening.offsetMm) < 1e-4 && Math.abs(width - opening.widthMm) < 1e-4) {
+    return { model, status };
+  }
+  return {
+    model: {
+      ...model,
+      openings: model.openings.map((item) => (
+        item.id === opening.id ? { ...item, offsetMm: offset, widthMm: width } : item
+      )),
+    },
+    status,
+  };
+}
+
 /**
  * Slides an existing opening by the plan drag. The tangent is taken at the opening's
  * centre, the new start is clamped onto the wall, and an overlap with another opening

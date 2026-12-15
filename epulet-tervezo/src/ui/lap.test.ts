@@ -440,22 +440,85 @@ describe("lapSvg", () => {
     expect(Math.max(...tablaX)).toBeLessThanOrEqual(297 - 6);
   });
 
-  it("a 4×3 m minta táblája a kész falösszeget írja, a bútor darabját nem adja a falhoz", () => {
+  it("a 4×3 m lap táblája a Falazatot írja, az azonos Új falat nem", () => {
     const sima = lapMennyisegSorok(bimKimutatas(sampleModel()));
     expect(sima).toEqual([
       { label: "Falazat", quantity: "35.91", unit: "m²" },
-      { label: "Új fal", quantity: "35.91", unit: "m²" },
       { label: "Ajtó 900×2100", quantity: "1", unit: "db" },
     ]);
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model: sampleModel(),
+      kotak: true,
+      datum: "2026-12-15",
+      quantityRows: sima,
+    });
+    expect(mennyisegCellak(svg, "label")).toEqual(["Falazat", "Ajtó 900×2100"]);
+    expect(mennyisegCellak(svg, "mennyiseg")).toEqual(["35.91", "1"]);
+    expect(mennyisegBlokk(svg)).toContain("Falazat");
+    expect(mennyisegBlokk(svg)).toContain("35.91");
+    expect(mennyisegBlokk(svg)).toContain("Ajtó 900×2100");
+    expect(mennyisegBlokk(svg)).not.toContain("Új fal");
+    expect(svg).toContain('data-szerep="helyisegjegyzek"');
+    expect(svg).toContain("Méretarány 1:50");
+    expect(svg.match(/Méretarány 1:/g)).toHaveLength(1);
+    const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    expect(vizszintes.length).toBeGreaterThan(0);
+    for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+
     const agy = createButor({ id: "a1", kind: "AGY", x: 1500, y: 1500 });
     expect(agy).not.toBeNull();
     if (!agy) return;
     const butorral = lapMennyisegSorok(bimKimutatas({ ...sampleModel(), butorok: [agy] }));
     expect(butorral.find((sor) => sor.label === "Falazat")).toEqual({ label: "Falazat", quantity: "35.91", unit: "m²" });
-    expect(butorral.find((sor) => sor.label === "Új fal")?.quantity).toBe("35.91");
+    expect(butorral.find((sor) => sor.label === "Új fal")).toBeUndefined();
     expect(butorral.some((sor) => sor.label === "Berendezés Ágy 2000×1600" && sor.quantity === "1" && sor.unit === "db")).toBe(true);
     const fal = butorral.filter((sor) => sor.unit === "m²").map((sor) => sor.quantity);
-    expect(fal).toEqual(["35.91", "35.91"]);
+    expect(fal).toEqual(["35.91"]);
+  });
+
+  it("Új fal és Bontandó együtt kimegy, az egyező szárazépítés Új fala nem", () => {
+    const vegyes = lapMennyisegSorok({
+      szakagok: [{ discipline: "FALAZAT", mertekek: [{ unit: "m2", quantity: 15 }] }],
+      lines: [
+        { discipline: "FALALLAPOT", label: "Új fal", quantity: 10, unit: "m2" },
+        { discipline: "FALALLAPOT", label: "Bontandó fal", quantity: 5, unit: "m2" },
+      ],
+    });
+    expect(vegyes.map((sor) => sor.label)).toEqual(["Falazat", "Új fal", "Bontandó fal"]);
+    expect(vegyes.find((sor) => sor.label === "Új fal")?.quantity).toBe("10.00");
+    expect(vegyes.find((sor) => sor.label === "Bontandó fal")?.quantity).toBe("5.00");
+
+    const meglevo = lapMennyisegSorok({
+      szakagok: [{ discipline: "FALAZAT", mertekek: [{ unit: "m2", quantity: 15 }] }],
+      lines: [
+        { discipline: "FALALLAPOT", label: "Új fal", quantity: 10, unit: "m2" },
+        { discipline: "FALALLAPOT", label: "Meglévő fal", quantity: 5, unit: "m2" },
+      ],
+    });
+    expect(meglevo.map((sor) => sor.label)).toEqual(["Falazat", "Új fal", "Meglévő fal"]);
+
+    const szaraz = lapMennyisegSorok({
+      szakagok: [{ discipline: "SZARAZEPITES", mertekek: [{ unit: "m2", quantity: 12.5 }] }],
+      lines: [
+        { discipline: "FALALLAPOT", label: "Új fal", quantity: 12.5, unit: "m2" },
+        { discipline: "KONSZIGNACIO", label: "Ajtó 900×2100", quantity: 1, unit: "db" },
+      ],
+    });
+    expect(szaraz).toEqual([
+      { label: "Szárazépítés", quantity: "12.50", unit: "m²" },
+      { label: "Ajtó 900×2100", quantity: "1", unit: "db" },
+    ]);
+
+    const ketFal = lapMennyisegSorok({
+      szakagok: [
+        { discipline: "FALAZAT", mertekek: [{ unit: "m2", quantity: 10 }] },
+        { discipline: "SZARAZEPITES", mertekek: [{ unit: "m2", quantity: 5 }] },
+      ],
+      lines: [{ discipline: "FALALLAPOT", label: "Új fal", quantity: 15, unit: "m2" }],
+    });
+    expect(ketFal.map((sor) => sor.label)).toEqual(["Falazat", "Szárazépítés", "Új fal"]);
   });
 
   it("a letöltött fájl neve a szintből készül", () => {

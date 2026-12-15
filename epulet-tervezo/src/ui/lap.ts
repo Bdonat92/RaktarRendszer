@@ -138,9 +138,13 @@ const FAL_CIM: Record<string, string> = {
 /** Ezek a mentett sorok már nem a fal m² képlete. A lap csak kiírja őket. */
 const EXTRA_SZAKAG = new Set(["KONSZIGNACIO", "BERENDEZES", "LEPCSO", "PILLER", "FALALLAPOT", "RETEGRAD"]);
 
+const FAL_ALLAPOT = new Set(["Új fal", "Meglévő fal", "Bontandó fal"]);
+
 /**
  * A panel már összesített fal- és szárazépítés m²-e, plusz a kész extra sorok.
  * Nem mér falat, és a berendezés darabját nem adja a falhoz.
+ * Ha csak Új fal van, és az a Falazat vagy az egyetlen fal-m² értékével
+ * 0,01-en belül egyezik, a lap nem írja ki kétszer ugyanazt a területet.
  */
 export function lapMennyisegSorok(report: {
   szakagok: readonly { discipline: string; mertekek: readonly { unit: string; quantity: number }[] }[];
@@ -165,7 +169,42 @@ export function lapMennyisegSorok(report: {
       unit: egysegSzoveg(line.unit),
     });
   }
-  return rows;
+  return azonosUjFalKimarad(rows);
+}
+
+/**
+ * A Falazat és az Új fal ugyanaz a nettó terület, ha minden fal új.
+ * Meglévő vagy bontandó nem nulla sor mellett minden állapot megmarad.
+ * A sorok nem adódnak össze: két fal-m² mellé az Új fal is kimegy.
+ */
+function azonosUjFalKimarad(rows: readonly LapMennyisegSor[]): LapMennyisegSor[] {
+  const allapot = rows.filter((row) => FAL_ALLAPOT.has(row.label));
+  const uj = allapot.filter((row) => row.label === "Új fal");
+  const masAllapot = allapot.some((row) => row.label !== "Új fal" && !nullaMennyiseg(row.quantity));
+  if (masAllapot || uj.length !== 1) return [...rows];
+  const ujMenny = mennyisegErtek(uj[0].quantity);
+  const fal = egyetlenFalM2(rows);
+  if (ujMenny === null || fal === null || Math.abs(ujMenny - fal) > 0.01 + 1e-9) return [...rows];
+  return rows.filter((row) => row !== uj[0]);
+}
+
+/** Falazat, vagy ha az nincs, az egyetlen szárazépítés m². Két ilyen sor nincs referencia. */
+function egyetlenFalM2(rows: readonly LapMennyisegSor[]): number | null {
+  const falak = rows.filter((row) => (row.label === "Falazat" || row.label === "Szárazépítés") && row.unit === "m²");
+  if (falak.length !== 1) return null;
+  return mennyisegErtek(falak[0].quantity);
+}
+
+function mennyisegErtek(value: string): number | null {
+  const text = value.trim().replace(/\s/g, "").replace(",", ".");
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+function nullaMennyiseg(value: string): boolean {
+  const n = mennyisegErtek(value);
+  return n !== null && Math.abs(n) <= 1e-9;
 }
 
 function mennyisegSzam(quantity: number, unit: string): string {

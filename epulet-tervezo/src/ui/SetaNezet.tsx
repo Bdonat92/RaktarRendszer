@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { belsoKontur, setaCsoport, setaLepes, setaNez, type SetaKamera, type SetaSzin } from "../bim/seta";
+import type { TokEszkoz } from "../bim/nyilas/spaletta";
 import type { BuildingModel, Room } from "../model/types";
 import { disposeObject } from "./buildingScene";
 
@@ -10,6 +11,8 @@ interface SetaNezetProps {
   kamera: SetaKamera;
   villamos: boolean;
   szinek: readonly SetaSzin[];
+  /** A nyílás eszközének vastagsagMm mezője. Hiányzó lista: 70 mm tok. */
+  tokKatalogus?: readonly TokEszkoz[];
 }
 
 const SEBESSEG_MM = 1600;
@@ -19,7 +22,7 @@ const EGER = 0.0022;
  * Első személyű nézet. A WASD léptet, az egér néz, a fal a belső síknál megállít.
  * A kamera itt él: a terv és a történet nem kap belőle lépést.
  */
-export function SetaNezet({ model, room, kamera, villamos, szinek }: SetaNezetProps) {
+export function SetaNezet({ model, room, kamera, villamos, szinek, tokKatalogus }: SetaNezetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const kameraRef = useRef(kamera);
   const modelRef = useRef(model);
@@ -155,8 +158,8 @@ export function SetaNezet({ model, room, kamera, villamos, szinek }: SetaNezetPr
       tartalom.remove(child);
       disposeObject(child);
     }
-    tartalom.add(setaCsoport(model, room, villamos, szinek));
-  }, [model, room, villamos, szinek]);
+    tartalom.add(setaCsoport(model, room, villamos, szinek, tokKatalogus));
+  }, [model, room, villamos, szinek, tokKatalogus]);
 
   return (
     <div className="seta-nezet" ref={hostRef}>

@@ -5,6 +5,18 @@ import { metszetVagoSik } from "../bim/metszet";
 import { fodemRetegekOf, fodemRetegCsoport, type FodemRetegCsoport } from "../bim/fodem";
 import { falRetegSavok, type RetegAnyag } from "../bim/retegrad";
 import { falMagassag3dMm, metszetSikY } from "../bim/szint";
+import {
+  KIVAGAS_SZIN,
+  belsoIrany,
+  belsoRetegVastagsagMm,
+  effektivSpalettaMm,
+  eszkozVastagsagMm,
+  kivagasGeometria,
+  nyilasTestek,
+  sokszogKozep,
+  tokVastagsagMm,
+  type TokEszkoz,
+} from "../bim/nyilas/spaletta";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
@@ -40,6 +52,8 @@ export interface Szint3DNezet {
   model: BuildingModel;
   /** Vertical cut through these plan points. Missing: only the height slider. */
   metszet?: { x1: number; y1: number; x2: number; y2: number } | null;
+  /** A nyílás eszközének vastagsagMm mezője. Hiányzó lista: 70 mm tok. */
+  tokKatalogus?: readonly TokEszkoz[];
 }
 
 /**
@@ -56,7 +70,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   group.userData.metszetVonal = metszetPontok(szint.metszet);
   const rajz = nezetFalMagassag(szint.model, szint.belmagassagMm);
   addBuildingShell(group, rajz);
-  addOpenings(group, rajz);
+  addOpenings(group, rajz, szint.tokKatalogus);
   addBuildingServices(group, rajz);
   addButorok(group, rajz.butorok ?? [], rajz);
   addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
@@ -156,44 +170,76 @@ function szamVagy(value: unknown, hiba: number): number {
 }
 
 /**
- * Door and window panels in the opening gaps. View only: the glTF shell keeps the gaps,
- * and hiding these meshes does not remove the openings from the model.
+ * A tok a spalettában, a kivágás a teljes falvastagság. A szárny nem nyílik.
+ * A rétegek a falon külön testek maradnak; a nyílás mindegyiken átmegy.
  */
-export function addOpenings(group: THREE.Group, model: BuildingModel): void {
+export function addOpenings(
+  group: THREE.Group,
+  model: BuildingModel,
+  katalogus?: readonly TokEszkoz[],
+): void {
+  const szobak = detectRooms(model);
   for (const opening of model.openings) {
     const wall = model.walls.find((item) => item.id === opening.wallId);
     if (!wall || !openingFitsOnWall(model, wall, opening)) continue;
-    const start = opening.offsetMm;
-    const end = opening.offsetMm + opening.widthMm;
-    const sill = Math.max(0, opening.sillMm);
-    const head = sill + opening.heightMm;
-    const height = head - sill;
-    if (!(height > 0.5)) continue;
-    let part = 0;
+    const szoba = szobak.find((room) => room.wallIds.includes(wall.id));
+    const kozep = szoba ? sokszogKozep(szoba.polygon) : null;
+    const tok = tokVastagsagMm(eszkozVastagsagMm(opening.eszkozId, katalogus), wall.thicknessMm);
+    const spaletta = effektivSpalettaMm(
+      opening.spalettaMm,
+      wall.thicknessMm,
+      belsoRetegVastagsagMm(wall.retegek),
+      tok,
+    );
+    let tokDb = 0;
+    let kivagasDb = 0;
     for (const segment of wallSegments(model, wall)) {
-      const segEnd = segment.startMm + segment.lengthMm;
-      const localStart = Math.max(start, segment.startMm);
-      const localEnd = Math.min(end, segEnd);
-      const length = localEnd - localStart;
-      if (length <= 0.5) continue;
-      const mid = (localStart + localEnd) / 2 - segment.startMm;
-      const t = mid / segment.lengthMm;
-      const dx = segment.bx - segment.ax;
-      const dz = segment.by - segment.ay;
-      const thickness = Math.max(24, wall.thicknessMm - 40);
-      const geometry = new THREE.BoxGeometry(length, height, thickness);
-      const mesh = new THREE.Mesh(
-        geometry,
-        feluletAnyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, model, opening.eszkozId),
-      );
-      mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
-      mesh.rotation.y = -Math.atan2(dz, dx);
-      mesh.name = part === 0 ? `nyilas-${opening.id}` : `nyilas-${opening.id}-${part}`;
-      mesh.userData.wallId = opening.wallId;
-      part += 1;
-      group.add(mesh);
+      const irany = kozep
+        ? belsoIrany(segment.ax, segment.ay, segment.bx, segment.by, kozep.x, kozep.y)
+        : 1;
+      for (const test of nyilasTestek(segment, opening, wall.thicknessMm, spaletta, tok, irany)) {
+        const kivagas = test.szerep === "kivagas";
+        const geometry = kivagas
+          ? kivagasMesh(test.szelesMm, test.magasMm, test.melyMm)
+          : new THREE.BoxGeometry(test.szelesMm, test.magasMm, test.melyMm);
+        const mesh = new THREE.Mesh(
+          geometry,
+          kivagas
+            ? kivagasAnyag()
+            : feluletAnyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, model, opening.eszkozId),
+        );
+        mesh.position.set(test.x, test.y, test.z);
+        mesh.rotation.y = test.rotY;
+        const sorszam = kivagas ? kivagasDb : tokDb;
+        const elotag = kivagas ? "fal-kivagas" : "nyilas";
+        mesh.name = sorszam === 0 ? `${elotag}-${opening.id}` : `${elotag}-${opening.id}-${sorszam}`;
+        mesh.userData.wallId = opening.wallId;
+        mesh.userData.szerep = test.szerep;
+        mesh.userData.melysegMm = test.melyMm;
+        if (kivagas) kivagasDb += 1;
+        else tokDb += 1;
+        group.add(mesh);
+      }
     }
   }
+}
+
+function kivagasMesh(szelesMm: number, magasMm: number, falMm: number): THREE.BufferGeometry {
+  const adat = kivagasGeometria(szelesMm, magasMm, falMm);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(adat.positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(adat.normals, 3));
+  geometry.setIndex(adat.indices);
+  return geometry;
+}
+
+function kivagasAnyag(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: KIVAGAS_SZIN,
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
 }
 
 /** Devices and routes stay in the live view. The glTF file is the building shell only. */

@@ -56,6 +56,7 @@ import {
   emptyModel,
   freshId,
   irEszkozTextura,
+  irNyilasSpaletta,
   moveNode,
   setFalAllapot,
   setFalRetegsorok,
@@ -156,6 +157,7 @@ import {
   type SetaSzin,
 } from "./bim/seta";
 import { ifcFajlnev, ifcSzoveg } from "./bim/ifc";
+import { nyitasSpalettaMm } from "./bim/nyilas/spaletta";
 import { TEXTURA_VALASZTEK, texturaEszkozre, texturaNezet } from "./bim/textura/textura";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
@@ -295,6 +297,7 @@ export function App() {
   const [widthText, setWidthText] = useState("900");
   const [heightText, setHeightText] = useState("2100");
   const [sillText, setSillText] = useState("0");
+  const [spalettaText, setSpalettaText] = useState("0");
   const [electricalKind, setElectricalKind] = useState<DeviceKind>("DUGALJ");
   const [mountText, setMountText] = useState("");
   const [routeSystem, setRouteSystem] = useState<RouteSystem>("VILLAMOS");
@@ -545,6 +548,7 @@ export function App() {
           belmagassagMm: szintBelmagassagMm(szint),
           model: lathato,
           metszet: vonal,
+          tokKatalogus: eszkozok,
         };
       });
     },
@@ -733,7 +737,9 @@ export function App() {
     setWidthText(String(selectedOpening.widthMm));
     setHeightText(String(selectedOpening.heightMm));
     setSillText(String(selectedOpening.sillMm));
-  }, [selectedOpening]);
+    const wall = model.walls.find((item) => item.id === selectedOpening.wallId);
+    if (wall) setSpalettaText(String(Math.round(nyitasSpalettaMm(wall, selectedOpening, eszkozok))));
+  }, [selectedOpening, model.walls, eszkozok]);
 
   useEffect(() => {
     valtTeljesKepernyo("be");
@@ -1894,6 +1900,28 @@ export function App() {
     setStatus("A nyílás mérete frissült.");
   }
 
+  function commitSpaletta() {
+    const openingId = selectionRef.current.openingIds.length === 1 ? selectionRef.current.openingIds[0] : null;
+    if (!openingId) return;
+    const opening = modelRef.current.openings.find((item) => item.id === openingId);
+    if (!opening) return;
+    const wall = modelRef.current.walls.find((item) => item.id === opening.wallId);
+    if (!wall) return;
+    const irt = szam(spalettaText);
+    const most = nyitasSpalettaMm(wall, opening, eszkozok);
+    if (Number.isFinite(irt) && Math.abs(irt - most) < 0.5 && (
+      opening.spalettaMm === undefined || Math.abs(opening.spalettaMm - Math.round(irt)) < 0.5
+    )) return;
+    const result = irNyilasSpaletta(modelRef.current, opening.id, irt);
+    if (!result.ok) {
+      setStatus(result.error);
+      return;
+    }
+    if (result.model === modelRef.current) return;
+    rogzit(result.model);
+    setStatus("A spaletta frissült.");
+  }
+
   function placeOpening() {
     const wallId = selection.wallIds[0] ?? null;
     if (!wallId) {
@@ -2739,6 +2767,7 @@ export function App() {
           kamera={seta}
           villamos={retegek.VILLAMOS}
           szinek={setaSzinek}
+          tokKatalogus={eszkozok}
         />
       ) : null}
 
@@ -3244,6 +3273,15 @@ export function App() {
           <label>
             Parapet (mm)
             <input value={sillText} onChange={(event) => setSillText(event.target.value)} onBlur={commitKijeloltNyilas} />
+          </label>
+          <label>
+            Spaletta (mm)
+            <input
+              aria-label="Spaletta"
+              value={spalettaText}
+              onChange={(event) => setSpalettaText(event.target.value)}
+              onBlur={commitSpaletta}
+            />
           </label>
           <button onClick={placeOpening}>Nyílászáró elhelyezése</button>
         </div>

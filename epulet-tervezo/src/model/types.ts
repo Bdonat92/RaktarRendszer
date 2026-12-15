@@ -77,6 +77,13 @@ export interface BuildingModel {
     widthMm: number;
     heightMm: number;
     sillMm: number;
+    /**
+     * Optional reveal depth in millimetres, from the inner face to the frame.
+     * Missing means the default: the inner layer, or one third of the wall,
+     * clamped to at least 20 mm and at most the wall minus the frame.
+     * schemaVersion stays 1. A saved opening without this field still loads.
+     */
+    spalettaMm?: number;
   }[];
   surfaces: {
     id: string;

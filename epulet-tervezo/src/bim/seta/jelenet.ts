@@ -7,10 +7,24 @@ import * as THREE from "three";
 import { butorHalo } from "../butor/test3d/halo";
 import { fodemRetegekOf } from "../fodem";
 import { helyisegMezoEszkozId } from "../felulet";
+import { falRetegSavok } from "../retegrad";
 import { alapMagassagMm } from "../villamos/falSzerelveny";
+import {
+  KIVAGAS_SZIN,
+  belsoIrany,
+  belsoRetegVastagsagMm,
+  effektivSpalettaMm,
+  eszkozVastagsagMm,
+  kivagasGeometria,
+  nyilasTestek,
+  sokszogKozep,
+  tokVastagsagMm,
+  type TokEszkoz,
+} from "../nyilas/spaletta";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../../model/geometry";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
 import { butorJelenet, type Butor } from "../../ui/butor";
+import { RETEG_SZIN } from "../../ui/buildingScene";
 import {
   belsoKontur,
   burkolatSzin,
@@ -36,6 +50,7 @@ export function setaCsoport(
   room: Room,
   villamos: boolean,
   szinek: readonly SetaSzin[] = [],
+  katalogus?: readonly TokEszkoz[],
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `seta-${room.id}`;
@@ -47,7 +62,7 @@ export function setaCsoport(
   addPadlo(group, model, room, jaroszint, szinek);
   addMennyezet(group, model, room, jaroszint, magas, szinek);
   addFalak(group, model, room, lathato.wallIds, szinek);
-  addNyilasok(group, model, lathato.openingIds);
+  addNyilasok(group, model, room, lathato.openingIds, katalogus);
   addButorok(group, model, lathato.butorIds);
   addSzerelvenyek(group, model, lathato.szerelvenyIds, magas);
   if (villamos) addKotesek(group, model, lathato.kotesIds);
@@ -108,60 +123,140 @@ function addFalak(
 ): void {
   const falak = new Map(model.walls.map((wall) => [wall.id, wall]));
   const kell = new Set(wallIds);
+  const kozep = sokszogKozep(room.polygon);
   let index = 0;
   for (const piece of wallPieces(model)) {
     if (!kell.has(piece.wallId)) continue;
     const wall = falak.get(piece.wallId);
+    if (!(piece.thicknessMm > 0)) continue;
     const festek = wall ? falFestekSzin(model, room, wall, szinek) : null;
     const szin = festek ?? (piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN);
     const kulcs = wall ? falTexturaKulcs(model, room, wall) : null;
-    if (!(piece.thicknessMm > 0)) continue;
-    const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm);
-    const mesh = new THREE.Mesh(geometry, anyag(geometry, szin, false, kulcs));
-    mesh.position.set(piece.cx, piece.cy, piece.cz);
-    mesh.rotation.y = piece.rotY;
-    mesh.name = `seta-fal-${piece.wallId}-${index}`;
-    mesh.userData.wallId = piece.wallId;
-    group.add(mesh);
-    index += 1;
+    const savok = wall ? falRetegSavok(piece.thicknessMm, wall.retegek) : [];
+    if (savok.length === 0) {
+      addFalDoboz(group, piece, piece.thicknessMm, 0, index, szin, kulcs);
+      index += 1;
+      continue;
+    }
+    const belsoPlusz = belsoAPozitivZ(piece, kozep);
+    savok.forEach((sav, savIndex) => {
+      const belsoLap = belsoPlusz ? savIndex === savok.length - 1 : savIndex === 0;
+      const lapSzin = belsoLap && festek != null ? festek : RETEG_SZIN[sav.anyag];
+      const lapKulcs = belsoLap ? kulcs : texturaEszkozre(model, wall?.eszkozId);
+      addFalDoboz(group, piece, sav.vastagsagMm, sav.eltolasMm, index, lapSzin, lapKulcs);
+      index += 1;
+    });
   }
 }
 
-function addNyilasok(group: THREE.Group, model: BuildingModel, openingIds: readonly string[]): void {
+/** Egy falsáv. Rétegrend nélkül a teljes vastagság, eltolás 0. */
+function addFalDoboz(
+  group: THREE.Group,
+  piece: { cx: number; cy: number; cz: number; lengthMm: number; heightMm: number; rotY: number; wallId: string },
+  vastagsagMm: number,
+  eltolasMm: number,
+  index: number,
+  szin: number,
+  kulcs: string | null,
+): void {
+  if (!(vastagsagMm > 0)) return;
+  const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, vastagsagMm);
+  const mesh = new THREE.Mesh(geometry, anyag(geometry, szin, false, kulcs));
+  mesh.position.set(
+    piece.cx + Math.sin(piece.rotY) * eltolasMm,
+    piece.cy,
+    piece.cz + Math.cos(piece.rotY) * eltolasMm,
+  );
+  mesh.rotation.y = piece.rotY;
+  mesh.name = `seta-fal-${piece.wallId}-${index}`;
+  mesh.userData.wallId = piece.wallId;
+  group.add(mesh);
+}
+
+/** Igaz, ha a helyiség a fal helyi +Z oldala felé esik. Ott van a rétegrend utolsó sávja. */
+function belsoAPozitivZ(
+  piece: { cx: number; cz: number; rotY: number },
+  kozep: { x: number; y: number } | null,
+): boolean {
+  if (!kozep) return true;
+  const dx = kozep.x - piece.cx;
+  const dy = kozep.y - piece.cz;
+  return dx * Math.sin(piece.rotY) + dy * Math.cos(piece.rotY) >= 0;
+}
+
+/**
+ * A tok a helyiség felőli spalettában ül. A kivágás a teljes falvastagság,
+ * az oldala sötét, hogy a mélység a halk alapfénynél látszódjon.
+ * Az ajtószárny nem nyílik.
+ */
+function addNyilasok(
+  group: THREE.Group,
+  model: BuildingModel,
+  room: Room,
+  openingIds: readonly string[],
+  katalogus?: readonly TokEszkoz[],
+): void {
   const kell = new Set(openingIds);
+  const kozep = sokszogKozep(room.polygon);
   for (const opening of model.openings) {
     if (!kell.has(opening.id)) continue;
     const wall = model.walls.find((item) => item.id === opening.wallId);
     if (!wall || !openingFitsOnWall(model, wall, opening)) continue;
-    const start = opening.offsetMm;
-    const end = opening.offsetMm + opening.widthMm;
-    const sill = Math.max(0, opening.sillMm);
-    const head = sill + opening.heightMm;
-    const height = head - sill;
-    if (!(height > 0.5)) continue;
-    let part = 0;
+    const tok = tokVastagsagMm(eszkozVastagsagMm(opening.eszkozId, katalogus), wall.thicknessMm);
+    const spaletta = effektivSpalettaMm(
+      opening.spalettaMm,
+      wall.thicknessMm,
+      belsoRetegVastagsagMm(wall.retegek),
+      tok,
+    );
+    let tokDb = 0;
+    let kivagasDb = 0;
     for (const segment of wallSegments(model, wall)) {
-      const localStart = Math.max(start, segment.startMm);
-      const localEnd = Math.min(end, segment.startMm + segment.lengthMm);
-      const length = localEnd - localStart;
-      if (length <= 0.5) continue;
-      const mid = (localStart + localEnd) / 2 - segment.startMm;
-      const t = mid / segment.lengthMm;
-      const dx = segment.bx - segment.ax;
-      const dz = segment.by - segment.ay;
-      const thickness = Math.max(24, wall.thicknessMm - 40);
-      const geometry = new THREE.BoxGeometry(length, height, thickness);
-      const mesh = new THREE.Mesh(
-        geometry,
-        anyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false, texturaEszkozre(model, opening.eszkozId)),
-      );
-      mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
-      mesh.rotation.y = -Math.atan2(dz, dx);
-      mesh.name = part === 0 ? `seta-nyilas-${opening.id}` : `seta-nyilas-${opening.id}-${part}`;
-      group.add(mesh);
-      part += 1;
+      const irany = kozep
+        ? belsoIrany(segment.ax, segment.ay, segment.bx, segment.by, kozep.x, kozep.y)
+        : 1;
+      for (const test of nyilasTestek(segment, opening, wall.thicknessMm, spaletta, tok, irany)) {
+        const kivagas = test.szerep === "kivagas";
+        const geometry = kivagas
+          ? setaKivagasMesh(test.szelesMm, test.magasMm, test.melyMm)
+          : new THREE.BoxGeometry(test.szelesMm, test.magasMm, test.melyMm);
+        const mesh = new THREE.Mesh(
+          geometry,
+          kivagas
+            ? setaKivagasAnyag()
+            : anyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false, texturaEszkozre(model, opening.eszkozId)),
+        );
+        mesh.position.set(test.x, test.y, test.z);
+        mesh.rotation.y = test.rotY;
+        const sorszam = kivagas ? kivagasDb : tokDb;
+        const elotag = kivagas ? "seta-kivagas" : "seta-nyilas";
+        mesh.name = sorszam === 0 ? `${elotag}-${opening.id}` : `${elotag}-${opening.id}-${sorszam}`;
+        mesh.userData.szerep = test.szerep;
+        mesh.userData.melysegMm = test.melyMm;
+        if (kivagas) kivagasDb += 1;
+        else tokDb += 1;
+        group.add(mesh);
+      }
     }
   }
+}
+
+function setaKivagasMesh(szelesMm: number, magasMm: number, falMm: number): THREE.BufferGeometry {
+  const adat = kivagasGeometria(szelesMm, magasMm, falMm);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(adat.positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(adat.normals, 3));
+  geometry.setIndex(adat.indices);
+  return geometry;
+}
+
+function setaKivagasAnyag(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: KIVAGAS_SZIN,
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
 }
 
 function addButorok(group: THREE.Group, model: BuildingModel, ids: readonly string[]): void {

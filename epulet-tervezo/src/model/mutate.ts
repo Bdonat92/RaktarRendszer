@@ -5,6 +5,7 @@ import type { Piller } from "../bim/piller";
 import type { FodemReteg, FodemRetegek } from "../bim/fodem";
 import type { Reteg } from "../bim/retegrad";
 import { mozgatSzerelvenyek, viszFalSzerelveny } from "../bim/villamos/falSzerelveny";
+import { spalettaSavMm } from "../bim/nyilas/spaletta";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -617,6 +618,29 @@ export function updateOpening(
       sillMm: draft.sillMm,
     }
     : item));
+  return { ok: true, model: next };
+}
+
+/**
+ * A kijelölt nyílás spalettája a tulajdonság panelről. Egy írás egy modell.
+ * A szám a 0 és a falvastagság közötti sávban marad. Hibás számnál a modell marad.
+ */
+export function irNyilasSpaletta(
+  model: BuildingModel,
+  openingId: string,
+  mm: number,
+): AddOpeningResult {
+  const opening = model.openings.find((item) => item.id === openingId);
+  if (!opening) return { ok: false, error: "Nincs ilyen nyílás." };
+  const wall = model.walls.find((item) => item.id === opening.wallId);
+  if (!wall) return { ok: false, error: "Nincs ilyen fal." };
+  const sav = spalettaSavMm(mm, wall.thicknessMm);
+  if (sav === null) return { ok: false, error: "A spaletta szám legyen." };
+  if (opening.spalettaMm === sav) return { ok: true, model };
+  const next = cloneModel(model);
+  next.openings = next.openings.map((item) => (
+    item.id === openingId ? { ...item, spalettaMm: sav } : item
+  ));
   return { ok: true, model: next };
 }
 

@@ -91,6 +91,10 @@ export interface HatterDokumentum {
  * list, a missing id, or an unknown key leaves the flat colour and does not
  * throw. The list is not a quantity line. A bad list is dropped.
  *
+ * `spalettaMm` is optional on an opening. schemaVersion stays 1. A saved
+ * opening without the field still loads with its wall and uses the default
+ * reveal. A finite number stays. A bad value is dropped, not rejected.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -124,6 +128,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
     normalizeFalAllapotok(record.walls);
     normalizeFalRetegsorok(record.walls);
   }
+  if (Array.isArray(record.openings)) normalizeNyilasSpalettak(record.openings);
   assignButorok(record, record);
   assignLepcsok(record, record);
   assignPillerek(record, record);
@@ -193,6 +198,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   }
   normalizeFalAllapotok(walls);
   normalizeFalRetegsorok(walls);
+  normalizeNyilasSpalettak(openings);
   const model: BuildingModel = {
     schemaVersion: 1,
     unit: "mm",
@@ -425,6 +431,18 @@ function normalizeFalAllapotok(walls: unknown[]): void {
     if (!Object.prototype.hasOwnProperty.call(wall, "allapot")) continue;
     if (typeof wall.allapot === "string" && FAL_ALLAPOT_HALMAZ.has(wall.allapot)) continue;
     wall.allapot = "UJ" satisfies FalAllapot;
+  }
+}
+
+/** Hiányzó spaletta marad hiányzó. Nem véges szám kiesik, a nyílás betölt. */
+function normalizeNyilasSpalettak(openings: unknown[]): void {
+  for (const item of openings) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const opening = item as Record<string, unknown>;
+    if (!Object.prototype.hasOwnProperty.call(opening, "spalettaMm")) continue;
+    const value = opening.spalettaMm;
+    if (typeof value === "number" && Number.isFinite(value)) continue;
+    delete opening.spalettaMm;
   }
 }
 

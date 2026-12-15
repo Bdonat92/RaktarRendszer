@@ -149,12 +149,14 @@ import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat
 import { utkozesLista } from "./bim/utkozes";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
-import { SetaNezet } from "./ui/SetaNezet";
+import { SetaNezet, type SetaNezetHandle } from "./ui/SetaNezet";
+import { adatUrlBlob, bongeszoLetoltes } from "./ui/letoltes";
 import {
   SETA_STATUSZ,
   setaBelepes,
   setaElhagy,
   setaEscape,
+  setaKep,
   type SetaKamera,
   type SetaSzin,
 } from "./bim/seta";
@@ -351,6 +353,7 @@ export function App() {
   const [meresZart, setMeresZart] = useState(false);
   const falLancRef = useRef<FalLanc | null>(null);
   const setaRef = useRef<SetaKamera | null>(null);
+  const setaNezetRef = useRef<SetaNezetHandle>(null);
   const nyitottSzarnyakRef = useRef<ReadonlySet<string>>(new Set());
   const bemutatoRef = useRef(false);
   const szobakRef = useRef<ReturnType<typeof detectRooms>>([]);
@@ -2488,14 +2491,21 @@ export function App() {
       belmagassagMm: aktivBelmagassag,
     });
     const fajlnev = lapFajlnev(szintNev);
-    const blob = new Blob([svg], { type: "image/svg+xml" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fajlnev;
-    link.click();
-    URL.revokeObjectURL(url);
+    bongeszoLetoltes(new Blob([svg], { type: "image/svg+xml" }), fajlnev);
     setStatus(`Lap letöltve: ${fajlnev}`);
+  }
+
+  function mentSetaKep() {
+    const kep = setaNezetRef.current?.png() ?? null;
+    const szoba = setaSzoba;
+    if (!kep || !szoba) {
+      setStatus("A kép a séta kamerájából készül.");
+      return;
+    }
+    const nev = roomNamesRef.current[szoba.id]?.trim() || szoba.name;
+    const mentett = setaKep({ kamera: kep.kamera, helyisegNev: nev, png: kep.png });
+    bongeszoLetoltes(adatUrlBlob(mentett.png, "image/png"), mentett.fajlnev);
+    setStatus(`Kép mentve: ${mentett.fajlnev}`);
   }
 
   function ifcLetoltes() {
@@ -2504,25 +2514,13 @@ export function App() {
     const szintNev = szint?.name ?? "";
     const fajlnev = ifcFajlnev(szintNev);
     const szoveg = ifcSzoveg(model, fajlnev, szintNev, szint ? padloYMm(szint, index) : 0);
-    const blob = new Blob([szoveg], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fajlnev;
-    link.click();
-    URL.revokeObjectURL(url);
+    bongeszoLetoltes(new Blob([szoveg], { type: "application/octet-stream" }), fajlnev);
     setStatus(`IFC letöltve: ${fajlnev}`);
   }
 
   function exportJson() {
     const body = JSON.stringify(buildingDocument(model, roomNames, tervSorok, hatterDoc), null, 2);
-    const blob = new Blob([body], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "epulet-modell.json";
-    link.click();
-    URL.revokeObjectURL(url);
+    bongeszoLetoltes(new Blob([body], { type: "application/json" }), "epulet-modell.json");
     setStatus("JSON letöltve: modell, helyiségnevek és mennyiségek.");
   }
 
@@ -2646,6 +2644,8 @@ export function App() {
         gumiAktiv={tool === "fal" && falLanc !== null}
         setaAktiv={seta !== null || bemutato}
         bemutato={bemutato}
+        kepMentes={seta !== null}
+        onKepMentes={mentSetaKep}
         onKijeloles={() => chooseTool("kijeloles")}
         onFal={inditFal}
         onNyilaszaro={(id) => chooseTool(id)}
@@ -2775,6 +2775,7 @@ export function App() {
       />
       {seta && setaSzoba ? (
         <SetaNezet
+          ref={setaNezetRef}
           key={`${seta.roomId}:${seta.padloMm}`}
           model={setaModell}
           room={setaSzoba}

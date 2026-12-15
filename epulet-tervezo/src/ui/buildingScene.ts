@@ -477,6 +477,10 @@ function planYaw(deg: number): number {
 export function disposeObject(object: THREE.Object3D): void {
   object.traverse((node) => {
     const mesh = node as THREE.Mesh;
+    const feny = node as THREE.SpotLight;
+    if ((feny.isSpotLight || (node as THREE.PointLight).isPointLight || (node as THREE.DirectionalLight).isDirectionalLight) && typeof feny.dispose === "function") {
+      feny.dispose();
+    }
     mesh.geometry?.dispose();
     const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(material)) material.forEach((item) => item.dispose());

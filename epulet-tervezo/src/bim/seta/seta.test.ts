@@ -164,7 +164,7 @@ describe("séta", () => {
     expect(lampa.geometry).toBeInstanceOf(THREE.BufferGeometry);
     expect(lampa.geometry).not.toBeInstanceOf(THREE.BoxGeometry);
     expect(lampa.geometry.attributes.position.count).toBe(16);
-    expect(group.getObjectByName("seta-feny-lp")).toBeInstanceOf(THREE.PointLight);
+    expect(group.getObjectByName("seta-feny-lp")).toBeInstanceOf(THREE.SpotLight);
 
     const festett = lista
       .map((nev) => group.getObjectByName(nev))

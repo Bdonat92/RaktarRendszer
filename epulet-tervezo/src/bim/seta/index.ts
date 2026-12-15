@@ -13,6 +13,7 @@ export {
   setaDupla,
   setaElhagy,
   setaEscape,
+  setaKameraAllas,
   setaLathato,
   setaLepes,
   setaNemLepes,
@@ -21,7 +22,8 @@ export {
   SETA_STATUSZ,
   SZEM_MAGASSAG_MM,
 } from "./seta";
-export type { SetaAllapot, SetaKamera, SetaLathato, SetaSzin } from "./seta";
+export type { SetaAllapot, SetaKamera, SetaKameraAllas, SetaLathato, SetaSzin } from "./seta";
+export { setaKep, setaKepFajlnev } from "./kep";
 export { setaCsoport } from "./jelenet";
 export {
   SZARNY_NYITOTT_RAD,

@@ -47,6 +47,9 @@ export const EXPORT_TETELEK = ["JSON", "glTF"] as const;
 /** A fájlmenü további parancsai, nem a fő sáv gombjai. */
 export const FAJL_TOVABBI = ["Minta", "Új modell", "Illesztés 1 mm"] as const;
 
+/** Séta és bemutató közben. A lap menüsora ettől nem bővül. */
+export const KEP_MENTES = "Kép mentése";
+
 export const NYILASZARO_TETELEK = [
   { id: "ajto", cimke: "Ajtó" },
   { id: "ablak", cimke: "Ablak" },

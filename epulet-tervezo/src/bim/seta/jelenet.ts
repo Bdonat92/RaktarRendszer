@@ -40,6 +40,7 @@ import {
   texturaEszkozre,
 } from "../textura/textura";
 import { ajtoSzarnyHely, type SzarnyHely } from "./szarny";
+import { lampaFejLocalisMm, setaAlapfeny, setaSpot } from "./feny";
 
 const FALAZAT_SZIN = 0xb4633a;
 const SZARAZ_SZIN = 0xd5dde3;
@@ -58,6 +59,7 @@ export function setaCsoport(
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `seta-${room.id}`;
+  group.add(setaAlapfeny());
   const lathato = setaLathato(model, room, villamos);
   const kontur = belsoKontur(model, room);
   const jaroszint = kontur.length >= 3 ? kontur : room.polygon;
@@ -91,6 +93,7 @@ function addPadlo(
   );
   mesh.position.y = -vastagsag;
   mesh.name = "seta-padlo";
+  arnyek(mesh, false, true);
   group.add(mesh);
 }
 
@@ -115,6 +118,7 @@ function addMennyezet(
   );
   mesh.position.y = magas;
   mesh.name = "seta-mennyezet";
+  arnyek(mesh, false, true);
   group.add(mesh);
 }
 
@@ -174,6 +178,7 @@ function addFalDoboz(
   mesh.rotation.y = piece.rotY;
   mesh.name = `seta-fal-${piece.wallId}-${index}`;
   mesh.userData.wallId = piece.wallId;
+  arnyek(mesh, true, true);
   group.add(mesh);
 }
 
@@ -240,6 +245,7 @@ function addNyilasok(
         mesh.userData.kind = opening.kind;
         mesh.userData.openingId = opening.id;
         mesh.userData.melysegMm = test.melyMm;
+        arnyek(mesh, true, true);
         if (kivagas) kivagasDb += 1;
         else {
           if (opening.kind === "AJTO" && tokDb === 0) {
@@ -297,6 +303,7 @@ function ajtoSzarny(
   mesh.userData.kind = "AJTO";
   mesh.userData.openingId = openingId;
   mesh.userData.vastagsagMm = hely.vastagsagMm;
+  arnyek(mesh, true, true);
   pivot.add(mesh);
   return pivot;
 }
@@ -337,11 +344,26 @@ function addButorok(group: THREE.Group, model: BuildingModel, ids: readonly stri
     mesh.position.set(hely.position[0], hely.position[1], hely.position[2]);
     mesh.rotation.y = hely.rotationY;
     mesh.name = `seta-butor-${butor.id}`;
-    if (butor.kind === "LAMPATEST") mesh.userData.alak = "rud-fej";
-    group.add(mesh);
     if (butor.kind === "LAMPATEST") {
-      group.add(feny(butor.id, butor.x, butor.heightMm * 0.82, butor.y));
+      mesh.userData.alak = "rud-fej";
+      arnyek(mesh, false, true);
+      const sav = lampaFejLocalisMm(butor.heightMm);
+      const lampa = setaSpot({
+        id: butor.id,
+        x: butor.x,
+        y: sav.fejKozep,
+        z: butor.y,
+        iranyX: 0,
+        iranyY: -1,
+        iranyZ: 0,
+        fajta: "test",
+      });
+      group.add(lampa.feny);
+      group.add(lampa.cel);
+    } else {
+      arnyek(mesh, true, true);
     }
+    group.add(mesh);
   }
 }
 
@@ -375,8 +397,23 @@ function addLampa(group: THREE.Group, model: BuildingModel, device: ElectricalDe
   );
   mesh.name = `seta-szerelveny-${device.id}`;
   mesh.userData.alak = "rud-fej";
+  arnyek(mesh, false, true);
   group.add(mesh);
-  group.add(feny(device.id, mesh.position.x, mount - 80, mesh.position.z));
+  const sav = lampaFejLocalisMm(rod);
+  const nx = irany?.nx ?? 0;
+  const nz = irany?.ny ?? 0;
+  const lampa = setaSpot({
+    id: device.id,
+    x: mesh.position.x,
+    y: mount - rod + sav.fejKozep,
+    z: mesh.position.z,
+    iranyX: device.ceiling || !irany ? 0 : nx,
+    iranyY: device.ceiling || !irany ? -1 : 0,
+    iranyZ: device.ceiling || !irany ? 0 : nz,
+    fajta: device.ceiling ? "mennyezet" : "fal",
+  });
+  group.add(lampa.feny);
+  group.add(lampa.cel);
 }
 
 function addLemez(group: THREE.Group, model: BuildingModel, device: ElectricalDevice, mount: number): void {
@@ -398,6 +435,7 @@ function addLemez(group: THREE.Group, model: BuildingModel, device: ElectricalDe
     device.y + (irany?.ny ?? 0) * eltolas,
   );
   mesh.name = `seta-szerelveny-${device.id}`;
+  arnyek(mesh, true, true);
   group.add(mesh);
 }
 
@@ -418,13 +456,6 @@ function addKotesek(group: THREE.Group, model: BuildingModel, ids: readonly stri
   }
 }
 
-function feny(id: string, x: number, y: number, z: number): THREE.PointLight {
-  const light = new THREE.PointLight(0xfff1c7, 4, 8000, 2);
-  light.position.set(x, y, z);
-  light.name = `seta-feny-${id}`;
-  return light;
-}
-
 function haloMesh(
   positions: number[],
   indices: number[],
@@ -439,10 +470,30 @@ function haloMesh(
   geometry.computeVertexNormals();
   const material = anyag(geometry, color, false, kulcs, mmPerEgyseg);
   if (vilagit) {
-    material.emissive = new THREE.Color(color);
-    material.emissiveIntensity = 0.7;
+    material.emissive = new THREE.Color(0x000000);
+    material.emissiveIntensity = 0;
+    const db = geometry.getAttribute("position").count;
+    if (db >= 16) {
+      const szinek = new Float32Array(db * 3);
+      const fejTol = db - 8;
+      for (let i = 0; i < db; i += 1) {
+        const ertek = i < fejTol ? 0.16 : 1;
+        szinek[i * 3] = ertek;
+        szinek[i * 3 + 1] = ertek;
+        szinek[i * 3 + 2] = ertek;
+      }
+      geometry.setAttribute("color", new THREE.BufferAttribute(szinek, 3));
+      material.vertexColors = true;
+    }
   }
-  return new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(geometry, material);
+  if (vilagit) mesh.userData.rudFeny = false;
+  return mesh;
+}
+
+function arnyek(mesh: THREE.Object3D, vet: boolean, kap: boolean): void {
+  mesh.castShadow = vet;
+  mesh.receiveShadow = kap;
 }
 
 function szerelvenyY(device: ElectricalDevice, magas: number): number {

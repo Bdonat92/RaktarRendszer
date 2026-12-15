@@ -101,7 +101,7 @@ describe("eszköz textúra", () => {
     expect(anyag(lampa).roughness).toBeCloseTo(0.3, 5);
     expect(anyag(lampa).metalness).toBeGreaterThan(0.2);
     expect(anyag(lampa).metalness).toBeLessThan(0.8);
-    expect(seta.getObjectByName("seta-feny-lp")).toBeInstanceOf(THREE.PointLight);
+    expect(seta.getObjectByName("seta-feny-lp")).toBeInstanceOf(THREE.SpotLight);
     const nevek: string[] = [];
     seta.traverse((node) => nevek.push(node.name));
     expect(nevek.join(" ")).not.toMatch(/gltf/i);

@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
-import { belsoKontur, setaCsoport, setaLepes, setaNez, szarnyKattintas, szarnySugar, type SetaKamera, type SetaSzin } from "../bim/seta";
+import { belsoKontur, setaCsoport, setaKameraAllas, setaLepes, setaNez, szarnyKattintas, szarnySugar, type SetaKamera, type SetaSzin } from "../bim/seta";
 import type { TokEszkoz } from "../bim/nyilas/spaletta";
 import type { BuildingModel, Room } from "../model/types";
 import { disposeObject } from "./buildingScene";
@@ -17,6 +17,11 @@ interface SetaNezetProps {
   nyitottSzarnyak?: ReadonlySet<string>;
   /** Szárnykattintás. A Bemutató ugyan ezt a nézetet használja. */
   onSzarny?: (nyitva: ReadonlySet<string>) => void;
+}
+
+export interface SetaNezetHandle {
+  /** A pillanatnyi séta kamera képe, a saját Three.js jelenetből. */
+  png(): { png: string; kamera: SetaKamera } | null;
 }
 
 const SEBESSEG_MM = 1600;
@@ -36,7 +41,7 @@ function kattintasNdc(event: MouseEvent, canvas: HTMLCanvasElement): { x: number
  * Első személyű nézet. A WASD léptet, az egér néz, a fal a belső síknál megállít.
  * A kamera itt él: a terv és a történet nem kap belőle lépést.
  */
-export function SetaNezet({
+export const SetaNezet = forwardRef<SetaNezetHandle, SetaNezetProps>(function SetaNezet({
   model,
   room,
   kamera,
@@ -45,13 +50,15 @@ export function SetaNezet({
   tokKatalogus,
   nyitottSzarnyak,
   onSzarny,
-}: SetaNezetProps) {
+}, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
   const kameraRef = useRef(kamera);
   const modelRef = useRef(model);
   const roomRef = useRef(room);
   const tartalomRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const szarnyRef = useRef(nyitottSzarnyak);
   const onSzarnyRef = useRef(onSzarny);
   modelRef.current = model;
@@ -59,22 +66,42 @@ export function SetaNezet({
   szarnyRef.current = nyitottSzarnyak;
   onSzarnyRef.current = onSzarny;
 
+  useImperativeHandle(ref, () => ({
+    png() {
+      const renderer = rendererRef.current;
+      const scene = sceneRef.current;
+      const camera = cameraRef.current;
+      if (!renderer || !scene || !camera) return null;
+      const allas = setaKameraAllas(kameraRef.current);
+      camera.position.set(allas.x, allas.y, allas.z);
+      camera.lookAt(allas.celX, allas.celY, allas.celZ);
+      renderer.render(scene, camera);
+      const png = renderer.domElement.toDataURL("image/png");
+      if (!png.startsWith("data:image/png")) return null;
+      return { png, kamera: kameraRef.current };
+    },
+  }), []);
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(host.clientWidth || 1, host.clientHeight || 1, false);
     host.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#cfc6b8");
+    sceneRef.current = scene;
     const camera = new THREE.PerspectiveCamera(68, 1, 0.5, 200_000);
     cameraRef.current = camera;
-    scene.add(new THREE.AmbientLight(0xffffff, 0.42));
-    scene.add(new THREE.HemisphereLight(0xf4efe6, 0x8a8175, 0.35));
 
     const tartalom = new THREE.Group();
     tartalom.name = "seta-tartalom";
@@ -165,15 +192,9 @@ export function SetaNezet({
         const tav = (SEBESSEG_MM * dt) / hossz;
         kameraRef.current = setaLepes(kameraRef.current, lepesX * tav, lepesY * tav, kontur);
       }
-      const cam = kameraRef.current;
-      const szem = cam.szemMm - cam.padloMm;
-      camera.position.set(cam.x, szem, cam.y);
-      const cp = Math.cos(cam.pitch);
-      camera.lookAt(
-        cam.x + Math.sin(cam.yaw) * cp,
-        szem + Math.sin(cam.pitch),
-        cam.y + Math.cos(cam.yaw) * cp,
-      );
+      const allas = setaKameraAllas(kameraRef.current);
+      camera.position.set(allas.x, allas.y, allas.z);
+      camera.lookAt(allas.celX, allas.celY, allas.celZ);
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(loop);
@@ -191,6 +212,8 @@ export function SetaNezet({
       tartalomRef.current = null;
       renderer.dispose();
       renderer.domElement.remove();
+      rendererRef.current = null;
+      sceneRef.current = null;
       cameraRef.current = null;
     };
   }, [room.id]);
@@ -208,7 +231,7 @@ export function SetaNezet({
 
   return (
     <div className="seta-nezet" ref={hostRef}>
-      <p className="seta-seged">WASD léptet, az egér néz. Az ajtószárny kattintásra nyílik. Escape a lapra.</p>
+      <p className="seta-seged">WASD léptet, az egér néz. Az ajtószárny kattintásra nyílik. A Fájl menü Kép mentése a kamerát menti. Escape a lapra.</p>
     </div>
   );
-}
+});

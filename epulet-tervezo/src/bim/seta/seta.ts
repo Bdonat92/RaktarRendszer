@@ -61,6 +61,29 @@ export interface SetaLathato {
 
 const PITCH_MAX = Math.PI / 2 - 0.08;
 
+export interface SetaKameraAllas {
+  x: number;
+  y: number;
+  z: number;
+  celX: number;
+  celY: number;
+  celZ: number;
+}
+
+/** A séta kamerájának a helye. A kép mentése ugyanezt a pillanatot rajzolja. */
+export function setaKameraAllas(kamera: SetaKamera): SetaKameraAllas {
+  const szem = kamera.szemMm - kamera.padloMm;
+  const cp = Math.cos(kamera.pitch);
+  return {
+    x: kamera.x,
+    y: szem,
+    z: kamera.y,
+    celX: kamera.x + Math.sin(kamera.yaw) * cp,
+    celY: szem + Math.sin(kamera.pitch),
+    celZ: kamera.y + Math.cos(kamera.yaw) * cp,
+  };
+}
+
 /**
  * Kijelölés eszközben a helyiségbe lépés. Más eszköz nullát ad, sétát nem indít.
  * A szem a padló fölött 1600 mm. A modell nem változik.

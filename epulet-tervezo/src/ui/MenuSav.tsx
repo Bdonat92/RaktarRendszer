@@ -8,6 +8,7 @@ import {
   FAJL_TOVABBI,
   FELULET_TETELEK,
   GEPESZET_TETELEK,
+  KEP_MENTES,
   MENU_SAV,
   NYILASZARO_TETELEK,
   VILLAMOS_TETELEK,
@@ -63,6 +64,9 @@ export interface MenuSavProps {
   /** Séta vagy bemutató: az Escape a lapra lép, a gumivonalat nem dobja el. */
   setaAktiv: boolean;
   bemutato: boolean;
+  /** Séta vagy bemutató: a pillanatnyi kamera PNG-je. */
+  kepMentes: boolean;
+  onKepMentes: () => void;
   onKijeloles: () => void;
   onFal: () => void;
   onNyilaszaro: (id: "ajto" | "ablak") => void;
@@ -167,6 +171,28 @@ export function MenuSav(props: MenuSavProps) {
   if (props.bemutato) {
     return (
       <header className="menu-sav" ref={gyoker}>
+        <nav className="menu-sor" aria-label="Terv menü">
+          <div className="menu">
+            <button
+              type="button"
+              className={nyitott === "fajl" ? "aktiv" : ""}
+              aria-expanded={nyitott === "fajl"}
+              aria-haspopup="true"
+              onClick={() => nyit("fajl")}
+            >
+              Fájl
+            </button>
+            {nyitott === "fajl" ? (
+              <ul className="menu-lista" role="menu">
+                <li>
+                  <button type="button" role="menuitem" onClick={() => { props.onKepMentes(); zar(); }}>
+                    {KEP_MENTES}
+                  </button>
+                </li>
+              </ul>
+            ) : null}
+          </div>
+        </nav>
         <button type="button" className="menu-vissza" onClick={props.onVissza}>Vissza</button>
         <span className="status">{props.status}</span>
       </header>
@@ -228,6 +254,13 @@ export function MenuSav(props: MenuSavProps) {
                         {menu.tetelek[4]}
                       </button>
                     </li>
+                    {props.kepMentes ? (
+                      <li>
+                        <button type="button" role="menuitem" onClick={() => { props.onKepMentes(); zar(); }}>
+                          {KEP_MENTES}
+                        </button>
+                      </li>
+                    ) : null}
                     <li className="menu-elvalaszto" role="separator" />
                     {FAJL_TOVABBI.map((cimke) => (
                       <li key={cimke}>

@@ -220,6 +220,19 @@ export function addBuildingServices(group: THREE.Group, model: BuildingModel): v
     line.name = `nyomvonal-${route.id}`;
     group.add(line);
   }
+
+  for (const kotes of model.kotesek ?? []) {
+    const a = model.electrical.find((device) => device.id === kotes.kapcsoloId);
+    const b = model.electrical.find((device) => device.id === kotes.lampaId);
+    if (!a || !b) continue;
+    const ay = typeof a.mountMm === "number" && Number.isFinite(a.mountMm) ? a.mountMm : alapMagassagMm(a.kind);
+    const by = typeof b.mountMm === "number" && Number.isFinite(b.mountMm) ? b.mountMm : alapMagassagMm(b.kind);
+    const points = [new THREE.Vector3(a.x, ay, a.y), new THREE.Vector3(b.x, by, b.y)];
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0xd0892a }));
+    line.name = `kotes-${kotes.id}`;
+    group.add(line);
+  }
 }
 
 /** Socket and switch are a thin plate on the wall face. The lamp is a rod and a head. */

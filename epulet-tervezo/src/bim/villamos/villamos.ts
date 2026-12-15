@@ -6,7 +6,7 @@ import {
   szoritMagassagMm,
 } from "./falSzerelveny";
 import { nodeMap, pointInPolygon, segmentLength } from "../../model/geometry";
-import { addElectrical, addRoute } from "../../model/mutate";
+import { addElectrical, addRoute, freshId } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
 
@@ -372,6 +372,34 @@ export function addVillamosRoute(
     system: "VILLAMOS",
     points: points.map((point) => ({ x: point.x, y: point.y })),
   });
+}
+
+/**
+ * View line from a selected switch to a lamp. Not a cable, so the piece
+ * counts and the quantity lines stay as they are. The same pair is not stored twice.
+ */
+export function kotKapcsoloLampa(
+  model: BuildingModel,
+  kapcsoloId: string,
+  lampaId: string,
+  id?: string,
+): BuildingModel {
+  const kapcsolo = model.electrical.find((device) => device.id === kapcsoloId);
+  const lampa = model.electrical.find((device) => device.id === lampaId);
+  if (!kapcsolo || kapcsolo.kind !== "KAPCSZO") return model;
+  if (!lampa || lampa.kind !== "LAMPA") return model;
+  if (kapcsolo.id === lampa.id) return model;
+  const meglevo = model.kotesek ?? [];
+  if (meglevo.some((kotes) => kotes.kapcsoloId === kapcsolo.id && kotes.lampaId === lampa.id)) return model;
+  const hasznalt = new Set(meglevo.map((kotes) => kotes.id));
+  const kotesId = id && !hasznalt.has(id) ? id : freshId("k", hasznalt);
+  return {
+    ...model,
+    kotesek: [
+      ...meglevo.map((kotes) => ({ ...kotes })),
+      { id: kotesId, kapcsoloId: kapcsolo.id, lampaId: lampa.id },
+    ],
+  };
 }
 
 function isElectricalKind(kind: string): kind is ElectricalKind {

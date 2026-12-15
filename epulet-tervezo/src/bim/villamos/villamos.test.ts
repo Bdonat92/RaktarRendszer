@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { addNode, addOpening, addRoute, addWall, emptyModel, translateSelection } from "../../model/mutate";
+import { addNode, addOpening, addRoute, addWall, emptyModel, moveWalls, translateSelection } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
 import { quantities } from "../../model/quantities";
 import { parseApiDocument } from "../../model/io";
 import type { BuildingModel, WallDraft } from "../../model/types";
 import { addLevel } from "../szint";
+import { moveWall } from "../mozgatas";
+import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d } from "../nezet3d";
 import { kozosPillanat, lepes, uresTortenet, visszavon } from "../../ui/tortenet";
 import { addBuildingServices } from "../../ui/buildingScene";
+import { masolKijeloles } from "../../model/masolas";
 import * as THREE from "three";
 import {
   ELECTRICAL_KINDS,
@@ -14,6 +17,7 @@ import {
   WALL_FACE_SNAP_MM,
   addVillamosRoute,
   allitSzereles,
+  kotKapcsoloLampa,
   lerakSzerelveny,
   moveDevice,
   placeDevice,
@@ -458,6 +462,7 @@ describe("wall fixture", () => {
     });
     expect(parsed.model.electrical[0].wallId).toBeUndefined();
     expect(parsed.model.electrical[0].mountMm).toBeUndefined();
+    expect(parsed.model.kotesek).toBeUndefined();
   });
 
   it("clamps the mounting height from the floor to the clear height", () => {
@@ -559,5 +564,229 @@ describe("wall fixture", () => {
       const material = mesh.material as THREE.Material | undefined;
       material?.dispose();
     });
+  });
+});
+
+const URES_MASOLAS = {
+  wallIds: [] as string[],
+  openingIds: [] as string[],
+  butorIds: [] as string[],
+  lepcsoIds: [] as string[],
+  pillerIds: [] as string[],
+  meresIds: [] as string[],
+  tengelyIds: [] as string[],
+  metszetIds: [] as string[],
+};
+
+describe("kapcsoló kötése és kézi kábel", () => {
+  function kapcsoloEsLampa() {
+    let model = box();
+    model = lerakSzerelveny(model, {
+      kind: "KAPCSZO",
+      x: 1200,
+      y: 80,
+      eszkozId: 22,
+      name: "Kapcsoló",
+      belmagassagMm: 2700,
+      id: "sw",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "LAMPA",
+      x: 2000,
+      y: 1500,
+      eszkozId: 23,
+      name: "Mennyezeti lámpa",
+      belmagassagMm: 2700,
+      id: "lp",
+    });
+    return model;
+  }
+
+  it("a kapcsolóról a lámpára kattintás kötést ad, kábelméter és darabszám nélkül", () => {
+    const model = kapcsoloEsLampa();
+    const elotte = quantities(model).filter((line) => line.discipline === "VILLAMOS");
+    const kotott = kotKapcsoloLampa(model, "sw", "lp", "kt1");
+    expect(kotott.kotesek).toEqual([{ id: "kt1", kapcsoloId: "sw", lampaId: "lp" }]);
+    expect(kotott.electrical).toBe(model.electrical);
+    expect(kotott.routes).toBe(model.routes);
+    const utana = quantities(kotott).filter((line) => line.discipline === "VILLAMOS");
+    expect(utana).toEqual(elotte);
+    expect(utana.some((line) => line.unit === "m")).toBe(false);
+    expect(utana.filter((line) => line.unit === "db").map((line) => line.quantity)).toEqual([1, 1]);
+    expect(kotKapcsoloLampa(kotott, "sw", "lp")).toBe(kotott);
+    expect(kotKapcsoloLampa(model, "lp", "sw")).toBe(model);
+    const csoport = new THREE.Group();
+    addBuildingServices(csoport, kotott);
+    expect(csoport.getObjectByName("kotes-kt1")).toBeTruthy();
+    expect(drawnView3d(kotott).ids).toContain("kt1");
+    expect(drawnView3d(kotott, { ...DEFAULT_VIEW3D_VISIBILITY, villamos: false }).ids).not.toContain("kt1");
+    csoport.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | undefined;
+      material?.dispose();
+    });
+  });
+
+  it("két azonos kézi kábel egy méter sor, az eszköz nevével; javasolt nyomvonal nincs", () => {
+    let model = box();
+    model = addVillamosRoute(model, [{ x: 0, y: 0 }, { x: 2000, y: 0 }], 31, "c1");
+    model = addVillamosRoute(model, [{ x: 0, y: 500 }, { x: 1500, y: 500 }], 31, "c2");
+    const sorok = quantities(model, undefined, { 31: "NYM-J 3x1,5 kábel" })
+      .filter((line) => line.discipline === "VILLAMOS" && line.unit === "m");
+    expect(sorok).toEqual([
+      expect.objectContaining({
+        label: "NYM-J 3x1,5 kábel",
+        quantity: 3.5,
+        eszkozId: 31,
+        unit: "m",
+      }),
+    ]);
+    expect(model.routes.filter((route) => route.system === "VILLAMOS")).toHaveLength(2);
+  });
+
+  it("a fal mozgatása viszi a fali dugaljat, a mennyezeti lámpát nem", () => {
+    let model = box();
+    model = lerakSzerelveny(model, {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+      id: "d1",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "LAMPA",
+      x: 2000,
+      y: 1500,
+      eszkozId: 23,
+      name: "Mennyezeti lámpa",
+      belmagassagMm: 2700,
+      id: "lp",
+    });
+    const dugalj = model.electrical.find((device) => device.id === "d1");
+    const lampa = model.electrical.find((device) => device.id === "lp");
+    if (!dugalj || !lampa) throw new Error("jel");
+    const fal = moveWall(model, "w1", 1000, 0);
+    const tobb = moveWalls(model, ["w1"], 1000, 0);
+    for (const moved of [fal, tobb]) {
+      expect(moved.electrical.find((device) => device.id === "d1")).toMatchObject({
+        x: dugalj.x + 1000,
+        y: dugalj.y,
+        wallId: "w1",
+      });
+      expect(moved.electrical.find((device) => device.id === "lp")).toMatchObject({
+        x: lampa.x,
+        y: lampa.y,
+        ceiling: true,
+      });
+    }
+    expect(model.electrical.find((device) => device.id === "lp")).toMatchObject({ x: lampa.x, y: lampa.y });
+  });
+
+  it("a másolás viszi a villamos jelet, egy lépés a történetben", () => {
+    const model = lerakSzerelveny(box(), {
+      kind: "DUGALJ",
+      x: 2000,
+      y: 80,
+      eszkozId: 21,
+      name: "Dugalj",
+      belmagassagMm: 2700,
+      id: "d1",
+    });
+    const device = model.electrical[0];
+    const ures = masolKijeloles(model, URES_MASOLAS);
+    expect(ures.valtozott).toBe(false);
+    expect(ures.statusz).toBe("Nincs kijelölés.");
+    expect(ures.model).toBe(model);
+    const eredmeny = masolKijeloles(model, { ...URES_MASOLAS, electricalIds: ["d1"] });
+    expect(eredmeny.valtozott).toBe(true);
+    expect(eredmeny.model.electrical).toHaveLength(2);
+    expect(eredmeny.model.electrical.find((item) => item.id === "d1")).toMatchObject({ x: device.x, y: device.y });
+    expect(eredmeny.model.electrical.find((item) => item.id !== "d1")).toMatchObject({
+      kind: "DUGALJ",
+      eszkozId: 21,
+      x: device.x + 200,
+      y: device.y + 200,
+    });
+    const fallal = masolKijeloles(model, { ...URES_MASOLAS, wallIds: ["w1"] });
+    const ujFal = fallal.model.walls.find((wall) => wall.id !== "w1" && wall.id !== "w2" && wall.id !== "w3" && wall.id !== "w4");
+    expect(fallal.model.electrical.filter((item) => item.wallId === "w1")).toHaveLength(1);
+    expect(fallal.model.electrical.find((item) => item.wallId === ujFal?.id)).toMatchObject({
+      kind: "DUGALJ",
+      eszkozId: 21,
+      x: device.x + 200,
+      y: device.y + 200,
+    });
+    const alap = addLevel(addLevel({ szintek: [] }, "Földszint", 0, model), "Emelet", 3000);
+    const utana = {
+      szintek: alap.szintek.map((szint) => (szint.name === "Földszint" ? { ...szint, model: eredmeny.model } : szint)),
+    };
+    const nevek = { r1: "Szoba" };
+    const tortenet = lepes(
+      lepes(uresTortenet<ReturnType<typeof kozosPillanat<typeof alap>>>(), kozosPillanat(alap, nevek)),
+      kozosPillanat(utana, nevek),
+    );
+    expect(tortenet.mult).toHaveLength(1);
+    const vissza = visszavon(tortenet);
+    expect(vissza.jelen?.epulet.szintek).toHaveLength(2);
+    expect(vissza.jelen?.epulet.szintek[0].model.electrical).toHaveLength(1);
+    expect(vissza.jelen?.epulet.szintek[1].model.electrical).toEqual([]);
+    expect(vissza.jelen?.roomNames).toEqual(nevek);
+  });
+
+  it("egy kötés és egy kábel egy-egy visszavonás, a két szinttel és a helyiségnévvel", () => {
+    const model = kapcsoloEsLampa();
+    const kotott = kotKapcsoloLampa(model, "sw", "lp");
+    const kabel = addVillamosRoute(kotott, [{ x: 100, y: 100 }, { x: 1100, y: 100 }], 31);
+    const alap = addLevel(addLevel({ szintek: [] }, "Földszint", 0, model), "Emelet", 3000);
+    const csere = (allapot: typeof model) => ({
+      szintek: alap.szintek.map((szint) => (szint.name === "Földszint" ? { ...szint, model: allapot } : szint)),
+    });
+    const nevek = { r1: "Konyha" };
+    const tortenet = lepes(
+      lepes(
+        lepes(uresTortenet<ReturnType<typeof kozosPillanat<typeof alap>>>(), kozosPillanat(alap, nevek)),
+        kozosPillanat(csere(kotott), nevek),
+      ),
+      kozosPillanat(csere(kabel), nevek),
+    );
+    expect(tortenet.mult).toHaveLength(2);
+    const kabelElott = visszavon(tortenet);
+    expect(kabelElott.jelen?.epulet.szintek).toHaveLength(2);
+    expect(kabelElott.jelen?.epulet.szintek[0].model.kotesek).toHaveLength(1);
+    expect(kabelElott.jelen?.epulet.szintek[0].model.routes.some((route) => route.system === "VILLAMOS")).toBe(false);
+    expect(kabelElott.jelen?.epulet.szintek[1].model.walls).toEqual([]);
+    expect(kabelElott.jelen?.roomNames).toEqual(nevek);
+    const kotElott = visszavon(kabelElott);
+    expect(kotElott.jelen?.epulet.szintek[0].model.kotesek).toBeUndefined();
+    expect(kotElott.jelen?.epulet.szintek).toHaveLength(2);
+    expect(kotElott.jelen?.roomNames).toEqual({ r1: "Konyha" });
+  });
+
+  it("a régi terv kötés nélkül tölt, a mentett kötés schemaVersion 1", () => {
+    const mentett = parseApiDocument({
+      schemaVersion: 1,
+      unit: "mm",
+      name: "kötés",
+      nodes: [],
+      walls: [],
+      openings: [],
+      surfaces: [],
+      electrical: [
+        { id: "sw", roomId: null, eszkozId: 22, kind: "KAPCSZO", x: 1, y: 2 },
+        { id: "lp", roomId: null, eszkozId: 23, kind: "LAMPA", x: 3, y: 4 },
+      ],
+      routes: [],
+      kotesek: [
+        { id: "kt1", kapcsoloId: "sw", lampaId: "lp" },
+        { id: "", kapcsoloId: "sw", lampaId: "lp" },
+      ],
+    });
+    expect(mentett.ok).toBe(true);
+    if (!mentett.ok) return;
+    expect(mentett.model.schemaVersion).toBe(1);
+    expect(mentett.model.kotesek).toEqual([{ id: "kt1", kapcsoloId: "sw", lampaId: "lp" }]);
   });
 });

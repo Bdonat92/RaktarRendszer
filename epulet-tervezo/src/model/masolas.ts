@@ -10,9 +10,10 @@
 
 import type { MetszetVonal } from "../bim/metszet";
 import { feliratoz } from "../bim/tengely";
+import { pontAFalon as szerelvenyPont } from "../bim/villamos/falSzerelveny";
 import { wallLengthMm, wallSegments } from "./geometry";
 import { addOpening, freshId, slideOpening } from "./mutate";
-import type { BuildingModel, Wall } from "./types";
+import type { BuildingModel, ElectricalDevice, Wall } from "./types";
 
 /** A másolat eltolása mindkét tengelyen, milliméter. */
 export const MASOLAS_MM = 200;
@@ -31,6 +32,8 @@ export interface KijelolesMasolat {
   meresIds: readonly string[];
   tengelyIds: readonly string[];
   metszetIds: readonly string[];
+  /** A kijelölt villamos jel. Hiányzó mező: nincs villamos a másolatban. */
+  electricalIds?: readonly string[];
 }
 
 export interface KijelolesParancs {
@@ -51,7 +54,8 @@ export function uresKijeloles(kijeloles: KijelolesMasolat): boolean {
     + kijeloles.pillerIds.length
     + kijeloles.meresIds.length
     + kijeloles.tengelyIds.length
-    + kijeloles.metszetIds.length === 0;
+    + kijeloles.metszetIds.length
+    + (kijeloles.electricalIds?.length ?? 0) === 0;
 }
 
 /** A kijelölt elemek másolata. Üres kijelölésnél a modell ugyanaz. */
@@ -102,8 +106,10 @@ function alkalmaz(
   let megallt = false;
   let nyilasMaradt = false;
 
-  const falak = masolFalak(next, kijeloles.wallIds, transzform);
-  if (falak !== next) next = falak;
+  const falMasolat = masolFalak(next, kijeloles.wallIds, transzform);
+  if (falMasolat.model !== next) next = falMasolat.model;
+  const villamos = masolVillamosJelek(next, kijeloles.electricalIds ?? [], falMasolat.falCsere, transzform);
+  if (villamos !== next) next = villamos;
 
   if (tukor) {
     const nyitott = tukrozNyilas(next, kijeloles.openingIds, kijeloles.wallIds, transzform);
@@ -153,10 +159,14 @@ function allando(
  * Két kijelölt fal közös csomópontja a másolaton is közös. A nyílások az új falra kerülnek,
  * ugyanazzal az eltolással. Az eredeti fal és a szomszéd nem mozdul.
  */
-function masolFalak(model: BuildingModel, wallIds: readonly string[], transzform: Transzform): BuildingModel {
+function masolFalak(
+  model: BuildingModel,
+  wallIds: readonly string[],
+  transzform: Transzform,
+): { model: BuildingModel; falCsere: Map<string, string> } {
   const valasztott = new Set(wallIds);
   const falak = model.walls.filter((wall) => valasztott.has(wall.id));
-  if (falak.length === 0) return model;
+  if (falak.length === 0) return { model, falCsere: new Map() };
 
   const next = structuredClone(model);
   const csomopont = new Map<string, string>();
@@ -202,7 +212,7 @@ function masolFalak(model: BuildingModel, wallIds: readonly string[], transzform
     next.walls.push(falMasolat(wall, id, nodeIds, () => uj("rt")));
     ujFal.set(wall.id, id);
   }
-  if (ujFal.size === 0) return model;
+  if (ujFal.size === 0) return { model, falCsere: new Map() };
 
   for (const opening of model.openings) {
     const wallId = ujFal.get(opening.wallId);
@@ -213,6 +223,85 @@ function masolFalak(model: BuildingModel, wallIds: readonly string[], transzform
       wallId,
     });
   }
+  return { model: next, falCsere: ujFal };
+}
+
+/**
+ * A kijelölt villamos jel másolata, és a másolt falon ülő jel az új falra.
+ * Egy hívás, a történet egy lépése. A mennyezeti lámpa csak kijelölve másolódik.
+ */
+function masolVillamosJelek(
+  model: BuildingModel,
+  ids: readonly string[],
+  falCsere: ReadonlyMap<string, string>,
+  transzform: Transzform,
+): BuildingModel {
+  const kiv = new Set(ids);
+  const falon = new Set<string>();
+  const idCsere = new Map<string, string>();
+  const hozza: ElectricalDevice[] = [];
+  const hasznalt = new Set(model.electrical.map((device) => device.id));
+  const ujId = () => {
+    const id = freshId("e", hasznalt);
+    hasznalt.add(id);
+    return id;
+  };
+
+  for (const device of model.electrical) {
+    if (device.ceiling || !device.wallId) continue;
+    const ujFal = falCsere.get(device.wallId);
+    if (!ujFal) continue;
+    falon.add(device.id);
+    const id = ujId();
+    idCsere.set(device.id, id);
+    const face = device.faceSide === -1 ? -1 : 1;
+    const offset = typeof device.offsetMm === "number" ? device.offsetMm : undefined;
+    const pont = offset != null ? szerelvenyPont(model, ujFal, offset, face) : null;
+    const xy = pont ?? transzform(device.x, device.y);
+    const copy: ElectricalDevice = {
+      ...device,
+      id,
+      wallId: ujFal,
+      x: xy.x,
+      y: xy.y,
+      faceSide: face,
+    };
+    delete copy.forrasId;
+    if (offset != null) copy.offsetMm = offset;
+    hozza.push(copy);
+  }
+
+  for (const device of model.electrical) {
+    if (!kiv.has(device.id) || falon.has(device.id)) continue;
+    const id = ujId();
+    idCsere.set(device.id, id);
+    const pont = transzform(device.x, device.y);
+    const copy: ElectricalDevice = { ...device, id, x: pont.x, y: pont.y };
+    delete copy.forrasId;
+    if (device.wallId && !falCsere.has(device.wallId)) {
+      delete copy.wallId;
+      delete copy.offsetMm;
+      delete copy.faceSide;
+    }
+    hozza.push(copy);
+  }
+
+  if (hozza.length === 0) return model;
+  const next = structuredClone(model);
+  next.electrical.push(...hozza);
+  const regi = model.kotesek ?? [];
+  if (regi.length === 0) return next;
+  const kotesId = new Set(regi.map((kotes) => kotes.id));
+  const ujKotes = [];
+  for (const kotes of regi) {
+    const kapcsoloId = idCsere.get(kotes.kapcsoloId);
+    const lampaId = idCsere.get(kotes.lampaId);
+    if (!kapcsoloId || !lampaId) continue;
+    const id = freshId("k", kotesId);
+    kotesId.add(id);
+    ujKotes.push({ id, kapcsoloId, lampaId });
+  }
+  if (ujKotes.length > 0) next.kotesek = [...(next.kotesek ?? []), ...ujKotes];
   return next;
 }
 
@@ -454,6 +543,9 @@ function befoglaloKozepX(
     const veg = pontAFalon(model, wall, opening.offsetMm + opening.widthMm);
     if (kezdet) xs.push(kezdet.x);
     if (veg) xs.push(veg.x);
+  }
+  for (const device of model.electrical) {
+    if ((kijeloles.electricalIds ?? []).includes(device.id)) xs.push(device.x);
   }
   for (const butor of model.butorok ?? []) {
     if (kijeloles.butorIds.includes(butor.id)) xs.push(butor.x);

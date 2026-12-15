@@ -45,7 +45,7 @@ import {
   type Szint,
   type SzintesEpulet,
 } from "./bim/szint";
-import { allitSzereles, alapMagassagMm, lerakSzerelveny, moveDevice, olvasVillamosJelek, villamosAtvetel } from "./bim/villamos/villamos";
+import { allitSzereles, alapMagassagMm, kotKapcsoloLampa, lerakSzerelveny, moveDevice, olvasVillamosJelek, villamosAtvetel } from "./bim/villamos/villamos";
 import { nearestWall } from "./model/geometry";
 import { thicknessMmOf, parseEszkozLista, wallDisciplineOf, type EszkozSor } from "./model/eszkoz";
 import { buildingDocument, parseApiDocument, parseBuildingModel, type HatterDokumentum } from "./model/io";
@@ -134,7 +134,7 @@ import {
 } from "./ui/lapNezet";
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
-import { NINCS_FALAZO, NINCS_VILLAMOS_ESZKOZ, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek, villamosEszkoz, villamosFajta, villamosValasztas } from "./ui/katalogusFa";
+import { NINCS_FALAZO, NINCS_VILLAMOS_ESZKOZ, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek, kabelEszkoz, villamosEszkoz, villamosFajta, villamosValasztas } from "./ui/katalogusFa";
 import {
   duplaVisszavon,
   falCelPont,
@@ -958,6 +958,12 @@ export function App() {
     const eszkoz = eszkozok.find((item) => item.id === id);
     if (!eszkoz) return;
     if (villamosEszkoz(eszkoz)) {
+      if (kabelEszkoz(eszkoz)) {
+        setRouteSystem("VILLAMOS");
+        chooseTool("nyomvonal");
+        setStatus(`${eszkoz.name}: a Szakág, Villamos, Nyomvonal pontjai. Enter rögzíti.`);
+        return;
+      }
       setElectricalKind(villamosFajta(eszkoz));
       setTool("dugalj");
       uresitRajz();
@@ -2144,6 +2150,22 @@ export function App() {
         selectRoom(hit.id);
         return;
       }
+      if (hit.kind === "electrical") {
+        const aktualis = modelRef.current;
+        const cel = aktualis.electrical.find((device) => device.id === hit.id);
+        const kijeloltId = selection.electricalIds.length === 1 ? selection.electricalIds[0] : null;
+        const kapcsolo = kijeloltId ? aktualis.electrical.find((device) => device.id === kijeloltId) : undefined;
+        if (kapcsolo?.kind === "KAPCSZO" && cel?.kind === "LAMPA" && kapcsolo.id !== cel.id) {
+          const kov = kotKapcsoloLampa(aktualis, kapcsolo.id, cel.id);
+          if (kov === aktualis) {
+            setStatus("Ez a kötés már a nézeten van.");
+            return;
+          }
+          rogzit(kov);
+          setStatus("Kötés a kapcsoló és a lámpa között.");
+          return;
+        }
+      }
       if (hit.kind === "wall") {
         const wall = model.walls.find((item) => item.id === hit.id);
         if (wall) setEszkozId(wall.eszkozId);
@@ -2206,6 +2228,12 @@ export function App() {
     const eszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
     if (!eszkoz || !villamosEszkoz(eszkoz)) {
       setStatus(NINCS_VILLAMOS_ESZKOZ);
+      return;
+    }
+    if (kabelEszkoz(eszkoz)) {
+      setRouteSystem("VILLAMOS");
+      chooseTool("nyomvonal");
+      setStatus(`${eszkoz.name}: a Szakág, Villamos, Nyomvonal pontjai. Enter rögzíti.`);
       return;
     }
     const next = lerakSzerelveny(modelRef.current, {

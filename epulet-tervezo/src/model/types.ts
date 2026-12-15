@@ -114,6 +114,11 @@ export interface BuildingModel {
     points: { x: number; y: number }[];
   }[];
   /**
+   * Optional switch-to-lamp link. It is a view line, not a cable and not a
+   * quantity. schemaVersion stays 1, so a saved plan without this field still loads.
+   */
+  kotesek?: VillamosKotes[];
+  /**
    * Optional. schemaVersion stays 1, so a saved model without this field still loads.
    * `pitchPermille` is rise per 1000 of run (300 = 30%). `eaveMm` is the plan overhang.
    * Empty `roomIds` means every detected room.
@@ -213,6 +218,13 @@ export type Point = { x: number; y: number };
 export type Wall = BuildingModel["walls"][number];
 export type Opening = BuildingModel["openings"][number];
 export type Surface = BuildingModel["surfaces"][number];
+/** Kapcsoló és lámpa közötti nézet. Nem kábel, nem mennyiségsor. */
+export interface VillamosKotes {
+  id: string;
+  kapcsoloId: string;
+  lampaId: string;
+}
+
 export type ElectricalDevice = BuildingModel["electrical"][number];
 export type Route = BuildingModel["routes"][number];
 export type Node = BuildingModel["nodes"][number];

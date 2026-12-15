@@ -136,11 +136,47 @@ export function quantities(
     });
   }
 
+  const villamosMm = new Map<string, { mm: number; ids: string[]; eszkozId: number | null }>();
   for (const route of model.routes) {
-    const quantity = round2(polylineLengthMm(route.points) / 1000);
+    if (route.system !== "VILLAMOS") continue;
+    const mm = polylineLengthMm(route.points);
+    if (!(mm > 0)) continue;
+    const key = route.eszkozId != null ? `id:${route.eszkozId}` : "ures";
+    const group = villamosMm.get(key);
+    if (group) {
+      group.mm += mm;
+      group.ids.push(route.id);
+    } else {
+      villamosMm.set(key, { mm, ids: [route.id], eszkozId: route.eszkozId });
+    }
+  }
+  const kiirtVillamos = new Set<string>();
+  for (const route of model.routes) {
+    const mm = polylineLengthMm(route.points);
+    if (route.system === "VILLAMOS") {
+      const key = route.eszkozId != null ? `id:${route.eszkozId}` : "ures";
+      if (kiirtVillamos.has(key)) continue;
+      const group = villamosMm.get(key);
+      if (!group) continue;
+      kiirtVillamos.add(key);
+      const quantity = round2(group.mm / 1000);
+      if (!(quantity > 0)) continue;
+      const nev = group.eszkozId != null ? eszkozNevek?.[group.eszkozId]?.trim() ?? "" : "";
+      const label = nev || (group.ids.length === 1 ? `${ROUTE_LABEL.VILLAMOS} ${group.ids[0]}` : ROUTE_LABEL.VILLAMOS);
+      lines.push({
+        discipline: "VILLAMOS",
+        roomName: "",
+        eszkozId: group.eszkozId,
+        unit: "m",
+        quantity,
+        label,
+      });
+      continue;
+    }
+    const quantity = round2(mm / 1000);
     if (!(quantity > 0)) continue;
     lines.push({
-      discipline: route.system === "VILLAMOS" ? "VILLAMOS" : "GEPESZET",
+      discipline: "GEPESZET",
       roomName: "",
       eszkozId: route.eszkozId,
       unit: "m",

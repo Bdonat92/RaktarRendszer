@@ -7,7 +7,7 @@ import {
   wallLengthMm,
   wallSegments,
 } from "../../model/geometry";
-import { mozgatSzerelvenyek } from "../villamos/falSzerelveny";
+import { mozgatSzerelvenyek, viszFalSzerelveny } from "../villamos/falSzerelveny";
 import { freshId } from "../../model/mutate";
 import { detectRooms, roomAtPoint } from "../../model/rooms";
 import type { BuildingModel, Meres, Opening, Room, Tengely } from "../../model/types";
@@ -50,6 +50,7 @@ export function moveNode(model: BuildingModel, nodeId: string, dx: number, dy: n
  * nyílás előtt megáll. Ha a fogadó fal is kijelölt, a nyílás a falon marad,
  * az offset nem változik.
  * Villamos pont a falon a fal síkján csúszik, a fal végén megáll.
+ * A fal mozgatása a falhoz kötött jelet viszi. A mennyezeti lámpa a helyén marad.
  * Fal nélküli pont és nyomvonal: síkbeli eltolás.
  * Ismeretlen azonosító kimarad. Nulla vagy érvénytelen eltolásnál a modell maga jön vissza.
  */
@@ -199,6 +200,11 @@ function translateWalls(model: BuildingModel, wallIds: ReadonlySet<string>, dx: 
       if (!wallIds.has(wall.id)) continue;
       wall.nodeIds = wall.nodeIds.map((id) => replacement.get(id) ?? id);
     }
+  }
+  const vitt = viszFalSzerelveny(model.electrical, wallIds, dx, dy);
+  if (vitt) {
+    model.electrical = vitt;
+    changed = true;
   }
   return changed;
 }
@@ -395,6 +401,9 @@ function cloneModel(model: BuildingModel): BuildingModel {
       roomId: sor.roomId,
       retegek: sor.retegek.map((reteg) => ({ ...reteg })),
     }));
+  }
+  if (model.kotesek) {
+    next.kotesek = model.kotesek.map((kotes) => ({ ...kotes }));
   }
   return next;
 }

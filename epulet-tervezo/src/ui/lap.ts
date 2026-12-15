@@ -721,6 +721,20 @@ function gyujt(input: LapBemenet): Elem[] {
   if (retegek.TETO) tetoRajz(elemek, model, szobak);
   if (retegek.VILLAMOS) {
     for (const device of model.electrical) villamosEszkoz(elemek, device);
+    for (const kotes of model.kotesek ?? []) {
+      const a = model.electrical.find((device) => device.id === kotes.kapcsoloId);
+      const b = model.electrical.find((device) => device.id === kotes.lampaId);
+      if (!a || !b) continue;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+      elemek.push({
+        tipus: "vonal",
+        a: { x: a.x, y: a.y },
+        b: { x: b.x, y: b.y },
+        stroke: VILLAMOS_SZIN,
+        vastagsag: 0.15,
+        attrs: `data-szerep="villamos" data-fajta="kotes" data-kotes="${xml(kotes.id)}"`,
+      });
+    }
   }
   for (const route of model.routes) {
     const villamos = route.system === "VILLAMOS";

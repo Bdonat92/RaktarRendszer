@@ -104,6 +104,7 @@ export function drawnView3d(
   }
   if (visibility.villamos) {
     for (const device of model.electrical) ids.push(device.id);
+    for (const kotes of model.kotesek ?? []) ids.push(kotes.id);
   }
   for (const route of model.routes) {
     const layer = routeLayer(route.system);

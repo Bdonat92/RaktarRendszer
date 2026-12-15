@@ -4,7 +4,7 @@ import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
 import type { FodemReteg, FodemRetegek } from "../bim/fodem";
 import type { Reteg } from "../bim/retegrad";
-import { mozgatSzerelvenyek } from "../bim/villamos/falSzerelveny";
+import { mozgatSzerelvenyek, viszFalSzerelveny } from "../bim/villamos/falSzerelveny";
 import { nodeMap, openingFitsOnWall, openingsOverlap, wallLengthMm, wallSegments } from "./geometry";
 import type {
   AddOpeningResult,
@@ -67,6 +67,7 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.tengelyek ? { tengelyek: model.tengelyek.map(copyTengely) } : {}),
     ...(model.helyisegKiosztas ? { helyisegKiosztas: model.helyisegKiosztas.map(copyHelyisegKiosztas) } : {}),
     ...(model.fodemRetegek ? { fodemRetegek: model.fodemRetegek.map(copyFodemRetegek) } : {}),
+    ...(model.kotesek ? { kotesek: model.kotesek.map((kotes) => ({ ...kotes })) } : {}),
   };
 }
 
@@ -319,6 +320,8 @@ export function moveWalls(model: BuildingModel, wallIds: readonly string[], dx: 
       ? { ...wall, nodeIds: wall.nodeIds.map((id) => replacement.get(id) ?? id) }
       : wall
   ));
+  const vitt = viszFalSzerelveny(next.electrical, selected, dx, dy);
+  if (vitt) next.electrical = vitt;
   return next;
 }
 
@@ -402,6 +405,12 @@ export function deleteSelection(model: BuildingModel, drag: PlanDrag): BuildingM
   cloned.openings = cloned.openings.filter((opening) => !openings.has(opening.id));
   cloned.electrical = cloned.electrical.filter((device) => !electrical.has(device.id));
   cloned.routes = cloned.routes.filter((route) => !routes.has(route.id));
+  if (cloned.kotesek && electrical.size > 0) {
+    const megvan = new Set(cloned.electrical.map((device) => device.id));
+    const kotesek = cloned.kotesek.filter((kotes) => megvan.has(kotes.kapcsoloId) && megvan.has(kotes.lampaId));
+    if (kotesek.length === 0) delete cloned.kotesek;
+    else cloned.kotesek = kotesek;
+  }
   return cloned;
 }
 

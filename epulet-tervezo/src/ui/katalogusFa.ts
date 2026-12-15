@@ -93,6 +93,11 @@ export function villamosEszkoz(eszkoz: EszkozSor): boolean {
   return groupEszkozok([eszkoz]).some((group) => group.section === "Villamos");
 }
 
+/** Kábel az eszközfából. Nyomvonal, nem fali szerelvény. */
+export function kabelEszkoz(eszkoz: EszkozSor): boolean {
+  return /kabel/.test(fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`));
+}
+
 /** A név dönti el a jelet. Ismeretlen villamos tétel dugalj marad, nem néma jel. */
 export function villamosFajta(eszkoz: EszkozSor): "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" {
   const text = fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`);

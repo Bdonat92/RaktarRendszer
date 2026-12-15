@@ -5,7 +5,7 @@ import { createPiller, type Piller } from "../bim/piller";
 import { clampFodemMm, type FodemReteg, type FodemRetegek } from "../bim/fodem";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import { feliratoz } from "../bim/tengely";
-import type { BuildingModel, ElectricalDevice, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely } from "./types";
+import type { BuildingModel, ElectricalDevice, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely, VillamosKotes } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -81,6 +81,10 @@ export interface HatterDokumentum {
  * them and does not price them as drywall. schemaVersion stays 1. A document
  * without `quantityLines` is still measured from the walls.
  *
+ * `kotesek` is optional. schemaVersion stays 1. A model without the field
+ * still loads. A link is a view from a switch to a lamp, not a cable metre
+ * and not a quantity line. A bad row is dropped.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -121,6 +125,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignTengelyek(record, record);
   assignHelyisegKiosztas(record, record);
   assignFodemRetegek(record, record);
+  assignKotesek(record, record);
   return { ok: true, model: record };
 }
 
@@ -203,7 +208,36 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignTengelyek(model, source);
   assignHelyisegKiosztas(model, source);
   assignFodemRetegek(model, source);
+  assignKotesek(model, source);
   return { ok: true, model };
+}
+
+/** Hiányzó mező marad hiányzó. Üres vagy hibás lista nem ír kötést. schemaVersion 1. */
+function assignKotesek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "kotesek")) return;
+  const lista = cleanKotesek((source as { kotesek?: unknown }).kotesek);
+  if (!lista || lista.length === 0) {
+    delete model.kotesek;
+    return;
+  }
+  model.kotesek = lista;
+}
+
+function cleanKotesek(value: unknown): VillamosKotes[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lista: VillamosKotes[] = [];
+  const latott = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    const kapcsoloId = typeof raw.kapcsoloId === "string" ? raw.kapcsoloId.trim() : "";
+    const lampaId = typeof raw.lampaId === "string" ? raw.lampaId.trim() : "";
+    if (!id || !kapcsoloId || !lampaId || latott.has(id)) continue;
+    latott.add(id);
+    lista.push({ id, kapcsoloId, lampaId });
+  }
+  return lista;
 }
 
 /** Missing mount fields stay missing. A bad optional field is dropped. schemaVersion stays 1. */

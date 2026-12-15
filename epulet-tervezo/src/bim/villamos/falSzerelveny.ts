@@ -142,9 +142,31 @@ export function pontAFalon(
 }
 
 /**
- * Slides wall-mounted devices along their own face. A device whose wall is
- * also moving, and a device with no wall, shifts in plan. The wall device
- * stops at the wall ends and does not enter an opening or another fixture.
+ * The wall translation carries every symbol tied to that wall.
+ * A ceiling lamp, and a symbol with no wall, stays where it is.
+ * Returns null when nothing on those walls moves.
+ */
+export function viszFalSzerelveny(
+  devices: readonly ElectricalDevice[],
+  wallIds: ReadonlySet<string>,
+  dx: number,
+  dy: number,
+): ElectricalDevice[] | null {
+  if (wallIds.size === 0 || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return null;
+  let changed = false;
+  const next = devices.map((device) => {
+    if (device.ceiling || !device.wallId || !wallIds.has(device.wallId)) return device;
+    changed = true;
+    return { ...device, x: device.x + dx, y: device.y + dy };
+  });
+  return changed ? next : null;
+}
+
+/**
+ * Slides a selected wall fixture along its own face. A selected symbol with
+ * no wall, and a selected ceiling lamp, shifts in plan. A symbol whose wall
+ * is already moving is left to {@link viszFalSzerelveny}, so it is not shifted
+ * twice. The wall fixture stops at the wall ends and before an opening.
  * Returns null when nothing moves.
  */
 export function mozgatSzerelvenyek(
@@ -156,8 +178,10 @@ export function mozgatSzerelvenyek(
 ): ElectricalDevice[] | null {
   if (ids.size === 0 || !Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return null;
   const working = model.electrical.map((device) => ({ ...device }));
-  const sliding = working.filter((device) => ids.has(device.id) && device.wallId && !movedWallIds.has(device.wallId));
-  const loose = working.filter((device) => ids.has(device.id) && (!device.wallId || movedWallIds.has(device.wallId)));
+  const sliding = working.filter((device) => (
+    ids.has(device.id) && !!device.wallId && !device.ceiling && !movedWallIds.has(device.wallId)
+  ));
+  const loose = working.filter((device) => ids.has(device.id) && (!device.wallId || !!device.ceiling));
   let changed = false;
   for (const device of loose) {
     device.x += dx;

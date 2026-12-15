@@ -692,6 +692,20 @@ function drawPlan(
     ctx.stroke();
   }
 
+  for (const kotes of model.kotesek ?? []) {
+    const a = model.electrical.find((device) => device.id === kotes.kapcsoloId);
+    const b = model.electrical.find((device) => device.id === kotes.lampaId);
+    if (!a || !b) continue;
+    const sa = worldToScreen(view, a.x, a.y);
+    const sb = worldToScreen(view, b.x, b.y);
+    ctx.beginPath();
+    ctx.moveTo(sa.sx, sa.sy);
+    ctx.lineTo(sb.sx, sb.sy);
+    ctx.strokeStyle = "#b07d2a";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
   for (const device of model.electrical) {
     const screen = worldToScreen(view, device.x, device.y);
     ctx.beginPath();

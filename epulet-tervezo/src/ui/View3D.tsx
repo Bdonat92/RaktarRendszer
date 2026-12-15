@@ -277,6 +277,7 @@ function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility, dra
 function serviceElementId(name: string): string | null {
   if (name.startsWith("szerelveny-")) return name.slice("szerelveny-".length);
   if (name.startsWith("nyomvonal-")) return name.slice("nyomvonal-".length);
+  if (name.startsWith("kotes-")) return name.slice("kotes-".length);
   return null;
 }
 

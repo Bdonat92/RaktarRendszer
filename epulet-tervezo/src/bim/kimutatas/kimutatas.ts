@@ -7,9 +7,8 @@ import type { BuildingModel, Discipline, QuantityLine } from "../../model/types"
  * Egy csoport azonos szakág, helyiség, céges eszköz (eszkozId) és mértékegység.
  * A közös fal a mennyiségfüggvény helyiség-szövegén marad, nem számolódik kétszer.
  * Nyomvonalak helyiség nélkül üres roomName-mel kerülnek külön csoportba.
- * A lépcső, pillér, falállapot, réteg, berendezés és konszignáció a `lines`
- * tömbben utazik a kalkuláció felé. A szakágtábla sorrendje ezeket nem listázza,
- * mert a tervezőnek külön blokkja van rájuk: a fal m² így nem jelenik meg kétszer.
+ * A `lines` tömb a részletes mérés. A kalkulációba az `eszkozSorok` megy:
+ * ugyanaz a katalógus-eszköz egy sor. A helyiség nézete nem kerül bele.
  */
 
 export const SZAKAG_SORREND: readonly Discipline[] = [
@@ -198,6 +197,148 @@ function collapseFinish(lines: readonly QuantityLine[]): QuantityLine {
     ...pending[0],
     quantity: round2(pending.reduce((sum, line) => sum + line.quantity, 0)),
   };
+}
+
+const VAGY_EGYBEN = new Set<QuantityLine["discipline"]>([
+  "NYILASZARO",
+  "LEPCSO",
+  "PILLER",
+  "KONSZIGNACIO",
+  "FALALLAPOT",
+]);
+
+/**
+ * A terv összesítője: minden lerakott katalógus-eszköz egy sor.
+ * A falazó és a szárazépítő eszköz a nettó fal m². A festék és a burkolat
+ * helyiségeken át összeadódik, a falazat sora külön marad. A rétegrend,
+ * ami nem felület, m³. A lámpa, a dugalj, a kapcsoló és a bútor darab.
+ * A kábel és a gépészeti nyomvonal méter. A lépcső, a pillér és a
+ * konszignáció a mai sor, változatlan képlettel. A nulla kőműves, festés,
+ * burkolat, villamos és gépészet sor kimarad. Ha minden fal új, és az
+ * Új fal m² a falazattal 0,01-en belül egyezik, az Új fal nem ismétlődik.
+ */
+export function eszkozSorok(lines: readonly QuantityLine[]): QuantityLine[] {
+  const slots: ({ kind: "egy"; line: QuantityLine } | { kind: "csoport"; key: string })[] = [];
+  const groups = new Map<string, QuantityLine[]>();
+  for (const line of lines) {
+    if (!Number.isFinite(line.quantity)) continue;
+    if (VAGY_EGYBEN.has(line.discipline)) {
+      slots.push({ kind: "egy", line: { ...line } });
+      continue;
+    }
+    const key = eszkozKulcs(line);
+    const list = groups.get(key);
+    if (list) {
+      list.push(line);
+      continue;
+    }
+    groups.set(key, [line]);
+    slots.push({ kind: "csoport", key });
+  }
+  const out: QuantityLine[] = [];
+  for (const slot of slots) {
+    const line = slot.kind === "egy" ? slot.line : osszevonEszkoz(groups.get(slot.key) ?? []);
+    if (!line || !lathatoSor(line)) continue;
+    out.push(line);
+  }
+  return ujFalKimarad(out);
+}
+
+/**
+ * A kijelölt helyiség saját összesítője. Nézet: a hívó nem fűzi a
+ * kalkuláció `quantityLines` tömbjéhez, az ár így nem duplázódik.
+ */
+export function helyisegOsszesito(lines: readonly QuantityLine[], roomName: string): QuantityLine[] {
+  const neve = roomName.trim();
+  if (!neve) return [];
+  return eszkozSorok(lines.filter((line) => helyisegBenne(line.roomName, neve)));
+}
+
+function eszkozKulcs(line: QuantityLine): string {
+  const id = line.eszkozId;
+  if (line.discipline === "FALAZAT" || line.discipline === "SZARAZEPITES") {
+    return `${line.discipline}|${line.unit}|${id ?? "null"}`;
+  }
+  if (line.discipline === "RETEGRAD") {
+    return `${line.discipline}|${line.unit}|${id ?? "null"}|${line.label}`;
+  }
+  if (id != null) return `${line.discipline}|${line.unit}|${id}`;
+  if (line.discipline === "GEPESZET" || line.discipline === "VILLAMOS") {
+    return `${line.discipline}|${line.unit}|${cimkeTorzs(line.label)}`;
+  }
+  return `${line.discipline}|${line.unit}|${line.label}|${line.roomName}`;
+}
+
+function osszevonEszkoz(group: readonly QuantityLine[]): QuantityLine | null {
+  const first = group[0];
+  if (!first) return null;
+  const quantity = mennyisegKerek(group.reduce((sum, line) => sum + line.quantity, 0), first.unit);
+  const rooms = [...new Set(group.map((line) => line.roomName.trim()).filter(Boolean))];
+  return {
+    discipline: first.discipline,
+    roomName: rooms.join(", "),
+    eszkozId: first.eszkozId,
+    unit: first.unit,
+    quantity,
+    label: eszkozCimke(first.discipline, group),
+  };
+}
+
+function eszkozCimke(discipline: QuantityLine["discipline"], group: readonly QuantityLine[]): string {
+  if (discipline === "FALAZAT") return "Falazat";
+  if (discipline === "SZARAZEPITES") return "Szárazépítés";
+  const labels = [...new Set(group.map((line) => line.label.trim()).filter(Boolean))];
+  if (labels.length === 1) return labels[0];
+  const torzs = [...new Set(labels.map(cimkeTorzs).filter(Boolean))];
+  if (torzs.length === 1) return torzs[0];
+  return labels[0] ?? "";
+}
+
+function cimkeTorzs(label: string): string {
+  return label.trim().replace(/\s+[A-Za-z]?\d+$/, "").trim();
+}
+
+function mennyisegKerek(quantity: number, unit: QuantityLine["unit"]): number {
+  const places = unit === "m3" ? 3 : 2;
+  const factor = 10 ** places;
+  return Math.round((quantity + Number.EPSILON) * factor) / factor;
+}
+
+function lathatoSor(line: QuantityLine): boolean {
+  return Number.isFinite(line.quantity) && line.quantity > 0;
+}
+
+function helyisegBenne(roomName: string, neve: string): boolean {
+  return roomName.split(",").some((part) => part.trim() === neve);
+}
+
+/**
+ * Az Új fal a falazat nettója, ha nincs másik nem nulla állapot.
+ * Két fal-szakág mellett, vagy meglévő és bontandó sor mellett megmarad.
+ */
+function ujFalKimarad(rows: readonly QuantityLine[]): QuantityLine[] {
+  const allapot = rows.filter((row) => row.discipline === "FALALLAPOT");
+  const uj = allapot.filter((row) => row.label === "Új fal");
+  const masAllapot = allapot.some((row) => row.label !== "Új fal" && row.quantity > 0);
+  if (masAllapot || uj.length !== 1) return [...rows];
+  const fal = falReferencia(rows);
+  if (fal === null || Math.abs(uj[0].quantity - fal) > 0.01 + 1e-9) return [...rows];
+  return rows.filter((row) => row !== uj[0]);
+}
+
+function falReferencia(rows: readonly QuantityLine[]): number | null {
+  const falazat = szakagOsszeg(rows, "FALAZAT");
+  const szaraz = szakagOsszeg(rows, "SZARAZEPITES");
+  if (falazat > 0 && szaraz <= 0) return falazat;
+  if (szaraz > 0 && falazat <= 0) return szaraz;
+  return null;
+}
+
+function szakagOsszeg(rows: readonly QuantityLine[], discipline: QuantityLine["discipline"]): number {
+  return mennyisegKerek(
+    rows.filter((row) => row.discipline === discipline && row.unit === "m2").reduce((sum, row) => sum + row.quantity, 0),
+    "m2",
+  );
 }
 
 function mertekekFor(lines: readonly QuantityLine[]): MertekOsszeg[] {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type FalAllapot } from "./bim/bontas";
 import { falJelolt, falJeloltVonalak, type FalJelolt, type FalJeloltEredmeny } from "./bim/felismeres";
 import { huzFogopont, type Fogopont } from "./bim/fogopont/fogopont";
@@ -28,7 +28,7 @@ import {
 import { assignFinish as feluletHozzarendel, helyisegMezoEszkozId, irHelyisegMezo, type HelyisegMezo } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
-import { azonosEszkozEgySor, bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
+import { bimKimutatas, eszkozSorok, helyisegOsszesito } from "./bim/kimutatas/kimutatas";
 import {
   addLevel,
   MINDEN_RETEG_LATHATO,
@@ -69,9 +69,8 @@ import { masolKijeloles, tukrozKijeloles } from "./model/masolas";
 import { detectRooms, roomAtPoint } from "./model/rooms";
 import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
-import type { BuildingModel, Discipline, ElectricalDevice, Point, Route, Surface } from "./model/types";
+import type { BuildingModel, Discipline, ElectricalDevice, Point, QuantityLine, Route, Surface } from "./model/types";
 import {
-  berendezesSorok,
   butorCimke,
   butorTalalat,
   butorUjMeret,
@@ -95,15 +94,12 @@ import {
   type PdfHatterValasz,
 } from "./ui/pdfHatter";
 import {
-  falAllapotMennyiseg,
-  falRetegMennyiseg,
   falRetegPanel,
   lepcokAModellen,
   lepcsoSorok,
   lepcsoTalalat,
   mozgatLepcsok,
   mozgatPillerek,
-  pillerOsszeg,
   pillerekAModellen,
   pillerTalalat,
   ujLepcso,
@@ -117,7 +113,6 @@ import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./
 import {
   NINCS_VASTAGSAG,
   clampFodemMm,
-  fodemMennyiseg,
   fodemRetegekOf,
   fodemRetegSor,
 } from "./bim/fodem";
@@ -150,7 +145,6 @@ import { Paletta, PalettaTer } from "./ui/PalettaTer";
 import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes, type PalettaId } from "./ui/paletta";
 import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat, type Tortenet } from "./ui/tortenet";
 import { utkozesLista } from "./bim/utkozes";
-import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
 import { SetaNezet } from "./ui/SetaNezet";
@@ -527,25 +521,7 @@ export function App() {
   const falfestekek = useMemo(() => feluletValasztek(eszkozok, "festek"), [eszkozok]);
   const padloburkolatok = useMemo(() => feluletValasztek(eszkozok, "burkolat"), [eszkozok]);
   const kimutatas = useMemo(() => bimKimutatas(model, roomNames, eszkozNevek), [model, roomNames, eszkozNevek]);
-  const fodemTabla = useMemo(() => {
-    const rows: { key: string; roomName: string; nev: string; quantity: number; unit: "m3" }[] = [];
-    for (const room of namedRooms) {
-      const retegek = fodemRetegekOf(model.fodemRetegek, room.id);
-      if (retegek.length === 0) continue;
-      const padloId = helyisegMezoEszkozId(model, room.id, "PADLOBURKOLAT");
-      for (const sor of fodemMennyiseg(retegek, room.areaM2, padloId)) {
-        if (sor.unit !== "m3") continue;
-        rows.push({
-          key: `${room.id}-${sor.id}`,
-          roomName: room.name,
-          nev: eszkozNevek[sor.eszkozId] || sor.nev,
-          quantity: sor.quantity,
-          unit: "m3",
-        });
-      }
-    }
-    return rows;
-  }, [model, namedRooms, eszkozNevek]);
+  const tervSorok = useMemo(() => eszkozSorok(kimutatas.lines), [kimutatas]);
   const nezetModell = useMemo(
     () => visibleElements({ szintek: [{ id: aktivSzintId, name: "", elevationMm: 0, model }] }, aktivSzintId, retegek),
     [model, aktivSzintId, retegek],
@@ -594,12 +570,7 @@ export function App() {
   const butorok = useMemo(() => model.butorok ?? [], [model.butorok]);
   const lepcok = useMemo(() => model.lepcok ?? [], [model.lepcok]);
   const pillerek = useMemo(() => model.pillerek ?? [], [model.pillerek]);
-  const berendezes = useMemo(() => berendezesSorok(butorok), [butorok]);
   const lepcsoMenny = useMemo(() => lepcsoSorok(lepcok), [lepcok]);
-  const pillerMenny = useMemo(() => pillerOsszeg(pillerek), [pillerek]);
-  const falAllapotok = useMemo(() => falAllapotMennyiseg(model), [model]);
-  const falRetegek = useMemo(() => falRetegMennyiseg(model), [model]);
-  const nyilaszarok = useMemo(() => nyilaszaroPanelSorok(model.openings), [model.openings]);
   const utkozesek = useMemo(() => utkozesLista(model), [model]);
   butorRef.current = butorok;
   const objectCount = selection.wallIds.length + selection.openingIds.length + selection.electricalIds.length + selection.routeIds.length + selection.butorIds.length + selection.lepcsoIds.length + selection.pillerIds.length;
@@ -627,6 +598,10 @@ export function App() {
     ? namedRooms.find((room) => room.id === selection.roomId) ?? null
     : null;
   const fodemLista = selectedRoom ? fodemRetegekOf(model.fodemRetegek, selectedRoom.id) : [];
+  const helyisegSorok = useMemo(
+    () => (selectedRoom ? helyisegOsszesito(kimutatas.lines, selectedRoom.name) : []),
+    [kimutatas, selectedRoom],
+  );
 
   useEffect(() => {
     localStorage.setItem(MODEL_KEY, JSON.stringify(model));
@@ -866,7 +841,7 @@ export function App() {
           }
           stored = { mmPerPixel: stored.mmPerPixel, contentType: "image/png" };
         }
-        const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, stored));
+        const body = JSON.stringify(buildingDocument(model, roomNames, tervSorok, stored));
         await fetch(API_MODEL, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -875,7 +850,7 @@ export function App() {
       })();
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [apiReady, model, roomNames, hatterDoc, kalibralas, kimutatas]);
+  }, [apiReady, model, roomNames, hatterDoc, kalibralas, tervSorok]);
 
   useEffect(() => {
     if (hatterForras.current === "dokumentum" || hatterForras.current === "fajl") return;
@@ -2495,7 +2470,7 @@ export function App() {
   }
 
   function exportJson() {
-    const body = JSON.stringify(buildingDocument(model, roomNames, kimutatas.lines, hatterDoc), null, 2);
+    const body = JSON.stringify(buildingDocument(model, roomNames, tervSorok, hatterDoc), null, 2);
     const blob = new Blob([body], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -3300,178 +3275,23 @@ export function App() {
       </Paletta>
       <Paletta id="mennyiseg" cim="Mennyiség" csukva={csukottPaletta.mennyiseg} onCsuk={() => palettaCsuk("mennyiseg")}>
         <h2>Mennyiségek</h2>
-        {kimutatas.szakagok.length === 0 && berendezes.length === 0 && lepcsoMenny.length === 0 && pillerMenny.db === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
-        {kimutatas.szakagok.length === 0 ? null : (
-          <table>
-            <thead>
-              <tr>
-                <th>Szakág</th>
-                <th>Helyiség</th>
-                <th>Megnevezés</th>
-                <th className="num">Mennyiség</th>
-              </tr>
-            </thead>
-            {kimutatas.szakagok.map((szakag) => (
-              <tbody key={szakag.discipline}>
-                <tr className="kimutatas-szakag">
-                  <td>{DISCIPLINE_LABEL[szakag.discipline]}</td>
-                  <td />
-                  <td />
-                  <td className="num">{szakag.mertekek.map((mertek) => mennyisegSzoveg(mertek.quantity, mertek.unit)).join(", ")}</td>
-                </tr>
-                {helyisegekSzerint(szakag.csoportok).map((helyiseg) => (
-                  <Fragment key={`${szakag.discipline}-${helyiseg.roomName}`}>
-                    <tr className="kimutatas-helyiseg">
-                      <td />
-                      <td colSpan={3}>{helyiseg.roomName || "Helyiség nélkül"}</td>
-                    </tr>
-                    {helyiseg.csoportok.flatMap((csoport) => {
-                      const sorok = csoport.discipline === "FESTES" || csoport.discipline === "BURKOLAS"
-                        ? azonosEszkozEgySor(csoport.lines)
-                        : csoport.lines;
-                      return sorok.map((line, index) => (
-                        <tr key={`${szakag.discipline}-${helyiseg.roomName}-${line.eszkozId ?? "nincs"}-${line.label}-${index}`}>
-                          <td />
-                          <td>{line.roomName || "—"}</td>
-                          <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
-                          <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
-                        </tr>
-                      ));
-                    })}
-                  </Fragment>
-                ))}
-              </tbody>
-            ))}
-          </table>
+        {tervSorok.length === 0 ? <p className="muted">Még nincs mennyiség.</p> : (
+          <MennyisegTabla
+            sorok={tervSorok}
+            cimke={eszkozCimke}
+            figyelmeztetes={(line) => (line.discipline === "LEPCSO" && line.unit === "m2"
+              ? lepcsoMenny.find((sor) => sor.label === line.label)?.warning ?? null
+              : null)}
+          />
         )}
-        {nyilaszarok.length === 0 ? null : (
-          <section className="nyilaszaro-blokk" aria-label="Nyílászárók">
-            <h3>Nyílászárók</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Jel</th>
-                  <th>Megnevezés</th>
-                  <th className="num">Mennyiség</th>
-                </tr>
-              </thead>
-              <tbody>
-                {nyilaszarok.map((sor) => (
-                  <tr key={sor.jel}>
-                    <td>{sor.jel}</td>
-                    <td>{sor.label}</td>
-                    <td className="num">{mennyisegSzoveg(sor.db, "db")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
-        {fodemTabla.length === 0 ? null : (
-          <section className="berendezes-blokk" aria-label="Födémrétegek">
-            <h3>Födémrétegek</h3>
-            <table>
-              <tbody>
-                {fodemTabla.map((sor) => (
-                  <tr key={sor.key}>
-                    <td>{sor.roomName ? `${sor.roomName} · ` : ""}{sor.nev}</td>
-                    <td className="num">{sor.quantity.toFixed(3)} m³</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
-        {falRetegek.length === 0 ? null : (
-          <section className="berendezes-blokk" aria-label="Falrétegek">
-            <h3>Falrétegek</h3>
-            <table>
-              <tbody>
-                {falRetegek.map((sor) => (
-                  <tr key={sor.id}>
-                    <td>{sor.nev} · {sor.thicknessMm} mm</td>
-                    <td className="num">{sor.volumeM3.toFixed(3)} m³</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
-        {falAllapotok.length === 0 ? null : (
-          <section className="berendezes-blokk" aria-label="Falállapot">
-            <h3>Falállapot</h3>
-            <table>
-              <tbody>
-                {falAllapotok.map((sor) => (
-                  <tr key={sor.allapot}>
-                    <td>{sor.label}</td>
-                    <td className="num">{mennyisegSzoveg(sor.areaM2, "m2")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
-        {lepcsoMenny.length === 0 && pillerMenny.db === 0 ? null : (
-          <section className="berendezes-blokk" aria-label="Lépcsők és pillérek">
-            {lepcsoMenny.length === 0 ? null : (
-              <>
-                <h3>Lépcsők</h3>
-                <table>
-                  <tbody>
-                    {lepcsoMenny.map((sor) => (
-                      <tr key={sor.id}>
-                        <td>
-                          {sor.label}
-                          {sor.warning ? <span className="muted"> · {sor.warning}</span> : null}
-                        </td>
-                        <td className="num">{mennyisegSzoveg(sor.areaM2, "m2")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-            {pillerMenny.db === 0 ? null : (
-              <>
-                <h3>Pillérek</h3>
-                <table>
-                  <tbody>
-                    <tr>
-                      <td>Pillér</td>
-                      <td className="num">{pillerMenny.db} db</td>
-                    </tr>
-                    <tr>
-                      <td>Beton</td>
-                      <td className="num">{pillerMenny.volumeM3.toFixed(3)} m³</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </>
+        {selectedRoom ? (
+          <section className="berendezes-blokk" aria-label="Helyiség összesítő">
+            <h3>{selectedRoom.name}</h3>
+            {helyisegSorok.length === 0 ? <p className="muted">Ebben a helyiségben nincs összesíthető mennyiség.</p> : (
+              <MennyisegTabla sorok={helyisegSorok} cimke={eszkozCimke} />
             )}
           </section>
-        )}
-        {berendezes.length === 0 ? null : (
-          <section className="berendezes-blokk" aria-label="Berendezés">
-            <h3>Berendezés</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Megnevezés</th>
-                  <th className="num">Mennyiség</th>
-                </tr>
-              </thead>
-              <tbody>
-                {berendezes.map((line) => (
-                  <tr key={`${line.label}-${line.eszkozId ?? "nincs"}`}>
-                    <td>{line.label}{line.eszkozId !== null ? ` · ${eszkozCimke(line.eszkozId)}` : ""}</td>
-                    <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        )}
+        ) : null}
         <p className="muted">Csomópont: {model.nodes.length} · Fal: {model.walls.length}</p>
         {utkozesek.length === 0 ? null : (
           <section className="utkozes-blokk" aria-label="Ütközések">
@@ -3757,23 +3577,101 @@ function retegekOrDefault(value: unknown): RetegLathatosag {
   return next;
 }
 
-function helyisegekSzerint(csoportok: readonly KimutatasCsoport[]) {
-  const order: string[] = [];
-  const grouped = new Map<string, KimutatasCsoport[]>();
-  for (const csoport of csoportok) {
-    const list = grouped.get(csoport.roomName);
-    if (list) list.push(csoport);
-    else {
-      grouped.set(csoport.roomName, [csoport]);
-      order.push(csoport.roomName);
-    }
-  }
-  return order.map((roomName) => ({ roomName, csoportok: grouped.get(roomName) ?? [] }));
+const MENNYISEG_SORREND: readonly QuantityLine["discipline"][] = [
+  "FALAZAT",
+  "SZARAZEPITES",
+  "NYILASZARO",
+  "FESTES",
+  "BURKOLAS",
+  "RETEGRAD",
+  "VILLAMOS",
+  "GEPESZET",
+  "TETO",
+  "BERENDEZES",
+  "LEPCSO",
+  "PILLER",
+  "FALALLAPOT",
+  "KONSZIGNACIO",
+];
+
+const MENNYISEG_CIM: Record<QuantityLine["discipline"], string> = {
+  FALAZAT: "Falazat",
+  SZARAZEPITES: "Szárazépítés",
+  NYILASZARO: "Nyílászáró",
+  FESTES: "Festés",
+  BURKOLAS: "Burkolás",
+  RETEGRAD: "Rétegrend",
+  VILLAMOS: "Villamos",
+  GEPESZET: "Gépészet",
+  TETO: "Tető",
+  BERENDEZES: "Berendezés",
+  LEPCSO: "Lépcső",
+  PILLER: "Pillér",
+  FALALLAPOT: "Falállapot",
+  KONSZIGNACIO: "Konszignáció",
+};
+
+function panelSzakagok(sorok: readonly QuantityLine[]) {
+  return MENNYISEG_SORREND
+    .map((discipline) => ({ discipline, sorok: sorok.filter((line) => line.discipline === discipline) }))
+    .filter((szakag) => szakag.sorok.length > 0);
+}
+
+function MennyisegTabla({
+  sorok,
+  cimke,
+  figyelmeztetes,
+}: {
+  sorok: readonly QuantityLine[];
+  cimke: (id: number | null) => string;
+  figyelmeztetes?: (line: QuantityLine) => string | null;
+}) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>Szakág</th>
+          <th>Megnevezés</th>
+          <th className="num">Mennyiség</th>
+        </tr>
+      </thead>
+      {panelSzakagok(sorok).map((szakag) => (
+        <tbody key={szakag.discipline}>
+          <tr className="kimutatas-szakag">
+            <td>{MENNYISEG_CIM[szakag.discipline]}</td>
+            <td />
+            <td />
+          </tr>
+          {szakag.sorok.map((line, index) => {
+            const nev = eszkozMegnevezes(line, cimke(line.eszkozId));
+            const jelzes = figyelmeztetes?.(line);
+            return (
+              <tr key={`${szakag.discipline}-${line.eszkozId ?? "nincs"}-${line.unit}-${line.label}-${index}`}>
+                <td />
+                <td>
+                  {nev}
+                  {jelzes ? <span className="muted"> · {jelzes}</span> : null}
+                </td>
+                <td className="num">{mennyisegSzoveg(line.quantity, line.unit)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      ))}
+    </table>
+  );
+}
+
+function eszkozMegnevezes(line: QuantityLine, cimke: string): string {
+  if (!cimke || line.label === cimke || line.label.includes(cimke)) return line.label;
+  return `${line.label} · ${cimke}`;
 }
 
 function mennyisegSzoveg(quantity: number, unit: string): string {
-  const text = unit === "db" ? quantity.toFixed(0) : quantity.toFixed(2);
-  return `${text} ${unit}`;
+  if (unit === "db") return `${Number.isInteger(quantity) ? String(quantity) : quantity.toFixed(2)} db`;
+  if (unit === "m3") return `${quantity.toFixed(3)} m³`;
+  if (unit === "m2") return `${quantity.toFixed(2)} m²`;
+  return `${quantity.toFixed(2)} ${unit}`;
 }
 
 function readStoredModel(): BuildingModel {

@@ -7,6 +7,7 @@ export const DUGALJ_MAGASSAG_MM = 300;
 export const KAPCSZO_MAGASSAG_MM = 1100;
 export const FALI_LAMPA_MAGASSAG_MM = 2000;
 export const SZEKRENY_MAGASSAG_MM = 1400;
+export const KOTODOBOZ_MAGASSAG_MM = 300;
 
 /** Along-wall body. The symbol stops before the wall end and before an opening. */
 export function szerelvenyHosszMm(kind: ElectricalKind): number {
@@ -25,6 +26,8 @@ export function alapMagassagMm(kind: ElectricalKind): number {
       return FALI_LAMPA_MAGASSAG_MM;
     case "SZEKRENY":
       return SZEKRENY_MAGASSAG_MM;
+    case "KOTODOBOZ":
+      return KOTODOBOZ_MAGASSAG_MM;
     default: {
       const unknown: never = kind;
       return unknown;

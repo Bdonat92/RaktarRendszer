@@ -1122,6 +1122,7 @@ export function App() {
       olvasott.mmPerPixel,
       elfogad,
       aktivBelmagassagMost(),
+      eszkozok,
     );
     if (!eredmeny.irt) {
       setStatus(eredmeny.uzenet);

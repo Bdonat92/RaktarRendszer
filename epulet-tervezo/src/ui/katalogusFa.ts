@@ -98,14 +98,28 @@ export function kabelEszkoz(eszkoz: EszkozSor): boolean {
   return /kabel/.test(fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`));
 }
 
-/** A név dönti el a jelet. Ismeretlen villamos tétel dugalj marad, nem néma jel. */
-export function villamosFajta(eszkoz: EszkozSor): "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" {
-  const text = fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`);
-  if (/dugalj|konnektor|schuko|dugasz/.test(text)) return "DUGALJ";
-  if (/kapcsolo/.test(text)) return "KAPCSZO";
-  if (/lampa|vilagit|mennyezeti|falikar|spot|csillar/.test(text)) return "LAMPA";
-  if (/szekreny|eloszto/.test(text)) return "SZEKRENY";
-  return "DUGALJ";
+export type VillamosFajta = "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" | "KOTODOBOZ";
+
+function fajtaSzovegbol(text: string): VillamosFajta | null {
+  if (/szekreny|lakaseloszto/.test(text)) return "SZEKRENY";
+  if (/kotodoboz|kotesdoboz|elosztodoboz|falidoboz|szerelodoboz|junction|\bdoboz\b|\bkd\b/.test(text)) {
+    return "KOTODOBOZ";
+  }
+  if (/dugalj|konnektor|schuko|dugasz|csatlakozoaljzat|\baljzat\b/.test(text)) return "DUGALJ";
+  if (/lampa|vilagit|mennyezeti|falikar|csillar|spot|downlight/.test(text)) return "LAMPA";
+  if (/kapcsolo|keresztkapcsol|nyomogomb|\b101\b|\b102\b|6-os|6os/.test(text)) return "KAPCSZO";
+  return null;
+}
+
+/**
+ * A név dönti el a jelet, a rajzoló sorrendjében: elosztó, kötődoboz, dugalj, lámpa, kapcsoló.
+ * A mappa csak akkor számít, ha a név egyik jelet sem mondja. A kapcsolócsalád kapcsoló.
+ * Ismeretlen villamos tétel dugalj marad, nem néma jel.
+ */
+export function villamosFajta(eszkoz: EszkozSor): VillamosFajta {
+  return fajtaSzovegbol(fold(eszkoz.name))
+    ?? fajtaSzovegbol(fold(`${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`))
+    ?? "DUGALJ";
 }
 
 /**
@@ -115,7 +129,7 @@ export function villamosFajta(eszkoz: EszkozSor): "DUGALJ" | "KAPCSZO" | "LAMPA"
 export function villamosValasztas(
   rows: readonly EszkozSor[],
   kivalasztottId: number | null,
-  fajta?: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" | null,
+  fajta?: VillamosFajta | null,
 ): EszkozSor | null {
   const ag = eszkozFaAgak(rows).find((item) => item.section === "Villamos");
   if (!ag) return null;

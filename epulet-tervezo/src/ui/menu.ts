@@ -65,6 +65,7 @@ export const VILLAMOS_TETELEK = [
   { id: "KAPCSZO", cimke: "Kapcsoló" },
   { id: "LAMPA", cimke: "Lámpa" },
   { id: "SZEKRENY", cimke: "Szekrény" },
+  { id: "KOTODOBOZ", cimke: "Kötődoboz" },
 ] as const;
 
 export const GEPESZET_TETELEK = [

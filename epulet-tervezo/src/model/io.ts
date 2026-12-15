@@ -301,7 +301,9 @@ function cleanElectrical(value: unknown): ElectricalDevice | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   const kind = raw.kind;
-  if (kind !== "DUGALJ" && kind !== "KAPCSZO" && kind !== "LAMPA" && kind !== "SZEKRENY") return null;
+  if (kind !== "DUGALJ" && kind !== "KAPCSZO" && kind !== "LAMPA" && kind !== "SZEKRENY" && kind !== "KOTODOBOZ") {
+    return null;
+  }
   const x = typeof raw.x === "number" ? raw.x : Number(raw.x);
   const y = typeof raw.y === "number" ? raw.y : Number(raw.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;

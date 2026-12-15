@@ -8,7 +8,9 @@ import {
 import { nodeMap, pointInPolygon, segmentLength } from "../../model/geometry";
 import { addElectrical, addRoute, freshId } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
+import type { EszkozSor } from "../../model/eszkoz";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
+import { villamosEszkoz, villamosFajta, villamosValasztas } from "../../ui/katalogusFa";
 
 export {
   DUGALJ_MAGASSAG_MM,
@@ -24,7 +26,7 @@ export {
 /** Snap radius from the cursor to a wall face, in plan millimetres. */
 export const WALL_FACE_SNAP_MM = 200;
 
-export const ELECTRICAL_KINDS = ["DUGALJ", "KAPCSZO", "LAMPA", "SZEKRENY"] as const;
+export const ELECTRICAL_KINDS = ["DUGALJ", "KAPCSZO", "LAMPA", "SZEKRENY", "KOTODOBOZ"] as const;
 
 export type ElectricalKind = (typeof ELECTRICAL_KINDS)[number];
 
@@ -154,6 +156,11 @@ export function placeDevice(model: BuildingModel, placement: DevicePlacement): B
  */
 export const NINCS_VILLAMOS_JEL = "A régi tervben nincs villamos jel.";
 
+/** A jel átjön, de a Villamos ágban nincs hozzá eszköz. */
+export const NINCS_VILLAMOS_ESZKOZ_JEL = "Nincs villamos eszköz ehhez a jelhez.";
+
+const DOBOZ_MAGASSAG_MM = 300;
+
 export interface SzerelvenyLerakas {
   kind: ElectricalKind;
   x: number;
@@ -268,6 +275,7 @@ export function villamosAtvetel(
   mmPerPixel: number,
   elfogad: boolean,
   belmagassagMm = 2700,
+  katalogus: readonly EszkozSor[] = [],
 ): VillamosAtvetel {
   if (!elfogad) {
     return { model, irt: false, uzenet: "A villamos átvétele nem történt meg." };
@@ -284,6 +292,8 @@ export function villamosAtvetel(
   }
   let next = model;
   let db = 0;
+  let hiany = false;
+  const nevek: string[] = [];
   for (const jel of hasznos) {
     const forrasId = jel.id.trim();
     if (next.electrical.some((device) => device.forrasId === forrasId)) continue;
@@ -295,24 +305,31 @@ export function villamosAtvetel(
       device.kind === jel.kind && Math.hypot(device.x - cel.x, device.y - cel.y) <= 30
     ));
     if (marBenne) continue;
+    const eszkoz = eszkozAJelhez(katalogus, jel);
     const placed = lerakSzerelveny(next, {
       kind: jel.kind,
       x,
       y,
-      eszkozId: normalizeEszkozId(jel.eszkozId ?? null),
+      eszkozId: eszkoz.id,
       name: jel.name,
       belmagassagMm,
-      mountMm: jel.mountMm,
+      mountMm: atveteliMagassag(jel),
       forrasId,
     });
     if (placed === next) continue;
     next = placed;
     db += 1;
+    if (eszkoz.id == null) hiany = true;
+    else if (eszkoz.elsoNev && !nevek.includes(eszkoz.elsoNev)) nevek.push(eszkoz.elsoNev);
   }
   if (db === 0) {
     return { model, irt: false, uzenet: "A jelek már a tervben vannak." };
   }
-  return { model: next, irt: true, uzenet: `${db} villamos jel milliméterben a tervre került.` };
+  if (hiany) {
+    return { model: next, irt: true, uzenet: NINCS_VILLAMOS_ESZKOZ_JEL };
+  }
+  const megnevezes = nevek.length > 0 ? ` ${nevek.join(", ")}.` : "";
+  return { model: next, irt: true, uzenet: `${db} villamos jel milliméterben a tervre került.${megnevezes}` };
 }
 
 export function olvasVillamosJelek(data: unknown): { jelek: RegiVillamosJel[]; mmPerPixel: number } {
@@ -400,6 +417,33 @@ export function kotKapcsoloLampa(
       { id: kotesId, kapcsoloId: kapcsolo.id, lampaId: lampa.id },
     ],
   };
+}
+
+function atveteliMagassag(jel: RegiVillamosJel): number | undefined {
+  if (jel.kind !== "SZEKRENY" && jel.kind !== "KOTODOBOZ") return undefined;
+  if (typeof jel.mountMm === "number" && Number.isFinite(jel.mountMm) && jel.mountMm > 0) return jel.mountMm;
+  return DOBOZ_MAGASSAG_MM;
+}
+
+function eszkozAJelhez(
+  rows: readonly EszkozSor[],
+  jel: RegiVillamosJel,
+): { id: number | null; elsoNev: string | null } {
+  const adott = normalizeEszkozId(jel.eszkozId ?? null);
+  if (adott != null) return { id: adott, elsoNev: null };
+  const nev = foldNev(jel.name ?? "");
+  const ag = rows.filter((row) => villamosEszkoz(row));
+  if (nev) {
+    const sajat = ag.find((row) => foldNev(row.name) === nev);
+    if (sajat) return { id: sajat.id, elsoNev: null };
+  }
+  const elso = villamosValasztas(rows, null, jel.kind);
+  if (elso && villamosFajta(elso) === jel.kind) return { id: elso.id, elsoNev: elso.name };
+  return { id: null, elsoNev: null };
+}
+
+function foldNev(value: string): string {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 }
 
 function isElectricalKind(kind: string): kind is ElectricalKind {

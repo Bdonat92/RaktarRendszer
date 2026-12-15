@@ -97,7 +97,11 @@ export interface BuildingModel {
     id: string;
     roomId: string | null;
     eszkozId: number | null;
-    kind: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY";
+    /**
+     * schemaVersion stays 1. A saved plan without KOTODOBOZ still loads.
+     * KOTODOBOZ is the drawing reader's junction box; the switch family stays KAPCSZO.
+     */
+    kind: "DUGALJ" | "KAPCSZO" | "LAMPA" | "SZEKRENY" | "KOTODOBOZ";
     x: number;
     y: number;
     /**

@@ -31,7 +31,7 @@ export interface KatalogusCsoport<T extends KatalogusEszkoz = KatalogusEszkoz> {
 const SZABALYOK: readonly { section: Exclude<KatalogusSzekcio, "Egyéb">; minta: RegExp }[] = [
   { section: "Nyílászáró", minta: /nyilaszaro|ajto|ablak/ },
   { section: "Felület", minta: /felulet|festes|festek|burkol|csempe/ },
-  { section: "Villamos", minta: /villamos|dugalj|kapcsolo|lampa|kabel/ },
+  { section: "Villamos", minta: /villamos|dugalj|kapcsolo|lampa|kabel|kotodoboz|kotesdoboz|eloszto/ },
   { section: "Gépészet", minta: /gepeszet|vizvezetek|lefolyo|futes|szelloz|\bviz\b/ },
   { section: "Berendezés", minta: /berendezes/ },
   {

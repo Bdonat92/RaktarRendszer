@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { addNode, addOpening, addRoute, addWall, emptyModel, moveWalls, translateSelection } from "../../model/mutate";
 import { detectRooms } from "../../model/rooms";
 import { quantities } from "../../model/quantities";
+import type { EszkozSor } from "../../model/eszkoz";
 import { parseApiDocument } from "../../model/io";
+import { sampleModel } from "../../model/sample";
 import type { BuildingModel, WallDraft } from "../../model/types";
+import { bimKimutatas, szakagMennyiseg } from "../kimutatas/kimutatas";
+import { setaCsoport } from "../seta/jelenet";
+import { lapSvg } from "../../ui/lap";
 import { addLevel } from "../szint";
 import { moveWall } from "../mozgatas";
 import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d } from "../nezet3d";
@@ -13,6 +18,7 @@ import { masolKijeloles } from "../../model/masolas";
 import * as THREE from "three";
 import {
   ELECTRICAL_KINDS,
+  NINCS_VILLAMOS_ESZKOZ_JEL,
   NINCS_VILLAMOS_JEL,
   WALL_FACE_SNAP_MM,
   addVillamosRoute,
@@ -20,6 +26,7 @@ import {
   kotKapcsoloLampa,
   lerakSzerelveny,
   moveDevice,
+  olvasVillamosJelek,
   placeDevice,
   snapToWallFace,
   villamosAtvetel,
@@ -788,5 +795,282 @@ describe("kapcsoló kötése és kézi kábel", () => {
     if (!mentett.ok) return;
     expect(mentett.model.schemaVersion).toBe(1);
     expect(mentett.model.kotesek).toEqual([{ id: "kt1", kapcsoloId: "sw", lampaId: "lp" }]);
+  });
+});
+
+function villamosSor(id: number, name: string): EszkozSor {
+  return { id, name, category: "Villamos", tipus: "", vastagsagMm: null, szerep: null };
+}
+
+const VILLAMOS_KATALOGUS: EszkozSor[] = [
+  villamosSor(21, "Süllyesztett dugalj"),
+  villamosSor(22, "Egypólusú kapcsoló"),
+  villamosSor(30, "Kapcsolócsalád 3-as"),
+  villamosSor(23, "Mennyezeti lámpa"),
+  villamosSor(24, "Lakáselosztó"),
+  villamosSor(40, "Kötődoboz 80"),
+  villamosSor(41, "Süllyesztett kötődoboz"),
+];
+
+describe("rajz olvasó villamos átvétele", () => {
+  const jelek = [
+    { id: "elem-1", kind: "DUGALJ" as const, x: 400, y: 80, name: "Süllyesztett dugalj", eszkozId: 99, mountMm: 900 },
+    { id: "elem-2", kind: "KAPCSZO" as const, x: 800, y: 80, name: "Kapcsoló" },
+    { id: "elem-3", kind: "KAPCSZO" as const, x: 1200, y: 80, name: "Kapcsolócsalád 3-as" },
+    { id: "elem-4", kind: "LAMPA" as const, x: 1600, y: 80, name: "Falilámpa" },
+    { id: "elem-5", kind: "LAMPA" as const, x: 2000, y: 1500, name: "Mennyezeti lámpa" },
+    { id: "elem-6", kind: "SZEKRENY" as const, x: 2400, y: 80, name: "Lakáselosztó", mountMm: 1400 },
+    { id: "fal-6", kind: "KOTODOBOZ" as const, x: 3200, y: 80, name: "Kötődoboz" },
+  ];
+
+  it("a rajzoló minden jeléből egy-egy átjön, a kötődoboz és a falnézet is", () => {
+    const alap = box();
+    const elutasitva = villamosAtvetel(alap, jelek, 1, false, 2700, VILLAMOS_KATALOGUS);
+    expect(elutasitva.model).toBe(alap);
+    expect(elutasitva.irt).toBe(false);
+    expect(elutasitva.uzenet).toBe("A villamos átvétele nem történt meg.");
+    expect(alap.electrical).toHaveLength(0);
+
+    const elso = villamosAtvetel(alap, jelek, 1, true, 2700, VILLAMOS_KATALOGUS);
+    expect(elso.irt).toBe(true);
+    expect(elso.uzenet).toBe(
+      "7 villamos jel milliméterben a tervre került. Egypólusú kapcsoló, Mennyezeti lámpa, Kötődoboz 80.",
+    );
+    expect(elso.model.electrical).toHaveLength(7);
+    const fajtak = elso.model.electrical.map((device) => device.kind).sort();
+    expect(fajtak).toEqual(["DUGALJ", "KAPCSZO", "KAPCSZO", "KOTODOBOZ", "LAMPA", "LAMPA", "SZEKRENY"]);
+    const dugalj = elso.model.electrical.find((device) => device.forrasId === "elem-1");
+    const kapcsolo = elso.model.electrical.find((device) => device.forrasId === "elem-2");
+    const csalad = elso.model.electrical.find((device) => device.forrasId === "elem-3");
+    const fali = elso.model.electrical.find((device) => device.forrasId === "elem-4");
+    const mennyezet = elso.model.electrical.find((device) => device.forrasId === "elem-5");
+    const eloszto = elso.model.electrical.find((device) => device.forrasId === "elem-6");
+    const doboz = elso.model.electrical.find((device) => device.forrasId === "fal-6");
+    expect(dugalj).toMatchObject({ eszkozId: 99, mountMm: 300, wallId: "w1", x: 400, y: 100 });
+    expect(kapcsolo).toMatchObject({ eszkozId: 22, mountMm: 1100, wallId: "w1" });
+    expect(csalad).toMatchObject({ kind: "KAPCSZO", eszkozId: 30, mountMm: 1100 });
+    expect(fali).toMatchObject({ eszkozId: 23, mountMm: 2000, wallId: "w1" });
+    expect(fali?.ceiling).toBeUndefined();
+    expect(mennyezet).toMatchObject({ eszkozId: 23, mountMm: 2700, ceiling: true, x: 2000, y: 1500 });
+    expect(eloszto).toMatchObject({ eszkozId: 24, mountMm: 1400, wallId: "w1" });
+    expect(doboz).toMatchObject({ kind: "KOTODOBOZ", eszkozId: 40, mountMm: 300, wallId: "w1" });
+
+    const masodik = villamosAtvetel(elso.model, jelek, 1, true, 2700, VILLAMOS_KATALOGUS);
+    expect(masodik.irt).toBe(false);
+    expect(masodik.model.electrical).toHaveLength(7);
+    expect(masodik.uzenet).toBe("A jelek már a tervben vannak.");
+  });
+
+  it("eszköz nélkül is átjön, a távoli pont a helyén marad, az üres rajz nem nő", () => {
+    const alap = box();
+    const hiany = villamosAtvetel(
+      alap,
+      [{ id: "fal-9", kind: "DUGALJ", x: 2000, y: 1500, name: "Dugalj" }],
+      1,
+      true,
+      2700,
+      [],
+    );
+    expect(hiany.irt).toBe(true);
+    expect(hiany.uzenet).toBe(NINCS_VILLAMOS_ESZKOZ_JEL);
+    expect(hiany.model.electrical).toHaveLength(1);
+    expect(hiany.model.electrical[0]).toMatchObject({
+      kind: "DUGALJ",
+      eszkozId: null,
+      forrasId: "fal-9",
+      x: 2000,
+      y: 1500,
+      mountMm: 300,
+    });
+    expect(hiany.model.electrical[0].wallId).toBeUndefined();
+
+    const ures = villamosAtvetel(alap, [], 1, true);
+    expect(ures.model).toBe(alap);
+    expect(ures.uzenet).toBe(NINCS_VILLAMOS_JEL);
+    expect(alap.electrical).toHaveLength(0);
+  });
+
+  it("a tárolt cm/pixel tízszerese a milliméter, a doboz magassága a rajzé vagy 300", () => {
+    const olvasott = olvasVillamosJelek({
+      mmPerPixel: 5,
+      jelek: [
+        { id: "elem-1", kind: "DUGALJ", nev: "Dugalj", x: 80, y: 16 },
+        { id: "elem-2", kind: "KOTODOBOZ", nev: "Kötődoboz", x: 200, y: 16, mountMm: 350 },
+        { id: "elem-3", kind: "SZEKRENY", nev: "Lakáselosztó", x: 400, y: 16 },
+        { id: "elem-9", kind: "EGYEB", nev: "TV", x: 10, y: 10 },
+      ],
+    });
+    expect(olvasott.mmPerPixel).toBe(5);
+    expect(olvasott.jelek.map((jel) => jel.kind)).toEqual(["DUGALJ", "KOTODOBOZ", "SZEKRENY"]);
+    const next = villamosAtvetel(box(), olvasott.jelek, olvasott.mmPerPixel, true, 2700, []);
+    const dugalj = next.model.electrical.find((device) => device.forrasId === "elem-1");
+    const doboz = next.model.electrical.find((device) => device.forrasId === "elem-2");
+    const eloszto = next.model.electrical.find((device) => device.forrasId === "elem-3");
+    expect(dugalj).toMatchObject({ x: 400, y: 100, mountMm: 300, eszkozId: null });
+    expect(doboz).toMatchObject({ x: 1000, y: 100, mountMm: 350 });
+    expect(eloszto).toMatchObject({ mountMm: 300 });
+    expect(next.uzenet).toBe(NINCS_VILLAMOS_ESZKOZ_JEL);
+  });
+
+  it("ugyanaz az eszköz egy sor, az eszköz nélküli fajta egy sor, gipszkarton és haszon nincs", () => {
+    const ketDugalj = villamosAtvetel(box(), [
+      { id: "a", kind: "DUGALJ", x: 400, y: 80, name: "Süllyesztett dugalj" },
+      { id: "b", kind: "DUGALJ", x: 1200, y: 80, name: "Süllyesztett dugalj" },
+    ], 1, true, 2700, VILLAMOS_KATALOGUS);
+    const sor = quantities(ketDugalj.model, undefined, { 21: "Süllyesztett dugalj" })
+      .filter((line) => line.discipline === "VILLAMOS" && line.unit === "db");
+    expect(sor).toEqual([
+      expect.objectContaining({ label: "Süllyesztett dugalj", quantity: 2, eszkozId: 21, unit: "db" }),
+    ]);
+
+    const ketDoboz = villamosAtvetel(box(), [
+      { id: "d1", kind: "KOTODOBOZ", x: 400, y: 80, name: "Kötődoboz" },
+      { id: "d2", kind: "KOTODOBOZ", x: 1600, y: 80, name: "Kötődoboz" },
+    ], 1, true, 2700, []);
+    const dobozSor = quantities(ketDoboz.model).filter((line) => line.discipline === "VILLAMOS");
+    expect(dobozSor).toEqual([
+      expect.objectContaining({ label: "Kötődoboz", quantity: 2, eszkozId: null, unit: "db" }),
+    ]);
+    expect(ketDoboz.model.electrical.every((device) => device.eszkozId == null)).toBe(true);
+    expect(quantities(ketDoboz.model).some((line) => line.discipline === "SZARAZEPITES")).toBe(false);
+    expect(quantities(ketDoboz.model).some((line) => /gipsz/i.test(line.label))).toBe(false);
+    expect(quantities(box()).some((line) => line.discipline === "VILLAMOS")).toBe(false);
+  });
+
+  it("a régi terv az új fajta nélkül is schemaVersion 1, a kötődobozzal is", () => {
+    const regi = parseApiDocument({
+      schemaVersion: 1,
+      unit: "mm",
+      name: "régi",
+      nodes: [],
+      walls: [],
+      openings: [],
+      surfaces: [],
+      electrical: [{ id: "e1", roomId: null, eszkozId: 21, kind: "DUGALJ", x: 1, y: 2 }],
+      routes: [],
+    });
+    expect(regi.ok).toBe(true);
+    if (!regi.ok) return;
+    expect(regi.model.schemaVersion).toBe(1);
+    expect(regi.model.electrical.map((device) => device.kind)).toEqual(["DUGALJ"]);
+
+    const uj = parseApiDocument({
+      schemaVersion: 1,
+      unit: "mm",
+      name: "új",
+      nodes: [],
+      walls: [],
+      openings: [],
+      surfaces: [],
+      electrical: [
+        { id: "kd", roomId: null, eszkozId: null, kind: "KOTODOBOZ", x: 4, y: 5 },
+        { id: "rossz", roomId: null, eszkozId: null, kind: "EGYEB", x: 6, y: 7 },
+      ],
+      routes: [],
+    });
+    expect(uj.ok).toBe(true);
+    if (!uj.ok) return;
+    expect(uj.model.schemaVersion).toBe(1);
+    expect(uj.model.electrical).toEqual([
+      expect.objectContaining({ id: "kd", kind: "KOTODOBOZ", eszkozId: null }),
+    ]);
+  });
+
+  it("a sétában a szerelvény a saját mintáját viseli, csak a lámpa feje világít", () => {
+    let model = box();
+    model = lerakSzerelveny(model, {
+      kind: "LAMPA", x: 2000, y: 1500, eszkozId: 23, name: "Mennyezeti lámpa", belmagassagMm: 2700, id: "lp",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "DUGALJ", x: 500, y: 80, eszkozId: 21, name: "Dugalj", belmagassagMm: 2700, id: "dg",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "KAPCSZO", x: 1000, y: 80, eszkozId: 22, name: "Kapcsoló", belmagassagMm: 2700, id: "sw",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "KOTODOBOZ", x: 1800, y: 80, eszkozId: 41, name: "Kötődoboz", belmagassagMm: 2700, id: "kd",
+    });
+    model = lerakSzerelveny(model, {
+      kind: "SZEKRENY", x: 2800, y: 80, eszkozId: 24, name: "Lakáselosztó", belmagassagMm: 2700, id: "sz",
+    });
+    model = {
+      ...model,
+      eszkozTexturak: [
+        { eszkozId: 41, textura: "fa" },
+        { eszkozId: 21, textura: "fem" },
+        { eszkozId: 23, textura: "festek" },
+      ],
+    };
+    const room = detectRooms(model)[0];
+    const group = setaCsoport(model, room, true, []);
+    const lampa = group.getObjectByName("seta-szerelveny-lp") as THREE.Mesh;
+    expect(lampa.userData.alak).toBe("rud-fej");
+    expect(lampa.geometry).not.toBeInstanceOf(THREE.BoxGeometry);
+    expect((lampa.material as THREE.MeshStandardMaterial).userData.textura).toBe("festek");
+    const feny = group.getObjectByName("seta-feny-lp") as THREE.SpotLight;
+    expect(feny).toBeInstanceOf(THREE.SpotLight);
+    expect(feny.intensity).toBeGreaterThan(0);
+    expect(feny.userData.forras).toBe("fej");
+
+    for (const id of ["dg", "sw", "kd", "sz"]) {
+      expect(group.getObjectByName(`seta-feny-${id}`)).toBeUndefined();
+      const mesh = group.getObjectByName(`seta-szerelveny-${id}`) as THREE.Mesh<THREE.BoxGeometry>;
+      expect(mesh.geometry).toBeInstanceOf(THREE.BoxGeometry);
+      expect(mesh.userData.alak).toBeUndefined();
+    }
+    const doboz = group.getObjectByName("seta-szerelveny-kd") as THREE.Mesh<THREE.BoxGeometry>;
+    expect(doboz.geometry.parameters).toMatchObject({ width: 80, height: 80, depth: 14 });
+    expect((doboz.material as THREE.MeshStandardMaterial).userData.textura).toBe("fa");
+    const dugalj = group.getObjectByName("seta-szerelveny-dg") as THREE.Mesh;
+    expect((dugalj.material as THREE.MeshStandardMaterial).userData.textura).toBe("fem");
+    const szekreny = group.getObjectByName("seta-szerelveny-sz") as THREE.Mesh<THREE.BoxGeometry>;
+    expect(szekreny.geometry.parameters).toMatchObject({ width: 360, height: 500, depth: 70 });
+
+    group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(material)) material.forEach((item) => item.dispose());
+      else material?.dispose();
+    });
+  });
+
+  it("a 4×3 m minta 35,91 m², egy 900×2100 ajtó, a lap 1:50", () => {
+    const minta = sampleModel();
+    expect(szakagMennyiseg(bimKimutatas(minta), "FALAZAT", "m2")).toBe(35.91);
+    expect(minta.openings).toEqual([
+      expect.objectContaining({ kind: "AJTO", widthMm: 900, heightMm: 2100 }),
+    ]);
+    const svg = lapSvg({ szintNev: "Földszint", model: minta, kotak: true });
+    expect(svg).toContain("Méretarány 1:50");
+    const vonalak = [...svg.matchAll(/<line\b([^>]*)\/>/g)].map((match) => {
+      const attrs: Record<string, string> = {};
+      for (const attr of match[1].matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
+      return {
+        szerep: attrs["data-szerep"],
+        x1: Number(attrs.x1),
+        y1: Number(attrs.y1),
+        x2: Number(attrs.x2),
+        y2: Number(attrs.y2),
+      };
+    }).filter((vonal) => vonal.szerep === "kota");
+    const vizszintes = vonalak.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = vonalak.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    expect(vizszintes.length).toBeGreaterThan(0);
+    expect(fuggoleges.length).toBeGreaterThan(0);
+    for (const vonal of vizszintes) {
+      expect(Math.hypot(vonal.x2 - vonal.x1, vonal.y2 - vonal.y1)).toBeCloseTo(80, 0);
+    }
+    for (const vonal of fuggoleges) {
+      expect(Math.hypot(vonal.x2 - vonal.x1, vonal.y2 - vonal.y1)).toBeCloseTo(60, 0);
+    }
+    const lap = lapSvg({
+      szintNev: "Földszint",
+      model: lerakSzerelveny(box(), {
+        kind: "KOTODOBOZ", x: 2000, y: 80, eszkozId: null, name: "Kötődoboz", id: "kd",
+      }),
+      kotak: false,
+    });
+    expect(lap).toContain('data-fajta="kotodoboz"');
   });
 });

@@ -16,6 +16,7 @@ const DEVICE_LABEL: Record<BuildingModel["electrical"][number]["kind"], string> 
   KAPCSZO: "Kapcsoló",
   LAMPA: "Lámpa",
   SZEKRENY: "Szekrény",
+  KOTODOBOZ: "Kötődoboz",
 };
 
 const ROUTE_LABEL: Record<BuildingModel["routes"][number]["system"], string> = {
@@ -110,7 +111,7 @@ export function quantities(
 
   const villamosCsoport = new Map<string, BuildingModel["electrical"]>();
   for (const device of model.electrical) {
-    const key = device.eszkozId != null ? `id:${device.eszkozId}` : `egy:${device.id}`;
+    const key = device.eszkozId != null ? `id:${device.eszkozId}` : `fajta:${device.kind}`;
     const list = villamosCsoport.get(key);
     if (list) list.push(device);
     else villamosCsoport.set(key, [device]);

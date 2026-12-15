@@ -881,6 +881,7 @@ const VILLAMOS_FAJTA = {
   KAPCSZO: "kapcsolo",
   LAMPA: "lampa",
   SZEKRENY: "szekreny",
+  KOTODOBOZ: "kotodoboz",
 } as const;
 
 function villamosEszkoz(elemek: Elem[], device: BuildingModel["electrical"][number]): void {
@@ -916,6 +917,23 @@ function villamosEszkoz(elemek: Elem[], device: BuildingModel["electrical"][numb
   }
   if (device.kind === "KAPCSZO") {
     elemek.push(szakasz(c.x, c.y, c.x + JEL_MM * 0.95, c.y - JEL_MM * 0.7, VILLAMOS_SZIN, attrs));
+    return;
+  }
+  if (device.kind === "KOTODOBOZ") {
+    const w = JEL_MM * 0.72;
+    elemek.push({
+      tipus: "polygon",
+      pontok: [
+        { x: c.x - w, y: c.y - w },
+        { x: c.x + w, y: c.y - w },
+        { x: c.x + w, y: c.y + w },
+        { x: c.x - w, y: c.y + w },
+      ],
+      fill: "none",
+      stroke: VILLAMOS_SZIN,
+      vastagsag: 0.35,
+      attrs,
+    });
     return;
   }
   elemek.push(szakasz(c.x - JEL_MM, c.y, c.x + JEL_MM, c.y, VILLAMOS_SZIN, attrs));

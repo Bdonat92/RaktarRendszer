@@ -29,6 +29,21 @@ export type QuantityDiscipline =
   | "RETEGRAD"
   | "KONSZIGNACIO";
 
+/**
+ * Optional catalog finish for one detected room.
+ * A missing list, or a missing id, writes no paint or covering line.
+ * schemaVersion stays 1, so a saved plan without this field still loads.
+ */
+export interface HelyisegKiosztas {
+  roomId: string;
+  /** Wall paint. Quantity is the existing centreline net wall area, per wall. */
+  falFestekId?: number | null;
+  /** Ceiling paint. Quantity is the room area. */
+  mennyezetFestekId?: number | null;
+  /** Floor covering. Quantity is the room area. */
+  padloBurkolatId?: number | null;
+}
+
 export interface BuildingModel {
   schemaVersion: 1;
   unit: "mm";
@@ -119,6 +134,13 @@ export interface BuildingModel {
    * does not move these lines. `positionMm` is x for V and y for H.
    */
   tengelyek?: Tengely[];
+  /**
+   * Optional wall paint, ceiling paint and floor covering per room.
+   * schemaVersion stays 1. A saved model without this field still loads.
+   * An empty id does not become a quantity line. The masonry device stays
+   * on the wall and is not added into the paint line.
+   */
+  helyisegKiosztas?: HelyisegKiosztas[];
 }
 
 /** Betűs (V) vagy számos (H) tengely. A felirat a sorrendből számolódik. */

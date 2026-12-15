@@ -63,6 +63,28 @@ export function szurEszkozFa<T extends { name: string }>(
   return { agak: talalat, uzenet: null };
 }
 
+/**
+ * A Felület ág festéke vagy burkolata. Üres katalógusnál üres lista:
+ * nincs beépített Festés vagy Burkolat gomb.
+ */
+export function feluletValasztek(rows: readonly EszkozSor[], fajta: "festek" | "burkolat"): EszkozSor[] {
+  const ag = eszkozFaAgak(rows).find((item) => item.section === "Felület");
+  if (!ag) return [];
+  return ag.items.filter((item) => (fajta === "festek" ? festekEszkoz(item) : burkolatEszkoz(item)));
+}
+
+function katalogusSzoveg(eszkoz: EszkozSor): string {
+  return fold(`${eszkoz.name} ${eszkoz.category} ${eszkoz.tipus} ${eszkoz.szerep ?? ""}`);
+}
+
+function festekEszkoz(eszkoz: EszkozSor): boolean {
+  return /festes|festek/.test(katalogusSzoveg(eszkoz));
+}
+
+function burkolatEszkoz(eszkoz: EszkozSor): boolean {
+  return /burkol|csempe/.test(katalogusSzoveg(eszkoz));
+}
+
 /** A Fal ág tétele. Az ajtó, a festék és a dugalj nem az. */
 export function falazoEszkoz(eszkoz: EszkozSor): boolean {
   return groupEszkozok([eszkoz]).some((group) => group.section === "Fal");

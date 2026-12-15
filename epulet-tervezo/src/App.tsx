@@ -25,7 +25,7 @@ import {
   type MetszetVeg,
   type MetszetVonal,
 } from "./bim/metszet";
-import { assignFinish as feluletHozzarendel } from "./bim/felulet";
+import { assignFinish as feluletHozzarendel, helyisegMezoEszkozId, irHelyisegMezo, type HelyisegMezo } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
 import { bimKimutatas, type KimutatasCsoport } from "./bim/kimutatas/kimutatas";
@@ -126,7 +126,7 @@ import {
 } from "./ui/lapNezet";
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
-import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz } from "./ui/katalogusFa";
+import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz, feluletValasztek } from "./ui/katalogusFa";
 import {
   duplaVisszavon,
   falCelPont,
@@ -456,7 +456,17 @@ export function App() {
     () => rooms.map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
     [rooms, roomNames],
   );
-  const kimutatas = useMemo(() => bimKimutatas(model, roomNames), [model, roomNames]);
+  const eszkozNevek = useMemo(() => {
+    const nevek: Record<number, string> = {};
+    for (const eszkoz of eszkozok) {
+      const nev = eszkoz.name.trim();
+      if (nev) nevek[eszkoz.id] = nev;
+    }
+    return nevek;
+  }, [eszkozok]);
+  const falfestekek = useMemo(() => feluletValasztek(eszkozok, "festek"), [eszkozok]);
+  const padloburkolatok = useMemo(() => feluletValasztek(eszkozok, "burkolat"), [eszkozok]);
+  const kimutatas = useMemo(() => bimKimutatas(model, roomNames, eszkozNevek), [model, roomNames, eszkozNevek]);
   const nezetModell = useMemo(
     () => visibleElements({ szintek: [{ id: aktivSzintId, name: "", elevationMm: 0, model }] }, aktivSzintId, retegek),
     [model, aktivSzintId, retegek],
@@ -1749,21 +1759,21 @@ export function App() {
     setStatus("Nyílászáró elhelyezve.");
   }
 
-  function assignFinish(
-    roomId: string,
-    kind: Surface["kind"],
-    wallId: string | null,
-    discipline: "FESTES" | "BURKOLAS",
-  ) {
-    const room = rooms.find((item) => item.id === roomId);
+  function irMezo(roomId: string, mezo: HelyisegMezo, nyers: string) {
+    const room = detectRooms(modelRef.current).find((item) => item.id === roomId);
     if (!room) return;
-    if (kind === "FAL") {
-      if (!wallId) return;
-      rogzit(feluletHozzarendel(modelRef.current, room, { kind: "FAL", wallId }, { eszkozId, discipline }));
-    } else {
-      rogzit(feluletHozzarendel(modelRef.current, room, { kind }, { eszkozId, discipline }));
-    }
-    setStatus("Felület hozzárendelve. A többi oldal megmaradt.");
+    const eszkozId = nyers === "" ? null : Number(nyers);
+    if (eszkozId !== null && !Number.isFinite(eszkozId)) return;
+    const next = irHelyisegMezo(modelRef.current, room, mezo, eszkozId);
+    if (next === modelRef.current) return;
+    rogzit(next);
+    setStatus(eszkozId === null ? "A mező üres, nincs mennyiségsor." : "A helyiség eszköze frissült.");
+  }
+
+  function mezoErtek(roomId: string, mezo: HelyisegMezo, lista: readonly { id: number }[]): string {
+    const id = helyisegMezoEszkozId(model, roomId, mezo);
+    if (id === null || !lista.some((item) => item.id === id)) return "";
+    return String(id);
   }
 
   function irSzint(patch: { padloszintMm?: number; belmagassagMm?: number }) {
@@ -2814,6 +2824,47 @@ export function App() {
           <section className="room selected">
             <p>{selectedRoom.name}</p>
             <p className="muted">{selectedRoom.areaM2.toFixed(2)} m² · kerület {selectedRoom.perimeterM.toFixed(2)} m</p>
+            <div className="opening-form">
+              <label>
+                Falfesték
+                <select
+                  aria-label="Falfesték"
+                  value={mezoErtek(selectedRoom.id, "FALFESTEK", falfestekek)}
+                  onChange={(event) => irMezo(selectedRoom.id, "FALFESTEK", event.target.value)}
+                >
+                  <option value="">—</option>
+                  {falfestekek.map((eszkoz) => (
+                    <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Mennyezetfesték
+                <select
+                  aria-label="Mennyezetfesték"
+                  value={mezoErtek(selectedRoom.id, "MENNYEZETFESTEK", falfestekek)}
+                  onChange={(event) => irMezo(selectedRoom.id, "MENNYEZETFESTEK", event.target.value)}
+                >
+                  <option value="">—</option>
+                  {falfestekek.map((eszkoz) => (
+                    <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Padlóburkolat
+                <select
+                  aria-label="Padlóburkolat"
+                  value={mezoErtek(selectedRoom.id, "PADLOBURKOLAT", padloburkolatok)}
+                  onChange={(event) => irMezo(selectedRoom.id, "PADLOBURKOLAT", event.target.value)}
+                >
+                  <option value="">—</option>
+                  {padloburkolatok.map((eszkoz) => (
+                    <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <h3>Felületek</h3>
             {roomSurfaces.length === 0 ? <p className="muted">Nincs hozzárendelt felület.</p> : roomSurfaces.map((surface) => (
               <p key={surface.id} className="muted">
@@ -2906,19 +2957,6 @@ export function App() {
               }}
             />
             <p className="muted">{room.areaM2.toFixed(2)} m² · kerület {room.perimeterM.toFixed(2)} m · belmagasság {room.heightMm} mm</p>
-            <div className="room-actions">
-              <button onClick={() => assignFinish(room.id, "PADLO", null, "FESTES")}>Padló festése</button>
-              <button onClick={() => assignFinish(room.id, "PADLO", null, "BURKOLAS")}>Padló burkolása</button>
-              <button onClick={() => assignFinish(room.id, "MENNYEZET", null, "FESTES")}>Mennyezet festése</button>
-              <button onClick={() => assignFinish(room.id, "MENNYEZET", null, "BURKOLAS")}>Mennyezet burkolása</button>
-            </div>
-            {room.wallIds.map((wallId) => (
-              <div className="inline" key={wallId}>
-                <span>{wallId}</span>
-                <button onClick={() => assignFinish(room.id, "FAL", wallId, "FESTES")}>Festés</button>
-                <button onClick={() => assignFinish(room.id, "FAL", wallId, "BURKOLAS")}>Burkolat</button>
-              </div>
-            ))}
           </section>
         ))}
 

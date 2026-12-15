@@ -1,6 +1,6 @@
 import { freshId } from "../../model/mutate";
 import { openingFitsOnWall, segmentLength, signedAreaMm2, wallSegments } from "../../model/geometry";
-import type { BuildingModel, Opening, Point, Room, Surface, Wall } from "../../model/types";
+import type { BuildingModel, HelyisegKiosztas, Opening, Point, Room, Surface, Wall } from "../../model/types";
 
 /** Finish stored on one room face. Drywall (SZARAZEPITES) is not a finish. */
 export type FinishDiscipline = "FESTES" | "BURKOLAS";
@@ -146,6 +146,98 @@ export function assignFinish(
   }
   if (!written) surfaces.push(nextSurface);
   return { ...model, surfaces };
+}
+
+/** The three room fields. Wall paint covers every wall of the room. */
+export type HelyisegMezo = "FALFESTEK" | "MENNYEZETFESTEK" | "PADLOBURKOLAT";
+
+const MEZO_KULCS: Record<HelyisegMezo, keyof Omit<HelyisegKiosztas, "roomId">> = {
+  FALFESTEK: "falFestekId",
+  MENNYEZETFESTEK: "mennyezetFestekId",
+  PADLOBURKOLAT: "padloBurkolatId",
+};
+
+/**
+ * Writes one optional room field. An empty id removes that finish and does not
+ * leave a quantity line. Wall paint is stored on each wall of the room; the
+ * area stays the centreline net, so swapping the device keeps the square metres.
+ * One call changes only this field. schemaVersion stays 1.
+ */
+export function irHelyisegMezo(
+  model: BuildingModel,
+  room: Room,
+  mezo: HelyisegMezo,
+  eszkozId: number | null,
+): BuildingModel {
+  if (!room?.id) return model;
+  if (eszkozId !== null && !Number.isFinite(eszkozId)) return model;
+  const id = eszkozId === null ? null : eszkozId;
+  const voltFelulet = model.surfaces.some((surface) => surface.roomId === room.id && mezoFelulet(surface, mezo));
+  let next = voltFelulet
+    ? {
+      ...model,
+      surfaces: model.surfaces.filter((surface) => !(surface.roomId === room.id && mezoFelulet(surface, mezo))),
+    }
+    : model;
+  next = irKiosztas(next, room.id, mezo, id);
+  if (id === null) return next;
+  if (mezo === "FALFESTEK") {
+    let current = next;
+    for (const wallId of room.wallIds) {
+      current = assignFinish(current, room, { kind: "FAL", wallId }, { eszkozId: id, discipline: "FESTES" });
+    }
+    return current;
+  }
+  if (mezo === "MENNYEZETFESTEK") {
+    return assignFinish(next, room, { kind: "MENNYEZET" }, { eszkozId: id, discipline: "FESTES" });
+  }
+  return assignFinish(next, room, { kind: "PADLO" }, { eszkozId: id, discipline: "BURKOLAS" });
+}
+
+/** The catalog id stored for one room field. Missing and empty are null. */
+export function helyisegMezoEszkozId(model: BuildingModel, roomId: string, mezo: HelyisegMezo): number | null {
+  const sor = model.helyisegKiosztas?.find((item) => item.roomId === roomId);
+  if (sor) {
+    const id = sor[MEZO_KULCS[mezo]];
+    return typeof id === "number" && Number.isFinite(id) ? id : null;
+  }
+  const talalat = model.surfaces.filter((surface) => surface.roomId === roomId && mezoFelulet(surface, mezo));
+  if (talalat.length === 0) return null;
+  const id = talalat[0].eszkozId;
+  if (typeof id !== "number" || !Number.isFinite(id)) return null;
+  return talalat.every((surface) => surface.eszkozId === id) ? id : null;
+}
+
+function mezoFelulet(surface: Surface, mezo: HelyisegMezo): boolean {
+  if (mezo === "FALFESTEK") return surface.kind === "FAL" && surface.discipline === "FESTES";
+  if (mezo === "MENNYEZETFESTEK") return surface.kind === "MENNYEZET" && surface.discipline === "FESTES";
+  return surface.kind === "PADLO" && surface.discipline === "BURKOLAS";
+}
+
+function irKiosztas(
+  model: BuildingModel,
+  roomId: string,
+  mezo: HelyisegMezo,
+  eszkozId: number | null,
+): BuildingModel {
+  const kulcs = MEZO_KULCS[mezo];
+  const lista = (model.helyisegKiosztas ?? []).map((sor) => ({ ...sor }));
+  const index = lista.findIndex((sor) => sor.roomId === roomId);
+  const sor: HelyisegKiosztas = index >= 0 ? { ...lista[index] } : { roomId };
+  if (eszkozId === null) delete sor[kulcs];
+  else sor[kulcs] = eszkozId;
+  const ures = sor.falFestekId == null && sor.mennyezetFestekId == null && sor.padloBurkolatId == null;
+  if (ures) {
+    if (index >= 0) lista.splice(index, 1);
+  } else if (index >= 0) lista[index] = sor;
+  else lista.push(sor);
+  if (lista.length === 0) {
+    if (!model.helyisegKiosztas) return model;
+    const next = { ...model };
+    delete next.helyisegKiosztas;
+    return next;
+  }
+  return { ...model, helyisegKiosztas: lista };
 }
 
 function faceHeightMm(room: Room, wall: Wall): number {

@@ -10,6 +10,7 @@ import {
   falKetPontbol,
   falParancs,
   falStatusz,
+  feluletValasztek,
   szurEszkozFa,
 } from "./katalogusFa";
 
@@ -49,6 +50,13 @@ describe("eszközfa", () => {
     expect(ag("Válaszfal")).toBe("Fal");
     expect(agak.map((item) => item.section)).not.toContain("Falazott fal");
     expect(agak.flatMap((item) => item.items.map((sor) => sor.name))).not.toContain("Gipszkarton fal");
+    expect(feluletValasztek(lista, "festek").map((item) => item.name)).toEqual(["Fehér festék"]);
+    expect(feluletValasztek(lista, "burkolat").map((item) => item.name)).toEqual(["Csempe burkolat"]);
+    expect(feluletValasztek(lista, "festek").map((item) => item.name)).not.toContain("Tégla fal");
+    expect(feluletValasztek([], "festek")).toEqual([]);
+    expect(feluletValasztek([], "burkolat")).toEqual([]);
+    expect(feluletValasztek(lista, "festek").some((item) => item.name === "Festés")).toBe(false);
+    expect(feluletValasztek(lista, "burkolat").some((item) => item.name === "Burkolat")).toBe(false);
   });
 
   it("a kereső a névre szűr, üres találatnál Nincs találat", () => {

@@ -43,7 +43,11 @@ function roomsForWall(rooms: readonly Room[], wallId: string, names?: Readonly<R
     .join(", ");
 }
 
-export function quantities(model: BuildingModel, names?: Readonly<Record<string, string>>): QuantityLine[] {
+export function quantities(
+  model: BuildingModel,
+  names?: Readonly<Record<string, string>>,
+  eszkozNevek?: Readonly<Record<number, string>>,
+): QuantityLine[] {
   const rooms = detectRooms(model);
   const lines: QuantityLine[] = [];
 
@@ -86,13 +90,19 @@ export function quantities(model: BuildingModel, names?: Readonly<Record<string,
       where = wall.id;
     }
     if (area === null) continue;
+    const quantity = round2(area);
+    const festekVagyBurkolat = surface.discipline === "FESTES" || surface.discipline === "BURKOLAS";
+    if (festekVagyBurkolat && !(quantity > 0)) continue;
+    const katalogusNev = festekVagyBurkolat && surface.eszkozId != null
+      ? eszkozNevek?.[surface.eszkozId]?.trim() ?? ""
+      : "";
     lines.push({
       discipline: surface.discipline,
       roomName: room ? roomLabel(room, names) : "",
       eszkozId: surface.eszkozId,
       unit: "m2",
-      quantity: round2(area),
-      label: `${SURFACE_LABEL[surface.discipline]} ${surface.id} (${where})`,
+      quantity,
+      label: katalogusNev || `${SURFACE_LABEL[surface.discipline]} ${surface.id} (${where})`,
     });
   }
 

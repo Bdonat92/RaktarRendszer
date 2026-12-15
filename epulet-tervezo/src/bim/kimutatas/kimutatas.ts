@@ -62,8 +62,9 @@ const EGYSEG_SORREND: readonly MennyisegEgyseg[] = ["m2", "m3", "m", "db"];
 export function bimKimutatas(
   model: BuildingModel,
   names?: Readonly<Record<string, string>>,
+  eszkozNevek?: Readonly<Record<number, string>>,
 ): BimKimutatas {
-  const lines = quantities(model, names);
+  const lines = quantities(model, names, eszkozNevek);
   const grouped = new Map<string, KimutatasCsoport>();
 
   for (const line of lines) {

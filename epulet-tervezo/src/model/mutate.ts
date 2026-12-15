@@ -15,6 +15,7 @@ import type {
   Tengely,
   Route,
   Surface,
+  HelyisegKiosztas,
   Wall,
   WallDraft,
 } from "./types";
@@ -62,6 +63,16 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.pillerek ? { pillerek: model.pillerek.map(copyPiller) } : {}),
     ...(model.meresek ? { meresek: model.meresek.map(copyMeres) } : {}),
     ...(model.tengelyek ? { tengelyek: model.tengelyek.map(copyTengely) } : {}),
+    ...(model.helyisegKiosztas ? { helyisegKiosztas: model.helyisegKiosztas.map(copyHelyisegKiosztas) } : {}),
+  };
+}
+
+function copyHelyisegKiosztas(sor: HelyisegKiosztas): HelyisegKiosztas {
+  return {
+    roomId: sor.roomId,
+    ...(typeof sor.falFestekId === "number" ? { falFestekId: sor.falFestekId } : {}),
+    ...(typeof sor.mennyezetFestekId === "number" ? { mennyezetFestekId: sor.mennyezetFestekId } : {}),
+    ...(typeof sor.padloBurkolatId === "number" ? { padloBurkolatId: sor.padloBurkolatId } : {}),
   };
 }
 

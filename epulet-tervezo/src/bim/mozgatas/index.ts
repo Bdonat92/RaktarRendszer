@@ -379,6 +379,14 @@ function cloneModel(model: BuildingModel): BuildingModel {
   if (model.tengelyek) {
     next.tengelyek = model.tengelyek.map(copyTengely);
   }
+  if (model.helyisegKiosztas) {
+    next.helyisegKiosztas = model.helyisegKiosztas.map((sor) => ({
+      roomId: sor.roomId,
+      ...(typeof sor.falFestekId === "number" ? { falFestekId: sor.falFestekId } : {}),
+      ...(typeof sor.mennyezetFestekId === "number" ? { mennyezetFestekId: sor.mennyezetFestekId } : {}),
+      ...(typeof sor.padloBurkolatId === "number" ? { padloBurkolatId: sor.padloBurkolatId } : {}),
+    }));
+  }
   return next;
 }
 

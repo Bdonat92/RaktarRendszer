@@ -4,7 +4,7 @@ import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import { feliratoz } from "../bim/tengely";
-import type { BuildingModel, Meres, QuantityLine, Roof, Tengely } from "./types";
+import type { BuildingModel, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -53,6 +53,11 @@ export interface HatterDokumentum {
  * orientation and finite `positionMm`. Labels are rewritten left-to-right
  * (A, B, C…) and top-to-bottom (1, 2, 3…, smaller y first). The list is not
  * a wall and does not become a quantity line. Moving a wall does not move it.
+ *
+ * `helyisegKiosztas` is optional. schemaVersion stays 1. A model without the
+ * field still loads. It stores the room's wall paint, ceiling paint and floor
+ * covering catalog ids. A missing id writes no quantity line. A bad list is
+ * dropped. The ids are not a second price list.
  *
  * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
  * `UJ` and the field stays on the wall.
@@ -108,6 +113,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignPillerek(record, record);
   assignMeresek(record, record);
   assignTengelyek(record, record);
+  assignHelyisegKiosztas(record, record);
   return { ok: true, model: record };
 }
 
@@ -188,7 +194,52 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignPillerek(model, source);
   assignMeresek(model, source);
   assignTengelyek(model, source);
+  assignHelyisegKiosztas(model, source);
   return { ok: true, model };
+}
+
+function assignHelyisegKiosztas(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "helyisegKiosztas")) return;
+  const lista = normalizeHelyisegKiosztas((source as { helyisegKiosztas?: unknown }).helyisegKiosztas);
+  if (lista === undefined || lista.length === 0) delete model.helyisegKiosztas;
+  else model.helyisegKiosztas = lista;
+}
+
+function normalizeHelyisegKiosztas(value: unknown): HelyisegKiosztas[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lista: HelyisegKiosztas[] = [];
+  const latott = new Set<string>();
+  for (const item of value) {
+    const sor = normalizeHelyisegSor(item);
+    if (!sor || latott.has(sor.roomId)) continue;
+    latott.add(sor.roomId);
+    lista.push(sor);
+  }
+  return lista;
+}
+
+function normalizeHelyisegSor(value: unknown): HelyisegKiosztas | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.roomId !== "string" || raw.roomId.trim() === "") return null;
+  const falFestekId = optionalEszkozId(raw, "falFestekId");
+  const mennyezetFestekId = optionalEszkozId(raw, "mennyezetFestekId");
+  const padloBurkolatId = optionalEszkozId(raw, "padloBurkolatId");
+  if (falFestekId === undefined || mennyezetFestekId === undefined || padloBurkolatId === undefined) return null;
+  const sor: HelyisegKiosztas = { roomId: raw.roomId };
+  if (falFestekId !== null) sor.falFestekId = falFestekId;
+  if (mennyezetFestekId !== null) sor.mennyezetFestekId = mennyezetFestekId;
+  if (padloBurkolatId !== null) sor.padloBurkolatId = padloBurkolatId;
+  if (sor.falFestekId == null && sor.mennyezetFestekId == null && sor.padloBurkolatId == null) return null;
+  return sor;
+}
+
+/** Missing or null is empty. A non-finite value drops the room row. */
+function optionalEszkozId(raw: Record<string, unknown>, kulcs: string): number | null | undefined {
+  if (!Object.prototype.hasOwnProperty.call(raw, kulcs) || raw[kulcs] === null) return null;
+  const value = raw[kulcs];
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return value;
 }
 
 const FAL_ALLAPOT_HALMAZ: ReadonlySet<string> = new Set(FAL_ALLAPOTOK);

@@ -9,6 +9,7 @@ import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { tengelyKotak, tengelyNezetKeret, tengelyValasztas, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
 import { kotaRajzok, type KotaRajz } from "./lapNezet";
 
 export interface PlanBackground {
@@ -56,6 +57,7 @@ interface PlanCanvasProps {
   selectedLepcsoIds: readonly string[];
   selectedPillerIds: readonly string[];
   selectedMeresIds: readonly string[];
+  selectedTengelyIds: readonly string[];
   /** A Méret eszköz vázlata: a felirat a bim/meres számítás. */
   meretVazlat: boolean;
   draftZart: boolean;
@@ -80,6 +82,7 @@ interface PlanCanvasProps {
   onButorPointerDown: (id: string, shift: boolean) => void;
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
   onMeresPointerDown: (id: string, shift: boolean) => void;
+  onTengelyPointerDown: (id: string, shift: boolean) => void;
 }
 
 interface DragState {
@@ -106,6 +109,7 @@ export function PlanCanvas({
   selectedLepcsoIds,
   selectedPillerIds,
   selectedMeresIds,
+  selectedTengelyIds,
   meretVazlat,
   draftZart,
   dragEnabled,
@@ -128,6 +132,7 @@ export function PlanCanvas({
   onButorPointerDown,
   onSzerkezetPointerDown,
   onMeresPointerDown,
+  onTengelyPointerDown,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -167,7 +172,8 @@ export function PlanCanvas({
         return;
       }
     }
-    setView(fitView(modelBounds(model), size.w, size.h, false));
+    const tengelyKeret = (model.tengelyek?.length ?? 0) > 0 ? tengelyNezetKeret(model) : null;
+    setView(fitView(tengelyKeret ?? modelBounds(model), size.w, size.h, false));
   }, [fitToken, size.w, size.h, model, background, backgroundKey]);
 
   useEffect(() => {
@@ -222,6 +228,7 @@ export function PlanCanvas({
       selectedLepcsoIds,
       selectedPillerIds,
       selectedMeresIds,
+      selectedTengelyIds,
       meretVazlat,
       draftZart,
       background,
@@ -247,6 +254,7 @@ export function PlanCanvas({
     selectedLepcsoIds,
     selectedPillerIds,
     selectedMeresIds,
+    selectedTengelyIds,
     meretVazlat,
     draftZart,
     view,
@@ -383,6 +391,14 @@ export function PlanCanvas({
             drag.current = null;
             return;
           }
+          const tengelyId = tengelyValasztas(model, raw.x, raw.y);
+          if (tengelyId) {
+            onTengelyPointerDown(tengelyId, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
           const hit = hitPlan(model, rooms, raw.x, raw.y);
           if (hit && hit.kind !== "room") {
             onDragStart(hit, event.shiftKey);
@@ -484,6 +500,7 @@ function drawPlan(
   selectedLepcsoIds: readonly string[],
   selectedPillerIds: readonly string[],
   selectedMeresIds: readonly string[],
+  selectedTengelyIds: readonly string[],
   meretVazlat: boolean,
   draftZart: boolean,
   background: PlanBackground | null,
@@ -599,6 +616,7 @@ function drawPlan(
 
   const selectedMeres = new Set(selectedMeresIds);
   for (const meres of model.meresek ?? []) drawMeresVonal(ctx, view, meres, selectedMeres.has(meres.id));
+  drawTengelyek(ctx, view, model, kotak, selectedTengelyIds);
 
   if (draft.length > 0) {
     ctx.beginPath();
@@ -654,6 +672,85 @@ function drawPlan(
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+}
+
+function drawTengelyek(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  model: BuildingModel,
+  kotak: boolean,
+  selectedIds: readonly string[],
+) {
+  const vonalak = tengelyVonalak(model);
+  if (vonalak.length === 0) return;
+  const selected = new Set(selectedIds);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const vonal of vonalak) {
+    const kijelolve = selected.has(vonal.id);
+    const veg = kotak ? vonalAKorig(vonal) : vonal;
+    const a = worldToScreen(view, veg.x1, veg.y1);
+    const b = worldToScreen(view, veg.x2, veg.y2);
+    ctx.beginPath();
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+    ctx.strokeStyle = kijelolve ? "#1d4e89" : "#3d4c5c";
+    ctx.lineWidth = kijelolve ? 2.2 : 1.15;
+    ctx.setLineDash(kijelolve ? [] : [7, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (!kotak || !vonal.label) continue;
+    const kor = worldToScreen(view, vonal.korX, vonal.korY);
+    const sugar = Math.max(vonal.korR * view.scale, 8);
+    ctx.beginPath();
+    ctx.arc(kor.sx, kor.sy, sugar, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.strokeStyle = kijelolve ? "#1d4e89" : "#3d4c5c";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = "#24303a";
+    ctx.fillText(vonal.label, kor.sx, kor.sy);
+  }
+  if (kotak) {
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#4d5c6a";
+    ctx.fillStyle = "#24303a";
+    ctx.lineWidth = 1;
+    for (const kota of tengelyKotak(model)) {
+      const a = worldToScreen(view, kota.x1, kota.y1);
+      const b = worldToScreen(view, kota.x2, kota.y2);
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+      const hely = worldToScreen(view, kota.labelX, kota.labelY);
+      ctx.save();
+      ctx.translate(hely.sx, hely.sy);
+      if (kota.orientation === "V") ctx.rotate(-Math.PI / 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = SHEET;
+      ctx.strokeText(kota.label, 0, 0);
+      ctx.fillStyle = "#24303a";
+      ctx.fillText(kota.label, 0, 0);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function vonalAKorig(vonal: TengelyVonal): { x1: number; y1: number; x2: number; y2: number } {
+  const hossz = Math.hypot(vonal.x2 - vonal.x1, vonal.y2 - vonal.y1);
+  if (hossz <= vonal.korR + 1) return vonal;
+  if (vonal.orientation === "V") {
+    const irany = Math.sign(vonal.y2 - vonal.y1) || 1;
+    return { x1: vonal.x1, y1: vonal.y1 + irany * vonal.korR, x2: vonal.x2, y2: vonal.y2 };
+  }
+  const irany = Math.sign(vonal.x2 - vonal.x1) || 1;
+  return { x1: vonal.x1 + irany * vonal.korR, y1: vonal.y1, x2: vonal.x2, y2: vonal.y2 };
 }
 
 function drawFogopontok(ctx: CanvasRenderingContext2D, view: View, pontok: readonly Fogopont[]) {

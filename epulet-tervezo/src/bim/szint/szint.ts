@@ -151,7 +151,8 @@ function isSchemaV1(model: BuildingModel): boolean {
     && (model.roofs === undefined || Array.isArray(model.roofs))
     && (model.lepcok === undefined || Array.isArray(model.lepcok))
     && (model.pillerek === undefined || Array.isArray(model.pillerek))
-    && (model.meresek === undefined || Array.isArray(model.meresek));
+    && (model.meresek === undefined || Array.isArray(model.meresek))
+    && (model.tengelyek === undefined || Array.isArray(model.tengelyek));
 }
 
 function findElement(model: SzintesEpulet, elementId: string): LocatedElement | null {

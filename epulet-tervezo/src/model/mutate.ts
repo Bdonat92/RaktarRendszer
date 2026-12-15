@@ -12,6 +12,7 @@ import type {
   OpeningDraft,
   Meres,
   Roof,
+  Tengely,
   Route,
   Surface,
   Wall,
@@ -60,6 +61,16 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.lepcok ? { lepcok: model.lepcok.map(copyLepcso) } : {}),
     ...(model.pillerek ? { pillerek: model.pillerek.map(copyPiller) } : {}),
     ...(model.meresek ? { meresek: model.meresek.map(copyMeres) } : {}),
+    ...(model.tengelyek ? { tengelyek: model.tengelyek.map(copyTengely) } : {}),
+  };
+}
+
+function copyTengely(tengely: Tengely): Tengely {
+  return {
+    id: tengely.id,
+    orientation: tengely.orientation,
+    positionMm: tengely.positionMm,
+    label: tengely.label,
   };
 }
 

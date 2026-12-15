@@ -3,7 +3,8 @@ import { isButorKind, setSize, type Butor } from "../bim/butor/model/butor";
 import { createLepcso, type Lepcso } from "../bim/lepcso";
 import { createPiller, type Piller } from "../bim/piller";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
-import type { BuildingModel, Meres, QuantityLine, Roof } from "./types";
+import { feliratoz } from "../bim/tengely";
+import type { BuildingModel, Meres, QuantityLine, Roof, Tengely } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -46,6 +47,12 @@ export interface HatterDokumentum {
  * still loads. A bad measurement is dropped; a valid one keeps its id, kind
  * and finite points. The list is not a wall and does not become a quantity
  * line. Moving a wall does not move it.
+ *
+ * `tengelyek` is optional. schemaVersion stays 1. A model without the field
+ * still loads. A bad axis is dropped. A valid one keeps its id, H or V
+ * orientation and finite `positionMm`. Labels are rewritten left-to-right
+ * (A, B, C…) and top-to-bottom (1, 2, 3…, smaller y first). The list is not
+ * a wall and does not become a quantity line. Moving a wall does not move it.
  *
  * `allapot` is optional on a wall. Missing means Új. An unknown value becomes
  * `UJ` and the field stays on the wall.
@@ -100,6 +107,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignLepcsok(record, record);
   assignPillerek(record, record);
   assignMeresek(record, record);
+  assignTengelyek(record, record);
   return { ok: true, model: record };
 }
 
@@ -179,6 +187,7 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignLepcsok(model, source);
   assignPillerek(model, source);
   assignMeresek(model, source);
+  assignTengelyek(model, source);
   return { ok: true, model };
 }
 
@@ -311,6 +320,36 @@ function normalizePiller(value: unknown): Piller | null {
 function storedNumber(value: unknown): number | undefined | null {
   if (value === undefined) return undefined;
   return finiteNumber(value);
+}
+
+function assignTengelyek(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "tengelyek")) return;
+  const tengelyek = normalizeTengelyek((source as { tengelyek?: unknown }).tengelyek);
+  if (tengelyek === undefined) delete model.tengelyek;
+  else model.tengelyek = tengelyek;
+}
+
+function normalizeTengelyek(value: unknown): Tengely[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tengelyek: Tengely[] = [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    const tengely = normalizeTengely(item);
+    if (!tengely || ids.has(tengely.id)) continue;
+    ids.add(tengely.id);
+    tengelyek.push(tengely);
+  }
+  return feliratoz(tengelyek);
+}
+
+function normalizeTengely(value: unknown): Tengely | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || raw.id.trim() === "") return null;
+  if (raw.orientation !== "H" && raw.orientation !== "V") return null;
+  if (typeof raw.positionMm !== "number" || !Number.isFinite(raw.positionMm)) return null;
+  const label = typeof raw.label === "string" ? raw.label : "";
+  return { id: raw.id, orientation: raw.orientation, positionMm: raw.positionMm, label };
 }
 
 function assignMeresek(model: BuildingModel, source: object): void {

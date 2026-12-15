@@ -113,6 +113,20 @@ export interface BuildingModel {
    * Moving a wall does not move these lines.
    */
   meresek?: Meres[];
+  /**
+   * Optional grid axes. schemaVersion stays 1. A saved model without this
+   * field still loads. Not a wall and not a quantity line. Moving a wall
+   * does not move these lines. `positionMm` is x for V and y for H.
+   */
+  tengelyek?: Tengely[];
+}
+
+/** Betűs (V) vagy számos (H) tengely. A felirat a sorrendből számolódik. */
+export interface Tengely {
+  id: string;
+  orientation: "H" | "V";
+  positionMm: number;
+  label: string;
 }
 
 /** Méret eszköz vonala. A felirat a pontokból számolódik, nem a mennyiségbe megy. */

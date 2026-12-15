@@ -34,7 +34,7 @@ const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
   { kind: "SZEK", cimke: butorCimke("SZEK") },
 ];
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "meret" | "tolas";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas";
 type DeviceKind = ElectricalDevice["kind"];
 type RouteSystem = Route["system"];
 
@@ -64,6 +64,7 @@ export interface MenuSavProps {
   onButor: (kind: ButorKind) => void;
   onLepcso: () => void;
   onPiller: () => void;
+  onTengely: () => void;
   onVillamos: (kind: DeviceKind) => void;
   onVillamosNyomvonal: () => void;
   onGepeszet: (system: "VIZ" | "LEFOLYO" | "FUTES" | "SZELLOZES") => void;
@@ -301,11 +302,22 @@ export function MenuSav(props: MenuSavProps) {
                       <button
                         type="button"
                         role="menuitem"
+                        className={props.tool === "tengely" ? "aktiv" : ""}
+                        title="Shift nélkül függőleges betű, Shift mellett vízszintes szám."
+                        onClick={() => { props.onTengely(); zar(); }}
+                      >
+                        {menu.tetelek[6]}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
                         disabled={!props.alaprajzVan}
                         title={props.alaprajzVan ? "Faljelöltek a betöltött alaprajzról" : "Nincs betöltött alaprajz."}
                         onClick={() => { props.onFalJelolt(); zar(); }}
                       >
-                        {menu.tetelek[6]}
+                        {menu.tetelek[7]}
                       </button>
                     </li>
                   </>

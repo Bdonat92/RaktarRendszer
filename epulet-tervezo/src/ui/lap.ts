@@ -10,6 +10,7 @@ import { segmentFootprint, wallFootprints, wallSegments } from "../model/geometr
 import { roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Opening, Point, Room, Route, Surface, Wall } from "../model/types";
+import { tengelyKotak, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
 import { kotaRajzok } from "./lapNezet";
 import { lepcsoRajz, pillerRajz } from "./szerkezet";
 
@@ -101,7 +102,7 @@ type Elem =
   | { tipus: "polygon"; pontok: Point[]; fill: string; stroke: string | null; vastagsag: number; attrs: string; vonalminta?: string }
   | { tipus: "vonal"; a: Point; b: Point; stroke: string; vastagsag: number; attrs: string }
   | { tipus: "iv"; sarka: Point; zart: Point; nyitott: Point; borites: Point[]; attrs: string }
-  | { tipus: "kor"; c: Point; r: number; attrs: string; szin?: string }
+  | { tipus: "kor"; c: Point; r: number; attrs: string; szin?: string; kitoltes?: string }
   | { tipus: "jel"; c: Point; orientation: "H" | "V" }
   | { tipus: "szoveg"; c: Point; text: string; meret: number; horgony: "middle" | "start"; forgatas: number; attrs: string; halo: boolean };
 
@@ -678,7 +679,74 @@ function gyujt(input: LapBemenet): Elem[] {
       }
     }
   }
+  tengelyLap(elemek, model, input.kotak);
   return elemek;
+}
+
+/** A tengely vonala kóta nélkül is megmarad. A kör, a betű és a tengelyközi szám a kótával együtt. */
+function tengelyLap(elemek: Elem[], model: BuildingModel, kotak: boolean): void {
+  for (const vonal of tengelyVonalak(model)) {
+    const szakasz = kotak ? vonalAKorig(vonal) : { x1: vonal.x1, y1: vonal.y1, x2: vonal.x2, y2: vonal.y2 };
+    elemek.push({
+      tipus: "vonal",
+      a: { x: szakasz.x1, y: szakasz.y1 },
+      b: { x: szakasz.x2, y: szakasz.y2 },
+      stroke: "#3d4c5c",
+      vastagsag: 0.28,
+      attrs: `data-szerep="tengely" data-tengely="${xml(vonal.id)}" data-irany="${vonal.orientation}" stroke-dasharray="1.6 1.1"`,
+    });
+    if (!kotak || !vonal.label) continue;
+    elemek.push({
+      tipus: "kor",
+      c: { x: vonal.korX, y: vonal.korY },
+      r: vonal.korR,
+      attrs: `data-szerep="tengely-kor" data-tengely="${xml(vonal.id)}"`,
+      szin: "#3d4c5c",
+      kitoltes: "#ffffff",
+    });
+    elemek.push({
+      tipus: "szoveg",
+      c: { x: vonal.korX, y: vonal.korY },
+      text: vonal.label,
+      meret: 2.8,
+      horgony: "middle",
+      forgatas: 0,
+      attrs: `data-szerep="tengely-felirat" data-tengely="${xml(vonal.id)}"`,
+      halo: false,
+    });
+  }
+  if (!kotak) return;
+  for (const kota of tengelyKotak(model)) {
+    elemek.push({
+      tipus: "vonal",
+      a: { x: kota.x1, y: kota.y1 },
+      b: { x: kota.x2, y: kota.y2 },
+      stroke: KOTA,
+      vastagsag: 0.25,
+      attrs: `data-szerep="tengely-kota" data-irany="${kota.orientation}"`,
+    });
+    elemek.push({
+      tipus: "szoveg",
+      c: { x: kota.labelX, y: kota.labelY },
+      text: kota.label,
+      meret: 2.8,
+      horgony: "middle",
+      forgatas: kota.orientation === "V" ? -90 : 0,
+      attrs: `data-szerep="tengely-kota"`,
+      halo: true,
+    });
+  }
+}
+
+function vonalAKorig(vonal: TengelyVonal): { x1: number; y1: number; x2: number; y2: number } {
+  const hossz = Math.hypot(vonal.x2 - vonal.x1, vonal.y2 - vonal.y1);
+  if (hossz <= vonal.korR + 1) return { x1: vonal.x1, y1: vonal.y1, x2: vonal.x2, y2: vonal.y2 };
+  if (vonal.orientation === "V") {
+    const irany = Math.sign(vonal.y2 - vonal.y1) || 1;
+    return { x1: vonal.x1, y1: vonal.y1 + irany * vonal.korR, x2: vonal.x2, y2: vonal.y2 };
+  }
+  const irany = Math.sign(vonal.x2 - vonal.x1) || 1;
+  return { x1: vonal.x1 + irany * vonal.korR, y1: vonal.y1, x2: vonal.x2, y2: vonal.y2 };
 }
 
 const VILLAMOS_FAJTA = {
@@ -971,7 +1039,7 @@ function rajzol(elem: Elem, tr: Transzform): string {
   }
   if (elem.tipus === "kor") {
     const c = hely(tr, elem.c);
-    return `<circle ${elem.attrs} cx="${szam(c.x)}" cy="${szam(c.y)}" r="${szam(elem.r * tr.s)}" fill="none" stroke="${elem.szin ?? VONAL}" stroke-width="0.35"/>`;
+    return `<circle ${elem.attrs} cx="${szam(c.x)}" cy="${szam(c.y)}" r="${szam(elem.r * tr.s)}" fill="${elem.kitoltes ?? "none"}" stroke="${elem.szin ?? VONAL}" stroke-width="0.35"/>`;
   }
   if (elem.tipus === "jel") {
     const c = hely(tr, elem.c);

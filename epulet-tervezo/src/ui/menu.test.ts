@@ -7,7 +7,7 @@ describe("menüsáv", () => {
     expect(MENU_SAV.map((menu) => [...menu.tetelek])).toEqual([
       ["Alaprajz betöltése", "Export", "Import", "Lap letöltése"],
       ["Visszavonás", "Újra"],
-      ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Faljelöltek a rajzról"],
+      ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],
       ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták"],

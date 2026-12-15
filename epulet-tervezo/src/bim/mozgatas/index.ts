@@ -9,7 +9,7 @@ import {
 } from "../../model/geometry";
 import { freshId } from "../../model/mutate";
 import { detectRooms, roomAtPoint } from "../../model/rooms";
-import type { BuildingModel, Meres, Opening, Room } from "../../model/types";
+import type { BuildingModel, Meres, Opening, Room, Tengely } from "../../model/types";
 
 /**
  * A középvonaltól eddig (mm) a fal akkor is találat, ha a pont a vastagságon kívül van.
@@ -376,7 +376,19 @@ function cloneModel(model: BuildingModel): BuildingModel {
   if (model.meresek) {
     next.meresek = model.meresek.map(copyMeres);
   }
+  if (model.tengelyek) {
+    next.tengelyek = model.tengelyek.map(copyTengely);
+  }
   return next;
+}
+
+function copyTengely(tengely: Tengely): Tengely {
+  return {
+    id: tengely.id,
+    orientation: tengely.orientation,
+    positionMm: tengely.positionMm,
+    label: tengely.label,
+  };
 }
 
 function copyMeres(meres: Meres): Meres {

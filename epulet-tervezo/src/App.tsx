@@ -12,6 +12,7 @@ import {
   uresMeresVazlat,
   type MeresVazlat,
 } from "./bim/meres/gesztus";
+import { TENGELY_STATUSZ, tengelyHuz, tengelyLerak, tengelyTorol } from "./bim/tengely";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
@@ -112,7 +113,7 @@ const PDF_HATTER_KEY = "epulet-pdf-hatter";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "meret" | "tolas";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas";
 
 interface Selection {
   wallIds: string[];
@@ -124,6 +125,7 @@ interface Selection {
   lepcsoIds: string[];
   pillerIds: string[];
   meresIds: string[];
+  tengelyIds: string[];
 }
 
 const URES_KIJELOLES: Selection = {
@@ -136,6 +138,7 @@ const URES_KIJELOLES: Selection = {
   lepcsoIds: [],
   pillerIds: [],
   meresIds: [],
+  tengelyIds: [],
 };
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
@@ -787,6 +790,7 @@ export function App() {
       setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
     }
     if (next === "meret") setStatus("Méret: első kattintás a kezdőpont, a második a végpont. Enter vagy dupla kattintás zárja.");
+    if (next === "tengely") setStatus(TENGELY_STATUSZ);
     if (next === "tolas") setStatus("Tolás: húzd a rajzot.");
   }
 
@@ -907,6 +911,27 @@ export function App() {
     applySelection(next, felirat ? `Mérővonal: ${felirat}` : "Mérővonal kijelölve.");
   }
 
+  function onTengelyPointerDown(id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = shift
+      ? {
+        ...current,
+        roomId: null,
+        tengelyIds: current.tengelyIds.includes(id)
+          ? current.tengelyIds.filter((item) => item !== id)
+          : [...current.tengelyIds, id],
+      }
+      : { ...URES_KIJELOLES, tengelyIds: [id] };
+    const tengely = (modelRef.current.tengelyek ?? []).find((item) => item.id === id);
+    applySelection(
+      next,
+      tengely
+        ? `Tengely ${tengely.label} kijelölve. Húzd a tengelye mentén. Delete törli.`
+        : "Tengely kijelölve. Húzd a tengelye mentén. Delete törli.",
+    );
+    kezdoHuzas();
+  }
+
   function onDragMove(dx: number, dy: number) {
     const base = dragBase.current;
     if (!base) return;
@@ -920,6 +945,10 @@ export function App() {
     }
     if (dragPiller.current && sel.pillerIds.length > 0) {
       next = pillerekAModellen(next, mozgatPillerek(dragPiller.current, sel.pillerIds, dx, dy));
+    }
+    if (sel.tengelyIds.length > 0) {
+      const mozgatott = tengelyHuz(base, sel.tengelyIds, dx, dy);
+      if (mozgatott !== base) next = { ...next, tengelyek: mozgatott.tengelyek };
     }
     modelRef.current = next;
     setModel(next);
@@ -1430,6 +1459,21 @@ export function App() {
         : "Adja meg a két pont távolságát centiméterben.");
       return;
     }
+    if (tool === "tengely") {
+      const id = freshId("t", (modelRef.current.tengelyek ?? []).map((tengely) => tengely.id));
+      const kov = tengelyLerak(modelRef.current, { x: snapped.x, y: snapped.y }, shift, id);
+      if (kov === modelRef.current) {
+        setStatus(TENGELY_STATUSZ);
+        return;
+      }
+      rogzit(kov);
+      const lerakott = kov.tengelyek?.find((tengely) => tengely.id === id);
+      applySelection(
+        { ...URES_KIJELOLES, tengelyIds: [id] },
+        lerakott ? `Tengely ${lerakott.label}. ${TENGELY_STATUSZ}` : TENGELY_STATUSZ,
+      );
+      return;
+    }
     if (tool === "meret") {
       const kov = meresKattintas(meresVazlatRef.current, { x: snapped.x, y: snapped.y });
       irMeresVazlat(kov);
@@ -1786,6 +1830,8 @@ export function App() {
         ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a Tulajdonságok palettán szerkeszthető."
         : tool === "piller"
           ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a Tulajdonságok palettán szerkeszthető."
+      : tool === "tengely"
+        ? TENGELY_STATUSZ
       : tool === "kijeloles" && selection.butorIds.length > 0
         ? sugo.butorKijelolve
       : tool === "fal" && !aktivFalEszkoz()
@@ -1794,6 +1840,8 @@ export function App() {
         ? "Két kattintás a fal két vége."
       : tool === "kijeloles" && selection.meresIds.length > 0 && kijelolesSzam(selection) === selection.meresIds.length
         ? "Mérővonal kijelölve. Delete törli, a visszavonás visszaadja."
+      : tool === "kijeloles" && selection.tengelyIds.length > 0 && kijelolesSzam(selection) === selection.tengelyIds.length
+        ? "Tengely kijelölve. Húzd a tengelye mentén. Delete törli."
       : tool === "kijeloles" && kijelolve
         ? "Húzd a kijelölt elemet."
         : drawing
@@ -1841,6 +1889,7 @@ export function App() {
         onButor={chooseButor}
         onLepcso={chooseLepcso}
         onPiller={choosePiller}
+        onTengely={() => chooseTool("tengely")}
         onVillamos={(kind) => { setElectricalKind(kind); chooseTool("dugalj"); }}
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
@@ -1902,6 +1951,7 @@ export function App() {
         selectedLepcsoIds={selection.lepcsoIds}
         selectedPillerIds={selection.pillerIds}
         selectedMeresIds={selection.meresIds}
+        selectedTengelyIds={selection.tengelyIds}
         meretVazlat={tool === "meret"}
         draftZart={meresZart}
         dragEnabled={tool === "kijeloles" && !kalibralas}
@@ -1924,6 +1974,7 @@ export function App() {
         onButorPointerDown={onButorPointerDown}
         onSzerkezetPointerDown={onSzerkezetPointerDown}
         onMeresPointerDown={onMeresPointerDown}
+        onTengelyPointerDown={onTengelyPointerDown}
       />
 
       {mutat3d ? (
@@ -2524,7 +2575,8 @@ function kijelolesSzam(selection: Selection): number {
     + selection.butorIds.length
     + selection.lepcsoIds.length
     + selection.pillerIds.length
-    + selection.meresIds.length;
+    + selection.meresIds.length
+    + selection.tengelyIds.length;
 }
 
 function szam(value: string): number {
@@ -2565,6 +2617,7 @@ function listaNelkul(model: BuildingModel, selection: Selection): BuildingModel 
     next = pillerekAModellen(next, (next.pillerek ?? []).filter((item) => !drop.has(item.id)));
   }
   if (selection.meresIds.length > 0) next = meresTorol(next, selection.meresIds);
+  if (selection.tengelyIds.length > 0) next = tengelyTorol(next, selection.tengelyIds);
   return next;
 }
 

@@ -17,10 +17,20 @@ export type MenuEsemeny =
   | { tipus: "tetel" };
 
 /**
+ * Az Escape először a fal gumivonalát dobja el.
+ * Amíg az él, a menü és a terv ablaka nyitva marad.
+ * Gumivonal nélkül a menü zárható; a terv ettől még nyitva marad.
+ */
+export function escapeMuvelet(gumiAktiv: boolean): "gumi" | "menu" {
+  return gumiAktiv ? "gumi" : "menu";
+}
+
+/**
  * A menü nyitott állapota.
  * Az első kattintás nyit, a második ugyanarra zár.
  * Amíg egy menü nyitva van, a szomszéd feliratra állás azt nyitja, kattintás nélkül.
  * Az Escape és a tétel csak a menüt zárja: a terv nyitva marad, mérést nem töröl.
+ * Nyitott gumivonalnál a hívó az Escape-et nem adja ennek a függvénynek.
  */
 export function menuAllapot(nyitott: MenuId | null, esemeny: MenuEsemeny): MenuId | null {
   if (esemeny.tipus === "escape" || esemeny.tipus === "tetel") return null;

@@ -69,6 +69,10 @@ interface PlanCanvasProps {
   /** A Méret eszköz vázlata: a felirat a bim/meres számítás. */
   meretVazlat: boolean;
   draftZart: boolean;
+  /** A fal lánc gumivonala az utolsó pontról a kurzor felé. */
+  gumi?: DraftPoint | null;
+  /** A Fal eszköz: a dupla kattintás második fele nem rak szakaszt. */
+  falEszkoz?: boolean;
   dragEnabled: boolean;
   /** A tolás eszköz bal gombja a rajzot mozgatja, pontot nem rak. */
   panTool?: boolean;
@@ -83,6 +87,8 @@ interface PlanCanvasProps {
   jeloltIndex: number;
   onPrimary: (raw: Point, snapped: DraftPoint, shift: boolean) => void;
   onCommit: () => void;
+  onFalDupla?: () => void;
+  onKurzor?: (raw: Point, shift: boolean) => void;
   onDragStart: (hit: DragHit, shift: boolean) => void;
   onDragMove: (dx: number, dy: number) => void;
   onDragEnd: () => void;
@@ -130,6 +136,8 @@ export function PlanCanvas({
   selectedMetszetIds,
   meretVazlat,
   draftZart,
+  gumi = null,
+  falEszkoz = false,
   dragEnabled,
   panTool = false,
   fitToken,
@@ -142,6 +150,8 @@ export function PlanCanvas({
   jeloltIndex,
   onPrimary,
   onCommit,
+  onFalDupla,
+  onKurzor,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -257,6 +267,7 @@ export function PlanCanvas({
       selectedMetszetIds,
       meretVazlat,
       draftZart,
+      gumi,
       background,
       pdfVonalak,
       opacity,
@@ -287,6 +298,7 @@ export function PlanCanvas({
     selectedMetszetIds,
     meretVazlat,
     draftZart,
+    gumi,
     view,
     size,
     background,
@@ -481,7 +493,12 @@ export function PlanCanvas({
         }}
         onPointerMove={(event: ReactPointerEvent<HTMLCanvasElement>) => {
           const current = drag.current;
-          if (!current) return;
+          if (!current) {
+            if (!falEszkoz || !onKurzor) return;
+            const { sx, sy } = localPoint(event);
+            onKurzor(screenToWorld(viewRef.current, sx, sy), event.shiftKey);
+            return;
+          }
           if (current.kind === "pan") {
             const dx = event.clientX - current.x;
             const dy = event.clientY - current.y;
@@ -514,6 +531,7 @@ export function PlanCanvas({
         }}
         onClick={(event) => {
           if (panTool || event.button !== 0 || moved.current || skipClick.current) return;
+          if (falEszkoz && event.detail > 1) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const raw = screenToWorld(view, event.clientX - rect.left, event.clientY - rect.top);
           const snapped = snapWorld(model, raw.x, raw.y, draft);
@@ -521,7 +539,8 @@ export function PlanCanvas({
         }}
         onDoubleClick={(event) => {
           event.preventDefault();
-          onCommit();
+          if (falEszkoz && onFalDupla) onFalDupla();
+          else onCommit();
         }}
       />
       <div className="hint">{hint}</div>
@@ -579,6 +598,7 @@ function drawPlan(
   selectedMetszetIds: readonly string[],
   meretVazlat: boolean,
   draftZart: boolean,
+  gumi: DraftPoint | null,
   background: PlanBackground | null,
   pdfVonalak: readonly PdfHatterSzakasz[],
   opacity: number,
@@ -722,6 +742,23 @@ function drawPlan(
     if (meretVazlat) {
       const elonezet = meresElonezetRajz({ pontok: draft, zart: draftZart });
       if (elonezet) drawMeresFelirat(ctx, view, elonezet.felirat, elonezet.hely.x, elonezet.hely.y);
+    }
+  }
+
+  if (gumi && draft.length > 0) {
+    const last = draft[draft.length - 1];
+    if (Math.hypot(gumi.x - last.x, gumi.y - last.y) > 0.5) {
+      const a = worldToScreen(view, last.x, last.y);
+      const b = worldToScreen(view, gumi.x, gumi.y);
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.strokeStyle = "#3d4c5c";
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeRect(b.sx - 4, b.sy - 4, 8, 8);
     }
   }
 

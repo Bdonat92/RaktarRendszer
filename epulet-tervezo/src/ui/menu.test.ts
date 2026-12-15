@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_TETELEK, FAJL_TOVABBI, MENU_SAV, menuAllapot } from "./menu";
+import { EXPORT_TETELEK, FAJL_TOVABBI, MENU_SAV, escapeMuvelet, menuAllapot } from "./menu";
 
 describe("menüsáv", () => {
   it("a fő sáv a kért magyar menüket adja", () => {
@@ -34,5 +34,11 @@ describe("menüsáv", () => {
     expect(menuAllapot("nezet", { tipus: "escape" })).toBeNull();
     expect(menuAllapot("fajl", { tipus: "tetel" })).toBeNull();
     expect(menuAllapot(null, { tipus: "escape" })).toBeNull();
+  });
+
+  it("gumivonalnál az Escape a menüt nem zárja", () => {
+    expect(escapeMuvelet(true)).toBe("gumi");
+    expect(escapeMuvelet(false)).toBe("menu");
+    expect(menuAllapot("epites", { tipus: "escape" })).toBeNull();
   });
 });

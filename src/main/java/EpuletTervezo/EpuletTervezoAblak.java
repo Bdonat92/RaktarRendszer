@@ -73,8 +73,11 @@ public final class EpuletTervezoAblak {
     private static volatile Browser nezet;
     private static volatile Shell hej;
     private static volatile BrowserFunction kepernyoFuggveny;
+    private static volatile BrowserFunction gumiFuggveny;
     private static volatile int betoltottRajz = -1;
     private static volatile boolean teljes;
+    /** A felület igazra állítja, amíg a fal gumivonala él. Az Escape akkor azt dobja el. */
+    private static volatile boolean gumiVonal;
     private static volatile long utolsoValtas;
     private static boolean foFigyelve;
     private static boolean billentyuSzuro;
@@ -184,6 +187,15 @@ public final class EpuletTervezoAblak {
                     }
                     final String kert = muvelet;
                     SwingUtilities.invokeLater(() -> kepernyoAllapot(kert));
+                    return Boolean.TRUE;
+                }
+            };
+            gumiVonal = false;
+            gumiFuggveny = new BrowserFunction(browser, "epuletGumiJelez") {
+                @Override
+                public Object function(Object[] arguments) {
+                    Object elso = arguments != null && arguments.length > 0 ? arguments[0] : Boolean.FALSE;
+                    gumiVonal = Boolean.TRUE.equals(elso) || "true".equals(elso);
                     return Boolean.TRUE;
                 }
             };
@@ -437,6 +449,9 @@ public final class EpuletTervezoAblak {
         hej = null;
         BrowserFunction fuggveny = kepernyoFuggveny;
         kepernyoFuggveny = null;
+        BrowserFunction gumi = gumiFuggveny;
+        gumiFuggveny = null;
+        gumiVonal = false;
         betoltottRajz = -1;
         teljes = false;
         illesztKor = 0;
@@ -445,6 +460,9 @@ public final class EpuletTervezoAblak {
             d.asyncExec(() -> {
                 if (fuggveny != null && !fuggveny.isDisposed()) {
                     fuggveny.dispose();
+                }
+                if (gumi != null && !gumi.isDisposed()) {
+                    gumi.dispose();
                 }
                 if (shell != null && !shell.isDisposed()) {
                     shell.dispose();
@@ -459,7 +477,8 @@ public final class EpuletTervezoAblak {
     /**
      * Nyitáskor a raktárablak monitorának teljes téglalapja, címsor nélkül.
      * Az F11 és a felületi kapcsoló a maximalizált állapotra vált, az Esc csak
-     * kilép a teljes képernyőből, az ablakot nem zárja be.
+     * kilép a teljes képernyőből, az ablakot nem zárja be. Nyitott fal-gumivonalnál
+     * az Esc a vonalat dobja el, a teljes képernyő és az ablak marad.
      */
     private static void kepernyoAllapot(String muvelet) {
         if (!SwingUtilities.isEventDispatchThread()) {
@@ -645,7 +664,7 @@ public final class EpuletTervezoAblak {
                 if (event.keyCode == SWT.F11) {
                     event.doit = false;
                     SwingUtilities.invokeLater(() -> kepernyoAllapot("valt"));
-                } else if (event.keyCode == SWT.ESC && teljes) {
+                } else if (event.keyCode == SWT.ESC && teljes && !gumiVonal) {
                     event.doit = false;
                     SwingUtilities.invokeLater(() -> kepernyoAllapot("ki"));
                 }
@@ -668,6 +687,9 @@ public final class EpuletTervezoAblak {
                     return true;
                 }
                 if (event.getKeyCode() == KeyEvent.VK_ESCAPE && teljes) {
+                    if (gumiVonal) {
+                        return false;
+                    }
                     kepernyoAllapot("ki");
                     return true;
                 }

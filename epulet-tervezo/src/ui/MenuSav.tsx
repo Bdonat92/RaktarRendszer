@@ -11,6 +11,7 @@ import {
   MENU_SAV,
   NYILASZARO_TETELEK,
   VILLAMOS_TETELEK,
+  escapeMuvelet,
   menuAllapot,
   type MenuId,
 } from "./menu";
@@ -57,6 +58,8 @@ export interface MenuSavProps {
   alaprajzVan: boolean;
   rajzol: boolean;
   draftHossz: number;
+  /** Nyitott fal-gumivonal: az Escape azt dobja el, a menüt nem zárja. */
+  gumiAktiv: boolean;
   onKijeloles: () => void;
   onFal: () => void;
   onNyilaszaro: (id: "ajto" | "ablak") => void;
@@ -109,6 +112,7 @@ export function MenuSav(props: MenuSavProps) {
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (escapeMuvelet(props.gumiAktiv) === "gumi") return;
       event.preventDefault();
       event.stopPropagation();
       setNyitott(menuAllapot(nyitott, { tipus: "escape" }));
@@ -120,7 +124,7 @@ export function MenuSav(props: MenuSavProps) {
       document.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [nyitott]);
+  }, [nyitott, props.gumiAktiv]);
 
   function nyit(id: MenuId) {
     setNyitott(menuAllapot(nyitott, { tipus: "kattintas", id }));
@@ -494,7 +498,7 @@ export function MenuSav(props: MenuSavProps) {
       </nav>
       {props.rajzol ? (
         <div className="menu-akciok">
-          <button type="button" onClick={props.onKesz} disabled={props.draftHossz < 2}>Kész</button>
+          <button type="button" onClick={props.onKesz} disabled={props.tool === "fal" ? props.draftHossz < 1 : props.draftHossz < 2}>Kész</button>
           <button type="button" onClick={props.onMegse} disabled={props.draftHossz === 0}>Mégse</button>
         </div>
       ) : null}

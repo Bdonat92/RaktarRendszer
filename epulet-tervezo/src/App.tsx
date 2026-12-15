@@ -127,6 +127,16 @@ import {
 import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
 import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz } from "./ui/katalogusFa";
+import {
+  duplaVisszavon,
+  falCelPont,
+  falCsomopont,
+  falLancIndit,
+  falLancKattintas,
+  falMagassagMm,
+  jelezGumivonal,
+  type FalLanc,
+} from "./ui/falLanc";
 import { MenuSav } from "./ui/MenuSav";
 import { Paletta, PalettaTer } from "./ui/PalettaTer";
 import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes, type PalettaId } from "./ui/paletta";
@@ -254,6 +264,9 @@ export function App() {
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
+  const [gumi, setGumi] = useState<DraftPoint | null>(null);
+  const [falLanc, setFalLanc] = useState<FalLanc | null>(null);
+  const [falMagassagSzoveg, setFalMagassagSzoveg] = useState("");
   const [selection, setSelection] = useState<Selection>(URES_KIJELOLES);
   const [eszkozId, setEszkozId] = useState<number | null>(null);
   const [eszkozok, setEszkozok] = useState<EszkozSor[]>([]);
@@ -315,6 +328,10 @@ export function App() {
   aktivSzintRef.current = aktivSzintId;
   const meresVazlatRef = useRef<MeresVazlat>(uresMeresVazlat());
   const [meresZart, setMeresZart] = useState(false);
+  const falLancRef = useRef<FalLanc | null>(null);
+  const kurzorRef = useRef<Point | null>(null);
+  const shiftRef = useRef(false);
+  const utolsoFalKattintas = useRef<{ ido: number; szakasztRakott: boolean } | null>(null);
 
   function irMeresVazlat(kov: MeresVazlat) {
     meresVazlatRef.current = kov;
@@ -325,7 +342,49 @@ export function App() {
   function uresitRajz() {
     meresVazlatRef.current = uresMeresVazlat();
     setMeresZart(false);
-    setDraft([]);
+    irFalLanc(null);
+  }
+
+  function irFalLanc(kov: FalLanc | null) {
+    falLancRef.current = kov;
+    setFalLanc(kov);
+    jelezGumivonal(kov != null);
+    if (!kov) {
+      setGumi(null);
+      setDraft([]);
+      return;
+    }
+    setDraft([kov.utolso]);
+    const raw = kurzorRef.current;
+    if (!raw) {
+      setGumi(null);
+      return;
+    }
+    setGumi(falCelPont(modelRef.current, raw.x, raw.y, kov, shiftRef.current));
+  }
+
+  function elvetGumivonal() {
+    irFalLanc(null);
+    setStatus("A gumivonal elvetve.");
+  }
+
+  function befejezFalLanc(dupla: boolean) {
+    const volt = falLancRef.current != null;
+    const utolso = utolsoFalKattintas.current;
+    utolsoFalKattintas.current = null;
+    const visszavonjuk = dupla && duplaVisszavon(
+      Boolean(utolso?.szakasztRakott),
+      utolso ? Date.now() - utolso.ido : Number.POSITIVE_INFINITY,
+    );
+    if (visszavonjuk) tortenetAllapot("vissza");
+    if (!volt && !visszavonjuk) return;
+    irFalLanc(null);
+    setStatus("A lánc az utolsó ponton abbamaradt.");
+  }
+
+  function aktivBelmagassagMost(): number {
+    const szint = epuletRef.current.szintek.find((item) => item.id === aktivSzintRef.current);
+    return szintBelmagassagMm(szint);
   }
 
   function aktivEpulet(utana: BuildingModel): SzintesEpulet {
@@ -388,6 +447,7 @@ export function App() {
     setEpulet(masolat.epulet);
     setModel(aktiv.model);
     setRoomNames(nevek);
+    if (falLancRef.current) irFalLanc(null);
     setStatus(irany === "vissza" ? "Visszavonva." : "Újra.");
   }
 
@@ -755,7 +815,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    jelezGumivonal(falLancRef.current != null);
+    const onShift = (event: KeyboardEvent) => {
+      if (event.key !== "Shift") return;
+      const raw = kurzorRef.current;
+      const lanc = falLancRef.current;
+      if (!raw || !lanc) return;
+      const shift = event.type === "keydown";
+      shiftRef.current = shift;
+      const cel = falCelPont(modelRef.current, raw.x, raw.y, lanc, shift);
+      setGumi((prev) => (prev && prev.x === cel.x && prev.y === cel.y && prev.nodeId === cel.nodeId ? prev : cel));
+    };
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
+    return () => {
+      window.removeEventListener("keydown", onShift);
+      window.removeEventListener("keyup", onShift);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && falLancRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        elvetGumivonal();
+        return;
+      }
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (event.ctrlKey && !event.altKey && !event.shiftKey) {
@@ -1413,6 +1499,62 @@ export function App() {
     );
   }
 
+  function falKattintas(raw: Point, shift: boolean) {
+    shiftRef.current = shift;
+    const eszkoz = aktivFalEszkoz();
+    if (!eszkoz) {
+      setStatus(NINCS_FALAZO);
+      return;
+    }
+    const lanc = falLancRef.current;
+    const cel = falCelPont(modelRef.current, raw.x, raw.y, lanc, shift);
+    if (!lanc) {
+      utolsoFalKattintas.current = { ido: Date.now(), szakasztRakott: false };
+      irFalLanc(falLancIndit(cel));
+      setStatus(`${eszkoz.name}: a következő pont. A kezdőpont zárja a helyiséget.`);
+      return;
+    }
+    const kov = falLancKattintas(lanc, cel);
+    if (!kov.szakasz) {
+      utolsoFalKattintas.current = { ido: Date.now(), szakasztRakott: false };
+      setStatus("A pontok egybeesnek.");
+      return;
+    }
+    const elotte = modelRef.current;
+    const szobak = new Set(detectRooms(elotte).map((room) => room.id));
+    const next = falKetPontbol(
+      elotte,
+      kov.szakasz.a,
+      kov.szakasz.b,
+      eszkoz,
+      falMagassagMm(aktivBelmagassagMost(), falMagassagSzoveg),
+    );
+    if (next === elotte) {
+      utolsoFalKattintas.current = { ido: Date.now(), szakasztRakott: false };
+      setStatus("A pontok egybeesnek.");
+      return;
+    }
+    rogzit(next);
+    utolsoFalKattintas.current = { ido: Date.now(), szakasztRakott: true };
+    const friss = kov.lanc
+      ? {
+          ...kov.lanc,
+          kezdo: falCsomopont(next, kov.lanc.kezdo),
+          utolso: falCsomopont(next, kov.lanc.utolso),
+        }
+      : null;
+    irFalLanc(friss);
+    const uj = detectRooms(next).filter((room) => !szobak.has(room.id));
+    if (uj[0]) {
+      const nev = roomNamesRef.current[uj[0].id]?.trim() || uj[0].name;
+      setStatus(`Helyiség: ${nev}, ${uj[0].areaM2.toFixed(2)} m².`);
+      return;
+    }
+    setStatus(friss
+      ? `${eszkoz.name}: a következő pont. A kezdőpont zárja a helyiséget.`
+      : "Fal rögzítve.");
+  }
+
   function commitDraft(points?: DraftPoint[]) {
     if (tool === "meret") {
       meresRogzit();
@@ -1421,17 +1563,12 @@ export function App() {
     const source = points ?? draft;
     if (tool !== "fal" && tool !== "nyomvonal") return;
     if (tool === "fal") {
-      if (source.length === 0) return;
-      const eszkoz = aktivFalEszkoz();
-      if (!eszkoz) {
+      if (!aktivFalEszkoz()) {
         setStatus(NINCS_FALAZO);
         return;
       }
-      if (source.length < 2) {
-        setStatus("A falhoz legalább két pont kell.");
-        return;
-      }
-      rogzitKetPontFal(source[0], source[source.length - 1], eszkoz);
+      if (!falLancRef.current) return;
+      befejezFalLanc(false);
       return;
     }
     if (source.length < 2) {
@@ -1863,22 +2000,12 @@ export function App() {
       return;
     }
     if (tool === "fal" || tool === "nyomvonal") {
-      const last = draft[draft.length - 1];
-      if (last && last.x === snapped.x && last.y === snapped.y) return;
       if (tool === "fal") {
-        const eszkoz = aktivFalEszkoz();
-        if (!eszkoz) {
-          setStatus(NINCS_FALAZO);
-          return;
-        }
-        if (draft.length === 0) {
-          setDraft([snapped]);
-          setStatus(`${eszkoz.name}: a fal másik vége.`);
-          return;
-        }
-        rogzitKetPontFal(draft[0], snapped, eszkoz);
+        falKattintas(raw, shift);
         return;
       }
+      const last = draft[draft.length - 1];
+      if (last && last.x === snapped.x && last.y === snapped.y) return;
       setDraft([...draft, snapped]);
       return;
     }
@@ -2183,7 +2310,7 @@ export function App() {
       : tool === "fal" && !aktivFalEszkoz()
       ? NINCS_FALAZO
       : tool === "fal"
-        ? "Két kattintás a fal két vége."
+        ? "Kattintás új szakaszt zár. A derékszög bekapcsolt, a Shift feloldja. A kezdőpont zárja a helyiséget. Enter vagy dupla kattintás abbahagyja."
       : tool === "kijeloles" && selection.meresIds.length > 0 && kijelolesSzam(selection) === selection.meresIds.length
         ? "Mérővonal kijelölve. Delete törli, a visszavonás visszaadja."
       : tool === "kijeloles" && selection.tengelyIds.length > 0 && kijelolesSzam(selection) === selection.tengelyIds.length
@@ -2231,6 +2358,7 @@ export function App() {
         alaprajzVan={vanAlaprajz()}
         rajzol={drawing}
         draftHossz={draft.length}
+        gumiAktiv={tool === "fal" && falLanc !== null}
         onKijeloles={() => chooseTool("kijeloles")}
         onFal={inditFal}
         onNyilaszaro={(id) => chooseTool(id)}
@@ -2243,7 +2371,10 @@ export function App() {
         onVillamosNyomvonal={() => { setRouteSystem("VILLAMOS"); chooseTool("nyomvonal"); }}
         onGepeszet={(system) => { setRouteSystem(system); chooseTool("nyomvonal"); }}
         onKesz={() => commitDraft()}
-        onMegse={() => uresitRajz()}
+        onMegse={() => {
+          if (tool === "fal" && falLancRef.current) elvetGumivonal();
+          else uresitRajz();
+        }}
         onAlaprajz={(file) => void onAlaprajz(file)}
         onExportJson={exportJson}
         onExportGltf={downloadGltf}
@@ -2310,6 +2441,8 @@ export function App() {
         selectedMetszetIds={selection.metszetIds}
         meretVazlat={tool === "meret"}
         draftZart={meresZart}
+        gumi={gumi}
+        falEszkoz={tool === "fal"}
         dragEnabled={tool === "kijeloles" && !kalibralas}
         panTool={tool === "tolas"}
         fitToken={fitToken}
@@ -2322,6 +2455,15 @@ export function App() {
         jeloltIndex={jeloltVaszon.index}
         onPrimary={onPrimary}
         onCommit={commitDraft}
+        onFalDupla={() => befejezFalLanc(true)}
+        onKurzor={(raw, shift) => {
+          kurzorRef.current = raw;
+          shiftRef.current = shift;
+          const lanc = falLancRef.current;
+          if (tool !== "fal" || !lanc) return;
+          const cel = falCelPont(modelRef.current, raw.x, raw.y, lanc, shift);
+          setGumi((prev) => (prev && prev.x === cel.x && prev.y === cel.y && prev.nodeId === cel.nodeId ? prev : cel));
+        }}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
@@ -2457,6 +2599,17 @@ export function App() {
             onBlur={() => jegyez(modelRef.current)}
           />
         </label>
+        {tool === "fal" ? (
+          <label className="field">
+            Magasság (mm)
+            <input
+              aria-label="Fal magassága milliméterben"
+              value={falMagassagSzoveg}
+              placeholder={String(aktivBelmagassag)}
+              onChange={(event) => setFalMagassagSzoveg(event.target.value)}
+            />
+          </label>
+        ) : null}
         <h2>Kijelölés</h2>
         {objectCount > 1 ? (
           <section className="room">
@@ -2494,7 +2647,14 @@ export function App() {
               </label>
               <label>
                 Magasság (mm)
-                <input value={wallHeightText} onChange={(event) => setWallHeightText(event.target.value)} onBlur={commitWallSize} />
+                <input
+                  value={wallHeightText}
+                  onChange={(event) => {
+                    setWallHeightText(event.target.value);
+                    setFalMagassagSzoveg(event.target.value);
+                  }}
+                  onBlur={commitWallSize}
+                />
               </label>
               <button type="button" onClick={removeSelection}>Fal törlése</button>
               {falRetegAdat ? (

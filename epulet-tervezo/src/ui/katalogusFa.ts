@@ -110,21 +110,27 @@ export function falMeret(eszkoz: EszkozSor): FalMeret | null {
 
 /**
  * Két pont, egy fal, a kiválasztott katalógus-eszköz azonosítójával.
+ * A vastagság az eszközből jön. A magasság a hívóé, ha pozitív számot ad
+ * (a szint belmagassága vagy a tulajdonság panel), különben a 2700 mm-es alap.
  * Eszköz nélkül, vagy nem falazó eszközzel a modell ugyanaz marad: nincs új fal.
  */
 export function falKetPontbol(
   model: BuildingModel,
-  a: { x: number; y: number },
-  b: { x: number; y: number },
+  a: { x: number; y: number; nodeId?: string | null },
+  b: { x: number; y: number; nodeId?: string | null },
   eszkoz: EszkozSor | null,
+  heightMm?: number,
 ): BuildingModel {
   if (!eszkoz) return model;
   const meret = falMeret(eszkoz);
   if (!meret) return model;
+  const magas = typeof heightMm === "number" && Number.isFinite(heightMm) && heightMm > 0
+    ? heightMm
+    : meret.heightMm;
   return addPolylineWall(model, [a, b], {
     discipline: meret.discipline,
     thicknessMm: meret.thicknessMm,
-    heightMm: meret.heightMm,
+    heightMm: magas,
     eszkozId: eszkoz.id,
   });
 }

@@ -68,7 +68,26 @@ function cloneModel(model: BuildingModel): BuildingModel {
     ...(model.helyisegKiosztas ? { helyisegKiosztas: model.helyisegKiosztas.map(copyHelyisegKiosztas) } : {}),
     ...(model.fodemRetegek ? { fodemRetegek: model.fodemRetegek.map(copyFodemRetegek) } : {}),
     ...(model.kotesek ? { kotesek: model.kotesek.map((kotes) => ({ ...kotes })) } : {}),
+    ...(model.eszkozTexturak ? { eszkozTexturak: model.eszkozTexturak.map((sor) => ({ ...sor })) } : {}),
   };
+}
+
+const TEXTURA_KULCSOK = new Set(["vakolat", "festek", "csempe", "parketta", "tegla", "fa", "fem"]);
+
+/**
+ * Az eszköz mintája. Üres választás sík szín. Ismeretlen kulcs nem ír és nem dob.
+ * A mennyiségsorok és a schemaVersion változatlanok.
+ */
+export function irEszkozTextura(model: BuildingModel, eszkozId: number, textura: string | null): BuildingModel {
+  if (!Number.isFinite(eszkozId)) return model;
+  const ures = textura == null || textura.trim() === "";
+  const kulcs = ures ? null : textura.trim().toLowerCase();
+  if (kulcs != null && !TEXTURA_KULCSOK.has(kulcs)) return model;
+  const next = cloneModel(model);
+  const lista = (next.eszkozTexturak ?? []).filter((sor) => sor.eszkozId !== eszkozId);
+  lista.push({ eszkozId, textura: kulcs });
+  next.eszkozTexturak = lista;
+  return next;
 }
 
 function copyFodemRetegek(sor: FodemRetegek): FodemRetegek {

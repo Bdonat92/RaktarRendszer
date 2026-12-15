@@ -5,7 +5,7 @@ import { createPiller, type Piller } from "../bim/piller";
 import { clampFodemMm, type FodemReteg, type FodemRetegek } from "../bim/fodem";
 import { createReteg, type Reteg, type RetegAnyag } from "../bim/retegrad";
 import { feliratoz } from "../bim/tengely";
-import type { BuildingModel, ElectricalDevice, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely, VillamosKotes } from "./types";
+import type { BuildingModel, ElectricalDevice, EszkozTextura, HelyisegKiosztas, Meres, QuantityLine, Roof, Tengely, VillamosKotes } from "./types";
 
 /**
  * Background stored beside the model. Java keeps the raw JSON, so this key
@@ -85,6 +85,12 @@ export interface HatterDokumentum {
  * still loads. A link is a view from a switch to a lamp, not a cable metre
  * and not a quantity line. A bad row is dropped.
  *
+ * `eszkozTexturak` is optional. schemaVersion stays 1. A model without the
+ * field still loads. It pairs a catalog device id with a texture key. The
+ * planner cannot write `eszkoz_geometria`, so the choice lives here. An empty
+ * list, a missing id, or an unknown key leaves the flat colour and does not
+ * throw. The list is not a quantity line. A bad list is dropped.
+ *
  * `hatter` is optional and sits on the wrapper, not inside the model.
  * `mmPerPixel` is millimetres per image pixel. `dataUrl` is omitted when the
  * raster was stored with `PUT /api/hatter-kep`.
@@ -126,6 +132,7 @@ export function parseBuildingModel(data: unknown): { ok: true; model: BuildingMo
   assignHelyisegKiosztas(record, record);
   assignFodemRetegek(record, record);
   assignKotesek(record, record);
+  assignEszkozTexturak(record, record);
   return { ok: true, model: record };
 }
 
@@ -209,7 +216,41 @@ function coerceModel(source: Record<string, unknown>): { ok: true; model: Buildi
   assignHelyisegKiosztas(model, source);
   assignFodemRetegek(model, source);
   assignKotesek(model, source);
+  assignEszkozTexturak(model, source);
   return { ok: true, model };
+}
+
+/**
+ * Hiányzó mező marad hiányzó. Üres vagy hibás lista nem ír mintát.
+ * Ismeretlen kulcs megmarad, a nézet sík színt ad, nem dob. schemaVersion 1.
+ */
+function assignEszkozTexturak(model: BuildingModel, source: object): void {
+  if (!Object.prototype.hasOwnProperty.call(source, "eszkozTexturak")) return;
+  const lista = cleanEszkozTexturak((source as { eszkozTexturak?: unknown }).eszkozTexturak);
+  if (!lista || lista.length === 0) {
+    delete model.eszkozTexturak;
+    return;
+  }
+  model.eszkozTexturak = lista;
+}
+
+function cleanEszkozTexturak(value: unknown): EszkozTextura[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const szerint = new Map<number, EszkozTextura>();
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const eszkozId = typeof raw.eszkozId === "number" ? raw.eszkozId : Number(raw.eszkozId);
+    if (!Number.isFinite(eszkozId)) continue;
+    if (raw.textura == null) {
+      szerint.set(eszkozId, { eszkozId, textura: null });
+      continue;
+    }
+    if (typeof raw.textura !== "string") continue;
+    const kulcs = raw.textura.trim();
+    szerint.set(eszkozId, { eszkozId, textura: kulcs === "" ? null : kulcs });
+  }
+  return [...szerint.values()];
 }
 
 /** Hiányzó mező marad hiányzó. Üres vagy hibás lista nem ír kötést. schemaVersion 1. */

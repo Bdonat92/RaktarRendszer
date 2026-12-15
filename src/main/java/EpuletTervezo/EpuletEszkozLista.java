@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +21,10 @@ import java.util.logging.Logger;
  * A tervező eszközlistája ugyanaz a {@code eszkozok} tábla, amit a gipsz normák
  * használnak: a Gipszkartonszerelés ág. Második katalógust nem hoz létre.
  * Az {@code eszkoz_geometria} csak akkor kerül a válaszba, ha a tábla megvan.
+ * A {@code textura} oszlop idempotens: ha a tábla megvan és az oszlop hiányzik,
+ * egy nullable oszlop kerül hozzá. Sort nem illeszt, katalógust nem seedel.
+ * A tervező nem írja a geometriát, a választás a dokumentum {@code eszkozTexturak}
+ * mezőjében él. A kulcs csak akkor megy a JSON-ba, ha az oszlopban van érték.
  */
 public final class EpuletEszkozLista {
 
@@ -66,6 +71,11 @@ public final class EpuletEszkozLista {
                 } else {
                     node.putNull("szerep");
                 }
+                if (sor.textura != null && !sor.textura.isBlank()) {
+                    node.put("textura", sor.textura.trim());
+                } else {
+                    node.putNull("textura");
+                }
             }
         }
         try {
@@ -105,8 +115,29 @@ public final class EpuletEszkozLista {
         if (szerint.isEmpty() || !vanTabla(conn, "eszkoz_geometria")) {
             return;
         }
+        texturaOszlop(conn);
+        if (vanOszlop(conn, "eszkoz_geometria", "textura")) {
+            if (toltes(conn, "SELECT eszkoz_id, vastagsag_mm, szerep, textura FROM eszkoz_geometria", szerint)) {
+                return;
+            }
+            if (toltes(conn, "SELECT id AS eszkoz_id, vastagsag_mm, szerep, textura FROM eszkoz_geometria", szerint)) {
+                return;
+            }
+        }
         if (!toltes(conn, "SELECT eszkoz_id, vastagsag_mm, szerep FROM eszkoz_geometria", szerint)) {
             toltes(conn, "SELECT id AS eszkoz_id, vastagsag_mm, szerep FROM eszkoz_geometria", szerint);
+        }
+    }
+
+    /** Hiányzó oszlop egyszer kerül fel. Már meglévő oszlopnál és jog híján nem dob. */
+    private static void texturaOszlop(Connection conn) {
+        if (vanOszlop(conn, "eszkoz_geometria", "textura")) {
+            return;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE eszkoz_geometria ADD COLUMN textura VARCHAR(32) NULL");
+        } catch (SQLException ex) {
+            NAPLO.log(Level.FINE, "textura oszlop", ex);
         }
     }
 
@@ -129,7 +160,36 @@ public final class EpuletEszkozLista {
                 if (szerep != null && !szerep.isBlank()) {
                     sor.szerep = szerep.trim();
                 }
+                if (vanMezo(rs, "textura")) {
+                    String textura = rs.getString("textura");
+                    if (textura != null && !textura.isBlank()) {
+                        sor.textura = textura.trim();
+                    }
+                }
             }
+            return true;
+        } catch (SQLException ex) {
+            return false;
+        }
+    }
+
+    private static boolean vanOszlop(Connection conn, String tabla, String oszlop) {
+        String sql = "SELECT 1 FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND LOWER(table_name)=? AND LOWER(column_name)=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tabla.toLowerCase(Locale.ROOT));
+            ps.setString(2, oszlop.toLowerCase(Locale.ROOT));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException ex) {
+            return false;
+        }
+    }
+
+    private static boolean vanMezo(ResultSet rs, String mezo) {
+        try {
+            rs.findColumn(mezo);
             return true;
         } catch (SQLException ex) {
             return false;
@@ -160,6 +220,8 @@ public final class EpuletEszkozLista {
         public final String tipus;
         public Double vastagsagMm;
         public String szerep;
+        /** Ismert minta kulcs, vagy null, ha az oszlop üres. */
+        public String textura;
 
         public Sor(int id, String nev, String kategoria, String tipus, Double vastagsagMm, String szerep) {
             this.id = id;

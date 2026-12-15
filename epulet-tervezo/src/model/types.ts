@@ -119,6 +119,13 @@ export interface BuildingModel {
    */
   kotesek?: VillamosKotes[];
   /**
+   * Optional texture per catalog device. schemaVersion stays 1, so a saved
+   * plan without this field still loads. An empty list leaves the flat colour.
+   * An unknown key is not a quantity line and does not throw on load.
+   * `textura` null is an explicit flat colour for that device.
+   */
+  eszkozTexturak?: EszkozTextura[];
+  /**
    * Optional. schemaVersion stays 1, so a saved model without this field still loads.
    * `pitchPermille` is rise per 1000 of run (300 = 30%). `eaveMm` is the plan overhang.
    * Empty `roomIds` means every detected room.
@@ -218,6 +225,15 @@ export type Point = { x: number; y: number };
 export type Wall = BuildingModel["walls"][number];
 export type Opening = BuildingModel["openings"][number];
 export type Surface = BuildingModel["surfaces"][number];
+/**
+ * Az eszközhöz rendelt minta. Nem mennyiségsor. A kulcs a tervező listája:
+ * vakolat, festek, csempe, parketta, tegla, fa, fem. Null: sík szín.
+ */
+export interface EszkozTextura {
+  eszkozId: number;
+  textura: string | null;
+}
+
 /** Kapcsoló és lámpa közötti nézet. Nem kábel, nem mennyiségsor. */
 export interface VillamosKotes {
   id: string;

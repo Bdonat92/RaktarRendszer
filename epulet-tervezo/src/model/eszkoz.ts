@@ -13,6 +13,11 @@ export interface EszkozSor {
    * GET /api/eszkozok válasz adja. Hiányzó mező: nincs szín, a séta alapszínt használ.
    */
   rajzszine?: number | null;
+  /**
+   * Az eszkoz_geometria textura oszlopa, ha a GET adja. Hiányzó mező: nincs
+   * katalógusminta. A terv eszkozTexturak mezője ezt felülírja.
+   */
+  textura?: string | null;
 }
 
 export function parseEszkozLista(data: unknown): EszkozSor[] {
@@ -94,6 +99,7 @@ function readRow(item: unknown): EszkozSor | null {
   const name = text(row.name) || text(row.nev);
   const category = text(row.category) || text(row.kategoria);
   const rajzszine = rajzszinSzam(row.rajzszine ?? row.rajzSzin ?? row.rajz_szin);
+  const textura = text(row.textura);
   return {
     id,
     name,
@@ -102,6 +108,7 @@ function readRow(item: unknown): EszkozSor | null {
     vastagsagMm,
     szerep,
     ...(rajzszine == null ? {} : { rajzszine }),
+    ...(textura ? { textura } : {}),
   };
 }
 

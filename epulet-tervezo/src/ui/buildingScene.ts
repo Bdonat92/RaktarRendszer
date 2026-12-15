@@ -13,6 +13,7 @@ import { butorHalo } from "../bim/butor/test3d/halo";
 import { alapMagassagMm } from "../bim/villamos/falSzerelveny";
 import { butorJelenet, type Butor } from "./butor";
 import { sectionPlane } from "./viewLayers";
+import { anyagTexturaval, jaroFeluletEszkozId, texturaEszkozre } from "../bim/textura/textura";
 
 const SLAB_MM = 160;
 
@@ -57,7 +58,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   addBuildingShell(group, rajz);
   addOpenings(group, rajz);
   addBuildingServices(group, rajz);
-  addButorok(group, rajz.butorok ?? []);
+  addButorok(group, rajz.butorok ?? [], rajz);
   addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
   parent.add(group);
   return group;
@@ -180,9 +181,10 @@ export function addOpenings(group: THREE.Group, model: BuildingModel): void {
       const dx = segment.bx - segment.ax;
       const dz = segment.by - segment.ay;
       const thickness = Math.max(24, wall.thicknessMm - 40);
+      const geometry = new THREE.BoxGeometry(length, height, thickness);
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(length, height, thickness),
-        standardMaterial(opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2),
+        geometry,
+        feluletAnyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, model, opening.eszkozId),
       );
       mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
       mesh.rotation.y = -Math.atan2(dz, dx);
@@ -241,9 +243,10 @@ function addFaliLemez(group: THREE.Group, model: BuildingModel, device: Electric
   const span = szekreny ? 360 : 80;
   const tall = szekreny ? 500 : 80;
   const deep = szekreny ? 70 : 14;
+  const geometry = new THREE.BoxGeometry(span, tall, deep);
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(span, tall, deep),
-    standardMaterial(szekreny ? 0x4a463f : 0x2b2926),
+    geometry,
+    feluletAnyag(geometry, szekreny ? 0x4a463f : 0x2b2926, model, device.eszkozId),
   );
   const irany = falIrany(model, device);
   if (irany) mesh.rotation.y = -Math.atan2(irany.dy, irany.dx);
@@ -265,7 +268,7 @@ function addLampaTest(group: THREE.Group, model: BuildingModel, device: Electric
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(halo.positions, 3));
   geometry.setIndex(halo.indices);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, standardMaterial(0xf0d36a));
+  const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, 0xf0d36a, model, device.eszkozId, 1000));
   mesh.scale.setScalar(1000);
   const irany = falIrany(model, device);
   const eltolas = irany ? 40 : 0;
@@ -275,6 +278,7 @@ function addLampaTest(group: THREE.Group, model: BuildingModel, device: Electric
     device.y + (irany?.ny ?? 0) * eltolas,
   );
   mesh.name = `szerelveny-${device.id}`;
+  mesh.userData.alak = "rud-fej";
   group.add(mesh);
 }
 
@@ -312,7 +316,7 @@ const BUTOR_SZIN: Record<Butor["kind"], number> = {
 };
 
 /** Bútor a butorHalo hálójából. A lámpa rúd és fej, a nézet milliméteres skáláján. */
-export function addButorok(group: THREE.Group, butorok: readonly Butor[]): void {
+export function addButorok(group: THREE.Group, butorok: readonly Butor[], model?: BuildingModel): void {
   for (const butor of butorok) {
     const hely = butorJelenet(butor);
     if (hely.indices.length === 0 || hely.positions.length === 0) continue;
@@ -320,7 +324,12 @@ export function addButorok(group: THREE.Group, butorok: readonly Butor[]): void 
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(hely.positions, 3));
     geometry.setIndex(hely.indices);
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, standardMaterial(BUTOR_SZIN[butor.kind]));
+    const mesh = new THREE.Mesh(
+      geometry,
+      model
+        ? feluletAnyag(geometry, BUTOR_SZIN[butor.kind], model, butor.eszkozId, 1000)
+        : standardMaterial(BUTOR_SZIN[butor.kind]),
+    );
     mesh.scale.setScalar(hely.scale);
     mesh.position.set(hely.position[0], hely.position[1], hely.position[2]);
     mesh.rotation.y = hely.rotationY;
@@ -450,7 +459,10 @@ function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Roo
       for (const point of room.polygon.slice(1)) shape.lineTo(point.x, point.y);
       const geometry = new THREE.ShapeGeometry(shape);
       geometry.rotateX(Math.PI / 2);
-      const mesh = new THREE.Mesh(geometry, standardMaterial(0xe4d3ae));
+      const mesh = new THREE.Mesh(
+        geometry,
+        feluletAnyag(geometry, 0xe4d3ae, model, jaroFeluletEszkozId(model, room)),
+      );
       mesh.position.y = 8;
       mesh.name = `padlo-${room.id}`;
       group.add(mesh);
@@ -462,7 +474,10 @@ function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Roo
       if (!(reteg.thicknessMm > 0)) continue;
       const geometry = shapeSlab(room.polygon, reteg.thicknessMm);
       if (!geometry) continue;
-      const mesh = new THREE.Mesh(geometry, standardMaterial(FODEM_SZIN[fodemRetegCsoport(reteg.szerep)]));
+      const mesh = new THREE.Mesh(
+        geometry,
+        feluletAnyag(geometry, FODEM_SZIN[fodemRetegCsoport(reteg.szerep)], model, reteg.eszkozId),
+      );
       mesh.position.y = top - reteg.thicknessMm;
       mesh.name = `padlo-${room.id}-${reteg.id}`;
       group.add(mesh);
@@ -476,13 +491,14 @@ function addWalls(group: THREE.Group, model: BuildingModel): void {
   let index = 0;
   for (const piece of wallPieces(model)) {
     const savok = falRetegSavok(piece.thicknessMm, falak.get(piece.wallId)?.retegek);
+    const eszkozId = falak.get(piece.wallId)?.eszkozId ?? null;
     if (savok.length === 0) {
-      addFalTest(group, piece, piece.thicknessMm, 0, index, piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN);
+      addFalTest(group, piece, piece.thicknessMm, 0, index, piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN, model, eszkozId);
       index += 1;
       continue;
     }
     for (const sav of savok) {
-      addFalTest(group, piece, sav.vastagsagMm, sav.eltolasMm, index, RETEG_SZIN[sav.anyag]);
+      addFalTest(group, piece, sav.vastagsagMm, sav.eltolasMm, index, RETEG_SZIN[sav.anyag], model, eszkozId);
       index += 1;
     }
   }
@@ -496,12 +512,12 @@ function addFalTest(
   eltolasMm: number,
   index: number,
   szin: number,
+  model: BuildingModel,
+  eszkozId: number | null,
 ): void {
   if (!(vastagsagMm > 0)) return;
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, vastagsagMm),
-    standardMaterial(szin),
-  );
+  const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, vastagsagMm);
+  const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, szin, model, eszkozId));
   mesh.position.set(
     piece.cx + Math.sin(piece.rotY) * eltolasMm,
     piece.cy,
@@ -532,7 +548,8 @@ function addFlatRoof(group: THREE.Group, model: BuildingModel, roof: Roof, rooms
     const width = rect.maxX - rect.minX;
     const depth = rect.maxY - rect.minY;
     if (width < 1 || depth < 1) return;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, SLAB_MM, depth), standardMaterial(0x8d5a3c));
+    const geometry = new THREE.BoxGeometry(width, SLAB_MM, depth);
+    const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, 0x8d5a3c, model, roof.eszkozId));
     mesh.position.set((rect.minX + rect.maxX) / 2, base + SLAB_MM / 2, (rect.minY + rect.maxY) / 2);
     mesh.name = `teto-${roof.id}`;
     group.add(mesh);
@@ -542,7 +559,7 @@ function addFlatRoof(group: THREE.Group, model: BuildingModel, roof: Roof, rooms
     const geometry = shapeSlab(room.polygon, SLAB_MM);
     if (!geometry) return;
     geometry.translate(0, base, 0);
-    const mesh = new THREE.Mesh(geometry, standardMaterial(0x8d5a3c));
+    const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, 0x8d5a3c, model, roof.eszkozId));
     mesh.name = index === 0 ? `teto-${roof.id}` : `teto-${roof.id}-${index}`;
     group.add(mesh);
   });
@@ -559,7 +576,7 @@ function addGableRoof(group: THREE.Group, model: BuildingModel, roof: Roof, room
   const rise = run * (roof.pitchPermille / 1000);
   const y0 = roofBaseMm(model, rooms) + 2;
   const geometry = gableGeometry(rect.minX, rect.maxX, rect.minY, rect.maxY, y0, y0 + rise, ridgeAlongX);
-  const mesh = new THREE.Mesh(geometry, standardMaterial(0x8d5a3c));
+  const mesh = new THREE.Mesh(geometry, feluletAnyag(geometry, 0x8d5a3c, model, roof.eszkozId));
   mesh.name = `teto-${roof.id}`;
   group.add(mesh);
 }
@@ -640,4 +657,17 @@ function standardMaterial(color: number): THREE.MeshStandardMaterial {
     metalness: 0,
     side: THREE.DoubleSide,
   });
+}
+
+/** Kulcs nélkül a régi sík szín. A minta a geometria milliméterére ül. */
+function feluletAnyag(
+  geometry: THREE.BufferGeometry,
+  szin: number,
+  model: BuildingModel,
+  eszkozId: number | null | undefined,
+  mmPerEgyseg = 1,
+): THREE.MeshStandardMaterial {
+  const kulcs = texturaEszkozre(model, eszkozId);
+  if (!kulcs) return standardMaterial(szin);
+  return anyagTexturaval(geometry, szin, kulcs, true, mmPerEgyseg);
 }

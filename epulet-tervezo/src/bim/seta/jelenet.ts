@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { butorHalo } from "../butor/test3d/halo";
 import { fodemRetegekOf } from "../fodem";
+import { helyisegMezoEszkozId } from "../felulet";
 import { alapMagassagMm } from "../villamos/falSzerelveny";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../../model/geometry";
 import type { BuildingModel, ElectricalDevice, Point, Room } from "../../model/types";
@@ -18,6 +19,12 @@ import {
   setaLathato,
   type SetaSzin,
 } from "./seta";
+import {
+  anyagTexturaval,
+  falTexturaKulcs,
+  jaroFeluletEszkozId,
+  texturaEszkozre,
+} from "../textura/textura";
 
 const FALAZAT_SZIN = 0xb4633a;
 const SZARAZ_SZIN = 0xd5dde3;
@@ -59,7 +66,10 @@ function addPadlo(
   const vastagsag = teteje?.thicknessMm ?? PADLO_VASTAGSAG_MM;
   const geometry = lap(kontur, vastagsag);
   if (!geometry) return;
-  const mesh = new THREE.Mesh(geometry, anyag(burkolatSzin(model, room, szinek), true));
+  const mesh = new THREE.Mesh(
+    geometry,
+    anyag(geometry, burkolatSzin(model, room, szinek), true, texturaEszkozre(model, jaroFeluletEszkozId(model, room))),
+  );
   mesh.position.y = -vastagsag;
   mesh.name = "seta-padlo";
   group.add(mesh);
@@ -75,7 +85,15 @@ function addMennyezet(
 ): void {
   const geometry = lap(kontur, MENNYEZET_VASTAGSAG_MM);
   if (!geometry) return;
-  const mesh = new THREE.Mesh(geometry, anyag(mennyezetSzin(model, room, szinek), true));
+  const mesh = new THREE.Mesh(
+    geometry,
+    anyag(
+      geometry,
+      mennyezetSzin(model, room, szinek),
+      true,
+      texturaEszkozre(model, helyisegMezoEszkozId(model, room.id, "MENNYEZETFESTEK")),
+    ),
+  );
   mesh.position.y = magas;
   mesh.name = "seta-mennyezet";
   group.add(mesh);
@@ -96,11 +114,10 @@ function addFalak(
     const wall = falak.get(piece.wallId);
     const festek = wall ? falFestekSzin(model, room, wall, szinek) : null;
     const szin = festek ?? (piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN);
+    const kulcs = wall ? falTexturaKulcs(model, room, wall) : null;
     if (!(piece.thicknessMm > 0)) continue;
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm),
-      anyag(szin, false),
-    );
+    const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, piece.thicknessMm);
+    const mesh = new THREE.Mesh(geometry, anyag(geometry, szin, false, kulcs));
     mesh.position.set(piece.cx, piece.cy, piece.cz);
     mesh.rotation.y = piece.rotY;
     mesh.name = `seta-fal-${piece.wallId}-${index}`;
@@ -133,9 +150,10 @@ function addNyilasok(group: THREE.Group, model: BuildingModel, openingIds: reado
       const dx = segment.bx - segment.ax;
       const dz = segment.by - segment.ay;
       const thickness = Math.max(24, wall.thicknessMm - 40);
+      const geometry = new THREE.BoxGeometry(length, height, thickness);
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(length, height, thickness),
-        anyag(opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false),
+        geometry,
+        anyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false, texturaEszkozre(model, opening.eszkozId)),
       );
       mesh.position.set(segment.ax + dx * t, (sill + head) / 2, segment.ay + dz * t);
       mesh.rotation.y = -Math.atan2(dz, dx);
@@ -152,7 +170,14 @@ function addButorok(group: THREE.Group, model: BuildingModel, ids: readonly stri
     if (!kell.has(butor.id)) continue;
     const hely = butorJelenet(butor);
     if (hely.indices.length === 0 || hely.positions.length === 0) continue;
-    const mesh = haloMesh(hely.positions, hely.indices, butorSzin(butor), butor.kind === "LAMPATEST");
+    const mesh = haloMesh(
+      hely.positions,
+      hely.indices,
+      butorSzin(butor),
+      butor.kind === "LAMPATEST",
+      texturaEszkozre(model, butor.eszkozId),
+      1000,
+    );
     mesh.scale.setScalar(hely.scale);
     mesh.position.set(hely.position[0], hely.position[1], hely.position[2]);
     mesh.rotation.y = hely.rotationY;
@@ -184,7 +209,7 @@ function addLampa(group: THREE.Group, model: BuildingModel, device: ElectricalDe
   const rod = device.ceiling ? 420 : 360;
   const halo = butorHalo("lampa", 180, 180, rod);
   if (halo.indices.length === 0 || halo.positions.length === 0) return;
-  const mesh = haloMesh(halo.positions, halo.indices, 0xf0d36a, true);
+  const mesh = haloMesh(halo.positions, halo.indices, 0xf0d36a, true, texturaEszkozre(model, device.eszkozId), 1000);
   mesh.scale.setScalar(1000);
   const irany = falIrany(model, device);
   const eltolas = irany ? 40 : 0;
@@ -204,9 +229,10 @@ function addLemez(group: THREE.Group, model: BuildingModel, device: ElectricalDe
   const span = szekreny ? 360 : 80;
   const tall = szekreny ? 500 : 80;
   const deep = szekreny ? 70 : 14;
+  const geometry = new THREE.BoxGeometry(span, tall, deep);
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(span, tall, deep),
-    anyag(szekreny ? 0x4a463f : 0x2b2926, false),
+    geometry,
+    anyag(geometry, szekreny ? 0x4a463f : 0x2b2926, false, texturaEszkozre(model, device.eszkozId)),
   );
   const irany = falIrany(model, device);
   if (irany) mesh.rotation.y = -Math.atan2(irany.dy, irany.dx);
@@ -244,12 +270,19 @@ function feny(id: string, x: number, y: number, z: number): THREE.PointLight {
   return light;
 }
 
-function haloMesh(positions: number[], indices: number[], color: number, vilagit: boolean): THREE.Mesh {
+function haloMesh(
+  positions: number[],
+  indices: number[],
+  color: number,
+  vilagit: boolean,
+  kulcs: string | null,
+  mmPerEgyseg: number,
+): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = anyag(color, false);
+  const material = anyag(geometry, color, false, kulcs, mmPerEgyseg);
   if (vilagit) {
     material.emissive = new THREE.Color(color);
     material.emissiveIntensity = 0.7;
@@ -322,11 +355,12 @@ function lap(polygon: readonly Point[], vastagsag: number): THREE.BufferGeometry
   return geometry;
 }
 
-function anyag(color: number, ketOldal: boolean): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.86,
-    metalness: 0,
-    side: ketOldal ? THREE.DoubleSide : THREE.FrontSide,
-  });
+function anyag(
+  geometry: THREE.BufferGeometry,
+  color: number,
+  ketOldal: boolean,
+  kulcs: unknown,
+  mmPerEgyseg = 1,
+): THREE.MeshStandardMaterial {
+  return anyagTexturaval(geometry, color, kulcs, ketOldal, mmPerEgyseg);
 }

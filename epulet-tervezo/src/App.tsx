@@ -55,6 +55,7 @@ import {
   deleteSelection,
   emptyModel,
   freshId,
+  irEszkozTextura,
   moveNode,
   setFalAllapot,
   setFalRetegsorok,
@@ -155,6 +156,7 @@ import {
   type SetaSzin,
 } from "./bim/seta";
 import { ifcFajlnev, ifcSzoveg } from "./bim/ifc";
+import { TEXTURA_VALASZTEK, texturaEszkozre, texturaNezet } from "./bim/textura/textura";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
 const MODEL_KEY = "epulet-modell";
@@ -532,11 +534,11 @@ export function App() {
       const vonal = metszetAktiv(aktiv?.metszet, selection.metszetIds);
       return epulet.szintek.map((szint, index) => {
         const forras = szint.id === aktivSzintId ? model : szint.model;
-        const lathato = visibleElements(
+        const lathato = texturaNezet(visibleElements(
           { szintek: [{ id: szint.id, name: szint.name, elevationMm: szint.elevationMm, model: forras }] },
           szint.id,
           retegek,
-        );
+        ), eszkozok);
         return {
           id: szint.id,
           padloszintMm: padloYMm(szint, index),
@@ -546,7 +548,7 @@ export function App() {
         };
       });
     },
-    [epulet, model, aktivSzintId, retegek, selection.metszetIds],
+    [epulet, model, aktivSzintId, retegek, selection.metszetIds, eszkozok],
   );
   const aktivMetszetek = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.metszet ?? [];
   const aktivBelmagassag = szintBelmagassagMm(epulet.szintek.find((szint) => szint.id === aktivSzintId));
@@ -563,6 +565,7 @@ export function App() {
     () => eszkozok.map((eszkoz) => ({ id: eszkoz.id, rajzszine: eszkoz.rajzszine ?? null })),
     [eszkozok],
   );
+  const setaModell = useMemo(() => texturaNezet(model, eszkozok), [model, eszkozok]);
   const masikSzintek = epulet.szintek.filter((szint) => szint.id !== aktivSzintId);
   const selectedOpening = selection.openingIds.length === 1
     ? model.openings.find((opening) => opening.id === selection.openingIds[0]) ?? null
@@ -2731,7 +2734,7 @@ export function App() {
       {seta && setaSzoba ? (
         <SetaNezet
           key={`${seta.roomId}:${seta.padloMm}`}
-          model={model}
+          model={setaModell}
           room={setaSzoba}
           kamera={seta}
           villamos={retegek.VILLAMOS}
@@ -2762,6 +2765,22 @@ export function App() {
             <p>{kivalasztottEszkoz.name}</p>
             {kivalasztottEszkoz.vastagsagMm != null ? <p>Vastagság: {kivalasztottEszkoz.vastagsagMm} mm</p> : null}
             {kivalasztottEszkoz.szerep ? <p>Szerep: {kivalasztottEszkoz.szerep}</p> : null}
+            <label>
+              Textúra
+              <select
+                aria-label="Textúra"
+                value={texturaEszkozre(model, kivalasztottEszkoz.id, eszkozok) ?? ""}
+                onChange={(event) => {
+                  const ertek = event.target.value;
+                  rogzit(irEszkozTextura(modelRef.current, kivalasztottEszkoz.id, ertek === "" ? null : ertek));
+                }}
+              >
+                <option value="">Sík szín</option>
+                {TEXTURA_VALASZTEK.map((minta) => (
+                  <option key={minta.kulcs} value={minta.kulcs}>{minta.nev}</option>
+                ))}
+              </select>
+            </label>
           </section>
         ) : null}
         {jeloltek.length > 0 || kottaElhagyva > 0 || sraffElhagyva > 0 ? (

@@ -405,6 +405,9 @@ function cloneModel(model: BuildingModel): BuildingModel {
   if (model.kotesek) {
     next.kotesek = model.kotesek.map((kotes) => ({ ...kotes }));
   }
+  if (model.eszkozTexturak) {
+    next.eszkozTexturak = model.eszkozTexturak.map((sor) => ({ eszkozId: sor.eszkozId, textura: sor.textura }));
+  }
   return next;
 }
 

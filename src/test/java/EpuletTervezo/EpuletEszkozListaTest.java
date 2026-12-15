@@ -19,6 +19,17 @@ class EpuletEszkozListaTest {
         assertTrue(json.contains("\"tipus\":\"szerelt\""));
         assertTrue(json.contains("\"vastagsagMm\":75"));
         assertTrue(json.contains("\"szerep\":\"FAL\""));
+        assertTrue(json.contains("\"textura\":null"));
+    }
+
+    @Test
+    void texturaKulcsAGeometriabol() {
+        EpuletEszkozLista.Sor lap = new EpuletEszkozLista.Sor(
+                8, "Padlócsempe", "Gipszkartonszerelés / Burkolás", "", null, null);
+        lap.textura = "csempe";
+        String json = EpuletEszkozLista.json(List.of(lap));
+        assertTrue(json.contains("\"textura\":\"csempe\""));
+        assertFalse(json.contains("INSERT"));
     }
 
     @Test
@@ -28,6 +39,7 @@ class EpuletEszkozListaTest {
         String json = EpuletEszkozLista.json(List.of(lap));
         assertTrue(json.contains("\"vastagsagMm\":null"));
         assertTrue(json.contains("\"szerep\":null"));
+        assertTrue(json.contains("\"textura\":null"));
         assertFalse(json.contains("CW75"));
     }
 

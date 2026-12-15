@@ -203,12 +203,17 @@ export function metszetAktiv(
   return meglevo[0];
 }
 
-/** A lap és a vászon: a vonal, a nyilak és a jel a két végnél. */
-export function metszetRajzok(lista: readonly MetszetVonal[] | undefined): MetszetRajz[] {
+/**
+ * A lap és a vászon: a vonal, a nyilak és a jel a két végnél.
+ * A nyilTukor csak a háttér nélküli vászon glifje: ott a +Y felfelé látszik,
+ * ezért a nyíl a látott bal oldalra fordul. A mentett végpontok nem cserélődnek.
+ */
+export function metszetRajzok(lista: readonly MetszetVonal[] | undefined, nyilTukor = false): MetszetRajz[] {
   const rajzok: MetszetRajz[] = [];
   for (const vonal of lista ?? []) {
     const bal = metszetBalIrany(vonal.x1, vonal.y1, vonal.x2, vonal.y2);
     if (!bal) continue;
+    const oldal = nyilTukor ? { x: elojelNelkul(-bal.x), y: elojelNelkul(-bal.y) } : bal;
     const dx = vonal.x2 - vonal.x1;
     const dy = vonal.y2 - vonal.y1;
     const hossz = Math.hypot(dx, dy);
@@ -220,8 +225,8 @@ export function metszetRajzok(lista: readonly MetszetVonal[] | undefined): Metsz
       y1: vonal.y1,
       x2: vonal.x2,
       y2: vonal.y2,
-      nyilak: [...nyil(vonal.x1, vonal.y1, bal, irany), ...nyil(vonal.x2, vonal.y2, bal, irany)],
-      jelek: [jelHely(vonal.x1, vonal.y1, bal), jelHely(vonal.x2, vonal.y2, bal)],
+      nyilak: [...nyil(vonal.x1, vonal.y1, oldal, irany), ...nyil(vonal.x2, vonal.y2, oldal, irany)],
+      jelek: [jelHely(vonal.x1, vonal.y1, oldal), jelHely(vonal.x2, vonal.y2, oldal)],
     });
   }
   return rajzok;

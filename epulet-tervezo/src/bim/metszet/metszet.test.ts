@@ -29,6 +29,10 @@ describe("metszetvonal", () => {
     expect(rajz.nyilak[0].y2).toBeLessThan(rajz.nyilak[0].y1);
     expect(rajz.jelek[0].y).toBeLessThan(0);
     expect(rajz.jel).toBe("M1");
+    const tukrozott = metszetRajzok(lista, true)[0];
+    expect(tukrozott).toMatchObject({ x1: 0, y1: 0, x2: 4000, y2: 0, jel: "M1" });
+    expect(tukrozott.nyilak[0].y2).toBeGreaterThan(tukrozott.nyilak[0].y1);
+    expect(tukrozott.jelek[0].y).toBeGreaterThan(0);
     expect(metszetLerak(lista, { x: 1, y: 1 }, { x: 1, y: 1 }, "mv2")).toBeNull();
   });
 

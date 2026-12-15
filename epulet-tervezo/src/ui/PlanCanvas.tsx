@@ -9,6 +9,7 @@ import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { helyisegBelyegSorok } from "./helyisegBelyeg";
 import { metszetRajzok, metszetTalalat, type MetszetVeg, type MetszetVonal } from "../bim/metszet";
 import { tengelyKotak, tengelyNezetKeret, tengelyValasztas, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
 import { kotaRajzok, type KotaRajz } from "./lapNezet";
@@ -45,6 +46,8 @@ export interface CalibrationUi {
 interface PlanCanvasProps {
   model: BuildingModel;
   rooms: Room[];
+  /** A szint belmagassága. A bélyeg harmadik sora. Hiányzó érték 2700. */
+  belmagassagMm?: number;
   draft: DraftPoint[];
   selectedWallIds: readonly string[];
   selectedOpeningIds: readonly string[];
@@ -104,6 +107,7 @@ interface DragState {
 export function PlanCanvas({
   model,
   rooms,
+  belmagassagMm,
   draft,
   selectedWallIds,
   selectedOpeningIds,
@@ -229,6 +233,7 @@ export function PlanCanvas({
       view,
       model,
       rooms,
+      belmagassagMm,
       draft,
       selectedWallIds,
       selectedOpeningIds,
@@ -257,6 +262,7 @@ export function PlanCanvas({
   }, [
     model,
     rooms,
+    belmagassagMm,
     draft,
     selectedWallIds,
     selectedOpeningIds,
@@ -547,6 +553,7 @@ function drawPlan(
   view: View,
   model: BuildingModel,
   rooms: Room[],
+  belmagassagMm: number | undefined,
   draft: DraftPoint[],
   selectedWallIds: readonly string[],
   selectedOpeningIds: readonly string[],
@@ -731,7 +738,12 @@ function drawPlan(
   for (const room of rooms) {
     const center = centroid(room.polygon);
     const screen = worldToScreen(view, center.x, center.y);
-    ctx.fillText(`${room.name}  ${room.areaM2.toFixed(2)} m²`, screen.sx, screen.sy);
+    const sorok = helyisegBelyegSorok(room.name, room.areaM2, belmagassagMm);
+    const koz = 14;
+    const elso = -((sorok.length - 1) * koz) / 2;
+    sorok.forEach((sor, index) => {
+      ctx.fillText(sor, screen.sx, screen.sy + elso + index * koz);
+    });
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
@@ -812,7 +824,7 @@ function drawMetszetek(
   selectedIds: readonly string[],
   fog: boolean,
 ) {
-  const rajzok = metszetRajzok(metszetek);
+  const rajzok = metszetRajzok(metszetek, !view.yDown);
   if (rajzok.length === 0) return;
   const selected = new Set(selectedIds);
   ctx.save();

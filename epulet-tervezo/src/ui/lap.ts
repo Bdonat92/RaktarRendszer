@@ -12,6 +12,7 @@ import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Opening, Point, Room, Route, Surface, Wall } from "../model/types";
 import { metszetRajzok, type MetszetVonal } from "../bim/metszet";
 import { tengelyKotak, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
+import { helyisegBelyegSorok } from "./helyisegBelyeg";
 import { kotaRajzok } from "./lapNezet";
 import { lepcsoRajz, pillerRajz } from "./szerkezet";
 
@@ -82,6 +83,11 @@ export interface LapBemenet {
    * A vonal és a jel (M1) a papírra kerül, a mennyiséget nem változtatja.
    */
   metszet?: readonly MetszetVonal[];
+  /**
+   * A szint belmagassága, milliméter. Hiányzó vagy rossz érték 2700.
+   * A bélyeg harmadik sora és a jegyzék Belmagasság cellája ezt írja.
+   */
+  belmagassagMm?: number;
 }
 
 /** A lap táblájának egy sora. A szám és az egység már szöveg, a lap nem kerekít újra. */
@@ -110,7 +116,7 @@ type Elem =
   | { tipus: "iv"; sarka: Point; zart: Point; nyitott: Point; borites: Point[]; attrs: string }
   | { tipus: "kor"; c: Point; r: number; attrs: string; szin?: string; kitoltes?: string }
   | { tipus: "jel"; c: Point; orientation: "H" | "V" }
-  | { tipus: "szoveg"; c: Point; text: string; meret: number; horgony: "middle" | "start"; forgatas: number; attrs: string; halo: boolean };
+  | { tipus: "szoveg"; c: Point; text: string; meret: number; horgony: "middle" | "start"; forgatas: number; attrs: string; halo: boolean; eltolasY?: number };
 
 /**
  * 1:50, ha a modell-milliméter befoglalója elfér a hasznos mezőben, különben 1:100.
@@ -309,6 +315,7 @@ interface JegyzekSor {
   terulet: string;
   padlo: string;
   fal: string;
+  belmagassag: string;
 }
 
 const JEGYZEK_OSZLOP = [
@@ -316,22 +323,28 @@ const JEGYZEK_OSZLOP = [
   { id: "terulet", cim: "Terület m²", dx: 36 },
   { id: "padlo", cim: "Padló", dx: 64 },
   { id: "fal", cim: "Fal", dx: 108 },
+  { id: "belmagassag", cim: "Belmagasság", dx: 140 },
 ] as const;
 
-const JEGYZEK_SZELES = 150;
+const JEGYZEK_SZELES = 178;
 
 /** Zárt helyiségek. A terület a helyiségmodul száma, két tizedre. A padló és a fal a kiosztott eszköz neve. */
 function helyisegJegyzek(input: LapBemenet): JegyzekSor[] {
   const nevek = eszkozNevMap(input.eszkozok);
   return detectRooms(input.model)
     .filter((szoba) => szoba.polygon.length >= 3 && Number.isFinite(szoba.areaM2))
-    .map((szoba) => ({
-      id: szoba.id,
-      nev: input.roomNames?.[szoba.id]?.trim() || szoba.name,
-      terulet: szoba.areaM2.toFixed(2),
-      padlo: feluletFelirat(input.model, szoba.id, "PADLO", nevek),
-      fal: feluletFelirat(input.model, szoba.id, "FAL", nevek),
-    }));
+    .map((szoba) => {
+      const nev = input.roomNames?.[szoba.id]?.trim() || szoba.name;
+      const belyeg = helyisegBelyegSorok(nev, szoba.areaM2, input.belmagassagMm);
+      return {
+        id: szoba.id,
+        nev: belyeg[0],
+        terulet: szoba.areaM2.toFixed(2),
+        padlo: feluletFelirat(input.model, szoba.id, "PADLO", nevek),
+        fal: feluletFelirat(input.model, szoba.id, "FAL", nevek),
+        belmagassag: belyeg[2],
+      };
+    });
 }
 
 function eszkozNevMap(eszkozok: LapBemenet["eszkozok"]): Map<number, string> {
@@ -427,6 +440,7 @@ function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): { svg: st
       terulet: sor.terulet,
       padlo: sor.padlo,
       fal: sor.fal,
+      belmagassag: sor.belmagassag,
     };
     for (const oszlop of JEGYZEK_OSZLOP) {
       const szoveg = ertek[oszlop.id];
@@ -635,18 +649,7 @@ function gyujt(input: LapBemenet): Elem[] {
   if (fal) {
     for (const szoba of szobak) {
       if (szoba.polygon.length < 3 || !Number.isFinite(szoba.areaM2)) continue;
-      const nev = input.roomNames?.[szoba.id]?.trim() || szoba.name;
-      const kozep = sulypont(szoba.polygon);
-      elemek.push({
-        tipus: "szoveg",
-        c: kozep,
-        text: `${nev} ${szoba.areaM2.toFixed(2)} m²`,
-        meret: 3.2,
-        horgony: "middle",
-        forgatas: 0,
-        attrs: `data-szerep="helyiseg" data-helyiseg="${xml(szoba.id)}"`,
-        halo: false,
-      });
+      helyisegBelyeg(elemek, szoba, input.roomNames?.[szoba.id]?.trim() || szoba.name, input.belmagassagMm);
     }
   }
   if (retegek.TETO) tetoRajz(elemek, model, szobak);
@@ -1095,11 +1098,12 @@ function rajzol(elem: Elem, tr: Transzform): string {
     return `<line data-szerep="kota-jel" x1="${szam(x1)}" y1="${szam(y1)}" x2="${szam(x2)}" y2="${szam(y2)}" stroke="${KOTA}" stroke-width="0.25"/>`;
   }
   const c = hely(tr, elem.c);
+  const y = c.y + (elem.eltolasY ?? 0);
   const forgat = elem.forgatas
-    ? ` transform="rotate(${szam(elem.forgatas)} ${szam(c.x)} ${szam(c.y)})"`
+    ? ` transform="rotate(${szam(elem.forgatas)} ${szam(c.x)} ${szam(y)})"`
     : "";
   const halo = elem.halo ? ` stroke="#ffffff" stroke-width="0.5" paint-order="stroke"` : "";
-  return `<text ${elem.attrs} x="${szam(c.x)}" y="${szam(c.y)}" text-anchor="${elem.horgony}" font-size="${szam(elem.meret)}" fill="#24303a"${halo}${forgat}>${xml(elem.text)}</text>`;
+  return `<text ${elem.attrs} x="${szam(c.x)}" y="${szam(y)}" text-anchor="${elem.horgony}" font-size="${szam(elem.meret)}" fill="#24303a"${halo}${forgat}>${xml(elem.text)}</text>`;
 }
 
 function koordinata(tr: Transzform, p: Point): string {
@@ -1109,6 +1113,29 @@ function koordinata(tr: Transzform, p: Point): string {
 
 function hely(tr: Transzform, p: Point): Point {
   return { x: tr.ox + p.x * tr.s, y: tr.oy + p.y * tr.s };
+}
+
+const BELYEG_SOR = ["nev", "terulet", "belmagassag"] as const;
+const BELYEG_KOZ = 3.6;
+
+/** A helyiség közepén három sor. A papír eltolás nem módosítja a méretarányt. */
+function helyisegBelyeg(elemek: Elem[], szoba: Room, nev: string, belmagassagMm: number | undefined): void {
+  const sorok = helyisegBelyegSorok(nev, szoba.areaM2, belmagassagMm);
+  const kozep = sulypont(szoba.polygon);
+  const eltolas0 = -((sorok.length - 1) * BELYEG_KOZ) / 2;
+  sorok.forEach((text, index) => {
+    elemek.push({
+      tipus: "szoveg",
+      c: kozep,
+      text,
+      meret: 3.2,
+      horgony: "middle",
+      forgatas: 0,
+      attrs: `data-szerep="helyiseg" data-helyiseg="${xml(szoba.id)}" data-sor="${BELYEG_SOR[index]}"`,
+      halo: false,
+      eltolasY: eltolas0 + index * BELYEG_KOZ,
+    });
+  });
 }
 
 function sulypont(polygon: readonly Point[]): Point {

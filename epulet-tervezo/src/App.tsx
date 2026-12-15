@@ -1954,6 +1954,7 @@ export function App() {
       datum,
       quantityRows: lapMennyisegSorok(kimutatas),
       metszet: epulet.szintek.find((szint) => szint.id === aktivSzintId)?.metszet,
+      belmagassagMm: aktivBelmagassag,
     });
     const fajlnev = lapFajlnev(szintNev);
     const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -2150,6 +2151,7 @@ export function App() {
       <PlanCanvas
         model={nezetModell}
         rooms={nezetSzobak}
+        belmagassagMm={aktivBelmagassag}
         draft={canvasDraft}
         selectedWallIds={selection.wallIds}
         selectedOpeningIds={selection.openingIds}

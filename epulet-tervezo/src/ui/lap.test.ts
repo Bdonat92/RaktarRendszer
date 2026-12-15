@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bimKimutatas } from "../bim/kimutatas/kimutatas";
+import { bimKimutatas, szakagMennyiseg } from "../bim/kimutatas/kimutatas";
 import { planSymbol } from "../bim/butor/jel";
 import { createButor } from "../bim/butor/model";
 import { assignFinish } from "../bim/felulet";
@@ -519,6 +519,46 @@ describe("lapSvg", () => {
       lines: [{ discipline: "FALALLAPOT", label: "Új fal", quantity: 15, unit: "m2" }],
     });
     expect(ketFal.map((sor) => sor.label)).toEqual(["Falazat", "Szárazépítés", "Új fal"]);
+  });
+
+  it("a 4×3 m bélyeg a nevet, a területet és a 2700 mm belmagasságot írja", () => {
+    const model = sampleModel();
+    const szoba = detectRooms(model).find((room) => room.polygon.length >= 3);
+    expect(szoba).toBeDefined();
+    if (!szoba) return;
+    const terulet = szoba.areaM2.toFixed(2);
+    expect(terulet).toBe("12.00");
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model,
+      kotak: true,
+      datum: "2026-12-15",
+      roomNames: { [szoba.id]: "Nappali" },
+      quantityRows: lapMennyisegSorok(bimKimutatas(model)),
+    });
+    expect(szerepSzoveg(svg, "helyiseg")).toEqual(["Nappali", `${terulet} m²`, "2700 mm"]);
+    expect(jegyzekCellak(svg, "helyiseg")).toEqual(["Nappali"]);
+    expect(jegyzekCellak(svg, "terulet")).toEqual([terulet]);
+    expect(jegyzekCellak(svg, "padlo")).toEqual([]);
+    expect(jegyzekCellak(svg, "fal")).toEqual([]);
+    expect(jegyzekCellak(svg, "belmagassag")).toEqual(["2700 mm"]);
+    expect(jegyzekBlokk(svg)).toContain("Belmagasság");
+    expect(mennyisegCellak(svg, "mennyiseg")).toEqual(["35.91", "1"]);
+    expect(mennyisegBlokk(svg)).not.toContain("2700");
+    expect(mennyisegBlokk(svg)).not.toContain("Nappali");
+    expect(svg).toContain("Méretarány 1:50");
+    expect(szakagMennyiseg(bimKimutatas(model), "FALAZAT", "m2")).toBe(35.91);
+
+    const hianyzo = lapSvg({
+      szintNev: "Földszint",
+      model,
+      kotak: false,
+      roomNames: { [szoba.id]: "  " },
+    });
+    expect(szerepSzoveg(hianyzo, "helyiseg")).toEqual(["Helyiség 1", `${terulet} m²`, "2700 mm"]);
+    expect(jegyzekCellak(hianyzo, "padlo")).toEqual([]);
+    expect(hianyzo).toContain("Méretarány 1:50");
+    expect(hianyzo).not.toContain("4000");
   });
 
   it("a letöltött fájl neve a szintből készül", () => {

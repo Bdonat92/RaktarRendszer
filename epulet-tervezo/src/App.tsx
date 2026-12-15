@@ -64,6 +64,7 @@ import {
   updateWall,
   withRoofs,
 } from "./model/mutate";
+import { masolKijeloles, tukrozKijeloles } from "./model/masolas";
 import { detectRooms, roomAtPoint } from "./model/rooms";
 import { hitPlan, type DragHit } from "./model/selection";
 import { sampleModel } from "./model/sample";
@@ -905,6 +906,33 @@ export function App() {
     if (tortenelbe) jegyezEpulet(kov);
     epuletRef.current = kov;
     setEpulet(kov);
+  }
+
+  function kijelolesParancs(muvelet: "masol" | "tukroz") {
+    const sel = selectionRef.current;
+    const lista = aktivMetszetLista();
+    const eredmeny = muvelet === "masol"
+      ? masolKijeloles(modelRef.current, sel, lista)
+      : tukrozKijeloles(modelRef.current, sel, lista);
+    if (!eredmeny.valtozott) {
+      setStatus(eredmeny.statusz);
+      return;
+    }
+    const szintId = aktivSzintRef.current;
+    const alap = {
+      szintek: epuletRef.current.szintek.map((szint) => (
+        szint.id === szintId ? { ...szint, model: eredmeny.model } : szint
+      )),
+    };
+    const building = epuletMetszet(alap, szintId, eredmeny.metszet) as SzintesEpulet;
+    const aktiv = building.szintek.find((szint) => szint.id === szintId);
+    const modell = aktiv?.model ?? eredmeny.model;
+    jegyezEpulet(building);
+    epuletRef.current = building;
+    modelRef.current = modell;
+    setEpulet(building);
+    setModel(modell);
+    setStatus(eredmeny.statusz);
   }
 
   function torolKijelolt() {
@@ -2117,6 +2145,8 @@ export function App() {
         onIllesztes={() => { rogzit(snapCloseNodes(modelRef.current, 1)); setStatus("1 mm-en belüli csomópontok illesztve."); }}
         onVisszavon={() => tortenetAllapot("vissza")}
         onUjra={() => tortenetAllapot("ujra")}
+        onMasolas={() => kijelolesParancs("masol")}
+        onTukrozes={() => kijelolesParancs("tukroz")}
         onTeljesKepernyo={() => valtTeljesKepernyo("valt")}
         onSzint={valtsSzint}
         onReteg={valtReteg}

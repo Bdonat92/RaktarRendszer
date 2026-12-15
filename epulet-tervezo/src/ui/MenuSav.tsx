@@ -87,6 +87,8 @@ export interface MenuSavProps {
   onFalJelolt: () => void;
   onVisszavon: () => void;
   onUjra: () => void;
+  onMasolas: () => void;
+  onTukrozes: () => void;
 }
 
 export function MenuSav(props: MenuSavProps) {
@@ -225,6 +227,25 @@ export function MenuSav(props: MenuSavProps) {
                       >
                         <span>{menu.tetelek[1]}</span>
                         <span className="menu-billentyu">Ctrl+Y</span>
+                      </button>
+                    </li>
+                    <li className="menu-elvalaszto" role="separator" />
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { props.onMasolas(); zar(); }}
+                      >
+                        {menu.tetelek[2]}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { props.onTukrozes(); zar(); }}
+                      >
+                        {menu.tetelek[3]}
                       </button>
                     </li>
                   </>

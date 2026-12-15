@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { createButor } from "../butor/model";
+import { bimKimutatas, szakagMennyiseg } from "../kimutatas/kimutatas";
 import { createLepcso } from "../lepcso";
 import { createPiller } from "../piller";
+import { netWallAreaM2 } from "../../model/geometry";
 import { addNode, addRoute, addWall, emptyModel, withRoofs } from "../../model/mutate";
 import { sampleModel } from "../../model/sample";
 import type { BuildingModel } from "../../model/types";
+import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat } from "../../ui/tortenet";
 import {
   addLevel,
+  falTetoYMm,
+  metszetSikY,
+  metszetVagasMm,
   MINDEN_RETEG_LATHATO,
   moveElementToLevel,
+  padloYMm,
   RETEGEK,
+  szintBelmagassagMm,
+  szintMagassag,
+  szintMezok,
+  szintPadloszintMm,
+  szoritBelmagassagMm,
   visibleElements,
   type Reteg,
   type RetegLathatosag,
@@ -221,5 +233,81 @@ describe("BIM szintek és rétegek", () => {
 
     shown.walls.pop();
     expect(building.szintek[0].model.walls).toHaveLength(4);
+  });
+});
+
+describe("szint padlója és belmagassága", () => {
+  it("hiányzó padló: földszint 0, emelet 3000", () => {
+    const epulet = addLevel(addLevel({ szintek: [] }, "Földszint", 0, sampleModel()), "Emelet", 3000);
+    expect(epulet.szintek[0].padloszintMm).toBeUndefined();
+    expect(epulet.szintek[1].padloszintMm).toBeUndefined();
+    expect(epulet.szintek[0].belmagassagMm).toBeUndefined();
+    expect(szintPadloszintMm(epulet.szintek[0], 0)).toBe(0);
+    expect(szintPadloszintMm(epulet.szintek[1], 1)).toBe(3000);
+    expect(padloYMm(epulet.szintek[1], 1) - padloYMm(epulet.szintek[0], 0)).toBe(3000);
+    expect(szintPadloszintMm({ name: "Emelet", elevationMm: 0 })).toBe(3000);
+    expect(szintPadloszintMm({ name: "Földszint", elevationMm: 3000 })).toBe(0);
+    expect(szintPadloszintMm({ name: "Emelet", padloszintMm: 3200, elevationMm: 3000 })).toBe(3200);
+    expect(szintMezok({})).toEqual({});
+    expect(szintMezok(null)).toEqual({});
+    expect(epulet.szintek[0].model.schemaVersion).toBe(1);
+  });
+
+  it("a belmagasság 1500-ból 2000, 7000-ből 6000, hiányzó mező 2700", () => {
+    expect(szoritBelmagassagMm(1500)).toBe(2000);
+    expect(szoritBelmagassagMm(7000)).toBe(6000);
+    expect(szoritBelmagassagMm(2700)).toBe(2700);
+    expect(szoritBelmagassagMm(Number.NaN)).toBe(2700);
+    expect(szintBelmagassagMm(undefined)).toBe(2700);
+    expect(szintBelmagassagMm({})).toBe(2700);
+    expect(szintMezok({ belmagassagMm: 1500 }).belmagassagMm).toBe(2000);
+    expect(szintMezok({ belmagassagMm: 7000 }).belmagassagMm).toBe(6000);
+    expect(szintMezok({ padloszintMm: 0 }).padloszintMm).toBe(0);
+
+    const epulet = addLevel(addLevel({ szintek: [] }, "Földszint", 0, emptyModel()), "Emelet", 3000);
+    const szoritott = szintMagassag(epulet, "sz1", { belmagassagMm: 1500 });
+    expect(szoritott.szintek[0].belmagassagMm).toBe(2000);
+    expect(szintMagassag(szoritott, "sz1", { belmagassagMm: 7000 }).szintek[0].belmagassagMm).toBe(6000);
+    expect(epulet.szintek[0].belmagassagMm).toBeUndefined();
+  });
+
+  it("a belmagasság nem írja felül a fal 8,91 m²-ét, a 35,91 marad", () => {
+    const minta = sampleModel();
+    const epulet = szintMagassag(
+      addLevel(addLevel({ szintek: [] }, "Földszint", 0, minta), "Emelet", 3000),
+      "sz1",
+      { belmagassagMm: 6000 },
+    );
+    const fal = epulet.szintek[0].model.walls.find((wall) => wall.id === "w1");
+    expect(fal?.heightMm).toBe(2700);
+    expect(netWallAreaM2(epulet.szintek[0].model, fal!)).toBeCloseTo(8.91, 2);
+    expect(szakagMennyiseg(bimKimutatas(epulet.szintek[0].model), "FALAZAT", "m2")).toBe(35.91);
+    expect(epulet.szintek[0].model.schemaVersion).toBe(1);
+    expect(falTetoYMm(0, 2700, 6000)).toBe(2700);
+    expect(falTetoYMm(3000, Number.NaN, 2700)).toBe(5700);
+    expect(metszetVagasMm(0, 2700)).toBe(0);
+    expect(metszetVagasMm(9000, 2700)).toBe(2700);
+    expect(metszetSikY(3000, 0, 2700)).toBe(3000);
+    expect(metszetSikY(3000, 2700, 2700)).toBe(5700);
+  });
+
+  it("a padló és a belmagasság egy visszavonás", () => {
+    const elotte = addLevel(addLevel({ szintek: [] }, "Földszint", 0, emptyModel()), "Emelet", 3000);
+    const utana = szintMagassag(elotte, "sz2", { padloszintMm: 3200, belmagassagMm: 7000 });
+    expect(utana).not.toBe(elotte);
+    expect(utana.szintek[1].padloszintMm).toBe(3200);
+    expect(utana.szintek[1].belmagassagMm).toBe(6000);
+    expect(utana.szintek[0]).toEqual(elotte.szintek[0]);
+    expect(utana.szintek[1].model.schemaVersion).toBe(1);
+    expect(szintMagassag(elotte, "nincs", { belmagassagMm: 3000 })).toBe(elotte);
+
+    let tortenet = lepes(uresTortenet<KozosPillanat<SzintesEpulet>>(), kozosPillanat(elotte, {}));
+    tortenet = lepes(tortenet, kozosPillanat(utana, {}));
+    const vissza = visszavon(tortenet);
+    expect(vissza.jelen?.epulet.szintek[1].padloszintMm).toBeUndefined();
+    expect(vissza.jelen?.epulet.szintek[1].belmagassagMm).toBeUndefined();
+    expect(vissza.jelen?.epulet.szintek[1].model.walls).toEqual(elotte.szintek[1].model.walls);
+    expect(ujra(vissza).jelen?.epulet.szintek[1]).toMatchObject({ padloszintMm: 3200, belmagassagMm: 6000 });
+    expect(visszavon(vissza)).toBe(vissza);
   });
 });

@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { metszetVagasMm, szintBelmagassagMm } from "../bim/szint";
 import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from "../bim/nezet3d";
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
 import type { Butor } from "./butor";
-import { addBuildingServices, addBuildingShell, addButorok, addOpenings, addSzerkezet3d, disposeObject } from "./buildingScene";
+import { addSzintNezet, alkalmazMetszet, disposeObject, type Szint3DNezet } from "./buildingScene";
 import {
-  clampClipHeightMm,
   DEFAULT_SHELL_VISIBILITY,
   layerVisible,
-  maxWallHeightMm,
-  sectionPlane,
   type ShellVisibility,
 } from "./viewLayers";
 
@@ -22,6 +20,10 @@ interface View3DProps {
   selectedButorIds?: readonly string[];
   butorok?: readonly Butor[];
   onSelectWall?: (wallId: string) => void;
+  /** Every storey, each floor on its own Y. Omit to draw `model` on Y = 0. */
+  szintek?: readonly Szint3DNezet[];
+  /** Slider top. 0 is the floor of the active storey. Default 2700. */
+  belmagassagMm?: number;
 }
 
 type SceneVisibility = ShellVisibility & Pick<View3dVisibility, "villamos" | "gepeszet">;
@@ -42,6 +44,8 @@ export function View3D({
   selectedButorIds = [],
   butorok = [],
   onSelectWall,
+  szintek,
+  belmagassagMm = 2700,
 }: View3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const api = useRef<SceneApi | null>(null);
@@ -56,8 +60,12 @@ export function View3D({
   });
   const [clipOn, setClipOn] = useState(false);
   const [clipHeight, setClipHeight] = useState<number | null>(null);
-  const wallHeight = maxWallHeightMm(model);
-  const shownHeight = clipHeight === null ? wallHeight : clampClipHeightMm(clipHeight, wallHeight);
+  const magassag = szintBelmagassagMm({ belmagassagMm });
+  const shownHeight = clipHeight === null ? magassag : metszetVagasMm(clipHeight, magassag);
+  const rajzolt = useMemo(
+    () => megjelenoSzintek(model, butorok, szintek, magassag),
+    [model, butorok, szintek, magassag],
+  );
 
   useEffect(() => {
     const host = hostRef.current;
@@ -85,7 +93,6 @@ export function View3D({
 
     const content = new THREE.Group();
     scene.add(content);
-    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
 
     const resize = () => {
       const width = host.clientWidth || 1;
@@ -105,7 +112,7 @@ export function View3D({
       renderer.render(scene, camera);
     };
     loop();
-    api.current = { renderer, scene, camera, controls, content, clipPlane };
+    api.current = { renderer, scene, camera, controls, content };
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -152,41 +159,32 @@ export function View3D({
     const current = api.current;
     if (!current) return;
     clearGroup(current.content);
-    addBuildingShell(current.content, model);
-    addOpenings(current.content, model);
-    addBuildingServices(current.content, model);
-    addButorok(current.content, butorok);
-    addSzerkezet3d(current.content, model.lepcok, model.pillerek);
-    const drawn = drawnView3d(model, visibility);
-    applyVisibility(current.content, visibility, new Set(drawn.ids));
+    const ids = new Set<string>();
+    for (const szint of rajzolt) {
+      addSzintNezet(current.content, szint);
+      for (const id of drawnView3d(szint.model, visibility).ids) ids.add(id);
+    }
+    applyVisibility(current.content, visibility, ids);
     paintSelection(current.content, selectedWallId, butorSelection.current);
-  }, [model, visibility, butorok]);
+  }, [rajzolt, visibility]);
+
+  useEffect(() => {
+    const current = api.current;
+    if (!current) return;
+    current.renderer.localClippingEnabled = clipOn;
+    alkalmazMetszet(current.content, clipOn, shownHeight);
+  }, [clipOn, shownHeight, rajzolt, visibility]);
 
   useEffect(() => {
     const current = api.current;
     if (!current) return;
     paintSelection(current.content, selectedWallId, selectedButorIds);
-  }, [selectedWallId, selectedButorIds, model, butorok]);
+  }, [selectedWallId, selectedButorIds, rajzolt]);
 
   useEffect(() => {
     const current = api.current;
     if (!current) return;
-    if (!clipOn) {
-      current.renderer.clippingPlanes = [];
-      return;
-    }
-    const spec = sectionPlane(shownHeight);
-    current.clipPlane.normal.set(spec.nx, spec.ny, spec.nz);
-    current.clipPlane.constant = spec.constant;
-    if (current.renderer.clippingPlanes[0] !== current.clipPlane) {
-      current.renderer.clippingPlanes = [current.clipPlane];
-    }
-  }, [clipOn, shownHeight]);
-
-  useEffect(() => {
-    const current = api.current;
-    if (!current) return;
-    frameCamera(current.camera, current.controls, model);
+    frameCamera(current.camera, current.controls, rajzolt);
   }, [fitToken]);
 
   function downloadClay() {
@@ -225,10 +223,10 @@ export function View3D({
           <input
             type="range"
             min={0}
-            max={wallHeight > 0 ? wallHeight : 0}
+            max={magassag}
             step={1}
             value={shownHeight}
-            disabled={!clipOn || wallHeight <= 0}
+            disabled={!clipOn}
             aria-label="Metszet magassága"
             onChange={(event) => setClipHeight(Number(event.target.value))}
           />
@@ -246,7 +244,6 @@ interface SceneApi {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   content: THREE.Group;
-  clipPlane: THREE.Plane;
 }
 
 function paintSelection(group: THREE.Object3D, wallId: string | null, butorIds: readonly string[]) {
@@ -282,23 +279,63 @@ function serviceElementId(name: string): string | null {
   return null;
 }
 
-function frameCamera(camera: THREE.PerspectiveCamera, controls: OrbitControls, model: BuildingModel) {
-  const bounds = modelBounds(model);
+function frameCamera(
+  camera: THREE.PerspectiveCamera,
+  controls: OrbitControls,
+  szintek: readonly Szint3DNezet[],
+) {
+  const bounds = egyesitettHatok(szintek.map((szint) => szint.model));
+  const minUp = szintek.length > 0 ? Math.min(...szintek.map((szint) => szint.padloszintMm)) : 0;
+  const maxUp = szintek.length > 0
+    ? Math.max(...szintek.map((szint) => szint.padloszintMm + szint.belmagassagMm))
+    : 2700;
+  const midY = (minUp + maxUp) / 2;
   if (!bounds) {
-    camera.position.set(6000, 5000, 8000);
-    controls.target.set(0, 400, 0);
+    camera.position.set(6000, midY + 4000, 8000);
+    controls.target.set(0, midY, 0);
     controls.update();
     return;
   }
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cz = (bounds.minY + bounds.maxY) / 2;
-  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, 2000);
-  controls.target.set(cx, 900, cz);
-  camera.position.set(cx - span * 0.35, span * 0.62, cz - span * 1.05);
+  const plan = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, 2000);
+  const span = Math.max(plan, maxUp - minUp, 2000);
+  controls.target.set(cx, midY, cz);
+  camera.position.set(cx - span * 0.35, midY + span * 0.55, cz - span * 1.05);
   camera.near = 10;
   camera.far = Math.max(200_000, span * 30);
   camera.updateProjectionMatrix();
   controls.update();
+}
+
+function egyesitettHatok(modellek: readonly BuildingModel[]) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let van = false;
+  for (const model of modellek) {
+    const bounds = modelBounds(model);
+    if (!bounds) continue;
+    van = true;
+    minX = Math.min(minX, bounds.minX);
+    minY = Math.min(minY, bounds.minY);
+    maxX = Math.max(maxX, bounds.maxX);
+    maxY = Math.max(maxY, bounds.maxY);
+  }
+  return van ? { minX, minY, maxX, maxY } : null;
+}
+
+function megjelenoSzintek(
+  model: BuildingModel,
+  butorok: readonly Butor[],
+  szintek: readonly Szint3DNezet[] | undefined,
+  belmagassagMm: number,
+): Szint3DNezet[] {
+  if (szintek && szintek.length > 0) return [...szintek];
+  const lista = butorok.length > 0 ? [...butorok] : (model.butorok ?? []);
+  const rajz = lista.length > 0 && model.butorok !== lista ? { ...model, butorok: lista } : model;
+  return [{ id: "aktiv", padloszintMm: 0, belmagassagMm, model: rajz }];
 }
 
 function clearGroup(group: THREE.Group) {

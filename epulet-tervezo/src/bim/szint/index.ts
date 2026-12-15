@@ -1,8 +1,23 @@
 export {
   addLevel,
+  BELMAGASSAG_ALAP_MM,
+  BELMAGASSAG_MAX_MM,
+  BELMAGASSAG_MIN_MM,
+  falMagassag3dMm,
+  falTetoYMm,
+  metszetSikY,
+  metszetVagasMm,
   MINDEN_RETEG_LATHATO,
   moveElementToLevel,
+  PADLO_EMELET_MM,
+  PADLO_FOLDSZINT_MM,
+  padloYMm,
   RETEGEK,
+  szintBelmagassagMm,
+  szintMagassag,
+  szintMezok,
+  szintPadloszintMm,
+  szoritBelmagassagMm,
   visibleElements,
 } from "./szint";
-export type { Reteg, RetegLathatosag, Szint, SzintesEpulet } from "./szint";
+export type { Reteg, RetegLathatosag, Szint, SzintMagassagAdat, SzintesEpulet } from "./szint";

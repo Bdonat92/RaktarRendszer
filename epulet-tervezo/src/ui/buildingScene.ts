@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
+import { falMagassag3dMm, metszetSikY } from "../bim/szint";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Roof, Room } from "../model/types";
 import { butorJelenet, type Butor } from "./butor";
+import { sectionPlane } from "./viewLayers";
 
 const SLAB_MM = 160;
 
@@ -22,6 +24,90 @@ export function addBuildingShell(group: THREE.Group, model: BuildingModel): void
   addFloors(group, rooms);
   addWalls(group, model);
   addRoofs(group, model, rooms);
+}
+
+/** One storey in the 3D view. `padloszintMm` is the up-axis Y of the floor. */
+export interface Szint3DNezet {
+  id: string;
+  padloszintMm: number;
+  belmagassagMm: number;
+  model: BuildingModel;
+}
+
+/**
+ * Draws one storey with its floor on `padloszintMm`.
+ * A wall keeps its own height. A missing wall height uses the clear height.
+ * The stored model is not changed.
+ */
+export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `szint-${szint.id}`;
+  group.position.y = szint.padloszintMm;
+  group.userData.padloszintMm = szint.padloszintMm;
+  group.userData.belmagassagMm = szint.belmagassagMm;
+  const rajz = nezetFalMagassag(szint.model, szint.belmagassagMm);
+  addBuildingShell(group, rajz);
+  addOpenings(group, rajz);
+  addBuildingServices(group, rajz);
+  addButorok(group, rajz.butorok ?? []);
+  addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
+  parent.add(group);
+  return group;
+}
+
+/**
+ * Cuts every storey inside its own clear height.
+ * The slider value is millimetres above that storey's floor: 0 is the floor,
+ * the top of the range is the clear height. The plane is world Y.
+ */
+export function alkalmazMetszet(root: THREE.Object3D, bekapcsolva: boolean, vagasMm: number): void {
+  root.traverse((node) => {
+    if (!node.name.startsWith("szint-")) return;
+    const padlo = szamVagy(node.userData.padloszintMm, 0);
+    const belmag = szamVagy(node.userData.belmagassagMm, 2700);
+    let plane = node.userData.metszetSik as THREE.Plane | undefined;
+    if (!plane) {
+      plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+      node.userData.metszetSik = plane;
+    }
+    const spec = sectionPlane(metszetSikY(padlo, vagasMm, belmag));
+    plane.normal.set(spec.nx, spec.ny, spec.nz);
+    plane.constant = spec.constant;
+    const sik = plane;
+    node.traverse((child) => {
+      const material = (child as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!material) return;
+      const list = Array.isArray(material) ? material : [material];
+      for (const item of list) {
+        const volt = item.clippingPlanes;
+        if (bekapcsolva) {
+          if (volt?.length === 1 && volt[0] === sik) continue;
+          item.clippingPlanes = [sik];
+          item.needsUpdate = true;
+        } else if (volt != null && volt.length > 0) {
+          item.clippingPlanes = null;
+          item.needsUpdate = true;
+        }
+      }
+    });
+  });
+}
+
+/** View-only copy. A positive wall height stays; a missing one becomes the clear height. */
+function nezetFalMagassag(model: BuildingModel, belmagassag: number): BuildingModel {
+  const kell = model.walls.some((wall) => falMagassag3dMm(wall.heightMm, belmagassag) !== wall.heightMm);
+  if (!kell) return model;
+  return {
+    ...model,
+    walls: model.walls.map((wall) => {
+      const magassag = falMagassag3dMm(wall.heightMm, belmagassag);
+      return magassag === wall.heightMm ? wall : { ...wall, heightMm: magassag };
+    }),
+  };
+}
+
+function szamVagy(value: unknown, hiba: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : hiba;
 }
 
 /**

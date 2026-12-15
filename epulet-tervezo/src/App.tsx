@@ -21,7 +21,12 @@ import {
   addLevel,
   MINDEN_RETEG_LATHATO,
   moveElementToLevel,
+  padloYMm,
   RETEGEK,
+  szintBelmagassagMm,
+  szintMagassag,
+  szintMezok,
+  szoritBelmagassagMm,
   visibleElements,
   type Reteg,
   type RetegLathatosag,
@@ -222,6 +227,8 @@ export function App() {
   const [csukottPaletta, setCsukottPaletta] = useState<Partial<Record<PalettaId, boolean>>>({});
   const [thicknessText, setThicknessText] = useState("");
   const [wallHeightText, setWallHeightText] = useState("");
+  const [padloSzoveg, setPadloSzoveg] = useState(() => szintSzoveg(kezdet.epulet, kezdet.aktivId).padlo);
+  const [belmagSzoveg, setBelmagSzoveg] = useState(() => szintSzoveg(kezdet.epulet, kezdet.aktivId).belmag);
   const [openingKind, setOpeningKind] = useState<BuildingModel["openings"][number]["kind"]>("AJTO");
   const [offsetText, setOffsetText] = useState("300");
   const [widthText, setWidthText] = useState("900");
@@ -352,6 +359,24 @@ export function App() {
     () => visibleElements({ szintek: [{ id: aktivSzintId, name: "", elevationMm: 0, model }] }, aktivSzintId, retegek),
     [model, aktivSzintId, retegek],
   );
+  const szintek3d = useMemo(
+    () => epulet.szintek.map((szint, index) => {
+      const forras = szint.id === aktivSzintId ? model : szint.model;
+      const lathato = visibleElements(
+        { szintek: [{ id: szint.id, name: szint.name, elevationMm: szint.elevationMm, model: forras }] },
+        szint.id,
+        retegek,
+      );
+      return {
+        id: szint.id,
+        padloszintMm: padloYMm(szint, index),
+        belmagassagMm: szintBelmagassagMm(szint),
+        model: lathato,
+      };
+    }),
+    [epulet, model, aktivSzintId, retegek],
+  );
+  const aktivBelmagassag = szintBelmagassagMm(epulet.szintek.find((szint) => szint.id === aktivSzintId));
   const nezetSzobak = useMemo(
     () => detectRooms(nezetModell).map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
     [nezetModell, roomNames],
@@ -428,6 +453,12 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(NAMES_KEY, JSON.stringify(roomNames));
   }, [roomNames]);
+
+  useEffect(() => {
+    const szoveg = szintSzoveg(epulet, aktivSzintId);
+    setPadloSzoveg(szoveg.padlo);
+    setBelmagSzoveg(szoveg.belmag);
+  }, [epulet, aktivSzintId]);
 
   useEffect(() => {
     if (!selectedButor) return;
@@ -1390,6 +1421,55 @@ export function App() {
     setStatus("Felület hozzárendelve. A többi oldal megmaradt.");
   }
 
+  function irSzint(patch: { padloszintMm?: number; belmagassagMm?: number }) {
+    const id = aktivSzintRef.current;
+    const alap: SzintesEpulet = {
+      szintek: epuletRef.current.szintek.map((szint) => (
+        szint.id === id ? { ...szint, model: modelRef.current } : szint
+      )),
+    };
+    const kovetkezo = szintMagassag(alap, id, patch);
+    if (kovetkezo === alap) return;
+    jegyezEpulet(kovetkezo);
+    epuletRef.current = kovetkezo;
+    setEpulet(kovetkezo);
+  }
+
+  function commitPadloszint() {
+    const index = epuletRef.current.szintek.findIndex((szint) => szint.id === aktivSzintRef.current);
+    const szint = index >= 0 ? epuletRef.current.szintek[index] : undefined;
+    if (!szint) return;
+    const eddig = padloYMm(szint, index);
+    const nyers = szam(padloSzoveg);
+    if (!Number.isFinite(nyers)) {
+      setPadloSzoveg(String(eddig));
+      return;
+    }
+    if (nyers === eddig) {
+      setPadloSzoveg(String(eddig));
+      return;
+    }
+    setPadloSzoveg(String(nyers));
+    irSzint({ padloszintMm: nyers });
+    setStatus("A szint padlója frissült.");
+  }
+
+  function commitBelmagassag() {
+    const szint = epuletRef.current.szintek.find((item) => item.id === aktivSzintRef.current);
+    if (!szint) return;
+    const eddig = szintBelmagassagMm(szint);
+    const nyers = szam(belmagSzoveg);
+    if (!Number.isFinite(nyers)) {
+      setBelmagSzoveg(String(eddig));
+      return;
+    }
+    const ertek = szoritBelmagassagMm(nyers);
+    setBelmagSzoveg(String(ertek));
+    if (ertek === eddig) return;
+    irSzint({ belmagassagMm: nyers });
+    setStatus("A szint belmagassága frissült.");
+  }
+
   function valtsSzint(id: string) {
     if (id === aktivSzintId) return;
     const szintek = epulet.szintek.map((szint) => (
@@ -1981,6 +2061,8 @@ export function App() {
       <div className="view-wrap">
         <View3D
           model={nezetModell}
+          szintek={szintek3d}
+          belmagassagMm={aktivBelmagassag}
           butorok={nezetModell.butorok ?? []}
           fitToken={fitToken}
           selectedWallId={selection.wallIds[0] ?? null}
@@ -2025,18 +2107,44 @@ export function App() {
         ) : null}
         <h2>Szintek</h2>
         <div className="room-actions">
-          {epulet.szintek.map((szint) => (
-            <button
-              key={szint.id}
-              type="button"
-              className={szint.id === aktivSzintId ? "aktiv" : ""}
-              onClick={() => valtsSzint(szint.id)}
-            >
-              {szint.name}
-              {szint.elevationMm ? ` · ${szint.elevationMm} mm` : ""}
-            </button>
-          ))}
+          {epulet.szintek.map((szint, index) => {
+            const padlo = padloYMm(szint, index);
+            return (
+              <button
+                key={szint.id}
+                type="button"
+                className={szint.id === aktivSzintId ? "aktiv" : ""}
+                onClick={() => valtsSzint(szint.id)}
+              >
+                {szint.name}
+                {padlo ? ` · ${padlo} mm` : ""}
+              </button>
+            );
+          })}
         </div>
+        <section className="room" aria-label="Szint">
+          <h2>Szint</h2>
+          <div className="opening-form">
+            <label>
+              Padlószint (mm)
+              <input
+                aria-label="Padlószint milliméterben"
+                value={padloSzoveg}
+                onChange={(event) => setPadloSzoveg(event.target.value)}
+                onBlur={commitPadloszint}
+              />
+            </label>
+            <label>
+              Belmagasság (mm)
+              <input
+                aria-label="Belmagasság milliméterben"
+                value={belmagSzoveg}
+                onChange={(event) => setBelmagSzoveg(event.target.value)}
+                onBlur={commitBelmagassag}
+              />
+            </label>
+          </div>
+        </section>
         <h3>Rétegek</h3>
         <div className="reteg-sor">
           {RETEGEK.map((reteg) => (
@@ -2761,7 +2869,14 @@ function readStoredLevels(): Kezdet | null {
 
 function szintFromStored(item: unknown): Szint | null {
   if (!item || typeof item !== "object") return null;
-  const row = item as { id?: unknown; name?: unknown; elevationMm?: unknown; model?: unknown };
+  const row = item as {
+    id?: unknown;
+    name?: unknown;
+    elevationMm?: unknown;
+    padloszintMm?: unknown;
+    belmagassagMm?: unknown;
+    model?: unknown;
+  };
   if (typeof row.id !== "string" || !row.id.trim()) return null;
   if (typeof row.name !== "string" || !row.name.trim()) return null;
   if (typeof row.elevationMm !== "number" || !Number.isFinite(row.elevationMm)) return null;
@@ -2771,7 +2886,18 @@ function szintFromStored(item: unknown): Szint | null {
     id: row.id,
     name: row.name.trim(),
     elevationMm: row.elevationMm,
+    ...szintMezok(row),
     model: parsed.model,
+  };
+}
+
+function szintSzoveg(epulet: SzintesEpulet, aktivId: string): { padlo: string; belmag: string } {
+  const index = epulet.szintek.findIndex((szint) => szint.id === aktivId);
+  const szint = index >= 0 ? epulet.szintek[index] : epulet.szintek[0];
+  if (!szint) return { padlo: "0", belmag: "2700" };
+  return {
+    padlo: String(padloYMm(szint, Math.max(index, 0))),
+    belmag: String(szintBelmagassagMm(szint)),
   };
 }
 

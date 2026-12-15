@@ -1,6 +1,7 @@
 /**
  * Nyomtatható alaprajzlap. Tiszta függvény: a modell milliméteréből SVG szöveg,
- * a háttér rasztere és a mennyiség nélkül. A felirat papírarány, 1:50 vagy 1:100.
+ * a háttér rasztere nélkül. A felirat papírarány, 1:50 vagy 1:100.
+ * A mennyiséget nem számolja: a hívó kész sorait írja a táblába.
  */
 import { planSymbol } from "../bim/butor/jel";
 import { sugo } from "../bim/sugo";
@@ -69,6 +70,18 @@ export interface LapBemenet {
    * Név nélkül a jegyzék padló- és falcellája üres.
    */
   eszkozok?: readonly { id: number; name: string }[];
+  /**
+   * A hívó kész mennyiségsorai. A lap nem mér újra. Hiányzó vagy üres tömb:
+   * nincs mennyiségtábla, a rajz és a felirat a régi lap.
+   */
+  quantityRows?: readonly LapMennyisegSor[];
+}
+
+/** A lap táblájának egy sora. A szám és az egység már szöveg, a lap nem kerekít újra. */
+export interface LapMennyisegSor {
+  label: string;
+  quantity: string;
+  unit: string;
 }
 
 interface Transzform {
@@ -117,6 +130,56 @@ export function lapFajlnev(szintNev: string): string {
   return `${slug || "szint"}-lap.svg`;
 }
 
+const FAL_CIM: Record<string, string> = {
+  FALAZAT: "Falazat",
+  SZARAZEPITES: "Szárazépítés",
+};
+
+/** Ezek a mentett sorok már nem a fal m² képlete. A lap csak kiírja őket. */
+const EXTRA_SZAKAG = new Set(["KONSZIGNACIO", "BERENDEZES", "LEPCSO", "PILLER", "FALALLAPOT", "RETEGRAD"]);
+
+/**
+ * A panel már összesített fal- és szárazépítés m²-e, plusz a kész extra sorok.
+ * Nem mér falat, és a berendezés darabját nem adja a falhoz.
+ */
+export function lapMennyisegSorok(report: {
+  szakagok: readonly { discipline: string; mertekek: readonly { unit: string; quantity: number }[] }[];
+  lines: readonly { discipline: string; label: string; quantity: number; unit: string }[];
+}): LapMennyisegSor[] {
+  const rows: LapMennyisegSor[] = [];
+  for (const szakag of report.szakagok) {
+    const cim = FAL_CIM[szakag.discipline];
+    if (!cim) continue;
+    for (const mertek of szakag.mertekek) {
+      if (mertek.unit !== "m2" || !Number.isFinite(mertek.quantity)) continue;
+      rows.push({ label: cim, quantity: mertek.quantity.toFixed(2), unit: "m²" });
+    }
+  }
+  for (const line of report.lines) {
+    if (!EXTRA_SZAKAG.has(line.discipline) || !Number.isFinite(line.quantity)) continue;
+    const label = typeof line.label === "string" ? line.label.trim() : "";
+    if (!label) continue;
+    rows.push({
+      label,
+      quantity: mennyisegSzam(line.quantity, line.unit),
+      unit: egysegSzoveg(line.unit),
+    });
+  }
+  return rows;
+}
+
+function mennyisegSzam(quantity: number, unit: string): string {
+  if (unit === "db") return Number.isInteger(quantity) ? String(quantity) : quantity.toFixed(2);
+  if (unit === "m3") return quantity.toFixed(3);
+  return quantity.toFixed(2);
+}
+
+function egysegSzoveg(unit: string): string {
+  if (unit === "m2") return "m²";
+  if (unit === "m3") return "m³";
+  return unit;
+}
+
 /** Fehér lap, keret, feliratmező és a nézetben látható vonalrajz. A raszter kimarad. */
 export function lapSvg(input: LapBemenet): string {
   const elemek = gyujt(input);
@@ -124,16 +187,21 @@ export function lapSvg(input: LapBemenet): string {
   const helyezes = keret ? illeszt(keret) : null;
   const arany = helyezes?.arany ?? lapArany(0, 0);
   const jegyzek = helyisegJegyzek(input);
+  const mennyiseg = lapraIrandoSorok(input.quantityRows);
+  const rajz = helyezes ? papirHatar(elemek, helyezes.tr) : null;
   const sorok = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${LAP_SZELES}mm" height="${LAP_MAGAS}mm" viewBox="0 0 ${LAP_SZELES} ${LAP_MAGAS}" font-family="sans-serif">`,
     `<rect width="${LAP_SZELES}" height="${LAP_MAGAS}" fill="#ffffff"/>`,
     `<rect x="${KERET}" y="${KERET}" width="${szam(LAP_SZELES - KERET * 2)}" height="${szam(LAP_MAGAS - KERET * 2)}" fill="none" stroke="${KERET_SZIN}" stroke-width="0.35"/>`,
   ];
   if (helyezes) sorok.push(...elemek.map((elem) => rajzol(elem, helyezes.tr)));
+  let jegyzekAlja: number | null = null;
   if (jegyzek.length > 0) {
-    const rajz = helyezes ? papirHatar(elemek, helyezes.tr) : null;
-    sorok.push(jegyzekSvg(jegyzek, rajz));
+    const blokk = jegyzekSvg(jegyzek, rajz);
+    jegyzekAlja = blokk.alja;
+    sorok.push(blokk.svg);
   }
+  if (mennyiseg.length > 0) sorok.push(mennyisegSvg(mennyiseg, rajz, jegyzekAlja));
   if (elemek.length === 0 && jegyzek.length === 0) {
     sorok.push(
       `<text x="${LAP_SZELES / 2}" y="${LAP_MAGAS / 2}" text-anchor="middle" font-size="4.2" fill="#5c656e" data-szerep="ures">${xml(sugo.uresTerv)}</text>`,
@@ -271,7 +339,7 @@ function papirHatar(elemek: Elem[], tr: Transzform): Keret | null {
 const JEGYZEK_SOR = 4.4;
 
 /** A jegyzék papírmilliméterben áll, a rajz befoglalóján kívül, a feliratmező fölött. A méretarányt nem módosítja. */
-function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): string {
+function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): { svg: string; alja: number } {
   const belsoBal = KERET + 3;
   const belsoJobb = LAP_SZELES - KERET - 3;
   const belsoTeto = 12;
@@ -319,6 +387,83 @@ function jegyzekSvg(sorok: readonly JegyzekSor[], rajz: Keret | null): string {
       if (!szoveg) continue;
       vonalak.push(
         `<text data-szerep="jegyzek-cella" data-helyiseg="${xml(sor.id)}" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(yy)}" font-size="3" fill="#24303a">${xml(szoveg)}</text>`,
+      );
+    }
+  });
+  vonalak.push("</g>");
+  const utolso = y + (Math.max(lathato.length, 1) + 1) * JEGYZEK_SOR;
+  return { svg: vonalak.join(""), alja: utolso + 1.4 };
+}
+
+const MENNY_OSZLOP = [
+  { id: "label", cim: "Megnevezés", dx: 0 },
+  { id: "mennyiseg", cim: "Mennyiség", dx: 98 },
+  { id: "egyseg", cim: "Egység", dx: 124 },
+] as const;
+
+const MENNY_SZELES = 148;
+
+/** Üres vagy hiányzó tömb: nincs tábla. A szöveg a hívóé, a lap nem számol belőle. */
+function lapraIrandoSorok(rows: LapBemenet["quantityRows"]): LapMennyisegSor[] {
+  if (!rows || rows.length === 0) return [];
+  const out: LapMennyisegSor[] = [];
+  for (const row of rows) {
+    if (!row) continue;
+    const label = szovegMezo(row.label);
+    const quantity = szovegMezo(row.quantity);
+    const unit = szovegMezo(row.unit);
+    if (!label && !quantity && !unit) continue;
+    out.push({ label, quantity, unit });
+  }
+  return out;
+}
+
+function szovegMezo(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * A mennyiségtábla a jegyzék alatt, a feliratmező fölött, a keretben.
+ * Szűk sávban a betű kisebb. A rajz méretarányát nem módosítja.
+ */
+function mennyisegSvg(sorok: readonly LapMennyisegSor[], rajz: Keret | null, jegyzekAlja: number | null): string {
+  const belsoBal = KERET + 3;
+  const belsoJobb = LAP_SZELES - KERET - 3;
+  const belsoTeto = KERET + 2.4;
+  const belsoAlj = FELIRAT_Y - 1.2;
+  const kezdo = jegyzekAlja != null ? jegyzekAlja + 2.2 : rajz ? rajz.maxY + 4 : belsoTeto + 3.2;
+  const darab = sorok.length + 2;
+  let y = Math.max(belsoTeto + 3, kezdo);
+  if (y > belsoAlj - darab * 2.2) y = Math.max(belsoTeto + 2, belsoAlj - darab * 2.2);
+  const hely = Math.max(belsoAlj - y, 1);
+  const pitch = Math.min(4, hely / darab);
+  const cimMeret = Math.max(1.6, Math.min(3.1, pitch * 0.78));
+  const fejMeret = Math.max(1.5, Math.min(2.7, pitch * 0.68));
+  const cellaMeret = Math.max(1.5, Math.min(2.6, pitch * 0.66));
+  let x = belsoBal;
+  if (x + MENNY_SZELES > belsoJobb) x = belsoJobb - MENNY_SZELES;
+  const vonalak = [
+    `<g data-szerep="mennyisegtabla">`,
+    `<text data-szerep="mennyiseg-cim" x="${szam(x)}" y="${szam(y)}" font-size="${szam(cimMeret)}" fill="#24303a">Mennyiség</text>`,
+  ];
+  const fejY = y + pitch;
+  for (const oszlop of MENNY_OSZLOP) {
+    vonalak.push(
+      `<text data-szerep="mennyiseg-fej" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(fejY)}" font-size="${szam(fejMeret)}" fill="#24303a">${xml(oszlop.cim)}</text>`,
+    );
+  }
+  sorok.forEach((sor, index) => {
+    const yy = y + (index + 2) * pitch;
+    const ertek: Record<(typeof MENNY_OSZLOP)[number]["id"], string> = {
+      label: sor.label,
+      mennyiseg: sor.quantity,
+      egyseg: sor.unit,
+    };
+    for (const oszlop of MENNY_OSZLOP) {
+      const szoveg = ertek[oszlop.id];
+      if (!szoveg) continue;
+      vonalak.push(
+        `<text data-szerep="mennyiseg-cella" data-oszlop="${oszlop.id}" x="${szam(x + oszlop.dx)}" y="${szam(yy)}" font-size="${szam(cellaMeret)}" fill="#24303a">${xml(szoveg)}</text>`,
       );
     }
   });

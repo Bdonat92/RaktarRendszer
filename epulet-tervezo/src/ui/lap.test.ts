@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bimKimutatas } from "../bim/kimutatas/kimutatas";
 import { planSymbol } from "../bim/butor/jel";
 import { createButor } from "../bim/butor/model";
 import { assignFinish } from "../bim/felulet";
@@ -12,7 +13,7 @@ import { detectRooms } from "../model/rooms";
 import { sampleModel } from "../model/sample";
 import type { BuildingModel, Route } from "../model/types";
 import { lepcsoRajz } from "./szerkezet";
-import { LAP_HASZNOS_MM, lapFajlnev, lapSvg } from "./lap";
+import { LAP_HASZNOS_MM, lapFajlnev, lapMennyisegSorok, lapSvg } from "./lap";
 
 describe("lapSvg", () => {
   it("a 4×3 m mintán a 4000 és a 3000 csak bekapcsolt kótánál van a lapon", () => {
@@ -393,6 +394,70 @@ describe("lapSvg", () => {
     expect(szerepSzoveg(svg2, "felirat-szint")).toEqual(["Emelet"]);
   });
 
+  it("quantityRows nélkül nincs mennyiségtábla, a méretarány 1:50 és a 80 mm kóta megmarad", () => {
+    const nelkul = lapSvg({ szintNev: "Földszint", model: sampleModel(), kotak: true, datum: "2026-12-15" });
+    const ures = lapSvg({ szintNev: "Földszint", model: sampleModel(), kotak: true, quantityRows: [] });
+    for (const svg of [nelkul, ures]) {
+      expect(svg).not.toContain('data-szerep="mennyisegtabla"');
+      expect(svg).not.toContain(">Mennyiség<");
+      expect(svg).toContain("Méretarány 1:50");
+      const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
+      const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+      expect(vizszintes.length).toBeGreaterThan(0);
+      for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("egy átadott sor a mennyiségtáblában jelenik meg, a rajz 1:50 marad", () => {
+    const svg = lapSvg({
+      szintNev: "Földszint",
+      model: sampleModel(),
+      kotak: true,
+      datum: "2026-12-15",
+      quantityRows: [{ label: "Új fal", quantity: "35.91", unit: "m²" }],
+    });
+    expect(svg).toContain('data-szerep="mennyisegtabla"');
+    expect(mennyisegCellak(svg, "label")).toEqual(["Új fal"]);
+    expect(mennyisegCellak(svg, "mennyiseg")).toEqual(["35.91"]);
+    expect(mennyisegCellak(svg, "egyseg")).toEqual(["m²"]);
+    expect(szerepSzoveg(svg, "mennyiseg-cim")).toEqual(["Mennyiség"]);
+    expect(svg).toContain("Méretarány 1:50");
+    expect(svg.match(/Méretarány 1:/g)).toHaveLength(1);
+    const kota = vonalak(svg, (a) => a["data-szerep"] === "kota");
+    const vizszintes = kota.filter((vonal) => Math.abs(vonal.y1 - vonal.y2) <= 0.05);
+    const fuggoleges = kota.filter((vonal) => Math.abs(vonal.x1 - vonal.x2) <= 0.05);
+    for (const vonal of vizszintes) expect(Math.abs(szakaszHossz(vonal) - 80)).toBeLessThanOrEqual(1);
+    for (const vonal of fuggoleges) expect(Math.abs(szakaszHossz(vonal) - 60)).toBeLessThanOrEqual(1);
+    const tablaY = szovegY(mennyisegBlokk(svg));
+    const jegyzekY = szovegY(jegyzekBlokk(svg));
+    const felirat = feliratDoboz(svg);
+    expect(tablaY.length).toBeGreaterThan(0);
+    expect(Math.min(...tablaY)).toBeGreaterThan(Math.max(...jegyzekY));
+    expect(Math.max(...tablaY)).toBeLessThan(felirat.y);
+    expect(Math.min(...tablaY)).toBeGreaterThanOrEqual(6);
+    const tablaX = szovegX(mennyisegBlokk(svg));
+    expect(Math.min(...tablaX)).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...tablaX)).toBeLessThanOrEqual(297 - 6);
+  });
+
+  it("a 4×3 m minta táblája a kész falösszeget írja, a bútor darabját nem adja a falhoz", () => {
+    const sima = lapMennyisegSorok(bimKimutatas(sampleModel()));
+    expect(sima).toEqual([
+      { label: "Falazat", quantity: "35.91", unit: "m²" },
+      { label: "Új fal", quantity: "35.91", unit: "m²" },
+      { label: "Ajtó 900×2100", quantity: "1", unit: "db" },
+    ]);
+    const agy = createButor({ id: "a1", kind: "AGY", x: 1500, y: 1500 });
+    expect(agy).not.toBeNull();
+    if (!agy) return;
+    const butorral = lapMennyisegSorok(bimKimutatas({ ...sampleModel(), butorok: [agy] }));
+    expect(butorral.find((sor) => sor.label === "Falazat")).toEqual({ label: "Falazat", quantity: "35.91", unit: "m²" });
+    expect(butorral.find((sor) => sor.label === "Új fal")?.quantity).toBe("35.91");
+    expect(butorral.some((sor) => sor.label === "Berendezés Ágy 2000×1600" && sor.quantity === "1" && sor.unit === "db")).toBe(true);
+    const fal = butorral.filter((sor) => sor.unit === "m²").map((sor) => sor.quantity);
+    expect(fal).toEqual(["35.91", "35.91"]);
+  });
+
   it("a letöltött fájl neve a szintből készül", () => {
     expect(lapFajlnev("Földszint")).toBe("foldszint-lap.svg");
     expect(lapFajlnev("Emelet")).toBe("emelet-lap.svg");
@@ -405,6 +470,19 @@ function retegKi(reteg: Reteg) {
 
 function jegyzekBlokk(svg: string): string {
   return svg.match(/<g\b[^>]*data-szerep="helyisegjegyzek"[\s\S]*?<\/g>/)?.[0] ?? "";
+}
+
+function mennyisegBlokk(svg: string): string {
+  return svg.match(/<g\b[^>]*data-szerep="mennyisegtabla"[\s\S]*?<\/g>/)?.[0] ?? "";
+}
+
+function mennyisegCellak(svg: string, oszlop: string): string[] {
+  const out: string[] = [];
+  for (const match of mennyisegBlokk(svg).matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)) {
+    const attrs = attributumok(match[1]);
+    if (attrs["data-szerep"] === "mennyiseg-cella" && attrs["data-oszlop"] === oszlop) out.push(match[2]);
+  }
+  return out;
 }
 
 function szerepSzoveg(svg: string, szerep: string): string[] {
@@ -437,6 +515,10 @@ function feliratDoboz(svg: string): { x: number; y: number; w: number; h: number
 
 function szovegY(blokk: string): number[] {
   return [...blokk.matchAll(/<text\b([^>]*)>/g)].map((match) => Number(attributumok(match[1]).y));
+}
+
+function szovegX(blokk: string): number[] {
+  return [...blokk.matchAll(/<text\b([^>]*)>/g)].map((match) => Number(attributumok(match[1]).x));
 }
 
 function szakaszHossz(vonal: { x1: number; y1: number; x2: number; y2: number }): number {

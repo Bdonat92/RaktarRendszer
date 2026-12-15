@@ -76,7 +76,7 @@ import {
 import { createLepcso, lepcsoMennyiseg } from "./bim/lepcso";
 import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
-import { lapFajlnev, lapSvg } from "./ui/lap";
+import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
 import { MenuSav } from "./ui/MenuSav";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
@@ -1463,6 +1463,7 @@ export function App() {
       retegek,
       eszkozok,
       datum,
+      quantityRows: lapMennyisegSorok(kimutatas),
     });
     const fajlnev = lapFajlnev(szintNev);
     const blob = new Blob([svg], { type: "image/svg+xml" });

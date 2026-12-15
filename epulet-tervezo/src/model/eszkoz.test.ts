@@ -69,5 +69,17 @@ describe("device thickness and discipline", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(4);
     expect(rows[0].szerep).toBe("FAL");
+    expect(rows[0].rajzszine).toBeUndefined();
+  });
+
+  it("a rajzszínt csak akkor olvassa, ha a válasz adja", () => {
+    const nelkul = parseEszkozLista({
+      eszkozok: [{ id: 1, name: "Fehér festék", category: "Gipszkartonszerelés / Festés", tipus: "" }],
+    });
+    expect(nelkul[0].rajzszine).toBeUndefined();
+    const szinnel = parseEszkozLista({
+      eszkozok: [{ id: 2, name: "Festék", category: "Gipszkartonszerelés / Festés", tipus: "", rajzszine: "#336699" }],
+    });
+    expect(szinnel[0].rajzszine).toBe(0x336699);
   });
 });

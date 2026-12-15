@@ -8,6 +8,11 @@ export interface EszkozSor {
   tipus: string;
   vastagsagMm: number | null;
   szerep: string | null;
+  /**
+   * A katalógus rajzszíne, 0xRRGGBB. Csak akkor van a soron, ha a
+   * GET /api/eszkozok válasz adja. Hiányzó mező: nincs szín, a séta alapszínt használ.
+   */
+  rajzszine?: number | null;
 }
 
 export function parseEszkozLista(data: unknown): EszkozSor[] {
@@ -88,6 +93,7 @@ function readRow(item: unknown): EszkozSor | null {
   const szerep = typeof szerepRaw === "string" && szerepRaw.trim() ? szerepRaw.trim() : null;
   const name = text(row.name) || text(row.nev);
   const category = text(row.category) || text(row.kategoria);
+  const rajzszine = rajzszinSzam(row.rajzszine ?? row.rajzSzin ?? row.rajz_szin);
   return {
     id,
     name,
@@ -95,7 +101,31 @@ function readRow(item: unknown): EszkozSor | null {
     tipus: text(row.tipus),
     vastagsagMm,
     szerep,
+    ...(rajzszine == null ? {} : { rajzszine }),
   };
+}
+
+/** `#rrggbb`, `r,g,b` vagy 0…0xffffff. Ismeretlen mező: null. */
+export function rajzszinSzam(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const szam = Math.round(value);
+    return szam >= 0 && szam <= 0xffffff ? szam : null;
+  }
+  if (typeof value !== "string") return null;
+  const szoveg = value.trim();
+  if (!szoveg) return null;
+  const hex = szoveg.match(/^#?([0-9a-fA-F]{6})$/);
+  if (hex) return Number.parseInt(hex[1], 16);
+  const rovid = szoveg.match(/^#([0-9a-fA-F]{3})$/);
+  if (rovid) {
+    const [r, g, b] = rovid[1].split("");
+    return Number.parseInt(`${r}${r}${g}${g}${b}${b}`, 16);
+  }
+  const rgb = szoveg.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i) ?? szoveg.match(/^(\d+)\s*,\s*(\d+)\s*,\s*(\d+)$/);
+  if (!rgb) return null;
+  const csatorna = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  if (csatorna.some((ertek) => !Number.isInteger(ertek) || ertek < 0 || ertek > 255)) return null;
+  return (csatorna[0] << 16) | (csatorna[1] << 8) | csatorna[2];
 }
 
 function text(value: unknown): string {

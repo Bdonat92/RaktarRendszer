@@ -21,6 +21,36 @@ button, input, select { font: inherit; }
   flex-direction: column;
 }
 
+.app.bemutato .dokk,
+.app.bemutato .lebeg-retegg,
+.app.bemutato .view-wrap { display: none; }
+.app.bemutato .rajz { grid-column: 1 / -1; grid-row: 1 / -1; }
+.app.bemutato .munka { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+
+.seta-nezet { position: absolute; inset: 0; z-index: 4; background: #cfc6b8; }
+.seta-nezet canvas { display: block; width: 100%; height: 100%; }
+.seta-seged {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(36, 48, 58, 0.72);
+  color: #f7f3ec;
+  pointer-events: none;
+}
+.menu-vissza {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.menu-vissza:hover { background: #e7eef6; color: #1d4e89; }
+
 .menu-sav {
   grid-column: 1 / -1;
   position: relative;

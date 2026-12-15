@@ -153,6 +153,13 @@ import { utkozesLista } from "./bim/utkozes";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
 import { View3D } from "./ui/View3D";
+import { SetaNezet } from "./ui/SetaNezet";
+import {
+  SETA_STATUSZ,
+  setaBelepes,
+  type SetaKamera,
+  type SetaSzin,
+} from "./bim/seta";
 import { ifcFajlnev, ifcSzoveg } from "./bim/ifc";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
@@ -272,6 +279,8 @@ export function App() {
   const [ujFodemEszkoz, setUjFodemEszkoz] = useState("");
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
+  const [seta, setSeta] = useState<SetaKamera | null>(null);
+  const [bemutato, setBemutato] = useState(false);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
   const [gumi, setGumi] = useState<DraftPoint | null>(null);
   const [falLanc, setFalLanc] = useState<FalLanc | null>(null);
@@ -339,6 +348,11 @@ export function App() {
   const meresVazlatRef = useRef<MeresVazlat>(uresMeresVazlat());
   const [meresZart, setMeresZart] = useState(false);
   const falLancRef = useRef<FalLanc | null>(null);
+  const setaRef = useRef<SetaKamera | null>(null);
+  const bemutatoRef = useRef(false);
+  const szobakRef = useRef<ReturnType<typeof detectRooms>>([]);
+  setaRef.current = seta;
+  bemutatoRef.current = bemutato;
   const kurzorRef = useRef<Point | null>(null);
   const shiftRef = useRef(false);
   const utolsoFalKattintas = useRef<{ ido: number; szakasztRakott: boolean } | null>(null);
@@ -358,7 +372,7 @@ export function App() {
   function irFalLanc(kov: FalLanc | null) {
     falLancRef.current = kov;
     setFalLanc(kov);
-    jelezGumivonal(kov != null);
+    jelezGumivonal(kov != null || setaRef.current != null || bemutatoRef.current);
     if (!kov) {
       setGumi(null);
       setDraft([]);
@@ -376,6 +390,42 @@ export function App() {
   function elvetGumivonal() {
     irFalLanc(null);
     setStatus("A gumivonal elvetve.");
+  }
+
+  function zarSeta() {
+    setaRef.current = null;
+    bemutatoRef.current = false;
+    setSeta(null);
+    setBemutato(false);
+    jelezGumivonal(falLancRef.current != null);
+    setStatus("Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe.");
+  }
+
+  function helyisegDupla(pont: Point): boolean {
+    if (tool !== "kijeloles") return false;
+    const room = roomAtPoint(szobakRef.current, pont.x, pont.y);
+    if (!room) return false;
+    const index = epuletRef.current.szintek.findIndex((szint) => szint.id === aktivSzintRef.current);
+    const szint = index >= 0 ? epuletRef.current.szintek[index] : undefined;
+    const padlo = szint ? padloYMm(szint, Math.max(index, 0)) : 0;
+    const kamera = setaBelepes("kijeloles", modelRef.current, room, pont, padlo);
+    if (!kamera) return false;
+    setaRef.current = kamera;
+    setSeta(kamera);
+    jelezGumivonal(true);
+    setStatus("Séta. WASD léptet, az egér néz. Escape a lapra.");
+    return true;
+  }
+
+  function mutatHelyiseg(pont: Point) {
+    if (tool !== "kijeloles" || setaRef.current) return;
+    const room = Number.isFinite(pont.x) && Number.isFinite(pont.y)
+      ? roomAtPoint(szobakRef.current, pont.x, pont.y)
+      : null;
+    setStatus((elozo) => {
+      if (room) return elozo === SETA_STATUSZ ? elozo : SETA_STATUSZ;
+      return elozo === SETA_STATUSZ ? "Kijelölés: kattintson egy falra, vagy egy helyiség belsejébe." : elozo;
+    });
   }
 
   function befejezFalLanc(dupla: boolean) {
@@ -527,6 +577,15 @@ export function App() {
   const nezetSzobak = useMemo(
     () => detectRooms(nezetModell).map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
     [nezetModell, roomNames],
+  );
+  szobakRef.current = nezetSzobak;
+  const setaSzoba = useMemo(
+    () => (seta ? detectRooms(model).find((room) => room.id === seta.roomId) ?? null : null),
+    [seta, model],
+  );
+  const setaSzinek = useMemo<SetaSzin[]>(
+    () => eszkozok.map((eszkoz) => ({ id: eszkoz.id, rajzszine: eszkoz.rajzszine ?? null })),
+    [eszkozok],
   );
   const masikSzintek = epulet.szintek.filter((szint) => szint.id !== aktivSzintId);
   const selectedOpening = selection.openingIds.length === 1
@@ -864,7 +923,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    jelezGumivonal(falLancRef.current != null);
+    jelezGumivonal(falLanc != null || seta != null || bemutato);
+  }, [falLanc, seta, bemutato]);
+
+  useEffect(() => {
+    jelezGumivonal(falLancRef.current != null || setaRef.current != null || bemutatoRef.current);
     const onShift = (event: KeyboardEvent) => {
       if (event.key !== "Shift") return;
       const raw = kurzorRef.current;
@@ -885,6 +948,12 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && (setaRef.current || bemutatoRef.current)) {
+        event.preventDefault();
+        event.stopPropagation();
+        zarSeta();
+        return;
+      }
       if (event.key === "Escape" && falLancRef.current) {
         event.preventDefault();
         event.stopPropagation();
@@ -931,6 +1000,10 @@ export function App() {
           uresitRajz();
         }
         if (kalibralas) cancelCalibration();
+      }
+      if ((setaRef.current || bemutatoRef.current) && event.key === "Delete") {
+        event.preventDefault();
+        return;
       }
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
@@ -2535,7 +2608,7 @@ export function App() {
   const jeloltVaszon = jeloltRajz(jeloltek, jeloltIndex);
 
   return (
-    <div className={mutat3d ? "app" : "app nezet-3d-ki"}>
+    <div className={["app", mutat3d ? "" : "nezet-3d-ki", bemutato ? "bemutato" : ""].filter(Boolean).join(" ")}>
       <MenuSav
         status={status}
         tool={tool}
@@ -2551,6 +2624,8 @@ export function App() {
         rajzol={drawing}
         draftHossz={draft.length}
         gumiAktiv={tool === "fal" && falLanc !== null}
+        setaAktiv={seta !== null || bemutato}
+        bemutato={bemutato}
         onKijeloles={() => chooseTool("kijeloles")}
         onFal={inditFal}
         onNyilaszaro={(id) => chooseTool(id)}
@@ -2586,6 +2661,8 @@ export function App() {
         onSzint={valtsSzint}
         onReteg={valtReteg}
         on3d={() => setMutat3d((value) => !value)}
+        onBemutato={() => setBemutato(true)}
+        onVissza={zarSeta}
         onKotak={() => setKotak((value) => !value)}
         onMetszet={() => chooseTool("metszet")}
         onFalJelolt={keresJelolteket}
@@ -2637,6 +2714,7 @@ export function App() {
         draftZart={meresZart}
         gumi={gumi}
         falEszkoz={tool === "fal"}
+        setaEszkoz={tool === "kijeloles"}
         dragEnabled={tool === "kijeloles" && !kalibralas}
         panTool={tool === "tolas"}
         fitToken={fitToken}
@@ -2650,6 +2728,8 @@ export function App() {
         onPrimary={onPrimary}
         onCommit={commitDraft}
         onFalDupla={() => befejezFalLanc(true)}
+        onHelyisegDupla={helyisegDupla}
+        onMutat={mutatHelyiseg}
         onKurzor={(raw, shift) => {
           kurzorRef.current = raw;
           shiftRef.current = shift;
@@ -2673,6 +2753,16 @@ export function App() {
         onMetszetFogMove={onMetszetFogMove}
         onMetszetFogEnd={onMetszetFogEnd}
       />
+      {seta && setaSzoba ? (
+        <SetaNezet
+          key={`${seta.roomId}:${seta.padloMm}`}
+          model={model}
+          room={setaSzoba}
+          kamera={seta}
+          villamos={retegek.VILLAMOS}
+          szinek={setaSzinek}
+        />
+      ) : null}
 
       {mutat3d ? (
       <div className="view-wrap">

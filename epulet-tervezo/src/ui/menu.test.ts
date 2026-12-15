@@ -10,7 +10,7 @@ describe("menüsáv", () => {
       ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],
-      ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal"],
+      ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató"],
     ]);
   });
 
@@ -40,5 +40,11 @@ describe("menüsáv", () => {
     expect(escapeMuvelet(true)).toBe("gumi");
     expect(escapeMuvelet(false)).toBe("menu");
     expect(menuAllapot("epites", { tipus: "escape" })).toBeNull();
+  });
+
+  it("séta közben az Escape a menüt és a gumivonalat nem eszi meg", () => {
+    expect(escapeMuvelet(false, true)).toBe("seta");
+    expect(escapeMuvelet(true, true)).toBe("seta");
+    expect(escapeMuvelet(true, false)).toBe("gumi");
   });
 });

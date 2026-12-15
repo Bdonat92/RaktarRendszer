@@ -1,3 +1,5 @@
+import { escapeCel } from "../bim/seta/seta";
+
 /** A felső menüsáv. A tető, a glTF, a JSON és az IFC nem önálló gombsori társa. */
 export const MENU_SAV = [
   { id: "fajl", cimke: "Fájl", tetelek: ["Alaprajz betöltése", "Export", "Import", "Lap letöltése", "IFC letöltése"] },
@@ -5,7 +7,7 @@ export const MENU_SAV = [
   { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"] },
   { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"] },
   { id: "szakag", cimke: "Szakág", tetelek: ["Villamos", "Gépészet"] },
-  { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal"] },
+  { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató"] },
 ] as const;
 
 export type MenuId = (typeof MENU_SAV)[number]["id"];
@@ -17,12 +19,13 @@ export type MenuEsemeny =
   | { tipus: "tetel" };
 
 /**
- * Az Escape először a fal gumivonalát dobja el.
- * Amíg az él, a menü és a terv ablaka nyitva marad.
+ * Az Escape először a sétát zárja, utána a fal gumivonalát dobja el.
+ * Séta közben a gumivonal megmarad. Amíg a gumivonal él, a menü és a terv ablaka nyitva marad.
  * Gumivonal nélkül a menü zárható; a terv ettől még nyitva marad.
  */
-export function escapeMuvelet(gumiAktiv: boolean): "gumi" | "menu" {
-  return gumiAktiv ? "gumi" : "menu";
+export function escapeMuvelet(gumiAktiv: boolean, setaAktiv = false): "gumi" | "seta" | "menu" {
+  const cel = escapeCel(setaAktiv, gumiAktiv);
+  return cel === "tovabb" ? "menu" : cel;
 }
 
 /**

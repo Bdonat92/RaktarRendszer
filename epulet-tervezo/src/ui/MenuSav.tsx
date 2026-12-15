@@ -60,6 +60,9 @@ export interface MenuSavProps {
   draftHossz: number;
   /** Nyitott fal-gumivonal: az Escape azt dobja el, a menüt nem zárja. */
   gumiAktiv: boolean;
+  /** Séta vagy bemutató: az Escape a lapra lép, a gumivonalat nem dobja el. */
+  setaAktiv: boolean;
+  bemutato: boolean;
   onKijeloles: () => void;
   onFal: () => void;
   onNyilaszaro: (id: "ajto" | "ablak") => void;
@@ -88,6 +91,8 @@ export interface MenuSavProps {
   onSzint: (id: string) => void;
   onReteg: (reteg: Reteg) => void;
   on3d: () => void;
+  onBemutato: () => void;
+  onVissza: () => void;
   onKotak: () => void;
   onMetszet: () => void;
   onFalJelolt: () => void;
@@ -114,7 +119,8 @@ export function MenuSav(props: MenuSavProps) {
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (escapeMuvelet(props.gumiAktiv) === "gumi") return;
+      const cel = escapeMuvelet(props.gumiAktiv, props.setaAktiv);
+      if (cel === "gumi" || cel === "seta") return;
       event.preventDefault();
       event.stopPropagation();
       setNyitott(menuAllapot(nyitott, { tipus: "escape" }));
@@ -126,7 +132,13 @@ export function MenuSav(props: MenuSavProps) {
       document.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [nyitott, props.gumiAktiv]);
+  }, [nyitott, props.gumiAktiv, props.setaAktiv]);
+
+  useEffect(() => {
+    if (!props.bemutato) return;
+    setNyitott(null);
+    setAlmenu(null);
+  }, [props.bemutato]);
 
   function nyit(id: MenuId) {
     setNyitott(menuAllapot(nyitott, { tipus: "kattintas", id }));
@@ -150,6 +162,15 @@ export function MenuSav(props: MenuSavProps) {
     else if (cimke === FAJL_TOVABBI[1]) props.onUj();
     else props.onIllesztes();
     zar();
+  }
+
+  if (props.bemutato) {
+    return (
+      <header className="menu-sav" ref={gyoker}>
+        <button type="button" className="menu-vissza" onClick={props.onVissza}>Vissza</button>
+        <span className="status">{props.status}</span>
+      </header>
+    );
   }
 
   return (
@@ -494,6 +515,11 @@ export function MenuSav(props: MenuSavProps) {
                         onClick={() => { props.onMetszet(); zar(); }}
                       >
                         {menu.tetelek[5]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { props.onBemutato(); zar(); }}>
+                        {menu.tetelek[6]}
                       </button>
                     </li>
                   </>

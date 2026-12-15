@@ -73,6 +73,8 @@ interface PlanCanvasProps {
   gumi?: DraftPoint | null;
   /** A Fal eszköz: a dupla kattintás második fele nem rak szakaszt. */
   falEszkoz?: boolean;
+  /** Kijelölés eszköz: a helyiség dupla kattintása sétát indít. */
+  setaEszkoz?: boolean;
   dragEnabled: boolean;
   /** A tolás eszköz bal gombja a rajzot mozgatja, pontot nem rak. */
   panTool?: boolean;
@@ -88,6 +90,9 @@ interface PlanCanvasProps {
   onPrimary: (raw: Point, snapped: DraftPoint, shift: boolean) => void;
   onCommit: () => void;
   onFalDupla?: () => void;
+  /** Igaz, ha a pont helyisége sétát indított. Más eszköz nem hívja. */
+  onHelyisegDupla?: (raw: Point) => boolean;
+  onMutat?: (raw: Point) => void;
   onKurzor?: (raw: Point, shift: boolean) => void;
   onDragStart: (hit: DragHit, shift: boolean) => void;
   onDragMove: (dx: number, dy: number) => void;
@@ -138,6 +143,7 @@ export function PlanCanvas({
   draftZart,
   gumi = null,
   falEszkoz = false,
+  setaEszkoz = false,
   dragEnabled,
   panTool = false,
   fitToken,
@@ -151,6 +157,8 @@ export function PlanCanvas({
   onPrimary,
   onCommit,
   onFalDupla,
+  onHelyisegDupla,
+  onMutat,
   onKurzor,
   onDragStart,
   onDragMove,
@@ -494,9 +502,11 @@ export function PlanCanvas({
         onPointerMove={(event: ReactPointerEvent<HTMLCanvasElement>) => {
           const current = drag.current;
           if (!current) {
-            if (!falEszkoz || !onKurzor) return;
             const { sx, sy } = localPoint(event);
-            onKurzor(screenToWorld(viewRef.current, sx, sy), event.shiftKey);
+            const raw = screenToWorld(viewRef.current, sx, sy);
+            if (onMutat) onMutat(raw);
+            if (!falEszkoz || !onKurzor) return;
+            onKurzor(raw, event.shiftKey);
             return;
           }
           if (current.kind === "pan") {
@@ -539,8 +549,19 @@ export function PlanCanvas({
         }}
         onDoubleClick={(event) => {
           event.preventDefault();
-          if (falEszkoz && onFalDupla) onFalDupla();
-          else onCommit();
+          if (falEszkoz && onFalDupla) {
+            onFalDupla();
+            return;
+          }
+          if (setaEszkoz && onHelyisegDupla) {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const raw = screenToWorld(view, event.clientX - rect.left, event.clientY - rect.top);
+            if (onHelyisegDupla(raw)) return;
+          }
+          onCommit();
+        }}
+        onPointerLeave={() => {
+          if (onMutat) onMutat({ x: Number.NaN, y: Number.NaN });
         }}
       />
       <div className="hint">{hint}</div>

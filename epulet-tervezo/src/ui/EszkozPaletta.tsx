@@ -4,7 +4,6 @@ export type EszkozGomb = "kijeloles" | "fal" | "nyilaszaro" | "meret" | "tolas";
 
 interface EszkozPalettaProps {
   aktiv: EszkozGomb | null;
-  falEngedelyezve: boolean;
   onKijeloles: () => void;
   onFal: () => void;
   onNyilaszaro: () => void;
@@ -15,7 +14,6 @@ interface EszkozPalettaProps {
 /** A mérőrajz a következő szelet. A bim/meres mappát ez a keret nem köti be. */
 export function EszkozPaletta({
   aktiv,
-  falEngedelyezve,
   onKijeloles,
   onFal,
   onNyilaszaro,
@@ -33,8 +31,7 @@ export function EszkozPaletta({
       <EszkozGombCella
         nev="Fal"
         aktiv={aktiv === "fal"}
-        disabled={!falEngedelyezve}
-        title={falEngedelyezve ? "Fal a kiválasztott eszközből" : "Válassz eszközt."}
+        title="Fal a katalógus fájából, két ponttal."
         onClick={onFal}
         ikon={<IkonFal />}
       />

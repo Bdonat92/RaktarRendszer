@@ -378,6 +378,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 
 .paletta-fej {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 8px;
   font-weight: 650;
   background: #efe8dc;
@@ -386,6 +390,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   user-select: none;
   touch-action: none;
 }
+.paletta-csuk {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
+.paletta.csukva { min-height: 0; flex: 0 0 auto; }
 .munka.huz .paletta-fej { cursor: grabbing; }
 
 .paletta.lebeg {
@@ -438,7 +451,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 }
 .eszkoz-gomb:disabled { opacity: 0.45; cursor: default; }
 .paletta-test .eszkoz-field { display: flex; flex-direction: column; align-items: stretch; }
-.paletta-test .eszkoz-field select { width: 100%; max-width: none; }
+.paletta-test .eszkoz-field select,
+.paletta-test .eszkoz-field input { width: 100%; max-width: none; }
+
+.eszkoz-fa { display: flex; flex-direction: column; gap: 6px; }
+.eszkoz-fa ul { list-style: none; margin: 0; padding: 0; }
+.eszkoz-fa button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+.eszkoz-fa .fa-level { padding-left: 14px; }
+.eszkoz-fa button.aktiv { background: #e7eef6; color: #1d4e89; }
 
 @media (max-width: 960px) {
   .munka {

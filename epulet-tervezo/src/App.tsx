@@ -22,7 +22,6 @@ import { thicknessMmOf, parseEszkozLista, wallDisciplineOf, type EszkozSor } fro
 import { buildingDocument, parseApiDocument, parseBuildingModel, type HatterDokumentum } from "./model/io";
 import {
   addOpening,
-  addPolylineWall,
   addRoute,
   deleteSelection,
   emptyModel,
@@ -78,11 +77,12 @@ import { createPiller, type PillerKind } from "./bim/piller";
 import { RETEG_ANYAGOK, RETEG_ANYAG_NEV, createReteg, type RetegAnyag } from "./bim/retegrad";
 import { lapFajlnev, lapMennyisegSorok, lapSvg } from "./ui/lap";
 import { jeloltElfogadas, jeloltSor, szurkePixelek } from "./ui/lapNezet";
+import { EszkozFa } from "./ui/EszkozFa";
 import { EszkozPaletta, type EszkozGomb } from "./ui/EszkozPaletta";
-import { EszkozValaszto } from "./ui/EszkozValaszto";
+import { NINCS_FALAZO, falazoEszkoz, falKetPontbol, falParancs, falStatusz } from "./ui/katalogusFa";
 import { MenuSav } from "./ui/MenuSav";
 import { Paletta, PalettaTer } from "./ui/PalettaTer";
-import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes } from "./ui/paletta";
+import { PALETTA_KULCS, palettaBetolt, palettaMentes, type PalettaElrendezes, type PalettaId } from "./ui/paletta";
 import { kozosPillanat, lepes, ujra, uresTortenet, visszavon, type KozosPillanat, type Tortenet } from "./ui/tortenet";
 import { nyilaszaroPanelSorok } from "./ui/nyilaszaroPanel";
 import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } from "./ui/PlanCanvas";
@@ -201,6 +201,8 @@ export function App() {
   const [selection, setSelection] = useState<Selection>(URES_KIJELOLES);
   const [eszkozId, setEszkozId] = useState<number | null>(null);
   const [eszkozok, setEszkozok] = useState<EszkozSor[]>([]);
+  const [nyitottAg, setNyitottAg] = useState<ReadonlySet<string>>(() => new Set());
+  const [csukottPaletta, setCsukottPaletta] = useState<Partial<Record<PalettaId, boolean>>>({});
   const [thicknessText, setThicknessText] = useState("");
   const [wallHeightText, setWallHeightText] = useState("");
   const [openingKind, setOpeningKind] = useState<BuildingModel["openings"][number]["kind"]>("AJTO");
@@ -528,6 +530,15 @@ export function App() {
   }, [apiReady]);
 
   useEffect(() => {
+    if (tool !== "fal" || eszkozId != null || eszkozok.length === 0) return;
+    const parancs = falParancs(eszkozok, null);
+    if (!parancs.eszkoz) return;
+    setEszkozId(parancs.eszkoz.id);
+    setStatus(parancs.status);
+    setNyitottAg((prev) => (prev.has("Fal") ? prev : new Set(prev).add("Fal")));
+  }, [eszkozok, tool, eszkozId]);
+
+  useEffect(() => {
     if (apiReady !== "on" || kalibralas) return;
     if (skipSave.current) {
       skipSave.current = false;
@@ -666,25 +677,19 @@ export function App() {
     return eszkozok.find((item) => item.id === id)?.name ?? `eszköz ${id}`;
   }
 
-  function wallSpec(): { discipline: "FALAZAT" | "SZARAZEPITES"; thicknessMm: number } | null {
+  function aktivFalEszkoz(): EszkozSor | null {
     if (eszkozId == null) return null;
-    const eszkoz = eszkozok.find((item) => item.id === eszkozId);
-    if (!eszkoz) return null;
-    const discipline = wallDisciplineOf(eszkoz);
-    const thicknessMm = thicknessMmOf(eszkoz);
-    if (!discipline || !(thicknessMm != null && thicknessMm > 0)) return null;
-    return { discipline, thicknessMm };
+    const eszkoz = eszkozok.find((item) => item.id === eszkozId) ?? null;
+    if (!eszkoz || !falazoEszkoz(eszkoz)) return null;
+    return eszkoz;
   }
 
-  function onEszkoz(id: number | null) {
+  function onEszkoz(id: number) {
     setEszkozId(id);
-    const eszkoz = id == null ? undefined : eszkozok.find((item) => item.id === id);
-    const discipline = eszkoz ? wallDisciplineOf(eszkoz) : null;
-    const thickness = eszkoz ? thicknessMmOf(eszkoz) : null;
-    if (discipline) {
-      setTool("fal");
-      setDraft([]);
-    }
+    const eszkoz = eszkozok.find((item) => item.id === id);
+    if (!eszkoz) return;
+    const discipline = wallDisciplineOf(eszkoz);
+    const thickness = thicknessMmOf(eszkoz);
     if (selectedWall) {
       rogzit(updateWall(modelRef.current, selectedWall.id, {
         eszkozId: id,
@@ -692,16 +697,38 @@ export function App() {
         ...(thickness ? { thicknessMm: thickness } : {}),
       }));
       setStatus(discipline
-        ? `A fal eszköze: ${eszkoz?.name ?? id}. A többi fal nem változott.`
+        ? `A fal eszköze: ${eszkoz.name}. A többi fal nem változott.`
         : "Az eszköz a kijelölt falra került.");
       return;
     }
-    if (!eszkoz) {
-      setStatus("Válassz eszközt.");
-      return;
-    }
-    if (discipline && thickness != null && thickness > 0) setStatus(`Fal eszköz, ${thickness} mm.`);
-    else setStatus(`Eszköz: ${eszkoz.name}.`);
+    setStatus(falazoEszkoz(eszkoz) ? falStatusz(eszkoz) : `Eszköz: ${eszkoz.name}.`);
+  }
+
+  function valtAg(section: string) {
+    setNyitottAg((prev) => {
+      const next = new Set(prev);
+      if (next.has(section)) next.delete(section);
+      else next.add(section);
+      return next;
+    });
+  }
+
+  function palettaNyit(id: PalettaId) {
+    setCsukottPaletta((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
+  }
+
+  function palettaCsuk(id: PalettaId) {
+    setCsukottPaletta((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function inditFal() {
+    palettaNyit("eszkozfa");
+    setNyitottAg((prev) => (prev.has("Fal") ? prev : new Set(prev).add("Fal")));
+    const parancs = falParancs(eszkozok, eszkozId);
+    if (parancs.eszkoz) setEszkozId(parancs.eszkoz.id);
+    setTool("fal");
+    setDraft([]);
+    setStatus(parancs.status);
   }
 
   function chooseTool(next: Tool) {
@@ -1030,11 +1057,48 @@ export function App() {
     );
   }
 
+  function rogzitKetPontFal(
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    eszkoz: EszkozSor,
+  ): boolean {
+    const before = new Set(detectRooms(modelRef.current).map((room) => room.id));
+    const next = falKetPontbol(modelRef.current, a, b, eszkoz);
+    if (next === modelRef.current) {
+      setStatus("A pontok egybeesnek.");
+      return false;
+    }
+    rogzit(next);
+    setDraft([]);
+    const created = detectRooms(next).filter((room) => !before.has(room.id));
+    if (created.length > 0) {
+      const room = created[0];
+      setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
+      return true;
+    }
+    setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
+    return true;
+  }
+
   function commitDraft(points?: DraftPoint[]) {
     const source = points ?? draft;
     if (tool !== "fal" && tool !== "nyomvonal") return;
+    if (tool === "fal") {
+      if (source.length === 0) return;
+      const eszkoz = aktivFalEszkoz();
+      if (!eszkoz) {
+        setStatus(NINCS_FALAZO);
+        return;
+      }
+      if (source.length < 2) {
+        setStatus("A falhoz legalább két pont kell.");
+        return;
+      }
+      rogzitKetPontFal(source[0], source[source.length - 1], eszkoz);
+      return;
+    }
     if (source.length < 2) {
-      setStatus(tool === "nyomvonal" ? "A nyomvonalhoz legalább két pont kell." : "A falhoz legalább két pont kell.");
+      setStatus("A nyomvonalhoz legalább két pont kell.");
       return;
     }
     if (tool === "nyomvonal") {
@@ -1054,33 +1118,7 @@ export function App() {
       rogzit(addRoute(modelRef.current, { eszkozId, system: routeSystem, points }));
       setDraft([]);
       setStatus(`Nyomvonal rögzítve, ${routeLengthM({ points }).toFixed(2)} m.`);
-      return;
     }
-    const spec = wallSpec();
-    if (!spec) {
-      setStatus("Válassz eszközt.");
-      return;
-    }
-    const before = new Set(detectRooms(modelRef.current).map((room) => room.id));
-    const next = addPolylineWall(modelRef.current, source, {
-      discipline: spec.discipline,
-      thicknessMm: spec.thicknessMm,
-      heightMm: 2700,
-      eszkozId,
-    });
-    if (next === modelRef.current) {
-      setStatus("A pontok egybeesnek.");
-      return;
-    }
-    rogzit(next);
-    setDraft([]);
-    const created = detectRooms(next).filter((room) => !before.has(room.id));
-    if (created.length > 0) {
-      const room = created[0];
-      setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
-      return;
-    }
-    setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
   }
 
   function vanAlaprajz(): boolean {
@@ -1132,36 +1170,16 @@ export function App() {
   function elfogadJelolt() {
     const jelolt = jeloltek[jeloltIndex];
     if (!jelolt) return;
-    const spec = wallSpec();
-    const dontes = jeloltElfogadas(vanAlaprajz(), spec != null);
+    const eszkoz = aktivFalEszkoz();
+    const dontes = jeloltElfogadas(vanAlaprajz(), eszkoz != null);
     if (dontes === "nincs-eszkoz") {
       setStatus(sugo.nincsEszkoz);
       return;
     }
-    if (dontes !== "fal" || !spec) return;
-    const before = new Set(detectRooms(modelRef.current).map((room) => room.id));
-    const next = addPolylineWall(modelRef.current, [
-      { x: jelolt.x1, y: jelolt.y1 },
-      { x: jelolt.x2, y: jelolt.y2 },
-    ], {
-      discipline: spec.discipline,
-      thicknessMm: spec.thicknessMm,
-      heightMm: 2700,
-      eszkozId,
-    });
-    if (next === modelRef.current) {
-      setStatus("A pontok egybeesnek.");
-      return;
+    if (dontes !== "fal" || !eszkoz) return;
+    if (rogzitKetPontFal({ x: jelolt.x1, y: jelolt.y1 }, { x: jelolt.x2, y: jelolt.y2 }, eszkoz)) {
+      torolKijeloltJeloltet();
     }
-    rogzit(next);
-    torolKijeloltJeloltet();
-    const created = detectRooms(next).filter((room) => !before.has(room.id));
-    if (created.length > 0) {
-      const room = created[0];
-      setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
-      return;
-    }
-    setStatus("Fal rögzítve. A vonallánc egy fal; a T-csatlakozás kettévágja a fogadó falat.");
   }
 
   function elvetJelolt() {
@@ -1380,35 +1398,23 @@ export function App() {
       return;
     }
     if (tool === "fal" || tool === "nyomvonal") {
-      if (tool === "fal" && !wallSpec()) {
-        setStatus("Válassz eszközt.");
-        return;
-      }
       const last = draft[draft.length - 1];
       if (last && last.x === snapped.x && last.y === snapped.y) return;
-      const nextPoints = [...draft, snapped];
       if (tool === "fal") {
-        const spec = wallSpec();
-        if (spec && nextPoints.length >= 2) {
-          const elo = modelRef.current;
-          const before = new Set(detectRooms(elo).map((room) => room.id));
-          const preview = addPolylineWall(elo, nextPoints, {
-            discipline: spec.discipline,
-            thicknessMm: spec.thicknessMm,
-            heightMm: 2700,
-            eszkozId,
-          });
-          const created = preview === elo ? [] : detectRooms(preview).filter((room) => !before.has(room.id));
-          if (created.length > 0) {
-            rogzit(preview);
-            setDraft([]);
-            const room = created[0];
-            setStatus(`Helyiség: ${room.name}, ${room.areaM2.toFixed(2)} m².`);
-            return;
-          }
+        const eszkoz = aktivFalEszkoz();
+        if (!eszkoz) {
+          setStatus(NINCS_FALAZO);
+          return;
         }
+        if (draft.length === 0) {
+          setDraft([snapped]);
+          setStatus(`${eszkoz.name}: a fal másik vége.`);
+          return;
+        }
+        rogzitKetPontFal(draft[0], snapped, eszkoz);
+        return;
       }
-      setDraft(nextPoints);
+      setDraft([...draft, snapped]);
       return;
     }
     if (tool === "ajto" || tool === "ablak") {
@@ -1670,8 +1676,10 @@ export function App() {
           ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a Tulajdonságok palettán szerkeszthető."
       : tool === "kijeloles" && selection.butorIds.length > 0
         ? sugo.butorKijelolve
-      : tool === "fal" && !wallSpec()
-      ? "Válassz eszközt."
+      : tool === "fal" && !aktivFalEszkoz()
+      ? NINCS_FALAZO
+      : tool === "fal"
+        ? "Két kattintás a fal két vége."
       : tool === "kijeloles" && kijelolve
         ? "Húzd a kijelölt elemet."
         : drawing
@@ -1694,6 +1702,7 @@ export function App() {
   const roomSurfaces = selectedRoom
     ? nezetModell.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
     : [];
+  const kivalasztottEszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
 
   return (
     <div className={mutat3d ? "app" : "app nezet-3d-ki"}>
@@ -1703,7 +1712,6 @@ export function App() {
         butorKind={butorKind}
         electricalKind={electricalKind}
         routeSystem={routeSystem}
-        falEngedelyezve={wallSpec() != null}
         szintek={epulet.szintek}
         aktivSzintId={aktivSzintId}
         retegek={retegek}
@@ -1713,7 +1721,7 @@ export function App() {
         rajzol={drawing}
         draftHossz={draft.length}
         onKijeloles={() => chooseTool("kijeloles")}
-        onFal={() => { if (wallSpec()) chooseTool("fal"); }}
+        onFal={inditFal}
         onNyilaszaro={(id) => chooseTool(id)}
         onFelulet={(id) => chooseTool(id)}
         onButor={chooseButor}
@@ -1742,19 +1750,24 @@ export function App() {
         onFalJelolt={keresJelolteket}
       />
       <PalettaTer elrendezes={palettak} onElrendezes={setPalettak}>
-        <Paletta id="eszkozok" cim="Eszközök">
+        <Paletta id="eszkozok" cim="Eszközök" csukva={csukottPaletta.eszkozok} onCsuk={() => palettaCsuk("eszkozok")}>
           <EszkozPaletta
             aktiv={eszkozAktiv}
-            falEngedelyezve={wallSpec() != null}
             onKijeloles={() => chooseTool("kijeloles")}
-            onFal={() => { if (wallSpec()) chooseTool("fal"); }}
+            onFal={inditFal}
             onNyilaszaro={() => chooseTool("ajto")}
             onMeret={() => chooseTool("meret")}
             onTolas={() => chooseTool("tolas")}
           />
         </Paletta>
-        <Paletta id="eszkozfa" cim="Eszközfa">
-          <EszkozValaszto eszkozok={eszkozok} value={eszkozId} onChange={onEszkoz} />
+        <Paletta id="eszkozfa" cim="Eszközfa" csukva={csukottPaletta.eszkozfa} onCsuk={() => palettaCsuk("eszkozfa")}>
+          <EszkozFa
+            eszkozok={eszkozok}
+            value={eszkozId}
+            nyitott={nyitottAg}
+            onChange={onEszkoz}
+            onAg={valtAg}
+          />
           {apiReady === "on" && eszkozok.length === 0 ? (
             <p className="muted">Az eszközlista üres, vagy a program katalógusa nem érhető el.</p>
           ) : null}
@@ -1809,7 +1822,15 @@ export function App() {
       </div>
       ) : null}
 
-      <Paletta id="tulajdonsagok" cim="Tulajdonságok">
+      <Paletta id="tulajdonsagok" cim="Tulajdonságok" csukva={csukottPaletta.tulajdonsagok} onCsuk={() => palettaCsuk("tulajdonsagok")}>
+        {kivalasztottEszkoz ? (
+          <section className="room" aria-label="Eszköz">
+            <h2>Eszköz</h2>
+            <p>{kivalasztottEszkoz.name}</p>
+            {kivalasztottEszkoz.vastagsagMm != null ? <p>Vastagság: {kivalasztottEszkoz.vastagsagMm} mm</p> : null}
+            {kivalasztottEszkoz.szerep ? <p>Szerep: {kivalasztottEszkoz.szerep}</p> : null}
+          </section>
+        ) : null}
         {jeloltek.length > 0 ? (
           <section className="room" aria-label="Faljelöltek">
             <h2>Faljelöltek</h2>
@@ -2177,7 +2198,7 @@ export function App() {
         </div>
 
       </Paletta>
-      <Paletta id="mennyiseg" cim="Mennyiség">
+      <Paletta id="mennyiseg" cim="Mennyiség" csukva={csukottPaletta.mennyiseg} onCsuk={() => palettaCsuk("mennyiseg")}>
         <h2>Mennyiségek</h2>
         {kimutatas.szakagok.length === 0 && berendezes.length === 0 && lepcsoMenny.length === 0 && pillerMenny.db === 0 ? <p className="muted">Még nincs mennyiség.</p> : null}
         {kimutatas.szakagok.length === 0 ? null : (

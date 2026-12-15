@@ -24,22 +24,35 @@ export interface PalettaProps {
   dokk?: DokkHely;
   style?: CSSProperties;
   huzva?: boolean;
+  csukva?: boolean;
+  onCsuk?: () => void;
   onFej?: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
-export function Paletta({ id, cim, children, dokk, style, huzva, onFej }: PalettaProps) {
+export function Paletta({ id, cim, children, dokk, style, huzva, csukva, onCsuk, onFej }: PalettaProps) {
   const osztaly = [
     "paletta",
     dokk === "lebeg" ? "lebeg" : "",
     id === "eszkozok" ? "paletta-eszkozok" : "",
     huzva ? "paletta-huzott" : "",
+    csukva ? "csukva" : "",
   ].filter(Boolean).join(" ");
   return (
     <section className={osztaly} aria-label={cim} style={style} data-paletta={id}>
       <header className="paletta-fej" onPointerDown={onFej} title="Húzd balra, jobbra, alulra vagy lebegőnek">
-        {cim}
+        <span>{cim}</span>
+        <button
+          type="button"
+          className="paletta-csuk"
+          aria-expanded={!csukva}
+          aria-label={csukva ? "Kinyitás" : "Becsukás"}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={onCsuk}
+        >
+          {csukva ? "▸" : "▾"}
+        </button>
       </header>
-      <div className="paletta-test">{children}</div>
+      {csukva ? null : <div className="paletta-test">{children}</div>}
     </section>
   );
 }

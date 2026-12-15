@@ -49,7 +49,6 @@ export interface MenuSavProps {
   butorKind: ButorKind | null;
   electricalKind: DeviceKind;
   routeSystem: RouteSystem;
-  falEngedelyezve: boolean;
   szintek: readonly SzintGomb[];
   aktivSzintId: string;
   retegek: RetegLathatosag;
@@ -240,8 +239,7 @@ export function MenuSav(props: MenuSavProps) {
                         type="button"
                         role="menuitem"
                         className={props.tool === "fal" ? "aktiv" : ""}
-                        disabled={!props.falEngedelyezve}
-                        title={props.falEngedelyezve ? "Fal a kiválasztott eszközből" : "Válassz eszközt."}
+                        title="Fal a katalógus fájából, két ponttal."
                         onClick={() => { props.onFal(); zar(); }}
                       >
                         {menu.tetelek[1]}

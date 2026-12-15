@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Lepcso } from "../bim/lepcso";
 import type { Piller } from "../bim/piller";
+import { metszetVagoSik } from "../bim/metszet";
 import { falMagassag3dMm, metszetSikY } from "../bim/szint";
 import { openingFitsOnWall, wallPieces, wallSegments } from "../model/geometry";
 import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
@@ -32,6 +33,8 @@ export interface Szint3DNezet {
   padloszintMm: number;
   belmagassagMm: number;
   model: BuildingModel;
+  /** Vertical cut through these plan points. Missing: only the height slider. */
+  metszet?: { x1: number; y1: number; x2: number; y2: number } | null;
 }
 
 /**
@@ -45,6 +48,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   group.position.y = szint.padloszintMm;
   group.userData.padloszintMm = szint.padloszintMm;
   group.userData.belmagassagMm = szint.belmagassagMm;
+  group.userData.metszetVonal = metszetPontok(szint.metszet);
   const rajz = nezetFalMagassag(szint.model, szint.belmagassagMm);
   addBuildingShell(group, rajz);
   addOpenings(group, rajz);
@@ -56,41 +60,77 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
 }
 
 /**
- * Cuts every storey inside its own clear height.
- * The slider value is millimetres above that storey's floor: 0 is the floor,
- * the top of the range is the clear height. The plane is world Y.
+ * Cuts every storey inside its own clear height, and along a section line when
+ * the storey holds one. The slider stays a horizontal plane. The line is a
+ * vertical plane through its two points. The two planes clip together.
+ * No line: only the slider, as before.
  */
 export function alkalmazMetszet(root: THREE.Object3D, bekapcsolva: boolean, vagasMm: number): void {
   root.traverse((node) => {
     if (!node.name.startsWith("szint-")) return;
     const padlo = szamVagy(node.userData.padloszintMm, 0);
     const belmag = szamVagy(node.userData.belmagassagMm, 2700);
-    let plane = node.userData.metszetSik as THREE.Plane | undefined;
-    if (!plane) {
-      plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-      node.userData.metszetSik = plane;
+    let vizszintes = node.userData.metszetSik as THREE.Plane | undefined;
+    if (!vizszintes) {
+      vizszintes = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+      node.userData.metszetSik = vizszintes;
     }
     const spec = sectionPlane(metszetSikY(padlo, vagasMm, belmag));
-    plane.normal.set(spec.nx, spec.ny, spec.nz);
-    plane.constant = spec.constant;
-    const sik = plane;
+    vizszintes.normal.set(spec.nx, spec.ny, spec.nz);
+    vizszintes.constant = spec.constant;
+    const fuggoleges = fuggolegesSik(node);
+    const sikok: THREE.Plane[] = [];
+    if (bekapcsolva) sikok.push(vizszintes);
+    if (fuggoleges) sikok.push(fuggoleges);
     node.traverse((child) => {
       const material = (child as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       if (!material) return;
       const list = Array.isArray(material) ? material : [material];
       for (const item of list) {
         const volt = item.clippingPlanes;
-        if (bekapcsolva) {
-          if (volt?.length === 1 && volt[0] === sik) continue;
-          item.clippingPlanes = [sik];
-          item.needsUpdate = true;
-        } else if (volt != null && volt.length > 0) {
-          item.clippingPlanes = null;
-          item.needsUpdate = true;
+        if (sikok.length === 0) {
+          if (volt != null && volt.length > 0) {
+            item.clippingPlanes = null;
+            item.needsUpdate = true;
+          }
+          continue;
         }
+        if (volt && volt.length === sikok.length && sikok.every((sik, index) => volt[index] === sik)) continue;
+        item.clippingPlanes = sikok;
+        item.needsUpdate = true;
       }
     });
   });
+}
+
+function metszetPontok(
+  metszet: { x1: number; y1: number; x2: number; y2: number } | null | undefined,
+): { x1: number; y1: number; x2: number; y2: number } | null {
+  if (!metszet) return null;
+  if (!Number.isFinite(metszet.x1) || !Number.isFinite(metszet.y1)) return null;
+  if (!Number.isFinite(metszet.x2) || !Number.isFinite(metszet.y2)) return null;
+  if (!(Math.hypot(metszet.x2 - metszet.x1, metszet.y2 - metszet.y1) > 1)) return null;
+  return { x1: metszet.x1, y1: metszet.y1, x2: metszet.x2, y2: metszet.y2 };
+}
+
+/** Vertical plane kept on the group so a later slider move reuses it. */
+function fuggolegesSik(node: THREE.Object3D): THREE.Plane | null {
+  const vonal = node.userData.metszetVonal as { x1: number; y1: number; x2: number; y2: number } | null | undefined;
+  const spec = vonal ? metszetVagoSik(vonal.x1, vonal.y1, vonal.x2, vonal.y2) : null;
+  if (!spec) {
+    node.userData.metszetFuggoleges = null;
+    node.userData.metszetNormal = null;
+    return null;
+  }
+  let plane = node.userData.metszetFuggoleges as THREE.Plane | null | undefined;
+  if (!plane) {
+    plane = new THREE.Plane();
+    node.userData.metszetFuggoleges = plane;
+  }
+  plane.normal.set(spec.nx, spec.ny, spec.nz);
+  plane.constant = spec.constant;
+  node.userData.metszetNormal = { x: spec.nx, y: spec.ny, z: spec.nz };
+  return plane;
 }
 
 /** View-only copy. A positive wall height stays; a missing one becomes the clear height. */

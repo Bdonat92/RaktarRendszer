@@ -13,6 +13,18 @@ import {
   type MeresVazlat,
 } from "./bim/meres/gesztus";
 import { TENGELY_STATUSZ, tengelyHuz, tengelyLerak, tengelyTorol } from "./bim/tengely";
+import {
+  METSZET_STATUSZ,
+  epuletMetszet,
+  metszetAktiv,
+  metszetBeolvas,
+  metszetHuz,
+  metszetLerak,
+  metszetTorol,
+  metszetVegpont,
+  type MetszetVeg,
+  type MetszetVonal,
+} from "./bim/metszet";
 import { assignFinish as feluletHozzarendel } from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import { isMepSystem, mepRoute, routeLengthM, withMepRoute } from "./bim/gepeszet";
@@ -118,7 +130,7 @@ const PDF_HATTER_KEY = "epulet-pdf-hatter";
 /** A modellmentés 5 MB. Ennél nagyobb dataUrl a kép végpontra megy. */
 const HATTER_INLINE_LIMIT = 1_200_000;
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
 
 interface Selection {
   wallIds: string[];
@@ -131,6 +143,7 @@ interface Selection {
   pillerIds: string[];
   meresIds: string[];
   tengelyIds: string[];
+  metszetIds: string[];
 }
 
 const URES_KIJELOLES: Selection = {
@@ -144,6 +157,7 @@ const URES_KIJELOLES: Selection = {
   pillerIds: [],
   meresIds: [],
   tengelyIds: [],
+  metszetIds: [],
 };
 type RouteSystem = Route["system"];
 type DeviceKind = ElectricalDevice["kind"];
@@ -256,6 +270,7 @@ export function App() {
   const dragButor = useRef<Butor[] | null>(null);
   const dragLepcso = useRef<Lepcso[] | null>(null);
   const dragPiller = useRef<Piller[] | null>(null);
+  const dragMetszet = useRef<MetszetVonal[] | null>(null);
   const pdfHatter = useRef(typeof sessionStorage !== "undefined" && sessionStorage.getItem(PDF_HATTER_KEY) === "1");
   const butorRef = useRef<Butor[]>([]);
   modelRef.current = model;
@@ -360,22 +375,28 @@ export function App() {
     [model, aktivSzintId, retegek],
   );
   const szintek3d = useMemo(
-    () => epulet.szintek.map((szint, index) => {
-      const forras = szint.id === aktivSzintId ? model : szint.model;
-      const lathato = visibleElements(
-        { szintek: [{ id: szint.id, name: szint.name, elevationMm: szint.elevationMm, model: forras }] },
-        szint.id,
-        retegek,
-      );
-      return {
-        id: szint.id,
-        padloszintMm: padloYMm(szint, index),
-        belmagassagMm: szintBelmagassagMm(szint),
-        model: lathato,
-      };
-    }),
-    [epulet, model, aktivSzintId, retegek],
+    () => {
+      const aktiv = epulet.szintek.find((szint) => szint.id === aktivSzintId);
+      const vonal = metszetAktiv(aktiv?.metszet, selection.metszetIds);
+      return epulet.szintek.map((szint, index) => {
+        const forras = szint.id === aktivSzintId ? model : szint.model;
+        const lathato = visibleElements(
+          { szintek: [{ id: szint.id, name: szint.name, elevationMm: szint.elevationMm, model: forras }] },
+          szint.id,
+          retegek,
+        );
+        return {
+          id: szint.id,
+          padloszintMm: padloYMm(szint, index),
+          belmagassagMm: szintBelmagassagMm(szint),
+          model: lathato,
+          metszet: vonal,
+        };
+      });
+    },
+    [epulet, model, aktivSzintId, retegek, selection.metszetIds],
   );
+  const aktivMetszetek = epulet.szintek.find((szint) => szint.id === aktivSzintId)?.metszet ?? [];
   const aktivBelmagassag = szintBelmagassagMm(epulet.szintek.find((szint) => szint.id === aktivSzintId));
   const nezetSzobak = useMemo(
     () => detectRooms(nezetModell).map((room) => ({ ...room, name: roomNames[room.id]?.trim() || room.name })),
@@ -729,12 +750,7 @@ export function App() {
       }
       if (event.key === "Delete" && !kalibralas && kijelolesSzam(selectionRef.current) > 0) {
         event.preventDefault();
-        const current = selectionRef.current;
-        rogzit(listaNelkul(deleteSelection(modelRef.current, current), current));
-        const cleared = URES_KIJELOLES;
-        selectionRef.current = cleared;
-        setSelection(cleared);
-        setStatus("Kijelölés törölve.");
+        torolKijelolt();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -822,6 +838,7 @@ export function App() {
     }
     if (next === "meret") setStatus("Méret: első kattintás a kezdőpont, a második a végpont. Enter vagy dupla kattintás zárja.");
     if (next === "tengely") setStatus(TENGELY_STATUSZ);
+    if (next === "metszet") setStatus(METSZET_STATUSZ);
     if (next === "tolas") setStatus("Tolás: húzd a rajzot.");
   }
 
@@ -866,8 +883,56 @@ export function App() {
   }
 
   function removeSelection() {
+    torolKijelolt();
+  }
+
+  function aktivMetszetLista(epuletMost: SzintesEpulet = epuletRef.current): MetszetVonal[] {
+    return epuletMost.szintek.find((szint) => szint.id === aktivSzintRef.current)?.metszet ?? [];
+  }
+
+  function irMetszet(lista: readonly MetszetVonal[], tortenelbe: boolean) {
+    const id = aktivSzintRef.current;
+    const model = modelRef.current;
+    let forras = epuletRef.current;
+    const index = forras.szintek.findIndex((szint) => szint.id === id);
+    if (index >= 0 && forras.szintek[index].model !== model) {
+      const szintek = forras.szintek.slice();
+      szintek[index] = { ...szintek[index], model };
+      forras = { szintek };
+    }
+    const kov = epuletMetszet(forras, id, lista) as SzintesEpulet;
+    if (kov === epuletRef.current) return;
+    if (tortenelbe) jegyezEpulet(kov);
+    epuletRef.current = kov;
+    setEpulet(kov);
+  }
+
+  function torolKijelolt() {
     const current = selectionRef.current;
-    rogzit(listaNelkul(deleteSelection(modelRef.current, current), current));
+    const id = aktivSzintRef.current;
+    let building = epuletRef.current;
+    let nextModel = modelRef.current;
+    if (current.metszetIds.length > 0) {
+      building = epuletMetszet(building, id, metszetTorol(aktivMetszetLista(building), current.metszetIds)) as SzintesEpulet;
+    }
+    const vanMas = kijelolesSzam(current) > current.metszetIds.length;
+    if (vanMas) {
+      nextModel = listaNelkul(deleteSelection(nextModel, current), current);
+      building = {
+        szintek: building.szintek.map((szint) => (
+          szint.id === id ? { ...szint, model: nextModel } : szint
+        )),
+      };
+    }
+    if (building === epuletRef.current && nextModel === modelRef.current) {
+      applySelection(URES_KIJELOLES, "Kijelölés törölve.");
+      return;
+    }
+    jegyezEpulet(building);
+    epuletRef.current = building;
+    modelRef.current = nextModel;
+    setEpulet(building);
+    setModel(nextModel);
     applySelection(URES_KIJELOLES, "Kijelölés törölve.");
   }
 
@@ -963,6 +1028,41 @@ export function App() {
     kezdoHuzas();
   }
 
+  function onMetszetPointerDown(id: string, shift: boolean) {
+    const current = selectionRef.current;
+    const next: Selection = shift
+      ? {
+        ...current,
+        roomId: null,
+        metszetIds: current.metszetIds.includes(id)
+          ? current.metszetIds.filter((item) => item !== id)
+          : [...current.metszetIds, id],
+      }
+      : { ...URES_KIJELOLES, metszetIds: [id] };
+    const vonal = aktivMetszetLista().find((item) => item.id === id);
+    applySelection(
+      next,
+      vonal
+        ? `Metszetvonal ${vonal.jel} kijelölve. A végpont fogópont, Delete törli.`
+        : "Metszetvonal kijelölve. A végpont fogópont, Delete törli.",
+    );
+    kezdoHuzas();
+    dragMetszet.current = aktivMetszetLista().map((item) => ({ ...item }));
+  }
+
+  function onMetszetFogStart() {
+    dragMetszet.current = aktivMetszetLista().map((vonal) => ({ ...vonal }));
+  }
+
+  function onMetszetFogMove(id: string, veg: MetszetVeg, x: number, y: number) {
+    if (!dragMetszet.current) return;
+    irMetszet(metszetVegpont(dragMetszet.current, id, veg, x, y), false);
+  }
+
+  function onMetszetFogEnd() {
+    jegyezEpulet(epuletRef.current);
+  }
+
   function onDragMove(dx: number, dy: number) {
     const base = dragBase.current;
     if (!base) return;
@@ -983,6 +1083,9 @@ export function App() {
     }
     modelRef.current = next;
     setModel(next);
+    if (sel.metszetIds.length > 0 && dragMetszet.current) {
+      irMetszet(metszetHuz(dragMetszet.current, sel.metszetIds, dx, dy), false);
+    }
   }
 
   function onDragEnd() {
@@ -1539,6 +1642,27 @@ export function App() {
         : "Adja meg a két pont távolságát centiméterben.");
       return;
     }
+    if (tool === "metszet") {
+      if (draft.length === 0) {
+        setDraft([snapped]);
+        setStatus("Metszetvonal: a másik vége.");
+        return;
+      }
+      const id = freshId("mv", aktivMetszetLista().map((vonal) => vonal.id));
+      const lista = metszetLerak(aktivMetszetLista(), draft[0], snapped, id);
+      if (!lista) {
+        setStatus("A két pont legyen külön helyen.");
+        return;
+      }
+      irMetszet(lista, true);
+      uresitRajz();
+      const jel = lista.find((vonal) => vonal.id === id)?.jel ?? "M1";
+      applySelection(
+        { ...URES_KIJELOLES, metszetIds: [id] },
+        `Metszetvonal ${jel}. ${METSZET_STATUSZ}`,
+      );
+      return;
+    }
     if (tool === "tengely") {
       const id = freshId("t", (modelRef.current.tengelyek ?? []).map((tengely) => tengely.id));
       const kov = tengelyLerak(modelRef.current, { x: snapped.x, y: snapped.y }, shift, id);
@@ -1829,6 +1953,7 @@ export function App() {
       eszkozok,
       datum,
       quantityRows: lapMennyisegSorok(kimutatas),
+      metszet: epulet.szintek.find((szint) => szint.id === aktivSzintId)?.metszet,
     });
     const fajlnev = lapFajlnev(szintNev);
     const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -1910,6 +2035,10 @@ export function App() {
         ? "Kattintson a lépcső közepére. A szélesség, a fellépés, a belépés és a fokszám a Tulajdonságok palettán szerkeszthető."
         : tool === "piller"
           ? "Kattintson a pillér közepére. Az oldal vagy az átmérő, a magasság és a forma a Tulajdonságok palettán szerkeszthető."
+      : tool === "metszet"
+        ? draft.length === 0
+          ? METSZET_STATUSZ
+          : "Metszetvonal: a másik vége."
       : tool === "tengely"
         ? TENGELY_STATUSZ
       : tool === "kijeloles" && selection.butorIds.length > 0
@@ -1922,6 +2051,8 @@ export function App() {
         ? "Mérővonal kijelölve. Delete törli, a visszavonás visszaadja."
       : tool === "kijeloles" && selection.tengelyIds.length > 0 && kijelolesSzam(selection) === selection.tengelyIds.length
         ? "Tengely kijelölve. Húzd a tengelye mentén. Delete törli."
+      : tool === "kijeloles" && selection.metszetIds.length > 0 && kijelolesSzam(selection) === selection.metszetIds.length
+        ? "Metszetvonal kijelölve. A végpont fogópont, Delete törli."
       : tool === "kijeloles" && kijelolve
         ? "Húzd a kijelölt elemet."
         : drawing
@@ -1990,6 +2121,7 @@ export function App() {
         onReteg={valtReteg}
         on3d={() => setMutat3d((value) => !value)}
         onKotak={() => setKotak((value) => !value)}
+        onMetszet={() => chooseTool("metszet")}
         onFalJelolt={keresJelolteket}
       />
       <PalettaTer elrendezes={palettak} onElrendezes={setPalettak}>
@@ -2032,6 +2164,8 @@ export function App() {
         selectedPillerIds={selection.pillerIds}
         selectedMeresIds={selection.meresIds}
         selectedTengelyIds={selection.tengelyIds}
+        metszetek={aktivMetszetek}
+        selectedMetszetIds={selection.metszetIds}
         meretVazlat={tool === "meret"}
         draftZart={meresZart}
         dragEnabled={tool === "kijeloles" && !kalibralas}
@@ -2055,6 +2189,10 @@ export function App() {
         onSzerkezetPointerDown={onSzerkezetPointerDown}
         onMeresPointerDown={onMeresPointerDown}
         onTengelyPointerDown={onTengelyPointerDown}
+        onMetszetPointerDown={onMetszetPointerDown}
+        onMetszetFogStart={onMetszetFogStart}
+        onMetszetFogMove={onMetszetFogMove}
+        onMetszetFogEnd={onMetszetFogEnd}
       />
 
       {mutat3d ? (
@@ -2684,7 +2822,8 @@ function kijelolesSzam(selection: Selection): number {
     + selection.lepcsoIds.length
     + selection.pillerIds.length
     + selection.meresIds.length
-    + selection.tengelyIds.length;
+    + selection.tengelyIds.length
+    + selection.metszetIds.length;
 }
 
 function szam(value: string): number {
@@ -2875,6 +3014,7 @@ function szintFromStored(item: unknown): Szint | null {
     elevationMm?: unknown;
     padloszintMm?: unknown;
     belmagassagMm?: unknown;
+    metszet?: unknown;
     model?: unknown;
   };
   if (typeof row.id !== "string" || !row.id.trim()) return null;
@@ -2887,8 +3027,14 @@ function szintFromStored(item: unknown): Szint | null {
     name: row.name.trim(),
     elevationMm: row.elevationMm,
     ...szintMezok(row),
+    ...metszetMezo(row.metszet),
     model: parsed.model,
   };
+}
+
+function metszetMezo(value: unknown): { metszet?: MetszetVonal[] } {
+  const metszet = metszetBeolvas(value);
+  return metszet ? { metszet } : {};
 }
 
 function szintSzoveg(epulet: SzintesEpulet, aktivId: string): { padlo: string; belmag: string } {

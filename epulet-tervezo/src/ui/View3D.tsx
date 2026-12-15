@@ -171,7 +171,8 @@ export function View3D({
   useEffect(() => {
     const current = api.current;
     if (!current) return;
-    current.renderer.localClippingEnabled = clipOn;
+    const vanVonal = rajzolt.some((szint) => szint.metszet != null);
+    current.renderer.localClippingEnabled = clipOn || vanVonal;
     alkalmazMetszet(current.content, clipOn, shownHeight);
   }, [clipOn, shownHeight, rajzolt, visibility]);
 

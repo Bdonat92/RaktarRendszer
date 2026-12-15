@@ -1,3 +1,4 @@
+import type { MetszetVonal } from "../metszet/metszet";
 import { emptyModel, freshId } from "../../model/mutate";
 import type { BuildingModel, Node, Opening, Surface, Wall } from "../../model/types";
 
@@ -48,6 +49,12 @@ export interface Szint {
    * the wall's own height.
    */
   belmagassagMm?: number;
+  /**
+   * Optional section lines on this storey. Missing means there is no section:
+   * the 3D view keeps the height slider. schemaVersion stays 1.
+   * `jel` is M1, M2 in placement order. The line is not a wall.
+   */
+  metszet?: MetszetVonal[];
   model: BuildingModel;
 }
 

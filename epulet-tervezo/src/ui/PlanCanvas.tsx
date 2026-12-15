@@ -9,6 +9,7 @@ import type { BuildingModel, Meres, Point, Room } from "../model/types";
 import { butorTalalat, butorVonalrajz, type Butor } from "./butor";
 import { lepcsoRajz, lepcsoTalalat, pillerRajz, pillerTalalat, type Lepcso, type Piller } from "./szerkezet";
 import { hatterModellKerete, hatterYElojel, kepernyoYModellbol, lapIllesztes, modellYKepernyorol, type HatterKeret } from "./hatter";
+import { metszetRajzok, metszetTalalat, type MetszetVeg, type MetszetVonal } from "../bim/metszet";
 import { tengelyKotak, tengelyNezetKeret, tengelyValasztas, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
 import { kotaRajzok, type KotaRajz } from "./lapNezet";
 
@@ -58,6 +59,8 @@ interface PlanCanvasProps {
   selectedPillerIds: readonly string[];
   selectedMeresIds: readonly string[];
   selectedTengelyIds: readonly string[];
+  metszetek: readonly MetszetVonal[];
+  selectedMetszetIds: readonly string[];
   /** A Méret eszköz vázlata: a felirat a bim/meres számítás. */
   meretVazlat: boolean;
   draftZart: boolean;
@@ -83,14 +86,19 @@ interface PlanCanvasProps {
   onSzerkezetPointerDown: (kind: "lepcso" | "piller", id: string, shift: boolean) => void;
   onMeresPointerDown: (id: string, shift: boolean) => void;
   onTengelyPointerDown: (id: string, shift: boolean) => void;
+  onMetszetPointerDown: (id: string, shift: boolean) => void;
+  onMetszetFogStart: () => void;
+  onMetszetFogMove: (id: string, veg: MetszetVeg, x: number, y: number) => void;
+  onMetszetFogEnd: () => void;
 }
 
 interface DragState {
-  kind: "pan" | "selection" | "fogopont";
+  kind: "pan" | "selection" | "fogopont" | "metszet-fog";
   x: number;
   y: number;
   shift: boolean;
   fogopont?: Fogopont;
+  metszetFog?: { id: string; veg: MetszetVeg; x: number; y: number };
 }
 
 export function PlanCanvas({
@@ -110,6 +118,8 @@ export function PlanCanvas({
   selectedPillerIds,
   selectedMeresIds,
   selectedTengelyIds,
+  metszetek,
+  selectedMetszetIds,
   meretVazlat,
   draftZart,
   dragEnabled,
@@ -133,6 +143,10 @@ export function PlanCanvas({
   onSzerkezetPointerDown,
   onMeresPointerDown,
   onTengelyPointerDown,
+  onMetszetPointerDown,
+  onMetszetFogStart,
+  onMetszetFogMove,
+  onMetszetFogEnd,
 }: PlanCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -229,6 +243,8 @@ export function PlanCanvas({
       selectedPillerIds,
       selectedMeresIds,
       selectedTengelyIds,
+      metszetek,
+      selectedMetszetIds,
       meretVazlat,
       draftZart,
       background,
@@ -255,6 +271,8 @@ export function PlanCanvas({
     selectedPillerIds,
     selectedMeresIds,
     selectedTengelyIds,
+    metszetek,
+    selectedMetszetIds,
     meretVazlat,
     draftZart,
     view,
@@ -294,6 +312,29 @@ export function PlanCanvas({
       if (distance <= bestDistance) {
         bestDistance = distance;
         best = pont;
+      }
+    }
+    return best;
+  };
+
+  const metszetFogAKurzoron = (sx: number, sy: number): { id: string; veg: MetszetVeg; x: number; y: number } | null => {
+    if (!dragEnabled || selectedMetszetIds.length === 0) return null;
+    const valasztott = new Set(selectedMetszetIds);
+    let best: { id: string; veg: MetszetVeg; x: number; y: number } | null = null;
+    let bestDistance = 10;
+    const current = viewRef.current;
+    for (const vonal of metszetek) {
+      if (!valasztott.has(vonal.id)) continue;
+      for (const fog of [
+        { veg: "kezdet" as const, x: vonal.x1, y: vonal.y1 },
+        { veg: "veg" as const, x: vonal.x2, y: vonal.y2 },
+      ]) {
+        const screen = worldToScreen(current, fog.x, fog.y);
+        const distance = Math.hypot(screen.sx - sx, screen.sy - sy);
+        if (distance <= bestDistance) {
+          bestDistance = distance;
+          best = { id: vonal.id, veg: fog.veg, x: fog.x, y: fog.y };
+        }
       }
     }
     return best;
@@ -359,7 +400,23 @@ export function PlanCanvas({
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
           }
+          const metszetFog = metszetFogAKurzoron(sx, sy);
+          if (metszetFog) {
+            onMetszetFogStart();
+            skipClick.current = true;
+            drag.current = { kind: "metszet-fog", x: sx, y: sy, shift: false, metszetFog };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
           const raw = screenToWorld(viewRef.current, sx, sy);
+          const metszetId = metszetTalalat(metszetek, raw.x, raw.y);
+          if (metszetId) {
+            onMetszetPointerDown(metszetId, event.shiftKey);
+            skipClick.current = true;
+            drag.current = { kind: "selection", x: sx, y: sy, shift: event.shiftKey };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+          }
           const butor = butorTalalat(butorok, raw.x, raw.y);
           if (butor) {
             onButorPointerDown(butor.id, event.shiftKey);
@@ -428,7 +485,9 @@ export function PlanCanvas({
           const origin = screenToWorld(viewRef.current, current.x, current.y);
           const dx = now.x - origin.x;
           const dy = now.y - origin.y;
-          if (current.kind === "fogopont" && current.fogopont) {
+          if (current.kind === "metszet-fog" && current.metszetFog) {
+            onMetszetFogMove(current.metszetFog.id, current.metszetFog.veg, current.metszetFog.x + dx, current.metszetFog.y + dy);
+          } else if (current.kind === "fogopont" && current.fogopont) {
             onFogopontMove(current.fogopont, current.fogopont.x + dx, current.fogopont.y + dy, dx, dy);
           } else onDragMove(dx, dy);
         }}
@@ -436,7 +495,8 @@ export function PlanCanvas({
           const kind = drag.current?.kind;
           const didMove = moved.current;
           drag.current = null;
-          if (kind === "fogopont" && didMove) onFogopontEnd();
+          if (kind === "metszet-fog" && didMove) onMetszetFogEnd();
+          else if (kind === "fogopont" && didMove) onFogopontEnd();
           else if (kind === "selection" && didMove) onDragEnd();
         }}
         onClick={(event) => {
@@ -501,6 +561,8 @@ function drawPlan(
   selectedPillerIds: readonly string[],
   selectedMeresIds: readonly string[],
   selectedTengelyIds: readonly string[],
+  metszetek: readonly MetszetVonal[],
+  selectedMetszetIds: readonly string[],
   meretVazlat: boolean,
   draftZart: boolean,
   background: PlanBackground | null,
@@ -617,6 +679,7 @@ function drawPlan(
   const selectedMeres = new Set(selectedMeresIds);
   for (const meres of model.meresek ?? []) drawMeresVonal(ctx, view, meres, selectedMeres.has(meres.id));
   drawTengelyek(ctx, view, model, kotak, selectedTengelyIds);
+  drawMetszetek(ctx, view, metszetek, selectedMetszetIds, mutatFogopont);
 
   if (draft.length > 0) {
     ctx.beginPath();
@@ -737,6 +800,55 @@ function drawTengelyek(
       ctx.fillStyle = "#24303a";
       ctx.fillText(kota.label, 0, 0);
       ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawMetszetek(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  metszetek: readonly MetszetVonal[],
+  selectedIds: readonly string[],
+  fog: boolean,
+) {
+  const rajzok = metszetRajzok(metszetek);
+  if (rajzok.length === 0) return;
+  const selected = new Set(selectedIds);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const rajz of rajzok) {
+    const kijelolve = selected.has(rajz.id);
+    const a = worldToScreen(view, rajz.x1, rajz.y1);
+    const b = worldToScreen(view, rajz.x2, rajz.y2);
+    ctx.beginPath();
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+    for (const nyil of rajz.nyilak) {
+      const toll = worldToScreen(view, nyil.x1, nyil.y1);
+      const hegy = worldToScreen(view, nyil.x2, nyil.y2);
+      ctx.moveTo(toll.sx, toll.sy);
+      ctx.lineTo(hegy.sx, hegy.sy);
+    }
+    ctx.strokeStyle = kijelolve ? "#1d4e89" : "#7a3e3e";
+    ctx.lineWidth = kijelolve ? 2.4 : 1.6;
+    ctx.stroke();
+    for (const hely of rajz.jelek) {
+      const screen = worldToScreen(view, hely.x, hely.y);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = SHEET;
+      ctx.strokeText(rajz.jel, screen.sx, screen.sy);
+      ctx.fillStyle = "#1d4e89";
+      ctx.fillText(rajz.jel, screen.sx, screen.sy);
+    }
+    if (fog && kijelolve) {
+      ctx.fillStyle = "#1d4e89";
+      ctx.fillRect(a.sx - 4, a.sy - 4, 8, 8);
+      ctx.fillRect(b.sx - 4, b.sy - 4, 8, 8);
     }
   }
   ctx.restore();

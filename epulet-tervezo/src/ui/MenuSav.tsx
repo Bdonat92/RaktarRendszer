@@ -34,7 +34,7 @@ const BERENDEZES: { kind: ButorKind; cimke: string }[] = [
   { kind: "SZEK", cimke: butorCimke("SZEK") },
 ];
 
-type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas";
+type Tool = "kijeloles" | "fal" | "ajto" | "ablak" | "festes" | "burkolat" | "dugalj" | "nyomvonal" | "butor" | "lepcso" | "piller" | "tengely" | "meret" | "tolas" | "metszet";
 type DeviceKind = ElectricalDevice["kind"];
 type RouteSystem = Route["system"];
 
@@ -83,6 +83,7 @@ export interface MenuSavProps {
   onReteg: (reteg: Reteg) => void;
   on3d: () => void;
   onKotak: () => void;
+  onMetszet: () => void;
   onFalJelolt: () => void;
   onVisszavon: () => void;
   onUjra: () => void;
@@ -445,6 +446,17 @@ export function MenuSav(props: MenuSavProps) {
                         <input type="checkbox" checked={props.kotak} onChange={() => props.onKotak()} />
                         {menu.tetelek[4]}
                       </label>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={props.tool === "metszet" ? "aktiv" : ""}
+                        title="Két kattintás a metszetvonal két vége."
+                        onClick={() => { props.onMetszet(); zar(); }}
+                      >
+                        {menu.tetelek[5]}
+                      </button>
                     </li>
                   </>
                 ) : null}

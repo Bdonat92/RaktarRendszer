@@ -10,6 +10,7 @@ import { segmentFootprint, wallFootprints, wallSegments } from "../model/geometr
 import { roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, Opening, Point, Room, Route, Surface, Wall } from "../model/types";
+import { metszetRajzok, type MetszetVonal } from "../bim/metszet";
 import { tengelyKotak, tengelyVonalak, type TengelyVonal } from "../bim/tengely";
 import { kotaRajzok } from "./lapNezet";
 import { lepcsoRajz, pillerRajz } from "./szerkezet";
@@ -76,6 +77,11 @@ export interface LapBemenet {
    * nincs mennyiségtábla, a rajz és a felirat a régi lap.
    */
   quantityRows?: readonly LapMennyisegSor[];
+  /**
+   * A szint metszetvonalai. Hiányzó lista: a lap a régi rajz.
+   * A vonal és a jel (M1) a papírra kerül, a mennyiséget nem változtatja.
+   */
+  metszet?: readonly MetszetVonal[];
 }
 
 /** A lap táblájának egy sora. A szám és az egység már szöveg, a lap nem kerekít újra. */
@@ -680,7 +686,45 @@ function gyujt(input: LapBemenet): Elem[] {
     }
   }
   tengelyLap(elemek, model, input.kotak);
+  metszetLap(elemek, input.metszet);
   return elemek;
+}
+
+/** A metszetvonal és a jel a lapra kerül. A nyíl a nézet irányába mutat. */
+function metszetLap(elemek: Elem[], lista: readonly MetszetVonal[] | undefined): void {
+  for (const rajz of metszetRajzok(lista)) {
+    const azonosito = xml(rajz.id);
+    elemek.push({
+      tipus: "vonal",
+      a: { x: rajz.x1, y: rajz.y1 },
+      b: { x: rajz.x2, y: rajz.y2 },
+      stroke: "#1d4e89",
+      vastagsag: 0.45,
+      attrs: `data-szerep="metszet" data-metszet="${azonosito}" data-jel="${xml(rajz.jel)}"`,
+    });
+    for (const nyil of rajz.nyilak) {
+      elemek.push({
+        tipus: "vonal",
+        a: { x: nyil.x1, y: nyil.y1 },
+        b: { x: nyil.x2, y: nyil.y2 },
+        stroke: "#1d4e89",
+        vastagsag: 0.35,
+        attrs: `data-szerep="metszet-nyil" data-metszet="${azonosito}"`,
+      });
+    }
+    for (const hely of rajz.jelek) {
+      elemek.push({
+        tipus: "szoveg",
+        c: hely,
+        text: rajz.jel,
+        meret: 3.2,
+        horgony: "middle",
+        forgatas: 0,
+        attrs: `data-szerep="metszet-jel" data-metszet="${azonosito}"`,
+        halo: true,
+      });
+    }
+  }
 }
 
 /** A tengely vonala kóta nélkül is megmarad. A kör, a betű és a tengelyközi szám a kótával együtt. */

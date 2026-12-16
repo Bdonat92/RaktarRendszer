@@ -49,5 +49,7 @@ public class GipszSzamitasEredmeny {
     public double oradij;
     public int emelet;
     public double emeletSzorzo = 1;
+    /** Igaz, ha az emeleti pótlék a lift miatt harmad. */
+    public boolean lift;
     public String utazasKeplet = "";
 }

@@ -39,7 +39,7 @@ public class GipszTarolo {
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id";
+            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift";
 
     private static volatile boolean semaKesz;
     /** A kész katalógus karbantartása folyamatonként egyszer fut. */
@@ -755,6 +755,7 @@ public class GipszTarolo {
             + "hulladek_elszallitas TINYINT(1) NOT NULL DEFAULT 0, "
             + "vizszintes_hordas_m DOUBLE NOT NULL DEFAULT 0, "
             + "emelet INT NOT NULL DEFAULT 0, "
+            + "lift TINYINT(1) NOT NULL DEFAULT 0, "
             + "tipus VARCHAR(40) NOT NULL DEFAULT 'Árajánlat', "
             + "haszon_kezi TINYINT(1) NOT NULL DEFAULT 0, "
             + "anyag_kedvezmeny_szazalek DOUBLE NULL, "
@@ -931,6 +932,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_beallitas", "haszon_szazalek", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "vizszintes_hordas_m", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "emelet", "INT NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "lift", "TINYINT(1) NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "tipus", "VARCHAR(40) NOT NULL DEFAULT 'Árajánlat'");
         oszlopHaHianyzik(conn, "gipsz_norma", "hulladek_sajat", "TINYINT(1) NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_norma", "eszkoz_id", "INT NULL");
@@ -1307,10 +1309,10 @@ public class GipszTarolo {
                     + "ervenyes_nap=?, utazas_km=?, oradij=?, afa_szazalek=?, kedvezmeny_szazalek=?, megjegyzes=?, "
                     + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
                     + "vizszintes_hordas_m=?, emelet=?, tipus=?, haszon_kezi=?, "
-                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=? WHERE id=?";
+                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=?, lift=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(23, arajanlat.id);
+                ps.setInt(24, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -1319,8 +1321,8 @@ public class GipszTarolo {
         String sql = "INSERT INTO gipsz_arajanlat (munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, "
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
                 + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -1365,6 +1367,7 @@ public class GipszTarolo {
         } else {
             ps.setInt(22, arajanlat.forrasRajzId);
         }
+        ps.setBoolean(23, arajanlat.lift);
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1521,6 +1524,7 @@ public class GipszTarolo {
         arajanlat.hulladekElszallitas = rs.getInt("hulladek_elszallitas") != 0;
         arajanlat.vizszintesHordasM = rs.getDouble("vizszintes_hordas_m");
         arajanlat.emelet = Math.max(0, rs.getInt("emelet"));
+        arajanlat.lift = rs.getInt("lift") != 0;
         String tipus = ures(rs.getString("tipus"));
         arajanlat.tipus = "Felmérési napló".equals(tipus) ? tipus : "Árajánlat";
         arajanlat.anyagKedvezmenySzazalek = nullableDouble(rs, "anyag_kedvezmeny_szazalek");

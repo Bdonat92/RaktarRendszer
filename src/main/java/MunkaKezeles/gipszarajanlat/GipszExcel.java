@@ -163,7 +163,13 @@ public final class GipszExcel {
         sav(ertekek, 3, utolso, helyszin, st.metaErtek);
         magassag(ertekek, megrendelo, 58);
         magassag(ertekek, helyszin, 48);
-        r += 2;
+        r++;
+        if (ajanlat != null && ajanlat.lift) {
+            Row lift = sheet.createRow(r);
+            lift.setHeightInPoints(18f);
+            sav(lift, 0, utolso, "Lift", st.metaErtek);
+        }
+        r++;
 
         int fejlecSor = r;
         r = vevoiFejlec(sheet, r, st, anyagOszlop, munkaOszlop);

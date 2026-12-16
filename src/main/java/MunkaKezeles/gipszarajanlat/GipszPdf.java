@@ -124,6 +124,9 @@ public final class GipszPdf {
         adatBlokk(doc, betuk,
                 ajanlat == null ? "" : ajanlat.megrendelo,
                 ajanlat == null ? "" : ajanlat.helyszin);
+        if (adat.lift) {
+            liftFelirat(doc, betuk);
+        }
         vevoiTabla(doc, betuk, ajanlat, adat);
         osszesito(doc, betuk, ajanlat, adat);
         megjegyzesBlokk(doc, betuk, megjegyzes(ajanlat));
@@ -155,6 +158,9 @@ public final class GipszPdf {
 
     private static void belsoOsszeg(Document doc, Betuk betuk, Adat adat) throws DocumentException {
         String emelet = adat.emelet <= 0 ? "földszint" : adat.emelet + ". emelet";
+        if (adat.lift) {
+            emelet = emelet + ", lift";
+        }
         String szoveg = "Létszám: " + adat.letszam + " fő. Napi óra: " + menny(adat.napiOra)
                 + ". Összes óra: " + menny(adat.osszOra) + ". Munkanap: " + adat.munkanap
                 + ". Emelet: " + emelet + ", szorzó " + menny(adat.emeletSzorzo) + ".";
@@ -304,6 +310,15 @@ public final class GipszPdf {
         tabla.addCell(adatCella(betuk, "Megrendelő", megrendelo));
         tabla.addCell(adatCella(betuk, "Helyszín", helyszin));
         doc.add(tabla);
+    }
+
+    /** Vevői lapon csak akkor, ha a lift be van jelölve. */
+    private static void liftFelirat(Document doc, Betuk betuk) throws DocumentException {
+        Paragraph sor = new Paragraph(betuk.t("Lift"), betuk.ertek);
+        sor.setSpacingBefore(0f);
+        sor.setSpacingAfter(2f);
+        sor.setLeading(13f);
+        doc.add(sor);
     }
 
     private static PdfPCell adatCella(Betuk betuk, String cimke, String ertek) {
@@ -521,7 +536,7 @@ public final class GipszPdf {
         String meret = "Óra: " + menny(sor.ora)
                 + ". Magasság: " + menny(sor.magassagM) + " m × " + menny(sor.magassagSzorzo)
                 + ". Vízszintes hordás: " + menny(sor.tavolsagM) + " m × " + menny(sor.tavolsagSzorzo)
-                + ". Emelet szorzó: " + menny(sor.emeletSzorzo)
+                + ". Emelet szorzó: " + menny(sor.emeletSzorzo) + (sor.lift ? " (lift)" : "")
                 + ". Alak: " + menny(sor.alakSzorzo) + ".";
         Paragraph meretSor = new Paragraph(betuk.t(meret), betuk.kis);
         meretSor.setSpacingBefore(1f);
@@ -962,6 +977,7 @@ public final class GipszPdf {
         final int munkanap;
         final int emelet;
         final double emeletSzorzo;
+        final boolean lift;
         final double bontasM3;
         final double epitesM3;
 
@@ -988,6 +1004,7 @@ public final class GipszPdf {
             int munkanap = 0;
             int emelet = 0;
             double emeletSzorzo = 1;
+            boolean lift = false;
             double bontasM3 = 0;
             double epitesM3 = 0;
             List<GipszSorEredmeny> lista = new ArrayList<GipszSorEredmeny>();
@@ -1021,6 +1038,7 @@ public final class GipszPdf {
                 munkanap = eredmeny.munkanap;
                 emelet = eredmeny.emelet;
                 emeletSzorzo = tiszta(eredmeny.emeletSzorzo);
+                lift = eredmeny.lift;
                 bontasM3 = tiszta(eredmeny.bontasM3);
                 epitesM3 = tiszta(eredmeny.epitesM3);
             }
@@ -1054,6 +1072,7 @@ public final class GipszPdf {
             this.munkanap = munkanap;
             this.emelet = emelet;
             this.emeletSzorzo = emeletSzorzo;
+            this.lift = lift;
             this.bontasM3 = bontasM3;
             this.epitesM3 = epitesM3;
         }

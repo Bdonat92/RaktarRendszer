@@ -105,6 +105,7 @@ public final class GipszVevoiOsszevon {
         sor.tavolsagTobbM = forras.tavolsagTobbM;
         sor.emelet = forras.emelet;
         sor.emeletSzorzo = forras.emeletSzorzo;
+        sor.lift = forras.lift;
         sor.alakSzorzo = forras.alakSzorzo;
         sor.ora = forras.ora;
         sor.oradij = forras.oradij;

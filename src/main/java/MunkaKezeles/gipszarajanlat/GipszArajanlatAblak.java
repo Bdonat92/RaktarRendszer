@@ -175,6 +175,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextField utazasMezo = new JTextField(6);
     private final JTextField vizszintesMezo = new JTextField(6);
     private final JTextField emeletMezo = new JTextField(4);
+    private final JCheckBox liftKapcsolo = new JCheckBox("Lift");
     private final JTextField oradijMezo = new JTextField(8);
     private final JTextField anyagKedvezmenyMezo = new JTextField(6);
     private final JTextField munkadijKedvezmenyMezo = new JTextField(6);
@@ -576,7 +577,18 @@ public class GipszArajanlatAblak extends JInternalFrame {
         y++;
         mezo(adatok, 0, y, "Vízszintes hordás (m)", vizszintesMezo);
         vizszintesMezo.setToolTipText("Ugyanazon a szinten, a lerakóhelytől a felületig. A helyiség felülírhatja.");
-        mezo(adatok, 2, y, "Emelet", emeletMezo);
+        JPanel emeletSor = new JPanel(new BorderLayout(8, 0));
+        emeletSor.setOpaque(false);
+        emeletSor.add(emeletMezo, BorderLayout.CENTER);
+        liftKapcsolo.setOpaque(false);
+        liftKapcsolo.setToolTipText("Bejelölve az emelet miatti időpótlék harmada. A földszinti alap marad.");
+        liftKapcsolo.addActionListener(e -> {
+            if (hangos()) {
+                szamolEsFrissit();
+            }
+        });
+        emeletSor.add(liftKapcsolo, BorderLayout.EAST);
+        mezo(adatok, 2, y, "Emelet", emeletSor);
         emeletMezo.setToolTipText("0 = földszint. Szintenként nő a norma ideje. Nem a munkamagasság.");
         y++;
         mezo(adatok, 0, y, "Típus", tipusCombo);
@@ -1760,12 +1772,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return "Nincs számítás.";
         }
         StringBuilder szoveg = new StringBuilder();
-        String emelet = eredmeny.emelet <= 0 ? "földszint" : eredmeny.emelet + ". emelet";
         szoveg.append("Létszám: ").append(eredmeny.letszam).append(" fő\n");
         szoveg.append("Napi óra: ").append(szam(eredmeny.napiOra)).append("\n");
         szoveg.append("Összes óra: ").append(szam(eredmeny.osszOra)).append("\n");
         szoveg.append("Munkanap: ").append(eredmeny.munkanap).append("\n");
-        szoveg.append("Emelet: ").append(emelet).append(", szorzó ").append(szam(eredmeny.emeletSzorzo)).append("\n");
+        szoveg.append("Emelet: ").append(emeletFelirat(eredmeny)).append(", szorzó ").append(szam(eredmeny.emeletSzorzo)).append("\n");
         szoveg.append("Kiszállás: ").append(eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet).append("\n\n");
         List<GipszSorEredmeny> belsoSorok = eredmeny.belsoSorok != null && !eredmeny.belsoSorok.isEmpty()
                 ? eredmeny.belsoSorok : eredmeny.sorok;
@@ -3166,6 +3177,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             haszonMezo.setText(szam(ajanlat.haszonSzazalek));
             vizszintesMezo.setText(szam(ajanlat.vizszintesHordasM));
             emeletMezo.setText(Integer.toString(Math.max(0, ajanlat.emelet)));
+            liftKapcsolo.setSelected(ajanlat.lift);
             hulladekKapcsolo.setSelected(ajanlat.hulladekElszallitas);
             megjegyzesMezo.setText(ures(ajanlat.megjegyzes));
             munkaCimkeFrissit();
@@ -3292,6 +3304,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 ajanlat.emelet = Math.max(0, emelet);
             }
         }
+        ajanlat.lift = liftKapcsolo.isSelected();
         ajanlat.hulladekElszallitas = hulladekKapcsolo.isSelected();
         szamMezo(afaMezo, ertek -> ajanlat.afaSzazalek = ertek);
         if (letszamMezo.getText().trim().isEmpty()) {
@@ -3449,8 +3462,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         afaErtek.setText(ft(eredmeny.afa));
         bruttoErtek.setText(ft(eredmeny.brutto));
         String belso = eredmeny.utazasKeplet == null ? "" : eredmeny.utazasKeplet;
-        String emeletSzoveg = eredmeny.emelet <= 0 ? "földszint" : eredmeny.emelet + ". emelet";
-        belso = belso + "  Emelet: " + emeletSzoveg + ", szorzó " + szam(eredmeny.emeletSzorzo) + ".";
+        belso = belso + "  Emelet: " + emeletFelirat(eredmeny) + ", szorzó " + szam(eredmeny.emeletSzorzo) + ".";
         if (eredmeny.hulladekElszallitas) {
             belso = belso + "  Hulladék: " + m3(eredmeny.hulladekM3) + " m3 (bontásból "
                     + m3(eredmeny.bontasM3) + ", építésből " + m3(eredmeny.epitesM3) + "). Konténer "
@@ -3473,6 +3485,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } else {
             nettoErtek.setToolTipText(null);
         }
+    }
+
+    private static String emeletFelirat(GipszSzamitasEredmeny eredmeny) {
+        String emelet = eredmeny.emelet <= 0 ? "földszint" : eredmeny.emelet + ". emelet";
+        if (eredmeny.lift) {
+            emelet = emelet + ", lift";
+        }
+        return emelet;
     }
 
     private static String kedvezmenyFelirat(String nev, double szazalek) {

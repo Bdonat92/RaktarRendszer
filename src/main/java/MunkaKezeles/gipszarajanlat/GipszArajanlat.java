@@ -28,6 +28,11 @@ public class GipszArajanlat {
     public double vizszintesHordasM;
     /** Hányadik emeletre kell felvinni az anyagot. 0 = földszint. */
     public int emelet;
+    /**
+     * Lift van az emeletre. Igaz: az emelet miatti időpótlék harmada, a földszinti alap marad.
+     * Régi ajánlaton hamis.
+     */
+    public boolean lift;
     /** 0 = a gipsz beállítás óradíja. */
     public double oradij;
     /** Hányan végzik a munkát. Alap 2, a számításban legalább 1. */

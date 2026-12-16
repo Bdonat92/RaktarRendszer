@@ -33,6 +33,8 @@ public class GipszSorEredmeny {
     /** 0 = földszint. */
     public int emelet;
     public double emeletSzorzo = 1;
+    /** Igaz, ha az emeleti pótlék a lift miatt harmad. */
+    public boolean lift;
     public double alakSzorzo = 1;
     public double ora;
     public double oradij;

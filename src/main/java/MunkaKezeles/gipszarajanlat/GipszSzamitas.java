@@ -129,8 +129,10 @@ public final class GipszSzamitas {
         double oradij = oradij(arajanlat, beallitas);
         eredmeny.oradij = oradij;
         int emelet = arajanlat == null ? 0 : Math.max(0, arajanlat.emelet);
+        boolean lift = arajanlat != null && arajanlat.lift;
         eredmeny.emelet = emelet;
-        eredmeny.emeletSzorzo = emeletSzorzo(emelet, beallitas);
+        eredmeny.lift = lift;
+        eredmeny.emeletSzorzo = emeletSzorzo(emelet, beallitas, lift);
 
         if (arajanlat != null && arajanlat.helyisegek != null) {
             for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -413,7 +415,8 @@ public final class GipszSzamitas {
         Szorzo tavolsag = tavolsagSzorzo(hordas, beallitas);
         double alak = alakSzorzo(felulet, norma);
         int emelet = arajanlat == null ? 0 : Math.max(0, arajanlat.emelet);
-        double emeletSzorzo = emeletSzorzo(emelet, beallitas);
+        boolean lift = arajanlat != null && arajanlat.lift;
+        double emeletSzorzo = emeletSzorzo(emelet, beallitas, lift);
 
         sor.magassagM = magassag.tenyleges;
         sor.magassagSzorzo = magassag.szorzo;
@@ -425,6 +428,7 @@ public final class GipszSzamitas {
         sor.tavolsagTobbM = tavolsag.tobblet;
         sor.emelet = emelet;
         sor.emeletSzorzo = emeletSzorzo;
+        sor.lift = lift;
         sor.alakSzorzo = alak;
         sor.oradij = oradij;
         sor.ora = sor.mennyiseg * sor.oraPerEgyseg * magassag.szorzo * tavolsag.szorzo * emeletSzorzo * alak;
@@ -649,12 +653,20 @@ public final class GipszSzamitas {
         return arajanlat == null ? 0 : Math.max(0, arajanlat.vizszintesHordasM);
     }
 
-    private static double emeletSzorzo(int emelet, GipszBeallitas beallitas) {
+    /**
+     * Földszinten 1. Minden emelet a pótlékkal növeli az időt.
+     * Lifttel csak ez a pótlék harmad, a földszinti 1-es alap nem.
+     */
+    private static double emeletSzorzo(int emelet, GipszBeallitas beallitas, boolean lift) {
         double potlek = beallitas == null ? 0.10d : beallitas.emeletPotlek;
         if (potlek < 0) {
             potlek = 0;
         }
-        return 1d + Math.max(0, emelet) * potlek;
+        double emeleti = Math.max(0, emelet) * potlek;
+        if (lift) {
+            emeleti = emeleti / 3d;
+        }
+        return 1d + emeleti;
     }
 
     private static double alakSzorzo(GipszFelulet felulet, GipszNorma norma) {
@@ -965,7 +977,7 @@ public final class GipszSzamitas {
         szoveg.append(" × ").append(tizedes(sor.oraPerEgyseg, 2)).append(" óra/").append(egyseg);
         szoveg.append(" × ").append(szorzoSzoveg(sor.magassagSzorzo, sor.magassagM, "m", sor.magassagEgyedi));
         szoveg.append(" × ").append(hordasSzoveg(sor));
-        szoveg.append(" × ").append(emeletSzoveg(sor.emeletSzorzo, sor.emelet));
+        szoveg.append(" × ").append(emeletSzoveg(sor.emeletSzorzo, sor.emelet, sor.lift));
         szoveg.append(" × ").append(tizedes(sor.alakSzorzo, 2));
         szoveg.append(" × ").append(ft(sor.oradij)).append(" Ft = ");
         szoveg.append(tizedes(sor.ora, 2)).append(" óra = ");
@@ -997,11 +1009,11 @@ public final class GipszSzamitas {
         return szoveg.toString();
     }
 
-    private static String emeletSzoveg(double szorzo, int emelet) {
+    private static String emeletSzoveg(double szorzo, int emelet, boolean lift) {
         if (emelet <= 0) {
             return tizedes(szorzo, 2) + " (földszint)";
         }
-        return tizedes(szorzo, 2) + " (" + emelet + ". emelet)";
+        return tizedes(szorzo, 2) + " (" + emelet + ". emelet" + (lift ? ", lift" : "") + ")";
     }
 
     private static void beepitKiszallas(GipszArajanlat arajanlat, GipszBeallitas beallitas,

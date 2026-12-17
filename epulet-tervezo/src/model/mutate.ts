@@ -105,6 +105,10 @@ function copyHelyisegKiosztas(sor: HelyisegKiosztas): HelyisegKiosztas {
     ...(typeof sor.falFestekId === "number" ? { falFestekId: sor.falFestekId } : {}),
     ...(typeof sor.mennyezetFestekId === "number" ? { mennyezetFestekId: sor.mennyezetFestekId } : {}),
     ...(typeof sor.padloBurkolatId === "number" ? { padloBurkolatId: sor.padloBurkolatId } : {}),
+    ...(sor.padloLerakas === "KOTES" || sor.padloLerakas === "HARMAD" || sor.padloLerakas === "HALO"
+      ? { padloLerakas: sor.padloLerakas }
+      : {}),
+    ...(sor.padloLapIrany === "X" || sor.padloLapIrany === "Y" ? { padloLapIrany: sor.padloLapIrany } : {}),
   };
 }
 

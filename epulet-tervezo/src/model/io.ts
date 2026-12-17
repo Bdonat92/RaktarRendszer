@@ -64,6 +64,9 @@ export interface HatterDokumentum {
  * field still loads. It stores the room's wall paint, ceiling paint and floor
  * covering catalog ids. A missing id writes no quantity line. A bad list is
  * dropped. The ids are not a second price list.
+ * Optional `padloLerakas` and `padloLapIrany` store the floor laying pattern
+ * and the long-side direction. Missing pattern loads as a straight grid.
+ * An unknown value is dropped. The fields do not change quantity or price.
  *
  * `fodemRetegek` is optional. schemaVersion stays 1. A model without the
  * field still loads with an empty floor build-up. Layers are bottom to top.
@@ -418,8 +421,28 @@ function normalizeHelyisegSor(value: unknown): HelyisegKiosztas | null {
   if (falFestekId !== null) sor.falFestekId = falFestekId;
   if (mennyezetFestekId !== null) sor.mennyezetFestekId = mennyezetFestekId;
   if (padloBurkolatId !== null) sor.padloBurkolatId = padloBurkolatId;
-  if (sor.falFestekId == null && sor.mennyezetFestekId == null && sor.padloBurkolatId == null) return null;
+  const padloLerakas = optionalLerakas(raw.padloLerakas);
+  const padloLapIrany = optionalLapIrany(raw.padloLapIrany);
+  if (padloLerakas) sor.padloLerakas = padloLerakas;
+  if (padloLapIrany) sor.padloLapIrany = padloLapIrany;
+  if (
+    sor.falFestekId == null
+    && sor.mennyezetFestekId == null
+    && sor.padloBurkolatId == null
+    && sor.padloLerakas == null
+    && sor.padloLapIrany == null
+  ) return null;
   return sor;
+}
+
+function optionalLerakas(value: unknown): "HALO" | "KOTES" | "HARMAD" | null {
+  if (value === "HALO" || value === "KOTES" || value === "HARMAD") return value;
+  return null;
+}
+
+function optionalLapIrany(value: unknown): "X" | "Y" | null {
+  if (value === "X" || value === "Y") return value;
+  return null;
 }
 
 /** Missing or null is empty. A non-finite value drops the room row. */

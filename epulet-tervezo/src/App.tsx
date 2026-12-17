@@ -25,7 +25,19 @@ import {
   type MetszetVeg,
   type MetszetVonal,
 } from "./bim/metszet";
-import { assignFinish as feluletHozzarendel, helyisegMezoEszkozId, irHelyisegMezo, type HelyisegMezo } from "./bim/felulet";
+import {
+  LAP_IRANY_VALASZTEK,
+  LERAKAS_VALASZTEK,
+  alapLapIrany,
+  assignFinish as feluletHozzarendel,
+  helyisegMezoEszkozId,
+  irHelyisegMezo,
+  irPadloLerakas,
+  lapIrany,
+  lerakasMinta,
+  padloLerakas,
+  type HelyisegMezo,
+} from "./bim/felulet";
 import { sugo } from "./bim/sugo";
 import {
   NINCS_KIVALASZTOTT_ESZKOZ,
@@ -2167,6 +2179,32 @@ export function App() {
     setStatus(eszkozId === null ? "A mező üres, nincs mennyiségsor." : "A helyiség eszköze frissült.");
   }
 
+  function irPadloMinta(roomId: string, nyers: string) {
+    const minta = lerakasMinta(nyers);
+    if (!minta) return;
+    const next = irPadloLerakas(modelRef.current, roomId, { minta });
+    if (next === modelRef.current) return;
+    rogzit(next);
+    setStatus("A padló lerakása frissült.");
+  }
+
+  function irPadloIrany(roomId: string, nyers: string) {
+    const irany = lapIrany(nyers);
+    if (!irany) return;
+    const next = irPadloLerakas(modelRef.current, roomId, { irany });
+    if (next === modelRef.current) return;
+    rogzit(next);
+    setStatus("A lap iránya frissült.");
+  }
+
+  function padloIranyErtek(roomId: string): string {
+    const mentett = padloLerakas(model, roomId).irany;
+    if (mentett) return mentett;
+    const id = helyisegMezoEszkozId(model, roomId, "PADLOBURKOLAT");
+    const eszkoz = id == null ? undefined : eszkozok.find((item) => item.id === id);
+    return alapLapIrany(eszkoz?.anyagSzelessegMm, eszkoz?.anyagMagassagMm);
+  }
+
   function hozzaadFodemReteg(roomId: string) {
     const room = detectRooms(modelRef.current).find((item) => item.id === roomId);
     if (!room) return;
@@ -3682,6 +3720,30 @@ export function App() {
                   <option value="">—</option>
                   {padloburkolatok.map((eszkoz) => (
                     <option key={eszkoz.id} value={eszkoz.id}>{eszkoz.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Lerakás
+                <select
+                  aria-label="Lerakás"
+                  value={padloLerakas(model, selectedRoom.id).minta}
+                  onChange={(event) => irPadloMinta(selectedRoom.id, event.target.value)}
+                >
+                  {LERAKAS_VALASZTEK.map((item) => (
+                    <option key={item.ertek} value={item.ertek}>{item.cimke}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Lap iránya
+                <select
+                  aria-label="Lap iránya"
+                  value={padloIranyErtek(selectedRoom.id)}
+                  onChange={(event) => irPadloIrany(selectedRoom.id, event.target.value)}
+                >
+                  {LAP_IRANY_VALASZTEK.map((item) => (
+                    <option key={item.ertek} value={item.ertek}>{item.cimke}</option>
                   ))}
                 </select>
               </label>

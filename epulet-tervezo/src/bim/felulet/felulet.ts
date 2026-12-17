@@ -1,6 +1,7 @@
 import { freshId } from "../../model/mutate";
 import { openingFitsOnWall, segmentLength, signedAreaMm2, wallSegments } from "../../model/geometry";
 import type { BuildingModel, HelyisegKiosztas, Opening, Point, Room, Surface, Wall } from "../../model/types";
+import { kiosztasUres } from "./lerakas";
 
 /** Finish stored on one room face. Drywall (SZARAZEPITES) is not a finish. */
 export type FinishDiscipline = "FESTES" | "BURKOLAS";
@@ -151,7 +152,7 @@ export function assignFinish(
 /** The three room fields. Wall paint covers every wall of the room. */
 export type HelyisegMezo = "FALFESTEK" | "MENNYEZETFESTEK" | "PADLOBURKOLAT";
 
-const MEZO_KULCS: Record<HelyisegMezo, keyof Omit<HelyisegKiosztas, "roomId">> = {
+const MEZO_KULCS: Record<HelyisegMezo, "falFestekId" | "mennyezetFestekId" | "padloBurkolatId"> = {
   FALFESTEK: "falFestekId",
   MENNYEZETFESTEK: "mennyezetFestekId",
   PADLOBURKOLAT: "padloBurkolatId",
@@ -197,8 +198,9 @@ export function irHelyisegMezo(
 /** The catalog id stored for one room field. Missing and empty are null. */
 export function helyisegMezoEszkozId(model: BuildingModel, roomId: string, mezo: HelyisegMezo): number | null {
   const sor = model.helyisegKiosztas?.find((item) => item.roomId === roomId);
-  if (sor) {
-    const id = sor[MEZO_KULCS[mezo]];
+  const kulcs = MEZO_KULCS[mezo];
+  if (sor && Object.prototype.hasOwnProperty.call(sor, kulcs)) {
+    const id = sor[kulcs];
     return typeof id === "number" && Number.isFinite(id) ? id : null;
   }
   const talalat = model.surfaces.filter((surface) => surface.roomId === roomId && mezoFelulet(surface, mezo));
@@ -226,7 +228,7 @@ function irKiosztas(
   const sor: HelyisegKiosztas = index >= 0 ? { ...lista[index] } : { roomId };
   if (eszkozId === null) delete sor[kulcs];
   else sor[kulcs] = eszkozId;
-  const ures = sor.falFestekId == null && sor.mennyezetFestekId == null && sor.padloBurkolatId == null;
+  const ures = kiosztasUres(sor);
   if (ures) {
     if (index >= 0) lista.splice(index, 1);
   } else if (index >= 0) lista[index] = sor;

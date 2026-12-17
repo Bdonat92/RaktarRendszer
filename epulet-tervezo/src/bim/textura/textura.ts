@@ -5,8 +5,14 @@
  */
 import * as THREE from "three";
 import { fodemRetegekOf } from "../fodem";
-import { helyisegMezoEszkozId } from "../felulet";
+import { helyisegMezoEszkozId, lerakasAnyagra, lerakasMeret } from "../felulet";
+import type { LapIrany, LerakasMinta } from "../felulet";
 import type { BuildingModel, Room, Wall } from "../../model/types";
+
+export interface BurkolatRajz {
+  minta?: LerakasMinta | null;
+  irany?: LapIrany | null;
+}
 
 export const TEXTURA_KULCSOK = ["vakolat", "festek", "csempe", "parketta", "tegla", "fa", "fem"] as const;
 
@@ -159,6 +165,7 @@ export function anyagTexturaval(
   kulcs: unknown,
   ketOldal: boolean,
   mmPerEgyseg = 1,
+  rajz?: BurkolatRajz | null,
 ): THREE.MeshStandardMaterial {
   const ismert = texturaKulcs(kulcs);
   const anyag = new THREE.MeshStandardMaterial({
@@ -169,13 +176,16 @@ export function anyagTexturaval(
   });
   if (!ismert) return anyag;
   const minta = texturaMinta(ismert);
-  texturaGeometriara(geometry, ismert, mmPerEgyseg);
+  const meret = lerakasMeret(minta.szelessegMm, minta.magassagMm, rajz?.irany ?? null);
+  texturaGeometriara(geometry, ismert, mmPerEgyseg, rajz);
   const kep = texturaKep(ismert);
   anyag.map = kep.szin;
   anyag.normalMap = kep.normal;
   anyag.normalScale = new THREE.Vector2(minta.normal, minta.normal);
   anyag.userData.textura = ismert;
-  anyag.userData.ismetlesMm = { szelesseg: minta.szelessegMm, magassag: minta.magassagMm };
+  anyag.userData.ismetlesMm = { szelesseg: meret.szelessegMm, magassag: meret.magassagMm };
+  if (rajz?.irany) anyag.userData.lapIrany = rajz.irany;
+  lerakasAnyagra(anyag, rajz?.minta ?? "HALO");
   return anyag;
 }
 
@@ -184,10 +194,12 @@ export function texturaGeometriara(
   geometry: THREE.BufferGeometry,
   kulcs: TexturaKulcs,
   mmPerEgyseg = 1,
+  rajz?: BurkolatRajz | null,
 ): void {
   if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
   const minta = texturaMinta(kulcs);
-  uvMillimeterre(geometry, minta.szelessegMm, minta.magassagMm, mmPerEgyseg);
+  const meret = lerakasMeret(minta.szelessegMm, minta.magassagMm, rajz?.irany ?? null);
+  uvMillimeterre(geometry, meret.szelessegMm, meret.magassagMm, mmPerEgyseg);
   if (!geometry.index && geometry.getAttribute("position")) {
     const db = geometry.getAttribute("position").count;
     const index = new Uint32Array(db);

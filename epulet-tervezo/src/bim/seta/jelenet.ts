@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { butorHalo } from "../butor/test3d/halo";
 import { fodemRetegekOf } from "../fodem";
-import { helyisegMezoEszkozId } from "../felulet";
+import { helyisegMezoEszkozId, padloLerakas } from "../felulet";
 import { falRetegSavok } from "../retegrad";
 import { alapMagassagMm } from "../villamos/falSzerelveny";
 import {
@@ -40,6 +40,7 @@ import {
   falTexturaKulcs,
   jaroFeluletEszkozId,
   texturaEszkozre,
+  type BurkolatRajz,
 } from "../textura/textura";
 import { ajtoSzarnyHely, type SzarnyHely } from "./szarny";
 import { lampaFejLocalisMm, setaAlapfeny, setaEgfeny, setaSpot } from "./feny";
@@ -93,7 +94,15 @@ function addPadlo(
   if (!geometry) return;
   const mesh = new THREE.Mesh(
     geometry,
-    anyag(geometry, burkolatSzin(model, room, szinek), true, texturaEszkozre(model, jaroFeluletEszkozId(model, room)), 1, jaroFeluletEszkozId(model, room)),
+    anyag(
+      geometry,
+      burkolatSzin(model, room, szinek),
+      true,
+      texturaEszkozre(model, jaroFeluletEszkozId(model, room)),
+      1,
+      jaroFeluletEszkozId(model, room),
+      padloLerakas(model, room.id),
+    ),
   );
   mesh.position.y = -vastagsag;
   mesh.name = "seta-padlo";
@@ -592,7 +601,8 @@ function anyag(
   kulcs: unknown,
   mmPerEgyseg = 1,
   eszkozId: number | null = null,
+  rajz: BurkolatRajz | null = null,
 ): THREE.MeshStandardMaterial {
-  return anyagKepAnyag(geometry, eszkozId, ketOldal, mmPerEgyseg)
-    ?? anyagTexturaval(geometry, color, kulcs, ketOldal, mmPerEgyseg);
+  return anyagKepAnyag(geometry, eszkozId, ketOldal, mmPerEgyseg, rajz)
+    ?? anyagTexturaval(geometry, color, kulcs, ketOldal, mmPerEgyseg, rajz);
 }

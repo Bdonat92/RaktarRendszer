@@ -3,7 +3,8 @@
  * ennyinként ismétlődik. Kép nélkül a hívó a rajzolt mintát vagy a sík színt kapja.
  */
 import * as THREE from "three";
-import { uvMillimeterre } from "./textura";
+import { lerakasAnyagra, lerakasMeret } from "../felulet";
+import { uvMillimeterre, type BurkolatRajz } from "./textura";
 
 export interface AnyagKepMeret {
   szelessegMm: number;
@@ -44,12 +45,14 @@ export function anyagKepAnyag(
   eszkozId: number | null | undefined,
   ketOldal: boolean,
   mmPerEgyseg = 1,
+  rajz?: BurkolatRajz | null,
 ): THREE.MeshStandardMaterial | null {
   if (typeof eszkozId !== "number") return null;
   const kep = kepek.get(eszkozId);
   if (!kep) return null;
   if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
-  uvMillimeterre(geometry, kep.meret.szelessegMm, kep.meret.magassagMm, mmPerEgyseg);
+  const meret = lerakasMeret(kep.meret.szelessegMm, kep.meret.magassagMm, rajz?.irany ?? null);
+  uvMillimeterre(geometry, meret.szelessegMm, meret.magassagMm, mmPerEgyseg);
   if (geometry.index && geometry.getAttribute("position") && geometry.getAttribute("normal") && geometry.getAttribute("uv")) {
     geometry.computeTangents();
   }
@@ -61,7 +64,9 @@ export function anyagKepAnyag(
     map: kep.szin,
   });
   anyag.userData.anyagKep = eszkozId;
-  anyag.userData.ismetlesMm = { szelesseg: kep.meret.szelessegMm, magassag: kep.meret.magassagMm };
+  anyag.userData.ismetlesMm = { szelesseg: meret.szelessegMm, magassag: meret.magassagMm };
+  if (rajz?.irany) anyag.userData.lapIrany = rajz.irany;
+  lerakasAnyagra(anyag, rajz?.minta ?? "HALO");
   return anyag;
 }
 

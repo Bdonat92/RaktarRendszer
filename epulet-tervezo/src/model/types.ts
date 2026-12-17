@@ -60,6 +60,16 @@ export interface HelyisegKiosztas {
   mennyezetFestekId?: number | null;
   /** Floor covering. Quantity is the room area. */
   padloBurkolatId?: number | null;
+  /**
+   * Optional floor laying pattern. Missing means straight grid, no offset.
+   * Does not change quantity, area or price. schemaVersion stays 1.
+   */
+  padloLerakas?: "HALO" | "KOTES" | "HARMAD";
+  /**
+   * Optional long-side direction of the floor tile. Missing keeps the
+   * catalog width on X and height on Z. schemaVersion stays 1.
+   */
+  padloLapIrany?: "X" | "Y";
 }
 
 export interface BuildingModel {

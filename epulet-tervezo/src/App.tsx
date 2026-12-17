@@ -293,6 +293,9 @@ export function App() {
       return null;
     }
   }));
+  const [anyagFajl, setAnyagFajl] = useState<File | null>(null);
+  const [anyagSzel, setAnyagSzel] = useState("");
+  const [anyagMag, setAnyagMag] = useState("");
   const [butorKind, setButorKind] = useState<ButorKind | null>(null);
   const [butorSzelesseg, setButorSzelesseg] = useState("");
   const [butorMelyseg, setButorMelyseg] = useState("");
@@ -2835,6 +2838,13 @@ export function App() {
     }
   }
 
+  useEffect(() => {
+    const eszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
+    setAnyagFajl(null);
+    setAnyagSzel(eszkoz?.anyagSzelessegMm != null ? String(eszkoz.anyagSzelessegMm) : "");
+    setAnyagMag(eszkoz?.anyagMagassagMm != null ? String(eszkoz.anyagMagassagMm) : "");
+  }, [eszkozId, eszkozok]);
+
   if (apiReady === "unknown") {
     return (
       <div className="app">
@@ -2908,14 +2918,6 @@ export function App() {
     ? nezetModell.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
     : [];
   const kivalasztottEszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
-  const [anyagFajl, setAnyagFajl] = useState<File | null>(null);
-  const [anyagSzel, setAnyagSzel] = useState("");
-  const [anyagMag, setAnyagMag] = useState("");
-  useEffect(() => {
-    setAnyagFajl(null);
-    setAnyagSzel(kivalasztottEszkoz?.anyagSzelessegMm != null ? String(kivalasztottEszkoz.anyagSzelessegMm) : "");
-    setAnyagMag(kivalasztottEszkoz?.anyagMagassagMm != null ? String(kivalasztottEszkoz.anyagMagassagMm) : "");
-  }, [kivalasztottEszkoz?.id, kivalasztottEszkoz?.anyagSzelessegMm, kivalasztottEszkoz?.anyagMagassagMm]);
 
   async function eszkozListaFrissit(): Promise<void> {
     const response = await fetch("/api/eszkozok", { cache: "no-store", headers: { Accept: "application/json" } });

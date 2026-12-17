@@ -7,7 +7,7 @@ export const MENU_SAV = [
   { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"] },
   { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"] },
   { id: "szakag", cimke: "Szakág", tetelek: ["Villamos", "Gépészet"] },
-  { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató"] },
+  { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató", "Látványterv"] },
 ] as const;
 
 export type MenuId = (typeof MENU_SAV)[number]["id"];

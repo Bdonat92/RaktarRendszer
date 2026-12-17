@@ -44,6 +44,9 @@ import javax.swing.SwingUtilities;
  * A tárolt előnézet a kisebb DPI. {@code GET /api/pdf-vonalak} az első oldal
  * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
  * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
+ * {@code POST /api/latvany} a szín, mélység és él képből FLUX látványt készít.
+ * A kulcs a {@code beallitasok} tábla {@code latvany_flux_key} sora. A böngésző nem küldi.
+ * Ez az út a modell tárolóját nem írja.
  */
 public final class EpuletTervezoKapu {
 
@@ -208,6 +211,10 @@ public final class EpuletTervezoKapu {
             villamosJelek(csere, modszer);
             return;
         }
+        if ("/api/latvany".equals(ut)) {
+            latvany(csere, modszer);
+            return;
+        }
         if (!"/api/model".equals(ut)) {
             valasz(csere, 404, "application/json; charset=utf-8",
                     "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
@@ -255,6 +262,64 @@ public final class EpuletTervezoKapu {
                     ("{\"ok\":false,\"saved\":false,\"message\":\"" + jsonSzoveg(uzenet) + "\"}")
                             .getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    /**
+     * FLUX látvány. A kulcs a {@code beallitasok.latvany_flux_key} sor. A választott
+     * modell JSON-ját és a mennyiséget nem írja.
+     */
+    private static void latvany(HttpExchange csere, String modszer) throws IOException {
+        if (!"POST".equals(modszer)) {
+            latvanyHiba(csere, 400, "A látvány kérése POST.");
+            return;
+        }
+        String test;
+        try {
+            test = new String(olvasBajt(csere, 24_000_000), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            latvanyHiba(csere, 400, "A kép túl nagy.");
+            return;
+        }
+        try {
+            EpuletLatvany.Eredmeny eredmeny = EpuletLatvany.aKeresbol(latvanyKulcs(), test, EpuletLatvany.eloHalozat());
+            if (eredmeny.png != null) {
+                csere.getResponseHeaders().set("Cache-Control", "no-store");
+                valasz(csere, 200, "image/png", eredmeny.png);
+                return;
+            }
+            int status = eredmeny.status == 400 ? 400 : 502;
+            String uzenet = eredmeny.hiba == null || eredmeny.hiba.isBlank()
+                    ? EpuletLatvany.NEM_KESZULT
+                    : eredmeny.hiba;
+            latvanyHiba(csere, status, uzenet);
+        } catch (Exception ex) {
+            latvanyHiba(csere, 502, EpuletLatvany.NEM_KESZULT);
+        }
+    }
+
+    private static void latvanyHiba(HttpExchange csere, int status, String uzenet) throws IOException {
+        String json = "{\"ok\":false,\"message\":\"" + jsonUzenet(uzenet) + "\"}";
+        valasz(csere, status, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A látványkulcs. Üres, ha nincs adatbázis vagy nincs ilyen sor. A kulcsot nem naplózza. */
+    private static String latvanyKulcs() {
+        KezeloFelulet fo = foAblak;
+        if (fo == null || fo.mysql == null) {
+            return "";
+        }
+        try {
+            String ertek = fo.mysql.Leker("beallitasok", "ertek",
+                    "WHERE megnevezes='latvany_flux_key'");
+            return ertek == null ? "" : ertek.trim();
+        } catch (RuntimeException ex) {
+            return "";
+        }
+    }
+
+    private static String jsonUzenet(String szoveg) {
+        String s = szoveg == null ? "" : szoveg;
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", " ").replace("\n", " ");
     }
 
     private static void hatter(HttpExchange csere, String modszer) throws IOException {

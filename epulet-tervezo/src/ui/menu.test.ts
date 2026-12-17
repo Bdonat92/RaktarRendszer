@@ -10,7 +10,7 @@ describe("menüsáv", () => {
       ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"],
       ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
       ["Villamos", "Gépészet"],
-      ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató"],
+      ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató", "Látványterv"],
     ]);
   });
 

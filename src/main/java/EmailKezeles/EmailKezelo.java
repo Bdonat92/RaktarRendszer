@@ -1902,6 +1902,8 @@ public class EmailKezelo extends JInternalFrame {
         JTextField geminiModel = new JTextField(geminiModelResolved, 28);
         JPasswordField groqKey = new JPasswordField(28);
         groqKey.setText(groqKeySaved);
+        JPasswordField fluxLatvanyKulcs = new JPasswordField(28);
+        fluxLatvanyKulcs.setText(getBeallitas("latvany_flux_key"));
 
         JPanel p = new JPanel(new java.awt.GridLayout(0, 2, 6, 6));
         p.add(new JLabel("IMAP kiszolgáló:"));
@@ -1930,6 +1932,8 @@ public class EmailKezelo extends JInternalFrame {
         p.add(geminiModel);
         p.add(new JLabel("Groq API kulcs (opcionális):"));
         p.add(groqKey);
+        p.add(new JLabel("FLUX látványkulcs:"));
+        p.add(fluxLatvanyKulcs);
 
         int ok = JOptionPane.showConfirmDialog(this, p, "Mentés", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok == JOptionPane.OK_OPTION) {
@@ -1947,6 +1951,7 @@ public class EmailKezelo extends JInternalFrame {
             putBeallitas("email_ai_gemini_model",
                     LocalAiApiServer.resolveValidGeminiEmailModel(geminiModel.getText()));
             putBeallitas("email_ai_groq_key", new String(groqKey.getPassword()).trim());
+            putBeallitas("latvany_flux_key", new String(fluxLatvanyKulcs.getPassword()).trim());
             mutatEmailErtesites(EmailErtesitesTipus.SIKER, "Levelezés", "A beállítások elmentve.");
         }
     }

@@ -333,6 +333,12 @@ tr.kimutatas-helyiseg td { color: #5c656e; font-size: 11px; }
   margin-bottom: 8px;
 }
 
+.latvany-panel { display: flex; flex-direction: column; gap: 8px; }
+.latvany-panel label { display: flex; flex-direction: column; gap: 2px; }
+.latvany-kep-keret { margin: 0; }
+.latvany-kep { display: block; width: 100%; max-width: 100%; height: auto; background: #fff; }
+.latvany-felirat { margin: 6px 0; }
+
 .room.selected { outline: 2px solid #1d4e89; }
 
 .room-actions, .inline { display: flex; flex-wrap: wrap; gap: 4px; }

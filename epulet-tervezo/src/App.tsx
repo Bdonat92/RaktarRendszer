@@ -165,12 +165,23 @@ import { PlanCanvas, type CalibrationUi, type DraftPoint, type PlanBackground } 
 import { View3D } from "./ui/View3D";
 import { SetaNezet, type SetaNezetHandle } from "./ui/SetaNezet";
 import { adatUrlBlob, bongeszoLetoltes } from "./ui/letoltes";
+import { LatvanyPanel } from "./ui/LatvanyPanel";
+import {
+  LATVANY_NEM_KESZULT,
+  LATVANY_NINCS_SETA,
+  LATVANY_VEGPONT,
+  latvanyKerest,
+  latvanyUzenet,
+  lerakottEszkozNevek,
+} from "./ui/latvanyFelulet";
+import { LATVANY_CSOMAG_HIBA, type LatvanyKornyezet, type LatvanyNapszak, type LatvanyStilus } from "./bim/latvany";
 import {
   SETA_STATUSZ,
   setaBelepes,
   setaElhagy,
   setaEscape,
   setaKep,
+  setaKepFajlnev,
   type SetaKamera,
   type SetaSzin,
 } from "./bim/seta";
@@ -305,6 +316,13 @@ export function App() {
   const [falhozIllesztes, setFalhozIllesztes] = useState(true);
   const [mutat3d, setMutat3d] = useState(true);
   const [seta, setSeta] = useState<SetaKamera | null>(null);
+  const [latvanyPanel, setLatvanyPanel] = useState(false);
+  const [latvanyStilus, setLatvanyStilus] = useState<LatvanyStilus>("modern");
+  const [latvanyNapszak, setLatvanyNapszak] = useState<LatvanyNapszak>("del");
+  const [latvanyKornyezet, setLatvanyKornyezet] = useState<LatvanyKornyezet>("udvar");
+  const [latvanyKep, setLatvanyKep] = useState<string | null>(null);
+  const [latvanyBlob, setLatvanyBlob] = useState<Blob | null>(null);
+  const [latvanyFajl, setLatvanyFajl] = useState("helyiseg.png");
   const [nyitottSzarnyak, setNyitottSzarnyak] = useState<ReadonlySet<string>>(() => new Set());
   const [bemutato, setBemutato] = useState(false);
   const [draft, setDraft] = useState<DraftPoint[]>([]);
@@ -378,6 +396,11 @@ export function App() {
   const falLancRef = useRef<FalLanc | null>(null);
   const setaRef = useRef<SetaKamera | null>(null);
   const setaNezetRef = useRef<SetaNezetHandle>(null);
+  const latvanyUrlRef = useRef<string | null>(null);
+  const latvanySorszam = useRef(0);
+  useEffect(() => () => {
+    if (latvanyUrlRef.current) URL.revokeObjectURL(latvanyUrlRef.current);
+  }, []);
   const nyitottSzarnyakRef = useRef<ReadonlySet<string>>(new Set());
   const bemutatoRef = useRef(false);
   const szobakRef = useRef<ReturnType<typeof detectRooms>>([]);
@@ -2676,6 +2699,94 @@ export function App() {
     setStatus(`Kép mentve: ${mentett.fajlnev}`);
   }
 
+  function nyitLatvany() {
+    if (!setaRef.current) {
+      setStatus(LATVANY_NINCS_SETA);
+      return;
+    }
+    setLatvanyPanel(true);
+    palettaNyit("tulajdonsagok");
+    void kerLatvany(latvanyStilus, latvanyNapszak, latvanyKornyezet);
+  }
+
+  /**
+   * A séta három képe csak a POST idejére él. A válasz a palettára kerül.
+   * A hívás nem ír modellt, quantityLines-t és történetet, a sétát nem zárja.
+   */
+  async function kerLatvany(stilus: LatvanyStilus, napszak: LatvanyNapszak, kornyezet: LatvanyKornyezet) {
+    if (!setaRef.current) {
+      setStatus(LATVANY_NINCS_SETA);
+      return;
+    }
+    const kepek = setaNezetRef.current?.latvanyKepek() ?? null;
+    if (!kepek) {
+      setStatus(LATVANY_CSOMAG_HIBA);
+      return;
+    }
+    let body: string;
+    try {
+      const keres = latvanyKerest({
+        seta: true,
+        stilus,
+        napszak,
+        kornyezet,
+        eszkozNevek: lerakottEszkozNevek(modelRef.current, eszkozNevek),
+        szin: kepek.szin,
+        melyseg: kepek.melyseg,
+        el: kepek.el,
+      });
+      if (!keres) {
+        setStatus(LATVANY_NINCS_SETA);
+        return;
+      }
+      body = JSON.stringify(keres);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : LATVANY_CSOMAG_HIBA);
+      return;
+    }
+    const sorszam = ++latvanySorszam.current;
+    const szoba = detectRooms(modelRef.current).find((room) => room.id === setaRef.current?.roomId);
+    const helyisegNev = szoba ? (roomNamesRef.current[szoba.id]?.trim() || szoba.name) : "helyiseg";
+    try {
+      const response = await fetch(LATVANY_VEGPONT, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "image/png, application/json",
+        },
+        body,
+      });
+      if (sorszam !== latvanySorszam.current) return;
+      const tipus = (response.headers.get("content-type") ?? "").toLowerCase();
+      if (response.ok && tipus.includes("image/png")) {
+        const blob = await response.blob();
+        if (sorszam !== latvanySorszam.current) return;
+        const url = URL.createObjectURL(blob);
+        if (latvanyUrlRef.current) URL.revokeObjectURL(latvanyUrlRef.current);
+        latvanyUrlRef.current = url;
+        setLatvanyKep(url);
+        setLatvanyBlob(blob);
+        setLatvanyFajl(setaKepFajlnev(helyisegNev));
+        setStatus("Séta. WASD léptet, az egér néz. Az ajtószárny kattintásra nyílik. Escape a lapra.");
+        return;
+      }
+      let uzenet = LATVANY_NEM_KESZULT;
+      try {
+        const json: unknown = await response.json();
+        const olvasott = latvanyUzenet(json);
+        if (olvasott) uzenet = olvasott;
+      } catch {
+        uzenet = LATVANY_NEM_KESZULT;
+      }
+      if (sorszam !== latvanySorszam.current) return;
+      setStatus(uzenet);
+    } catch {
+      if (sorszam !== latvanySorszam.current) return;
+      setStatus(LATVANY_NEM_KESZULT);
+    }
+  }
+
   function ifcLetoltes() {
     const index = epulet.szintek.findIndex((szint) => szint.id === aktivSzintId);
     const szint = index >= 0 ? epulet.szintek[index] : undefined;
@@ -2853,6 +2964,7 @@ export function App() {
         onReteg={valtReteg}
         on3d={() => setMutat3d((value) => !value)}
         onBemutato={() => setBemutato(true)}
+        onLatvany={nyitLatvany}
         onVissza={zarSeta}
         onKotak={() => setKotak((value) => !value)}
         onMetszet={() => chooseTool("metszet")}
@@ -2981,6 +3093,27 @@ export function App() {
       ) : null}
 
       <Paletta id="tulajdonsagok" cim="Tulajdonságok" csukva={csukottPaletta.tulajdonsagok} onCsuk={() => palettaCsuk("tulajdonsagok")}>
+        {latvanyPanel ? (
+          <LatvanyPanel
+            stilus={latvanyStilus}
+            napszak={latvanyNapszak}
+            kornyezet={latvanyKornyezet}
+            kepUrl={latvanyKep}
+            onStilus={(stilus) => {
+              setLatvanyStilus(stilus);
+              void kerLatvany(stilus, latvanyNapszak, latvanyKornyezet);
+            }}
+            onNapszak={(napszak) => {
+              setLatvanyNapszak(napszak);
+              void kerLatvany(latvanyStilus, napszak, latvanyKornyezet);
+            }}
+            onKornyezet={(kornyezet) => {
+              setLatvanyKornyezet(kornyezet);
+              void kerLatvany(latvanyStilus, latvanyNapszak, kornyezet);
+            }}
+            onLetolt={latvanyBlob ? () => bongeszoLetoltes(latvanyBlob, latvanyFajl) : undefined}
+          />
+        ) : null}
         {kivalasztottEszkoz ? (
           <section className="room" aria-label="Eszköz">
             <h2>Eszköz</h2>

@@ -97,6 +97,8 @@ export interface MenuSavProps {
   onReteg: (reteg: Reteg) => void;
   on3d: () => void;
   onBemutato: () => void;
+  /** Séta közben látványt kér. Séta nélkül a státusz szól, kérés nem indul. */
+  onLatvany: () => void;
   onVissza: () => void;
   onKotak: () => void;
   onMetszet: () => void;
@@ -554,6 +556,11 @@ export function MenuSav(props: MenuSavProps) {
                     <li>
                       <button type="button" role="menuitem" onClick={() => { props.onBemutato(); zar(); }}>
                         {menu.tetelek[6]}
+                      </button>
+                    </li>
+                    <li>
+                      <button type="button" role="menuitem" onClick={() => { props.onLatvany(); zar(); }}>
+                        {menu.tetelek[7]}
                       </button>
                     </li>
                   </>

@@ -187,6 +187,7 @@ import {
 } from "./bim/seta";
 import { ifcFajlnev, ifcSzoveg } from "./bim/ifc";
 import { nyitasSpalettaMm } from "./bim/nyilas/spaletta";
+import { anyagKepekTolt } from "./bim/textura/anyagKep";
 import { TEXTURA_VALASZTEK, texturaEszkozre, texturaNezet } from "./bim/textura/textura";
 import { downloadBuildingGlb } from "./ui/gltfExport";
 
@@ -884,8 +885,11 @@ export function App() {
     let cancelled = false;
     void fetch("/api/eszkozok", { cache: "no-store", headers: { Accept: "application/json" } })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body) => {
-        if (!cancelled && body) setEszkozok(parseEszkozLista(body));
+      .then(async (body) => {
+        if (cancelled || !body) return;
+        const lista = parseEszkozLista(body);
+        await anyagKepekTolt(lista);
+        if (!cancelled) setEszkozok(lista);
       })
       .catch(() => undefined);
     return () => {
@@ -2904,6 +2908,58 @@ export function App() {
     ? nezetModell.surfaces.filter((surface) => surface.roomId === selectedRoom.id)
     : [];
   const kivalasztottEszkoz = eszkozId == null ? undefined : eszkozok.find((item) => item.id === eszkozId);
+  const [anyagFajl, setAnyagFajl] = useState<File | null>(null);
+  const [anyagSzel, setAnyagSzel] = useState("");
+  const [anyagMag, setAnyagMag] = useState("");
+  useEffect(() => {
+    setAnyagFajl(null);
+    setAnyagSzel(kivalasztottEszkoz?.anyagSzelessegMm != null ? String(kivalasztottEszkoz.anyagSzelessegMm) : "");
+    setAnyagMag(kivalasztottEszkoz?.anyagMagassagMm != null ? String(kivalasztottEszkoz.anyagMagassagMm) : "");
+  }, [kivalasztottEszkoz?.id, kivalasztottEszkoz?.anyagSzelessegMm, kivalasztottEszkoz?.anyagMagassagMm]);
+
+  async function eszkozListaFrissit(): Promise<void> {
+    const response = await fetch("/api/eszkozok", { cache: "no-store", headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    const lista = parseEszkozLista(await response.json());
+    await anyagKepekTolt(lista);
+    setEszkozok(lista);
+  }
+
+  async function anyagKepMent(): Promise<void> {
+    if (!kivalasztottEszkoz) return;
+    const szel = Math.round(Number(anyagSzel));
+    const mag = Math.round(Number(anyagMag));
+    if (!anyagFajl) {
+      setStatus("Válassz PNG vagy JPG anyagképet.");
+      return;
+    }
+    if (!(szel >= 1 && szel <= 10000 && mag >= 1 && mag <= 10000)) {
+      setStatus("A minta mérete 1 és 10000 mm között legyen.");
+      return;
+    }
+    const response = await fetch(
+      `/api/eszkoz-anyag?id=${kivalasztottEszkoz.id}&szelessegMm=${szel}&magassagMm=${mag}`,
+      { method: "PUT", headers: { "Content-Type": anyagFajl.type || "application/octet-stream" }, body: anyagFajl },
+    );
+    const body = await response.json().catch(() => null) as { message?: string } | null;
+    if (!response.ok) {
+      setStatus(body?.message || "Az anyagkép nem mentődött.");
+      return;
+    }
+    await eszkozListaFrissit();
+    setStatus("Az anyagkép az eszközön van.");
+  }
+
+  async function anyagKepTorol(): Promise<void> {
+    if (!kivalasztottEszkoz) return;
+    const response = await fetch(`/api/eszkoz-anyag?id=${kivalasztottEszkoz.id}`, { method: "DELETE" });
+    if (!response.ok) {
+      setStatus("Az anyagkép nem törlődött.");
+      return;
+    }
+    await eszkozListaFrissit();
+    setStatus("Az anyagkép törölve.");
+  }
   const jeloltVaszon = jeloltRajz(jeloltek, jeloltIndex);
 
   return (
@@ -3136,6 +3192,41 @@ export function App() {
                 ))}
               </select>
             </label>
+            <label>
+              Anyagkép
+              <input
+                aria-label="Anyagkép"
+                type="file"
+                accept="image/png,image/jpeg"
+                onChange={(event) => setAnyagFajl(event.target.files?.[0] ?? null)}
+              />
+            </label>
+            <label>
+              Minta szélessége mm
+              <input
+                aria-label="Minta szélessége mm"
+                type="number"
+                min={1}
+                max={10000}
+                value={anyagSzel}
+                onChange={(event) => setAnyagSzel(event.target.value)}
+              />
+            </label>
+            <label>
+              Minta magassága mm
+              <input
+                aria-label="Minta magassága mm"
+                type="number"
+                min={1}
+                max={10000}
+                value={anyagMag}
+                onChange={(event) => setAnyagMag(event.target.value)}
+              />
+            </label>
+            <button type="button" onClick={() => { void anyagKepMent(); }}>Anyagkép mentése</button>
+            {kivalasztottEszkoz.anyagSzelessegMm != null ? (
+              <button type="button" onClick={() => { void anyagKepTorol(); }}>Anyagkép törlése</button>
+            ) : null}
           </section>
         ) : null}
         {jeloltek.length > 0 || kottaElhagyva > 0 || sraffElhagyva > 0 ? (

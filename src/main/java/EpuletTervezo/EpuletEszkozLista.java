@@ -41,7 +41,9 @@ public final class EpuletEszkozLista {
             return json(List.of());
         }
         try (Connection conn = mysql.getConnection()) {
-            return json(olvas(conn));
+            List<Sor> sorok = olvas(conn);
+            anyagMeret(mysql, sorok);
+            return json(sorok);
         } catch (SQLException | RuntimeException ex) {
             NAPLO.log(Level.WARNING, "eszkoz lista", ex);
             return json(List.of());
@@ -76,6 +78,11 @@ public final class EpuletEszkozLista {
                 } else {
                     node.putNull("textura");
                 }
+                if (sor.anyagSzelessegMm != null && sor.anyagMagassagMm != null
+                        && EpuletAnyagKep.meretJo(sor.anyagSzelessegMm) && EpuletAnyagKep.meretJo(sor.anyagMagassagMm)) {
+                    node.put("anyagSzelessegMm", sor.anyagSzelessegMm);
+                    node.put("anyagMagassagMm", sor.anyagMagassagMm);
+                }
             }
         }
         try {
@@ -109,6 +116,21 @@ public final class EpuletEszkozLista {
         }
         geometria(conn, szerint);
         return new ArrayList<>(szerint.values());
+    }
+
+    private static void anyagMeret(Mysql mysql, List<Sor> sorok) {
+        Map<Integer, EpuletAnyagKep.Meret> meretek = EpuletAnyagKep.meretek(mysql);
+        if (meretek.isEmpty()) {
+            return;
+        }
+        for (Sor sor : sorok) {
+            EpuletAnyagKep.Meret meret = meretek.get(sor.id);
+            if (meret == null) {
+                continue;
+            }
+            sor.anyagSzelessegMm = meret.szelessegMm;
+            sor.anyagMagassagMm = meret.magassagMm;
+        }
     }
 
     private static void geometria(Connection conn, Map<Integer, Sor> szerint) {
@@ -222,6 +244,10 @@ public final class EpuletEszkozLista {
         public String szerep;
         /** Ismert minta kulcs, vagy null, ha az oszlop üres. */
         public String textura;
+        /** Feltöltött anyagkép szélessége milliméterben. Null, ha nincs kép. */
+        public Integer anyagSzelessegMm;
+        /** Feltöltött anyagkép magassága milliméterben. Null, ha nincs kép. */
+        public Integer anyagMagassagMm;
 
         public Sor(int id, String nev, String kategoria, String tipus, Double vastagsagMm, String szerep) {
             this.id = id;

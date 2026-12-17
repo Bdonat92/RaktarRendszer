@@ -33,8 +33,10 @@ import {
   setaLathato,
   type SetaSzin,
 } from "./seta";
+import { anyagKepAnyag } from "../textura/anyagKep";
 import {
   anyagTexturaval,
+  falAnyagEszkozId,
   falTexturaKulcs,
   jaroFeluletEszkozId,
   texturaEszkozre,
@@ -90,7 +92,7 @@ function addPadlo(
   if (!geometry) return;
   const mesh = new THREE.Mesh(
     geometry,
-    anyag(geometry, burkolatSzin(model, room, szinek), true, texturaEszkozre(model, jaroFeluletEszkozId(model, room))),
+    anyag(geometry, burkolatSzin(model, room, szinek), true, texturaEszkozre(model, jaroFeluletEszkozId(model, room)), 1, jaroFeluletEszkozId(model, room)),
   );
   mesh.position.y = -vastagsag;
   mesh.name = "seta-padlo";
@@ -115,6 +117,8 @@ function addMennyezet(
       mennyezetSzin(model, room, szinek),
       true,
       texturaEszkozre(model, helyisegMezoEszkozId(model, room.id, "MENNYEZETFESTEK")),
+      1,
+      helyisegMezoEszkozId(model, room.id, "MENNYEZETFESTEK"),
     ),
   );
   mesh.position.y = magas;
@@ -141,9 +145,10 @@ function addFalak(
     const festek = wall ? falFestekSzin(model, room, wall, szinek) : null;
     const szin = festek ?? (piece.discipline === "FALAZAT" ? FALAZAT_SZIN : SZARAZ_SZIN);
     const kulcs = wall ? falTexturaKulcs(model, room, wall) : null;
+    const falAnyagId = wall ? falAnyagEszkozId(model, room, wall) : null;
     const savok = wall ? falRetegSavok(piece.thicknessMm, wall.retegek) : [];
     if (savok.length === 0) {
-      addFalDoboz(group, piece, piece.thicknessMm, 0, index, szin, kulcs);
+      addFalDoboz(group, piece, piece.thicknessMm, 0, index, szin, kulcs, falAnyagId);
       index += 1;
       continue;
     }
@@ -152,7 +157,8 @@ function addFalak(
       const belsoLap = belsoPlusz ? savIndex === savok.length - 1 : savIndex === 0;
       const lapSzin = belsoLap && festek != null ? festek : RETEG_SZIN[sav.anyag];
       const lapKulcs = belsoLap ? kulcs : texturaEszkozre(model, wall?.eszkozId);
-      addFalDoboz(group, piece, sav.vastagsagMm, sav.eltolasMm, index, lapSzin, lapKulcs);
+      const lapAnyagId = belsoLap ? falAnyagId : (wall?.eszkozId ?? null);
+      addFalDoboz(group, piece, sav.vastagsagMm, sav.eltolasMm, index, lapSzin, lapKulcs, lapAnyagId);
       index += 1;
     });
   }
@@ -167,10 +173,11 @@ function addFalDoboz(
   index: number,
   szin: number,
   kulcs: string | null,
+  eszkozId: number | null,
 ): void {
   if (!(vastagsagMm > 0)) return;
   const geometry = new THREE.BoxGeometry(piece.lengthMm, piece.heightMm, vastagsagMm);
-  const mesh = new THREE.Mesh(geometry, anyag(geometry, szin, false, kulcs));
+  const mesh = new THREE.Mesh(geometry, anyag(geometry, szin, false, kulcs, 1, eszkozId));
   mesh.position.set(
     piece.cx + Math.sin(piece.rotY) * eltolasMm,
     piece.cy,
@@ -235,7 +242,7 @@ function addNyilasok(
           geometry,
           kivagas
             ? setaKivagasAnyag()
-            : anyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false, texturaEszkozre(model, opening.eszkozId)),
+            : anyag(geometry, opening.kind === "AJTO" ? 0x6a4b38 : 0xb9c8c2, false, texturaEszkozre(model, opening.eszkozId), 1, opening.eszkozId),
         );
         mesh.position.set(test.x, test.y, test.z);
         mesh.rotation.y = test.rotY;
@@ -293,7 +300,7 @@ function ajtoSzarny(
 
   const geometry = new THREE.BoxGeometry(hely.szelesMm, hely.magasMm, hely.vastagsagMm);
   const kulcs = texturaEszkozre(model, eszkozId) ?? "fa";
-  const material = anyag(geometry, SZARNY_SZIN, false, kulcs);
+  const material = anyag(geometry, SZARNY_SZIN, false, kulcs, 1, eszkozId);
   material.polygonOffset = true;
   material.polygonOffsetFactor = -2;
   material.polygonOffsetUnits = -2;
@@ -349,6 +356,7 @@ function addButorok(group: THREE.Group, model: BuildingModel, ids: readonly stri
       butor.kind === "LAMPATEST",
       texturaEszkozre(model, butor.eszkozId),
       1000,
+      butor.eszkozId,
     );
     mesh.scale.setScalar(hely.scale);
     mesh.position.set(hely.position[0], hely.position[1], hely.position[2]);
@@ -396,7 +404,7 @@ function addLampa(group: THREE.Group, model: BuildingModel, device: ElectricalDe
   const rod = device.ceiling ? 420 : 360;
   const halo = butorHalo("lampa", 180, 180, rod);
   if (halo.indices.length === 0 || halo.positions.length === 0) return;
-  const mesh = haloMesh(halo.positions, halo.indices, 0xf0d36a, true, texturaEszkozre(model, device.eszkozId), 1000);
+  const mesh = haloMesh(halo.positions, halo.indices, 0xf0d36a, true, texturaEszkozre(model, device.eszkozId), 1000, device.eszkozId);
   mesh.scale.setScalar(1000);
   const irany = falIrany(model, device);
   const eltolas = irany ? 40 : 0;
@@ -434,7 +442,7 @@ function addLemez(group: THREE.Group, model: BuildingModel, device: ElectricalDe
   const geometry = new THREE.BoxGeometry(span, tall, deep);
   const mesh = new THREE.Mesh(
     geometry,
-    anyag(geometry, szekreny ? 0x4a463f : 0x2b2926, false, texturaEszkozre(model, device.eszkozId)),
+    anyag(geometry, szekreny ? 0x4a463f : 0x2b2926, false, texturaEszkozre(model, device.eszkozId), 1, device.eszkozId),
   );
   const irany = falIrany(model, device);
   if (irany) mesh.rotation.y = -Math.atan2(irany.dy, irany.dx);
@@ -473,12 +481,13 @@ function haloMesh(
   vilagit: boolean,
   kulcs: string | null,
   mmPerEgyseg: number,
+  eszkozId: number | null,
 ): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const material = anyag(geometry, color, false, kulcs, mmPerEgyseg);
+  const material = anyag(geometry, color, false, kulcs, mmPerEgyseg, eszkozId);
   if (vilagit) {
     material.emissive = new THREE.Color(0x000000);
     material.emissiveIntensity = 0;
@@ -577,6 +586,8 @@ function anyag(
   ketOldal: boolean,
   kulcs: unknown,
   mmPerEgyseg = 1,
+  eszkozId: number | null = null,
 ): THREE.MeshStandardMaterial {
-  return anyagTexturaval(geometry, color, kulcs, ketOldal, mmPerEgyseg);
+  return anyagKepAnyag(geometry, eszkozId, ketOldal, mmPerEgyseg)
+    ?? anyagTexturaval(geometry, color, kulcs, ketOldal, mmPerEgyseg);
 }

@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { parseEszkozLista } from "../../model/eszkoz";
+import { detectRooms } from "../../model/rooms";
+import { sampleModel } from "../../model/sample";
+import { setaCsoport } from "../seta/jelenet";
+import { anyagKepAnyag, anyagKepBeallit, anyagKepTorol, anyagKepVan } from "./anyagKep";
+
+describe("feltöltött anyagkép", () => {
+  it("a lista a minta milliméterét olvassa", () => {
+    const lista = parseEszkozLista({
+      eszkozok: [{ id: 8, name: "Padlóburkolat", category: "Gipszkartonszerelés", tipus: "", anyagSzelessegMm: 150, anyagMagassagMm: 900 }],
+    });
+    expect(lista[0]?.anyagSzelessegMm).toBe(150);
+    expect(lista[0]?.anyagMagassagMm).toBe(900);
+    expect(parseEszkozLista({ eszkozok: [{ id: 8, name: "Lap", category: "", tipus: "" }] })[0]?.anyagSzelessegMm).toBeUndefined();
+  });
+
+  it("a padló a feltöltött képet a megadott milliméterrel ismétli", () => {
+    const adat = new Uint8Array([180, 140, 90, 255]);
+    const kep = new THREE.DataTexture(adat, 1, 1);
+    kep.needsUpdate = true;
+    anyagKepBeallit(8, kep, { szelessegMm: 150, magassagMm: 900 });
+    try {
+      const alap = sampleModel();
+      const room = detectRooms(alap)[0];
+      const model = {
+        ...alap,
+        surfaces: alap.surfaces.map((surface) => (
+          surface.kind === "PADLO" ? { ...surface, eszkozId: 8 } : surface
+        )),
+      };
+      const csoport = setaCsoport(model, room, false, []);
+      const padlo = csoport.getObjectByName("seta-padlo") as THREE.Mesh;
+      const anyag = padlo.material as THREE.MeshStandardMaterial;
+      expect(anyagKepVan(8)).toBe(true);
+      expect(anyag.userData.anyagKep).toBe(8);
+      expect(anyag.userData.ismetlesMm).toEqual({ szelesseg: 150, magassag: 900 });
+      expect(anyag.map).toBe(kep);
+      const geometry = new THREE.BoxGeometry(150, 20, 900);
+      const kulon = anyagKepAnyag(geometry, 8, true);
+      expect(kulon?.map).toBe(kep);
+      geometry.dispose();
+      kulon?.dispose();
+    } finally {
+      anyagKepTorol(8);
+    }
+  });
+});

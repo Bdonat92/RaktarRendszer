@@ -1,6 +1,7 @@
 package EpuletTervezo;
 
 import FoSzal.KezeloFelulet;
+import FoSzal.Mysql;
 import RajzKezeles.Tervezo;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -44,6 +45,8 @@ import javax.swing.SwingUtilities;
  * A tárolt előnézet a kisebb DPI. {@code GET /api/pdf-vonalak} az első oldal
  * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
  * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
+ * {@code GET /api/eszkoz-anyag} az eszköz feltöltött anyagképe. {@code PUT} a PNG vagy JPG,
+ * a minta mérete milliméter. {@code DELETE} a képet törli. Katalógussort nem ír.
  * {@code POST /api/latvany} a szín, mélység és él képből FLUX látványt készít.
  * A kulcs a {@code beallitasok} tábla {@code latvany_flux_key} sora. A böngésző nem küldi.
  * Ez az út a modell tárolóját nem írja.
@@ -205,6 +208,10 @@ public final class EpuletTervezoKapu {
         }
         if ("/api/eszkozok".equals(ut)) {
             eszkozok(csere, modszer);
+            return;
+        }
+        if ("/api/eszkoz-anyag".equals(ut)) {
+            eszkozAnyag(csere, modszer);
             return;
         }
         if ("/api/villamos-jelek".equals(ut)) {
@@ -529,6 +536,81 @@ public final class EpuletTervezoKapu {
         return doboz[0] == null ? EpuletVillamosJelek.ures(0) : doboz[0];
     }
 
+    private static void eszkozAnyag(HttpExchange csere, String modszer) throws IOException {
+        String query = csere.getRequestURI() == null ? null : csere.getRequestURI().getRawQuery();
+        int id = egesz(query, "id");
+        KezeloFelulet fo = foAblak;
+        Mysql mysql = fo == null ? null : fo.mysql;
+        if ("GET".equals(modszer) || "HEAD".equals(modszer)) {
+            EpuletAnyagKep.Kep kep = EpuletAnyagKep.olvas(mysql, id);
+            if (kep == null) {
+                valasz(csere, 404, "application/json; charset=utf-8",
+                        "{\"ok\":false,\"message\":\"Nincs anyagkép.\"}".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            csere.getResponseHeaders().set("Cache-Control", "no-store");
+            if ("HEAD".equals(modszer)) {
+                valasz(csere, 200, kep.mime, new byte[0]);
+                return;
+            }
+            valasz(csere, 200, kep.mime, kep.adat);
+            return;
+        }
+        if ("DELETE".equals(modszer)) {
+            String hiba = EpuletAnyagKep.torol(mysql, id);
+            if (hiba != null) {
+                valasz(csere, 400, "application/json; charset=utf-8",
+                        ("{\"ok\":false,\"message\":\"" + jsonSzoveg(hiba) + "\"}").getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            valasz(csere, 200, "application/json; charset=utf-8",
+                    "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        if (!"PUT".equals(modszer) && !"POST".equals(modszer)) {
+            valasz(csere, 405, "application/json; charset=utf-8",
+                    "{\"ok\":false}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        byte[] adat;
+        try {
+            adat = olvasBajt(csere, EpuletAnyagKep.MAX_BAJT);
+        } catch (IllegalArgumentException ex) {
+            valasz(csere, 400, "application/json; charset=utf-8",
+                    "{\"ok\":false,\"message\":\"A kép túl nagy.\"}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String hiba = EpuletAnyagKep.ment(mysql, id, egesz(query, "szelessegMm"), egesz(query, "magassagMm"), adat);
+        if (hiba != null) {
+            valasz(csere, 400, "application/json; charset=utf-8",
+                    ("{\"ok\":false,\"message\":\"" + jsonSzoveg(hiba) + "\"}").getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        valasz(csere, 200, "application/json; charset=utf-8",
+                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static int egesz(String query, String kulcs) {
+        if (query == null || kulcs == null) {
+            return 0;
+        }
+        for (String resz : query.split("&")) {
+            int egyenlo = resz.indexOf('=');
+            if (egyenlo <= 0) {
+                continue;
+            }
+            if (!kulcs.equals(resz.substring(0, egyenlo))) {
+                continue;
+            }
+            try {
+                return Integer.parseInt(resz.substring(egyenlo + 1).trim());
+            } catch (NumberFormatException ex) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+
     private static void eszkozok(HttpExchange csere, String modszer) throws IOException {
         if (!"GET".equals(modszer)) {
             valasz(csere, 405, "application/json; charset=utf-8",
@@ -668,7 +750,7 @@ public final class EpuletTervezoKapu {
     private static void valasz(HttpExchange csere, int status, String mime, byte[] test) throws IOException {
         csere.getResponseHeaders().set("Content-Type", mime);
         csere.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        csere.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
+        csere.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
         csere.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, X-Hatter-Tarol");
         if (test == null || test.length == 0) {
             csere.sendResponseHeaders(status, -1);

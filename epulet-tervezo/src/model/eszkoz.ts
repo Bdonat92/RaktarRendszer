@@ -18,6 +18,12 @@ export interface EszkozSor {
    * katalógusminta. A terv eszkozTexturak mezője ezt felülírja.
    */
   textura?: string | null;
+  /**
+   * Feltöltött anyagkép ismétlése milliméterben. Csak akkor van a soron,
+   * ha a GET /api/eszkozok mindkét méretet adja.
+   */
+  anyagSzelessegMm?: number | null;
+  anyagMagassagMm?: number | null;
 }
 
 export function parseEszkozLista(data: unknown): EszkozSor[] {
@@ -100,6 +106,8 @@ function readRow(item: unknown): EszkozSor | null {
   const category = text(row.category) || text(row.kategoria);
   const rajzszine = rajzszinSzam(row.rajzszine ?? row.rajzSzin ?? row.rajz_szin);
   const textura = text(row.textura);
+  const anyagSzelessegMm = anyagMm(row.anyagSzelessegMm);
+  const anyagMagassagMm = anyagMm(row.anyagMagassagMm);
   return {
     id,
     name,
@@ -109,7 +117,15 @@ function readRow(item: unknown): EszkozSor | null {
     szerep,
     ...(rajzszine == null ? {} : { rajzszine }),
     ...(textura ? { textura } : {}),
+    ...(anyagSzelessegMm != null && anyagMagassagMm != null ? { anyagSzelessegMm, anyagMagassagMm } : {}),
   };
+}
+
+function anyagMm(value: unknown): number | null {
+  const szam = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(szam)) return null;
+  const mm = Math.round(szam);
+  return mm >= 1 && mm <= 10_000 ? mm : null;
 }
 
 /** `#rrggbb`, `r,g,b` vagy 0…0xffffff. Ismeretlen mező: null. */

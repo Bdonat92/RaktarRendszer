@@ -30,6 +30,18 @@ class EpuletEszkozListaTest {
         String json = EpuletEszkozLista.json(List.of(lap));
         assertTrue(json.contains("\"textura\":\"csempe\""));
         assertFalse(json.contains("INSERT"));
+        assertFalse(json.contains("anyagSzelessegMm"));
+    }
+
+    @Test
+    void feltoltottAnyagMereteAJsonban() {
+        EpuletEszkozLista.Sor lap = new EpuletEszkozLista.Sor(
+                8, "Padlóburkolat", "Gipszkartonszerelés / Burkolás", "", null, null);
+        lap.anyagSzelessegMm = 150;
+        lap.anyagMagassagMm = 900;
+        String json = EpuletEszkozLista.json(List.of(lap));
+        assertTrue(json.contains("\"anyagSzelessegMm\":150"));
+        assertTrue(json.contains("\"anyagMagassagMm\":900"));
     }
 
     @Test

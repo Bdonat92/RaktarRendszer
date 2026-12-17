@@ -25,6 +25,7 @@ import { butorHalo } from "../bim/butor/test3d/halo";
 import { alapMagassagMm } from "../bim/villamos/falSzerelveny";
 import { butorJelenet, type Butor } from "./butor";
 import { sectionPlane } from "./viewLayers";
+import { anyagKepAnyag } from "../bim/textura/anyagKep";
 import { anyagTexturaval, jaroFeluletEszkozId, texturaEszkozre } from "../bim/textura/textura";
 
 const SLAB_MM = 160;
@@ -746,6 +747,8 @@ function feluletAnyag(
   eszkozId: number | null | undefined,
   mmPerEgyseg = 1,
 ): THREE.MeshStandardMaterial {
+  const sajat = anyagKepAnyag(geometry, eszkozId, true, mmPerEgyseg);
+  if (sajat) return sajat;
   const kulcs = texturaEszkozre(model, eszkozId);
   if (!kulcs) return standardMaterial(szin);
   return anyagTexturaval(geometry, szin, kulcs, true, mmPerEgyseg);

@@ -118,6 +118,22 @@ export function jaroFeluletEszkozId(model: BuildingModel, room: Room): number | 
  * A séta belső fala. Van festék: annak a mintája, kulcs nélkül sík festék.
  * Nincs festék: a fal eszközének mintája.
  */
+/** A séta belső falának eszköze. Festék, különben a fal saját eszköze. */
+export function falAnyagEszkozId(model: BuildingModel, room: Room, wall: Wall): number | null {
+  const sajat = model.surfaces.find((surface) => (
+    surface.roomId === room.id
+    && surface.kind === "FAL"
+    && surface.wallId === wall.id
+    && surface.discipline === "FESTES"
+  ));
+  const kiosztas = helyisegMezoEszkozId(model, room.id, "FALFESTEK");
+  if (sajat || kiosztas != null) {
+    const festek = sajat?.eszkozId ?? kiosztas;
+    return typeof festek === "number" && Number.isFinite(festek) ? festek : null;
+  }
+  return typeof wall.eszkozId === "number" && Number.isFinite(wall.eszkozId) ? wall.eszkozId : null;
+}
+
 export function falTexturaKulcs(model: BuildingModel, room: Room, wall: Wall): TexturaKulcs | null {
   const sajat = model.surfaces.find((surface) => (
     surface.roomId === room.id

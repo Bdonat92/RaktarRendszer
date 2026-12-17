@@ -22,11 +22,13 @@ import { roofBaseMm, roofPlanRect, roomsForRoof } from "../model/roof";
 import { detectRooms } from "../model/rooms";
 import type { BuildingModel, ElectricalDevice, Roof, Room } from "../model/types";
 import { butorHalo } from "../bim/butor/test3d/halo";
+import { lampaFejLocalisMm, setaSpot } from "../bim/seta/feny";
 import { alapMagassagMm } from "../bim/villamos/falSzerelveny";
 import { butorJelenet, type Butor } from "./butor";
 import { sectionPlane } from "./viewLayers";
+import { padloLerakas } from "../bim/felulet";
 import { anyagKepAnyag } from "../bim/textura/anyagKep";
-import { anyagTexturaval, jaroFeluletEszkozId, texturaEszkozre } from "../bim/textura/textura";
+import { anyagTexturaval, jaroFeluletEszkozId, texturaEszkozre, type BurkolatRajz } from "../bim/textura/textura";
 
 const SLAB_MM = 160;
 
@@ -140,7 +142,8 @@ export function jelolNezet3dArnyekot(root: THREE.Object3D): void {
     if (!mesh.isMesh || !mesh.geometry) return;
     if (mesh.name.startsWith("nyomvonal-") || mesh.name.startsWith("kotes-")) return;
     const vekonyPadlo = mesh.geometry instanceof THREE.ShapeGeometry;
-    mesh.castShadow = !vekonyPadlo;
+    const lampa = mesh.userData.alak === "rud-fej";
+    mesh.castShadow = !vekonyPadlo && !lampa;
     mesh.receiveShadow = true;
     const anyag = mesh.material as THREE.Material | THREE.Material[] | undefined;
     const lista = Array.isArray(anyag) ? anyag : anyag ? [anyag] : [];
@@ -179,7 +182,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   const rajz = nezetFalMagassag(szint.model, szint.belmagassagMm);
   addBuildingShell(group, rajz);
   addOpenings(group, rajz, szint.tokKatalogus);
-  addBuildingServices(group, rajz);
+  addBuildingServices(group, rajz, szint.belmagassagMm);
   addButorok(group, rajz.butorok ?? [], rajz);
   addGepeszetTestek(group, rajz);
   addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
@@ -353,11 +356,9 @@ function kivagasAnyag(): THREE.MeshStandardMaterial {
 }
 
 /** Devices and routes stay in the live view. The glTF file is the building shell only. */
-export function addBuildingServices(group: THREE.Group, model: BuildingModel): void {
+export function addBuildingServices(group: THREE.Group, model: BuildingModel, belmagassagMm = 2700): void {
   for (const device of model.electrical) {
-    const mount = typeof device.mountMm === "number" && Number.isFinite(device.mountMm)
-      ? device.mountMm
-      : alapMagassagMm(device.kind);
+    const mount = szerelvenyMountMm(device, belmagassagMm);
     if (device.kind === "LAMPA") addLampaTest(group, model, device, mount);
     else addFaliLemez(group, model, device, mount);
   }
@@ -435,7 +436,45 @@ function addLampaTest(group: THREE.Group, model: BuildingModel, device: Electric
   );
   mesh.name = `szerelveny-${device.id}`;
   mesh.userData.alak = "rud-fej";
+  mesh.castShadow = false;
   group.add(mesh);
+  addLampaFeny(group, model, device, mount, rod);
+}
+
+/** A mennyezeti lámpa a belmagasságon van, ha a szerelési magasság hiányzik. */
+function szerelvenyMountMm(device: ElectricalDevice, belmagassagMm: number): number {
+  if (typeof device.mountMm === "number" && Number.isFinite(device.mountMm)) return device.mountMm;
+  if (device.ceiling) return belmagassagMm > 0 ? belmagassagMm : 2700;
+  return alapMagassagMm(device.kind);
+}
+
+/** A 3D háznézet ugyanazt a fejet világítja, mint a séta. A rúd nem fényforrás. */
+function addLampaFeny(
+  group: THREE.Group,
+  model: BuildingModel,
+  device: ElectricalDevice,
+  mount: number,
+  rod: number,
+): void {
+  const sav = lampaFejLocalisMm(rod);
+  const irany = falIrany(model, device);
+  const nx = irany?.nx ?? 0;
+  const nz = irany?.ny ?? 0;
+  const eltolas = irany ? 40 : 0;
+  const feny = setaSpot({
+    id: device.id,
+    x: device.x + nx * eltolas,
+    y: mount - rod + sav.fejKozep,
+    z: device.y + nz * eltolas,
+    iranyX: device.ceiling || !irany ? 0 : nx,
+    iranyY: device.ceiling || !irany ? -1 : 0,
+    iranyZ: device.ceiling || !irany ? 0 : nz,
+    fajta: device.ceiling ? "mennyezet" : "fal",
+  });
+  feny.feny.name = `nezet3d-feny-${device.id}`;
+  feny.cel.name = `nezet3d-feny-cel-${device.id}`;
+  group.add(feny.feny);
+  group.add(feny.cel);
 }
 
 function falIrany(
@@ -651,7 +690,7 @@ function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Roo
       geometry.rotateX(Math.PI / 2);
       const mesh = new THREE.Mesh(
         geometry,
-        feluletAnyag(geometry, 0xe4d3ae, model, jaroFeluletEszkozId(model, room)),
+        feluletAnyag(geometry, 0xe4d3ae, model, jaroFeluletEszkozId(model, room), 1, padloLerakas(model, room.id)),
       );
       mesh.position.y = 8;
       mesh.name = `padlo-${room.id}`;
@@ -659,6 +698,7 @@ function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Roo
       continue;
     }
     let top = 8;
+    let jaro = true;
     for (let index = retegek.length - 1; index >= 0; index -= 1) {
       const reteg = retegek[index];
       if (!(reteg.thicknessMm > 0)) continue;
@@ -666,8 +706,16 @@ function addFloors(group: THREE.Group, model: BuildingModel, rooms: readonly Roo
       if (!geometry) continue;
       const mesh = new THREE.Mesh(
         geometry,
-        feluletAnyag(geometry, FODEM_SZIN[fodemRetegCsoport(reteg.szerep)], model, reteg.eszkozId),
+        feluletAnyag(
+          geometry,
+          FODEM_SZIN[fodemRetegCsoport(reteg.szerep)],
+          model,
+          reteg.eszkozId,
+          1,
+          jaro ? padloLerakas(model, room.id) : null,
+        ),
       );
+      jaro = false;
       mesh.position.y = top - reteg.thicknessMm;
       mesh.name = `padlo-${room.id}-${reteg.id}`;
       group.add(mesh);
@@ -856,10 +904,11 @@ function feluletAnyag(
   model: BuildingModel,
   eszkozId: number | null | undefined,
   mmPerEgyseg = 1,
+  rajz: BurkolatRajz | null = null,
 ): THREE.MeshStandardMaterial {
-  const sajat = anyagKepAnyag(geometry, eszkozId, true, mmPerEgyseg);
+  const sajat = anyagKepAnyag(geometry, eszkozId, true, mmPerEgyseg, rajz);
   if (sajat) return sajat;
   const kulcs = texturaEszkozre(model, eszkozId);
   if (!kulcs) return standardMaterial(szin);
-  return anyagTexturaval(geometry, szin, kulcs, true, mmPerEgyseg);
+  return anyagTexturaval(geometry, szin, kulcs, true, mmPerEgyseg, rajz);
 }

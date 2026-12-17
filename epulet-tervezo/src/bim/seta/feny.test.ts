@@ -42,7 +42,7 @@ function fenyesSzoba(): { model: BuildingModel; room: Room } {
       rotationDeg: 0,
     }],
     electrical: [
-      ...alap.electrical,
+      ...alap.electrical.filter((device) => device.kind !== "LAMPA"),
       { id: "sw", roomId: room.id, eszkozId: null, kind: "KAPCSZO", x: 200, y: 1500, wallId: "w4" },
       { id: "fal", roomId: room.id, eszkozId: null, kind: "LAMPA", x: 4000, y: 800, wallId: "w2" },
       { id: "men", roomId: room.id, eszkozId: 23, kind: "LAMPA", x: 800, y: 1500, ceiling: true },
@@ -162,8 +162,35 @@ describe("séta fény és kép", () => {
     disposeObject(group);
   });
 
-  it("lámpa nélkül a szoba nem fekete", () => {
+  it("a minta mennyezeti lámpája a séta belmagasságán világít, a rúd nem", () => {
     const model = sampleModel();
+    const room = detectRooms(model)[0];
+    const lampa = model.electrical.find((device) => device.kind === "LAMPA" && device.ceiling);
+    expect(lampa).toMatchObject({ id: "e2", x: 2000, y: 1500, mountMm: 2700, ceiling: true, eszkozId: null });
+    expect(model.schemaVersion).toBe(1);
+    const group = setaCsoport(model, room, false, []);
+    group.updateMatrixWorld(true);
+    const magas = room.heightMm > 0 ? room.heightMm : 2700;
+    const sav = lampaFejLocalisMm(420);
+    const feny = group.getObjectByName("seta-feny-e2") as THREE.SpotLight;
+    const cel = group.getObjectByName("seta-feny-cel-e2") as THREE.Object3D;
+    const test = group.getObjectByName("seta-szerelveny-e2") as THREE.Mesh;
+    expect(feny).toBeInstanceOf(THREE.SpotLight);
+    expect(feny.userData.forras).toBe("fej");
+    expect(feny.userData.rudFeny).toBe(false);
+    expect(feny.userData.fajta).toBe("mennyezet");
+    expect(feny.position.x).toBeCloseTo(2000, 3);
+    expect(feny.position.z).toBeCloseTo(1500, 3);
+    expect(feny.position.y).toBeCloseTo(magas - 420 + sav.fejKozep, 3);
+    expect(cel.position.y).toBeLessThan(feny.position.y);
+    expect(test.userData.alak).toBe("rud-fej");
+    expect(test.userData.rudFeny).toBe(false);
+    disposeObject(group);
+  });
+
+  it("lámpa nélkül a szoba nem fekete", () => {
+    const minta = sampleModel();
+    const model = { ...minta, electrical: minta.electrical.filter((device) => device.kind !== "LAMPA") };
     const room = detectRooms(model)[0];
     const group = setaCsoport(model, room, false, []);
     const alap = group.getObjectByName("seta-alapfeny") as THREE.AmbientLight;

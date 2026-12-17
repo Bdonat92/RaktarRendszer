@@ -544,6 +544,12 @@ describe("wall fixture", () => {
     expect(lampMesh).toBeTruthy();
     expect(lampMesh.geometry).toBeInstanceOf(THREE.BufferGeometry);
     expect(lampMesh.geometry).not.toBeInstanceOf(THREE.BoxGeometry);
+    expect(lampMesh.userData.alak).toBe("rud-fej");
+    const hazFeny = csoport.getObjectByName("nezet3d-feny-l1") as THREE.SpotLight;
+    expect(hazFeny).toBeInstanceOf(THREE.SpotLight);
+    expect(hazFeny.userData.forras).toBe("fej");
+    expect(hazFeny.userData.rudFeny).toBe(false);
+    expect(hazFeny.userData.fajta).toBe("mennyezet");
     const dugalj = lerakSzerelveny(box(), {
       kind: "DUGALJ",
       x: 2000,

@@ -1,3 +1,4 @@
+import { lerakSzerelveny } from "../bim/villamos/villamos";
 import { detectRooms } from "./rooms";
 import { addElectrical, addNode, addOpening, addRoute, addWall, assignSurface, emptyModel } from "./mutate";
 import type { BuildingModel } from "./types";
@@ -11,7 +12,7 @@ const MASONRY = {
 
 /**
  * 4 m × 3 m room, 900×2100 door on the south wall, that wall painted,
- * floor tiled, one socket, one 2 m water route.
+ * floor tiled, one socket, one ceiling lamp, one 2 m water route.
  */
 export function sampleModel(): BuildingModel {
   let model = emptyModel("Minta 4×3 m");
@@ -61,6 +62,20 @@ export function sampleModel(): BuildingModel {
     x: 2000,
     y: 1500,
   });
+  const vanMennyezetiLampa = model.electrical.some((device) => device.kind === "LAMPA" && device.ceiling);
+  if (!vanMennyezetiLampa) {
+    const lampaval = lerakSzerelveny(model, {
+      id: "e2",
+      kind: "LAMPA",
+      x: 2000,
+      y: 1500,
+      eszkozId: null,
+      name: "Mennyezeti lámpa",
+      belmagassagMm: 2700,
+    });
+    if (lampaval === model) throw new Error("A minta mennyezeti lámpája nem került a szobába.");
+    model = lampaval;
+  }
   model = addRoute(model, {
     id: "p1",
     eszkozId: null,

@@ -280,9 +280,13 @@ function paintSelection(group: THREE.Object3D, wallId: string | null, butorIds: 
   });
 }
 
-function applyVisibility(group: THREE.Object3D, visibility: ShellVisibility, drawnIds: ReadonlySet<string>) {
+function applyVisibility(group: THREE.Object3D, visibility: SceneVisibility, drawnIds: ReadonlySet<string>) {
   group.traverse((node) => {
     if (!node.name) return;
+    if (node.name.startsWith("nezet3d-feny")) {
+      node.visible = visibility.villamos;
+      return;
+    }
     const serviceId = serviceElementId(node.name);
     if (serviceId !== null) {
       node.visible = drawnIds.has(serviceId);

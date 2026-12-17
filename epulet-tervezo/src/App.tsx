@@ -2659,7 +2659,7 @@ export function App() {
     uresitRajz();
     applySelection({ ...URES_KIJELOLES, wallIds: ["w1"] });
     setFitToken((value) => value + 1);
-    setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, vízvezeték.");
+    setStatus("Minta betöltve: 4×3 m szoba, ajtó, festés, burkolat, dugalj, mennyezeti lámpa, vízvezeték.");
   }
 
   function newModel() {

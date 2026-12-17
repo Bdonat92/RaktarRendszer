@@ -90,12 +90,31 @@ describe("3D nézet árnyék", () => {
     ).intersectObject(fal, false);
     expect(falTalalat.length).toBeGreaterThan(0);
 
+    const minta = sampleModel();
+    const mintaNezet = new THREE.Group();
+    addSzintNezet(mintaNezet, { id: "minta", padloszintMm: 0, belmagassagMm: 2700, model: minta });
+    const mintaFeny = mintaNezet.getObjectByName("nezet3d-feny-e2") as THREE.SpotLight;
+    const mintaCel = mintaNezet.getObjectByName("nezet3d-feny-cel-e2") as THREE.Object3D;
+    const mintaLampa = mintaNezet.getObjectByName("szerelveny-e2") as THREE.Mesh;
+    expect(minta.electrical.some((device) => device.id === "e2" && device.ceiling)).toBe(true);
+    expect(mintaFeny).toBeInstanceOf(THREE.SpotLight);
+    expect(mintaFeny.userData.forras).toBe("fej");
+    expect(mintaFeny.userData.rudFeny).toBe(false);
+    expect(mintaFeny.userData.fajta).toBe("mennyezet");
+    expect(mintaFeny.intensity).toBeGreaterThan(0);
+    expect(mintaFeny.position.x).toBeCloseTo(2000, 3);
+    expect(mintaFeny.position.z).toBeCloseTo(1500, 3);
+    expect(mintaCel.position.y).toBeLessThan(mintaFeny.position.y);
+    expect(mintaLampa.userData.alak).toBe("rud-fej");
+    expect(mintaLampa.castShadow).toBe(false);
+
     expect(model.schemaVersion).toBe(1);
     expect(JSON.stringify(model)).toBe(elotte);
     expect(quantities(model).filter((line) => line.discipline === "FALAZAT").reduce((sum, line) => sum + line.quantity, 0)).toBeCloseTo(35.91, 2);
     expect(szakagMennyiseg(bimKimutatas(model), "FALAZAT", "m2")).toBe(35.91);
 
     disposeObject(root);
+    disposeObject(mintaNezet);
     disposeObject(fenyek);
     disposeObject(talaj);
   });

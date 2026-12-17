@@ -73,7 +73,7 @@ export async function anyagKepekTolt(
   for (const sor of sorok) {
     const szel = sor.anyagSzelessegMm;
     const mag = sor.anyagMagassagMm;
-    if (!(typeof szel === "number" && szel > 0 && typeof mag === "number" && mag > 0)) {
+    if (!(sor.id > 0) || !(typeof szel === "number" && szel > 0 && typeof mag === "number" && mag > 0)) {
       if (kepek.has(sor.id)) anyagKepTorol(sor.id);
       continue;
     }
@@ -86,6 +86,7 @@ export async function anyagKepekTolt(
 }
 
 async function egyKep(id: number, szelessegMm: number, magassagMm: number): Promise<void> {
+  if (!(id > 0)) return;
   try {
     const valasz = await fetch(`/api/eszkoz-anyag?id=${id}`, { cache: "no-store" });
     if (!valasz.ok) return;

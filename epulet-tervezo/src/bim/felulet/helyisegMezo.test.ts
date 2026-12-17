@@ -158,6 +158,43 @@ describe("helyiség festéke és burkolata", () => {
     expect(masodik.helyisegKiosztas).toEqual([{ roomId: room.id, padloBurkolatId: 9 }]);
   });
 
+  it("a termék padlóburkolat a mennyiséget a választott tételhez köti, a régi terv termékmező nélkül tölt", () => {
+    const model = withDoor();
+    const room = onlyRoom(model);
+    const burkolt = irHelyisegMezo(model, room, "PADLOBURKOLAT", -4626);
+    const nevek = { [-4626]: "MARAZZI TREVERKLOOK HONEY burkolat" };
+    const sor = quantities(burkolt, undefined, nevek).find((line) => line.discipline === "BURKOLAS");
+    expect(sor).toMatchObject({
+      label: "MARAZZI TREVERKLOOK HONEY burkolat",
+      eszkozId: -4626,
+      quantity: 12,
+      unit: "m2",
+    });
+    expect(burkolt.helyisegKiosztas).toEqual([{ roomId: room.id, padloBurkolatId: -4626 }]);
+    expect(burkolt.schemaVersion).toBe(1);
+    const vissza = parseBuildingModel(JSON.parse(JSON.stringify(burkolt)));
+    expect(vissza.ok).toBe(true);
+    if (!vissza.ok) return;
+    expect(vissza.model.schemaVersion).toBe(1);
+    expect(vissza.model.helyisegKiosztas).toEqual([{ roomId: room.id, padloBurkolatId: -4626 }]);
+
+    const regi = parseBuildingModel({
+      schemaVersion: 1,
+      unit: "mm",
+      name: "Régi",
+      nodes: model.nodes,
+      walls: model.walls,
+      openings: model.openings,
+      surfaces: [],
+      electrical: [],
+      routes: [],
+    });
+    expect(regi.ok).toBe(true);
+    if (!regi.ok) return;
+    expect(regi.model.schemaVersion).toBe(1);
+    expect(regi.model.helyisegKiosztas).toBeUndefined();
+  });
+
   it("a nulla festés sor rejtve marad, a padló 12 m² megmarad", () => {
     const model = withDoor();
     const room = onlyRoom({

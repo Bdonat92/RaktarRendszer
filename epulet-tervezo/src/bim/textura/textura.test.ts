@@ -183,6 +183,8 @@ describe("eszköz textúra", () => {
     expect(katalogus[0].textura).toBe("csempe");
     expect(texturaEszkozre(sampleModel(), 8, katalogus)).toBe("csempe");
     expect(texturaEszkozre({ eszkozTexturak: [{ eszkozId: 8, textura: null }] }, 8, katalogus)).toBeNull();
+    expect(texturaEszkozre(sampleModel(), -8, katalogus)).toBeNull();
+    expect(texturaEszkozre({ eszkozTexturak: [{ eszkozId: 8, textura: "csempe" }] }, -8, katalogus)).toBeNull();
   });
 
   it("a 4×3 m minta 35,91 m², egy 900×2100 ajtó, a lap 1:50, 80 mm és 60 mm", () => {

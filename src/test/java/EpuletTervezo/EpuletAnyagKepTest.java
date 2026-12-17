@@ -34,5 +34,7 @@ class EpuletAnyagKepTest {
         }));
         assertTrue(EpuletAnyagKep.meretek(null).isEmpty());
         assertNull(EpuletAnyagKep.olvas(null, 8));
+        assertNull(EpuletAnyagKep.olvas(null, -4626));
+        assertNull(EpuletAnyagKep.olvas(null, 0));
     }
 }

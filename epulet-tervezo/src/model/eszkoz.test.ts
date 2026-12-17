@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupEszkozok, parseEszkozLista, thicknessMmOf, wallDisciplineOf, type EszkozSor } from "./eszkoz";
+import { eszkozAnyagId, groupEszkozok, parseEszkozLista, thicknessMmOf, wallDisciplineOf, type EszkozSor } from "./eszkoz";
 
 function row(partial: Partial<EszkozSor> & Pick<EszkozSor, "name">): EszkozSor {
   return {
@@ -81,5 +81,27 @@ describe("device thickness and discipline", () => {
       eszkozok: [{ id: 2, name: "Festék", category: "Gipszkartonszerelés / Festés", tipus: "", rajzszine: "#336699" }],
     });
     expect(szinnel[0].rajzszine).toBe(0x336699);
+  });
+
+  it("a termék negatív katalógus-id-je megmarad, az anyagkép az eszközé", () => {
+    const rows = parseEszkozLista({
+      eszkozok: [
+        { id: 8, name: "Padlóburkolat", category: "Gipszkartonszerelés", tipus: "" },
+        {
+          id: -4626,
+          name: "MARAZZI TREVERKLOOK HONEY burkolat",
+          category: "Burkolási anyagok / Hideg burkolati lapok",
+          tipus: "",
+          szerep: "burkolat",
+          termekId: 4626,
+        },
+      ],
+    });
+    expect(rows.map((item) => item.id)).toEqual([8, -4626]);
+    expect(rows[1].termekId).toBe(4626);
+    expect(rows[0].termekId).toBeUndefined();
+    expect(eszkozAnyagId(8)).toBe(true);
+    expect(eszkozAnyagId(-4626)).toBe(false);
+    expect(eszkozAnyagId(4626)).toBe(true);
   });
 });

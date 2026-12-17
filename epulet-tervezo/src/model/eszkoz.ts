@@ -24,6 +24,11 @@ export interface EszkozSor {
    */
   anyagSzelessegMm?: number | null;
   anyagMagassagMm?: number | null;
+  /**
+   * A termekek sor azonosítója, ha a tétel termék. A katalógus {@code id}
+   * ilyenkor negatív, hogy ne keveredjen az eszköz id-vel.
+   */
+  termekId?: number | null;
 }
 
 export function parseEszkozLista(data: unknown): EszkozSor[] {
@@ -108,6 +113,9 @@ function readRow(item: unknown): EszkozSor | null {
   const textura = text(row.textura);
   const anyagSzelessegMm = anyagMm(row.anyagSzelessegMm);
   const anyagMagassagMm = anyagMm(row.anyagMagassagMm);
+  const termekNyers = row.termekId ?? row.termek_id;
+  const termekId = typeof termekNyers === "number" ? termekNyers : Number(termekNyers);
+  const termek = Number.isFinite(termekId) && termekId > 0 ? termekId : null;
   return {
     id,
     name,
@@ -118,7 +126,13 @@ function readRow(item: unknown): EszkozSor | null {
     ...(rajzszine == null ? {} : { rajzszine }),
     ...(textura ? { textura } : {}),
     ...(anyagSzelessegMm != null && anyagMagassagMm != null ? { anyagSzelessegMm, anyagMagassagMm } : {}),
+    ...(termek == null ? {} : { termekId: termek }),
   };
+}
+
+/** Eszköz azonosító: pozitív. A termék katalógus-id negatív, anyagképhez nem való. */
+export function eszkozAnyagId(id: number | null | undefined): boolean {
+  return typeof id === "number" && Number.isFinite(id) && id > 0;
 }
 
 function anyagMm(value: unknown): number | null {

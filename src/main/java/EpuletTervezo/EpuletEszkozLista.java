@@ -20,15 +20,19 @@ import java.util.logging.Logger;
 /**
  * A tervező eszközlistája ugyanaz a {@code eszkozok} tábla, amit a gipsz normák
  * használnak: a Gipszkartonszerelés ág. Második katalógust nem hoz létre.
- * Az {@code eszkoz_geometria} csak akkor kerül a válaszba, ha a tábla megvan.
- * A {@code textura} oszlop idempotens: ha a tábla megvan és az oszlop hiányzik,
- * egy nullable oszlop kerül hozzá. Sort nem illeszt, katalógust nem seedel.
- * A tervező nem írja a geometriát, a választás a dokumentum {@code eszkozTexturak}
- * mezőjében él. A kulcs csak akkor megy a JSON-ba, ha az oszlopban van érték.
+ * A padlóburkolat a {@code termekek} meglévő soraiból jön, ha a kategória
+ * burkolati lap. A termék azonosítója negatív katalógus-id, hogy ne keveredjen
+ * az eszköz id-vel. Az {@code eszkoz_geometria} csak akkor kerül a válaszba,
+ * ha a tábla megvan. A {@code textura} oszlop idempotens: ha a tábla megvan
+ * és az oszlop hiányzik, egy nullable oszlop kerül hozzá. Sort nem illeszt,
+ * katalógust nem seedel. A tervező nem írja a geometriát, a választás a
+ * dokumentum {@code eszkozTexturak} mezőjében él. A kulcs csak akkor megy
+ * a JSON-ba, ha az oszlopban van érték.
  */
 public final class EpuletEszkozLista {
 
     static final String GYOKER = "Gipszkartonszerelés";
+    static final String BURKOLAT_GYOKER = "Burkolási anyagok";
     private static final Logger NAPLO = Logger.getLogger(EpuletEszkozLista.class.getName());
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -83,6 +87,9 @@ public final class EpuletEszkozLista {
                     node.put("anyagSzelessegMm", sor.anyagSzelessegMm);
                     node.put("anyagMagassagMm", sor.anyagMagassagMm);
                 }
+                if (sor.termekId != null && sor.termekId > 0) {
+                    node.put("termekId", sor.termekId);
+                }
             }
         }
         try {
@@ -115,7 +122,135 @@ public final class EpuletEszkozLista {
             }
         }
         geometria(conn, szerint);
-        return new ArrayList<>(szerint.values());
+        List<Sor> sorok = new ArrayList<>(szerint.values());
+        sorok.addAll(burkolatTermekek(conn));
+        return sorok;
+    }
+
+    /**
+     * A termék katalógus-azonosítója. Negatív, hogy a termék id ne legyen
+     * ugyanaz, mint egy eszköz id. A 0 és a nem pozitív termék kimarad.
+     */
+    static int termekKatalogusId(int termekId) {
+        return termekId > 0 ? -termekId : 0;
+    }
+
+    /** Burkolati lap kategória: Hideg burkolati lapok, Melegburkolati lapok. */
+    static boolean padloBurkolatKategoria(String kategoriaNev) {
+        String fold = fold(kategoriaNev);
+        return fold.contains("burkolati lap") || fold.contains("melegburkolat");
+    }
+
+    static boolean burkolasiAg(String kategoriaUt) {
+        return fold(kategoriaUt).contains(fold(BURKOLAT_GYOKER));
+    }
+
+    /**
+     * Meglévő termék a padlóburkolat listához. Nem ír sort.
+     * A kategóriaút a {@code kategoriak} fából jön.
+     */
+    static List<Sor> burkolatTermekek(Connection conn) {
+        List<Sor> lista = new ArrayList<>();
+        if (conn == null || !vanTabla(conn, "termekek") || !vanTabla(conn, "kategoriak")) {
+            return lista;
+        }
+        Map<Integer, Kat> kategoriak = kategoriak(conn);
+        if (kategoriak.isEmpty()) {
+            return lista;
+        }
+        String sql = "SELECT id, nev, kategoria FROM termekek WHERE nev IS NOT NULL AND nev<>'' ORDER BY nev, id";
+        try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                int termekId = rs.getInt("id");
+                int katalogusId = termekKatalogusId(termekId);
+                if (katalogusId == 0) {
+                    continue;
+                }
+                int katId = rs.getInt("kategoria");
+                Kat kat = kategoriak.get(katId);
+                if (kat == null || !padloBurkolatKategoria(kat.nev)) {
+                    continue;
+                }
+                String ut = kategoriaUt(katId, kategoriak);
+                if (!burkolasiAg(ut) && !padloBurkolatKategoria(ut)) {
+                    continue;
+                }
+                Sor sor = new Sor(
+                        katalogusId,
+                        szoveg(rs, "nev"),
+                        ut.isEmpty() ? kat.nev : ut,
+                        "",
+                        null,
+                        "burkolat");
+                sor.termekId = termekId;
+                lista.add(sor);
+            }
+        } catch (SQLException ex) {
+            NAPLO.log(Level.FINE, "burkolat termek", ex);
+        }
+        return lista;
+    }
+
+    private static Map<Integer, Kat> kategoriak(Connection conn) {
+        Map<Integer, Kat> szerint = new LinkedHashMap<>();
+        String sql = "SELECT id, nev, fomappa FROM kategoriak";
+        try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                szerint.put(id, new Kat(szoveg(rs, "nev"), fomappa(rs.getString("fomappa"))));
+            }
+        } catch (SQLException ex) {
+            NAPLO.log(Level.FINE, "kategoriak", ex);
+        }
+        return szerint;
+    }
+
+    private static String kategoriaUt(int katId, Map<Integer, Kat> kategoriak) {
+        List<String> nevek = new ArrayList<>();
+        int most = katId;
+        for (int lepes = 0; lepes < 16 && most > 0; lepes++) {
+            Kat kat = kategoriak.get(most);
+            if (kat == null) {
+                break;
+            }
+            if (!kat.nev.isEmpty()) {
+                nevek.add(0, kat.nev);
+            }
+            if (kat.szulo <= 0 || kat.szulo == most) {
+                break;
+            }
+            most = kat.szulo;
+        }
+        return String.join(" / ", nevek);
+    }
+
+    private static int fomappa(String nyers) {
+        if (nyers == null) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(nyers.trim());
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    private static String fold(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String n = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return n.toLowerCase(Locale.ROOT);
+    }
+
+    private static final class Kat {
+        final String nev;
+        final int szulo;
+
+        Kat(String nev, int szulo) {
+            this.nev = nev == null ? "" : nev;
+            this.szulo = szulo;
+        }
     }
 
     private static void anyagMeret(Mysql mysql, List<Sor> sorok) {
@@ -124,6 +259,9 @@ public final class EpuletEszkozLista {
             return;
         }
         for (Sor sor : sorok) {
+            if (sor.id <= 0 || sor.termekId != null) {
+                continue;
+            }
             EpuletAnyagKep.Meret meret = meretek.get(sor.id);
             if (meret == null) {
                 continue;
@@ -248,6 +386,8 @@ public final class EpuletEszkozLista {
         public Integer anyagSzelessegMm;
         /** Feltöltött anyagkép magassága milliméterben. Null, ha nincs kép. */
         public Integer anyagMagassagMm;
+        /** A {@code termekek} sor azonosítója. Null, ha a tétel eszköz. */
+        public Integer termekId;
 
         public Sor(int id, String nev, String kategoria, String tipus, Double vastagsagMm, String szerep) {
             this.id = id;

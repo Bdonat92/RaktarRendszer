@@ -721,7 +721,7 @@ public final class EpuletMennyiseg {
                 return null;
             }
         }
-        return szam > 0 ? szam : null;
+        return szam != 0 ? szam : null;
     }
 
     private static JsonNode modellCsomop(JsonNode root) {

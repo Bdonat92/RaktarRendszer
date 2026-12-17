@@ -60,4 +60,37 @@ class EpuletEszkozListaTest {
         assertTrue(EpuletEszkozLista.json(List.of()).contains("\"eszkozok\":[]"));
         assertTrue(EpuletEszkozLista.jsonValasz(null).contains("\"eszkozok\":[]"));
     }
+
+    @Test
+    void termekKatalogusIdElkulonulAzEszkoztol() {
+        assertTrue(EpuletEszkozLista.termekKatalogusId(4626) == -4626);
+        assertTrue(EpuletEszkozLista.termekKatalogusId(8) == -8);
+        assertTrue(EpuletEszkozLista.termekKatalogusId(8) != 8);
+        assertTrue(EpuletEszkozLista.termekKatalogusId(0) == 0);
+        assertTrue(EpuletEszkozLista.padloBurkolatKategoria("Hideg burkolati lapok"));
+        assertTrue(EpuletEszkozLista.padloBurkolatKategoria("Melegburkolati lapok"));
+        assertFalse(EpuletEszkozLista.padloBurkolatKategoria("Fugák"));
+        assertFalse(EpuletEszkozLista.padloBurkolatKategoria("Bronz"));
+        assertTrue(EpuletEszkozLista.burkolasiAg("Burkolási anyagok / Hideg burkolati lapok"));
+    }
+
+    @Test
+    void termekBurkolatJsonNemEszkozId() {
+        EpuletEszkozLista.Sor lap = new EpuletEszkozLista.Sor(
+                EpuletEszkozLista.termekKatalogusId(4626),
+                "MARAZZI TREVERKLOOK HONEY burkolat",
+                "Burkolási anyagok / Hideg burkolati lapok",
+                "",
+                null,
+                "burkolat");
+        lap.termekId = 4626;
+        String json = EpuletEszkozLista.json(List.of(lap));
+        assertTrue(json.contains("\"id\":-4626"));
+        assertTrue(json.contains("\"termekId\":4626"));
+        assertTrue(json.contains("\"name\":\"MARAZZI TREVERKLOOK HONEY burkolat\""));
+        assertTrue(json.contains("\"szerep\":\"burkolat\""));
+        assertFalse(json.contains("\"id\":4626"));
+        assertFalse(json.contains("INSERT"));
+        assertFalse(json.contains("anyagSzelessegMm"));
+    }
 }

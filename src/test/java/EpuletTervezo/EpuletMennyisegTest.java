@@ -183,6 +183,23 @@ class EpuletMennyisegTest {
     }
 
     @Test
+    void termekBurkolatAzonositojaMegmarad() {
+        String json = """
+                {
+                  "quantityLines": [
+                    {"discipline":"BURKOLAS","roomName":"Nappali","eszkozId":-4626,"unit":"m2","quantity":12,"label":"MARAZZI TREVERKLOOK HONEY burkolat"}
+                  ]
+                }
+                """;
+        List<EpuletMennyisegSor> be = EpuletMennyiseg.importSorok(json);
+        assertEquals(1, be.size());
+        assertEquals("BURKOLAS", be.get(0).discipline);
+        assertEquals(12, be.get(0).quantity, 0.001);
+        assertEquals(Integer.valueOf(-4626), be.get(0).eszkozId);
+        assertEquals("MARAZZI TREVERKLOOK HONEY burkolat", be.get(0).label);
+    }
+
+    @Test
     void uresQuantityLinesNemEsikVisszaAGeometriara() {
         String json = """
                 {"walls":[{"lengthMm":1000,"heightMm":1000}],"quantityLines":[]}

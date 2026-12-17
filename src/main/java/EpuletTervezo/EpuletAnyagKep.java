@@ -97,6 +97,7 @@ public final class EpuletAnyagKep {
     }
 
     public static Kep olvas(Mysql mysql, int eszkozId) {
+        // A termék katalógus-id negatív: az anyagkép az eszköz azonosítójához kötött.
         if (mysql == null || eszkozId <= 0) {
             return null;
         }

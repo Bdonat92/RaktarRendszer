@@ -46,4 +46,33 @@ describe("feltöltött anyagkép", () => {
       anyagKepTorol(8);
     }
   });
+
+  it("a termék azonosítója nem kapja meg az eszköz anyagképét", () => {
+    const adat = new Uint8Array([180, 140, 90, 255]);
+    const kep = new THREE.DataTexture(adat, 1, 1);
+    kep.needsUpdate = true;
+    anyagKepBeallit(8, kep, { szelessegMm: 150, magassagMm: 900 });
+    try {
+      expect(anyagKepVan(8)).toBe(true);
+      expect(anyagKepVan(-8)).toBe(false);
+      expect(anyagKepVan(-4626)).toBe(false);
+      const lista = parseEszkozLista({
+        eszkozok: [{
+          id: -4626,
+          name: "MARAZZI TREVERKLOOK HONEY burkolat",
+          category: "Burkolási anyagok / Hideg burkolati lapok",
+          tipus: "",
+          termekId: 4626,
+        }],
+      });
+      expect(lista[0]?.id).toBe(-4626);
+      expect(lista[0]?.anyagSzelessegMm).toBeUndefined();
+      const geometry = new THREE.BoxGeometry(150, 20, 900);
+      expect(anyagKepAnyag(geometry, -8, true)).toBeNull();
+      expect(anyagKepAnyag(geometry, -4626, true)).toBeNull();
+      geometry.dispose();
+    } finally {
+      anyagKepTorol(8);
+    }
+  });
 });

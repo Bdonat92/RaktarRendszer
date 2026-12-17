@@ -59,6 +59,24 @@ describe("eszközfa", () => {
     expect(feluletValasztek(lista, "burkolat").some((item) => item.name === "Burkolat")).toBe(false);
   });
 
+  it("a termék padlóburkolat a Felület ágon választható, az eszköz id-től külön", () => {
+    const marazzi = row({
+      id: -4626,
+      name: "MARAZZI TREVERKLOOK HONEY burkolat",
+      category: "Burkolási anyagok / Hideg burkolati lapok",
+      szerep: "burkolat",
+      termekId: 4626,
+    });
+    const listaTermekkel = [...lista, marazzi];
+    expect(feluletValasztek(listaTermekkel, "burkolat").map((item) => item.name)).toEqual([
+      "Csempe burkolat",
+      "MARAZZI TREVERKLOOK HONEY burkolat",
+    ]);
+    expect(feluletValasztek(listaTermekkel, "burkolat").map((item) => item.id)).toEqual([3, -4626]);
+    expect(feluletValasztek(listaTermekkel, "burkolat").some((item) => item.id === 4626)).toBe(false);
+    expect(feluletValasztek(listaTermekkel, "festek").map((item) => item.name)).toEqual(["Fehér festék"]);
+  });
+
   it("a kereső a névre szűr, üres találatnál Nincs találat", () => {
     const agak = eszkozFaAgak(lista);
     const masolat = agak.map((ag) => ({ section: ag.section, items: ag.items.map((item) => ({ ...item })) }));

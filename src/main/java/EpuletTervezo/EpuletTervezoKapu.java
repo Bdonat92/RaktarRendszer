@@ -44,7 +44,7 @@ import javax.swing.SwingUtilities;
  * raszter csak vonal nélkül, megjelenítéskor legfeljebb 300 DPI ({@code ?dpi=}).
  * A tárolt előnézet a kisebb DPI. {@code GET /api/pdf-vonalak} az első oldal
  * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
- * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa. Rajz nélkül a modell a memóriában marad.
+ * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa és a burkolati lap termékek. Rajz nélkül a modell a memóriában marad.
  * {@code GET /api/eszkoz-anyag} az eszköz feltöltött anyagképe. {@code PUT} a PNG vagy JPG,
  * a minta mérete milliméter. {@code DELETE} a képet törli. Katalógussort nem ír.
  * {@code POST /api/latvany} a szín, mélység és él képből FLUX látványt készít.

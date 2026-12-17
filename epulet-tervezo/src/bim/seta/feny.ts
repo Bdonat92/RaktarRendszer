@@ -6,7 +6,10 @@
 import * as THREE from "three";
 
 /** Halk kitöltő fény. Nem fekete a szoba, de a lámpa foltja ettől még külön látszik. */
-export const SETA_ALAPFENY_ERO = 0.38;
+export const SETA_ALAPFENY_ERO = 0.22;
+
+/** Ég és padló közötti kitöltés. Az árnyék ettől marad olvasható, nem fekete folt. */
+export const SETA_EGFENY_ERO = 0.4;
 
 /** Milliméteres távolságra hangolt spot. A fej alatt a járófelület mintája ettől világosodik. */
 export const SETA_LAMPA_ERO = 9_000_000;
@@ -47,17 +50,26 @@ export function setaAlapfeny(): THREE.AmbientLight {
   return feny;
 }
 
+/** Felülről derengő kitöltés. A lámpa árnyéka ettől nem fekete folt a falon és a padlón. */
+export function setaEgfeny(): THREE.HemisphereLight {
+  const feny = new THREE.HemisphereLight(0xfff4e8, 0x6d5c4a, SETA_EGFENY_ERO);
+  feny.name = "seta-egfeny";
+  feny.position.set(0, 1, 0);
+  return feny;
+}
+
 /** Egy lámpa feje. A célpontot a hívó a csoportba teszi, hogy a spot kövesse. */
 export function setaSpot(leiras: SetaFenyLeiras): { feny: THREE.SpotLight; cel: THREE.Object3D } {
-  const feny = new THREE.SpotLight(SETA_LAMPA_SZIN, SETA_LAMPA_ERO, 9000, Math.PI / 3, 0.65, 2);
+  const feny = new THREE.SpotLight(SETA_LAMPA_SZIN, SETA_LAMPA_ERO, 9000, Math.PI / 3, 0.55, 2);
   feny.position.set(leiras.x, leiras.y, leiras.z);
   feny.name = `seta-feny-${leiras.id}`;
   feny.castShadow = true;
-  feny.shadow.mapSize.set(1024, 1024);
+  feny.shadow.mapSize.set(2048, 2048);
   feny.shadow.camera.near = 40;
   feny.shadow.camera.far = 9000;
-  feny.shadow.bias = -0.0005;
-  feny.shadow.normalBias = 2;
+  feny.shadow.bias = -0.0004;
+  feny.shadow.normalBias = 3;
+  feny.shadow.radius = 2.6;
   feny.userData.forras = "fej";
   feny.userData.rudFeny = false;
   feny.userData.fajta = leiras.fajta;

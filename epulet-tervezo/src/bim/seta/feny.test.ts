@@ -75,6 +75,8 @@ describe("séta fény és kép", () => {
     expect(feny.userData.rudFeny).toBe(false);
     expect(feny.userData.fajta).toBe("mennyezet");
     expect(feny.castShadow).toBe(true);
+    expect(feny.shadow.mapSize.x).toBeGreaterThanOrEqual(2048);
+    expect(feny.shadow.radius).toBeGreaterThan(1);
     expect(feny.position.x).toBeCloseTo(800, 3);
     expect(feny.position.z).toBeCloseTo(1500, 3);
     expect(feny.position.y).toBeCloseTo(magas - 420 + sav.fejKozep, 3);
@@ -108,6 +110,7 @@ describe("séta fény és kép", () => {
     const irany = new THREE.Vector3(butor.position.x, 0, butor.position.z).sub(feny.position).normalize();
     const ut = new THREE.Raycaster(feny.position.clone(), irany).intersectObjects([butor, padlo], false);
     expect(butor.castShadow).toBe(true);
+    expect(butor.receiveShadow).toBe(true);
     expect(ut[0]?.object).toBe(butor);
     expect(ut.some((hit) => hit.object === padlo)).toBe(true);
 
@@ -116,7 +119,16 @@ describe("séta fény és kép", () => {
       return node.name.startsWith("seta-fal-") && anyag(mesh).userData.textura === "festek";
     }) as THREE.Mesh;
     expect(fal.receiveShadow).toBe(true);
+    expect(fal.castShadow).toBe(true);
+    expect(anyag(fal).shadowSide).toBe(THREE.FrontSide);
+    const falUt = new THREE.Raycaster(
+      feny.position.clone(),
+      new THREE.Vector3(fal.position.x, fal.position.y, fal.position.z).sub(feny.position).normalize(),
+    ).intersectObject(fal, false);
+    expect(falUt.length).toBeGreaterThan(0);
     expect(group.getObjectByName("seta-kivagas-o1")?.receiveShadow).toBe(true);
+    expect(group.getObjectByName("seta-kivagas-o1")?.castShadow).toBe(true);
+    expect(group.getObjectByName("seta-nyilas-o1")?.castShadow).toBe(true);
     const nevek: string[] = [];
     group.traverse((node) => nevek.push(node.name));
     expect(nevek.join(" ")).not.toMatch(/gltf/i);
@@ -155,10 +167,15 @@ describe("séta fény és kép", () => {
     const room = detectRooms(model)[0];
     const group = setaCsoport(model, room, false, []);
     const alap = group.getObjectByName("seta-alapfeny") as THREE.AmbientLight;
+    const eg = group.getObjectByName("seta-egfeny") as THREE.HemisphereLight;
     expect(alap).toBeInstanceOf(THREE.AmbientLight);
     expect(alap.intensity).toBeGreaterThan(0);
     expect(alap.intensity).toBeLessThan(1);
     expect(alap.color.getHex()).not.toBe(0);
+    expect(eg).toBeInstanceOf(THREE.HemisphereLight);
+    expect(eg.intensity).toBeGreaterThan(0);
+    expect(eg.intensity).toBeLessThan(1);
+    expect(alap.intensity + eg.intensity).toBeGreaterThan(0.4);
     const padlo = anyag(group.getObjectByName("seta-padlo"));
     expect(padlo.color.getHex()).not.toBe(0);
     let db = 0;

@@ -6,7 +6,16 @@ import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from ".
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
 import type { Butor } from "./butor";
-import { addSzintNezet, alkalmazMetszet, disposeObject, type Szint3DNezet } from "./buildingScene";
+import {
+  addSzintNezet,
+  alkalmazMetszet,
+  disposeObject,
+  igazitNapArnyekot,
+  NEZET3D_NAP_NEV,
+  nezet3dFenyek,
+  nezet3dTalaj,
+  type Szint3DNezet,
+} from "./buildingScene";
 import {
   DEFAULT_SHELL_VISIBILITY,
   layerVisible,
@@ -74,6 +83,10 @@ export function View3D({
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(host.clientWidth || 1, host.clientHeight || 1, false);
     host.appendChild(renderer.domElement);
 
@@ -85,10 +98,11 @@ export function View3D({
     controls.enableDamping = true;
     controls.target.set(2000, 800, 1500);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-    sun.position.set(4000, 9000, 2000);
-    scene.add(sun);
+    const fenyek = nezet3dFenyek();
+    scene.add(fenyek);
+    const sun = fenyek.getObjectByName(NEZET3D_NAP_NEV) as THREE.DirectionalLight;
+    const talaj = nezet3dTalaj();
+    scene.add(talaj);
     scene.add(new THREE.GridHelper(40000, 40, 0x8d8376, 0xc9bfb2));
 
     const content = new THREE.Group();
@@ -112,7 +126,7 @@ export function View3D({
       renderer.render(scene, camera);
     };
     loop();
-    api.current = { renderer, scene, camera, controls, content };
+    api.current = { renderer, scene, camera, controls, content, nap: sun };
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -149,6 +163,8 @@ export function View3D({
       observer.disconnect();
       controls.dispose();
       clearGroup(content);
+      disposeObject(fenyek);
+      disposeObject(talaj);
       renderer.dispose();
       renderer.domElement.remove();
       api.current = null;
@@ -166,6 +182,7 @@ export function View3D({
     }
     applyVisibility(current.content, visibility, ids);
     paintSelection(current.content, selectedWallId, butorSelection.current);
+    igazitNapArnyekot(current.nap, current.content);
   }, [rajzolt, visibility]);
 
   useEffect(() => {
@@ -245,6 +262,7 @@ interface SceneApi {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   content: THREE.Group;
+  nap: THREE.DirectionalLight;
 }
 
 function paintSelection(group: THREE.Object3D, wallId: string | null, butorIds: readonly string[]) {

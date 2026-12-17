@@ -45,6 +45,113 @@ export function addBuildingShell(group: THREE.Group, model: BuildingModel): void
   addRoofs(group, model, rooms);
 }
 
+/** Halk kitöltés: az árnyék nem fekete folt, a napos oldal ettől még külön látszik. */
+export const NEZET3D_ALAPFENY_ERO = 0.26;
+export const NEZET3D_EGFENY_ERO = 0.48;
+export const NEZET3D_NAP_ERO = 1.18;
+export const NEZET3D_NAP_NEV = "nezet3d-nap";
+export const NEZET3D_TALAJ_NEV = "nezet3d-talaj";
+
+/**
+ * A 3D háznézet fényei. A nap árnyékot vet. Az ég és a halk alapfény
+ * kitölti az árnyékos oldalt, hogy a fal töve ne legyen fekete.
+ */
+export function nezet3dFenyek(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "nezet3d-fenyek";
+  const eg = new THREE.HemisphereLight(0xf3eee4, 0x8a7b68, NEZET3D_EGFENY_ERO);
+  eg.name = "nezet3d-egfeny";
+  const alap = new THREE.AmbientLight(0xfff6ea, NEZET3D_ALAPFENY_ERO);
+  alap.name = "nezet3d-alapfeny";
+  const nap = new THREE.DirectionalLight(0xfff1d2, NEZET3D_NAP_ERO);
+  nap.name = NEZET3D_NAP_NEV;
+  nap.position.set(4000, 9000, 2000);
+  nap.castShadow = true;
+  nap.shadow.mapSize.set(2048, 2048);
+  nap.shadow.bias = -0.00035;
+  nap.shadow.normalBias = 6;
+  nap.shadow.radius = 2.4;
+  nap.shadow.camera.near = 20;
+  nap.shadow.camera.far = 80_000;
+  group.add(eg, alap, nap, nap.target);
+  return group;
+}
+
+/** A ház alatti lap, hogy a fal és a tető árnyéka a rácson is látszódjon. */
+export function nezet3dTalaj(): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(40_000, 40_000);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: 0xd4cdc0,
+      roughness: 0.94,
+      metalness: 0,
+    }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -2;
+  mesh.name = NEZET3D_TALAJ_NEV;
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  return mesh;
+}
+
+/**
+ * A nap árnyékkamerája a ház dobozához igazodik. Milliméteres jelenetben
+ * az alap ±5-ös kamera nem fedi a falat.
+ */
+export function igazitNapArnyekot(nap: THREE.DirectionalLight, tartalom: THREE.Object3D): void {
+  tartalom.updateMatrixWorld(true);
+  const doboz = new THREE.Box3().setFromObject(tartalom);
+  if (doboz.isEmpty()) {
+    nap.target.position.set(2000, 0, 1500);
+    nap.position.set(6000, 9000, 3500);
+    allitNapKamerat(nap, 8000);
+    return;
+  }
+  const kozep = doboz.getCenter(new THREE.Vector3());
+  const meret = doboz.getSize(new THREE.Vector3());
+  const span = Math.max(meret.x, meret.y, meret.z, 2000);
+  nap.target.position.copy(kozep);
+  nap.position.set(kozep.x + span * 0.72, kozep.y + span * 1.35, kozep.z + span * 0.48);
+  nap.target.updateMatrixWorld(true);
+  allitNapKamerat(nap, span * 1.15);
+}
+
+function allitNapKamerat(nap: THREE.DirectionalLight, fel: number): void {
+  const kamera = nap.shadow.camera;
+  kamera.left = -fel;
+  kamera.right = fel;
+  kamera.top = fel;
+  kamera.bottom = -fel;
+  kamera.near = Math.max(20, fel * 0.04);
+  kamera.far = Math.max(12_000, fel * 8);
+  kamera.updateProjectionMatrix();
+  nap.shadow.needsUpdate = true;
+}
+
+/**
+ * Tömör test árnyékot vet és fogad. A vékony padlólap csak fogad.
+ * A fal mindkét oldala megállítja a napot.
+ */
+export function jelolNezet3dArnyekot(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (mesh.name.startsWith("nyomvonal-") || mesh.name.startsWith("kotes-")) return;
+    const vekonyPadlo = mesh.geometry instanceof THREE.ShapeGeometry;
+    mesh.castShadow = !vekonyPadlo;
+    mesh.receiveShadow = true;
+    const anyag = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    const lista = Array.isArray(anyag) ? anyag : anyag ? [anyag] : [];
+    for (const item of lista) {
+      if ("shadowSide" in item) {
+        (item as THREE.MeshStandardMaterial).shadowSide = THREE.DoubleSide;
+      }
+    }
+  });
+}
+
 /** One storey in the 3D view. `padloszintMm` is the up-axis Y of the floor. */
 export interface Szint3DNezet {
   id: string;
@@ -76,6 +183,7 @@ export function addSzintNezet(parent: THREE.Object3D, szint: Szint3DNezet): THRE
   addButorok(group, rajz.butorok ?? [], rajz);
   addGepeszetTestek(group, rajz);
   addSzerkezet3d(group, rajz.lepcok, rajz.pillerek);
+  jelolNezet3dArnyekot(group);
   parent.add(group);
   return group;
 }
@@ -387,6 +495,8 @@ export function addGepeszetTestek(
       : item.fajta === "RADIATOR"
         ? "fal-alatt"
         : "fal";
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     group.add(mesh);
   }
 }

@@ -42,7 +42,7 @@ import {
   texturaEszkozre,
 } from "../textura/textura";
 import { ajtoSzarnyHely, type SzarnyHely } from "./szarny";
-import { lampaFejLocalisMm, setaAlapfeny, setaSpot } from "./feny";
+import { lampaFejLocalisMm, setaAlapfeny, setaEgfeny, setaSpot } from "./feny";
 
 const FALAZAT_SZIN = 0xb4633a;
 const SZARAZ_SZIN = 0xd5dde3;
@@ -62,6 +62,7 @@ export function setaCsoport(
   const group = new THREE.Group();
   group.name = `seta-${room.id}`;
   group.add(setaAlapfeny());
+  group.add(setaEgfeny());
   const lathato = setaLathato(model, room, villamos);
   const kontur = belsoKontur(model, room);
   const jaroszint = kontur.length >= 3 ? kontur : room.polygon;
@@ -187,6 +188,8 @@ function addFalDoboz(
   mesh.name = `seta-fal-${piece.wallId}-${index}`;
   mesh.userData.wallId = piece.wallId;
   arnyek(mesh, true, true);
+  const falAnyag = mesh.material as THREE.MeshStandardMaterial;
+  falAnyag.shadowSide = THREE.FrontSide;
   group.add(mesh);
 }
 
@@ -254,6 +257,8 @@ function addNyilasok(
         mesh.userData.openingId = opening.id;
         mesh.userData.melysegMm = test.melyMm;
         arnyek(mesh, true, true);
+        const nyilasAnyag = mesh.material as THREE.MeshStandardMaterial;
+        nyilasAnyag.shadowSide = kivagas ? THREE.DoubleSide : THREE.FrontSide;
         if (kivagas) kivagasDb += 1;
         else {
           if (opening.kind === "AJTO" && tokDb === 0) {

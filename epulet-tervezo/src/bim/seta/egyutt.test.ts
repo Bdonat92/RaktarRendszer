@@ -188,6 +188,7 @@ describe("séta egy helyiségben", () => {
     expect(feny.userData.forras).toBe("fej");
     expect(feny.userData.rudFeny).toBe(false);
     expect(feny.castShadow).toBe(true);
+    expect(group.getObjectByName("seta-egfeny")).toBeInstanceOf(THREE.HemisphereLight);
     const le = new THREE.Vector3(0, -1, 0);
     const talalat = new THREE.Raycaster(feny.position.clone(), le).intersectObject(padlo, false);
     expect(talalat.length).toBeGreaterThan(0);
@@ -210,9 +211,15 @@ describe("séta egy helyiségben", () => {
     const butor = group.getObjectByName("seta-butor-b1") as THREE.Mesh;
     expect(butor).toBeTruthy();
     expect(anyag(butor).userData.textura).toBe("fa");
+    expect(butor.castShadow).toBe(true);
+    const fal = falSavok(group, "w2")[0];
+    expect(fal.castShadow).toBe(true);
+    expect(fal.receiveShadow).toBe(true);
     const radiator = group.getObjectByName("gepeszet-rad") as THREE.Mesh;
     expect(radiator).toBeTruthy();
     expect(radiator.userData.fajta).toBe("RADIATOR");
+    expect(radiator.castShadow).toBe(true);
+    expect(radiator.receiveShadow).toBe(true);
     expect(anyag(radiator).userData.textura).toBe("fem");
     expect(nevek(group).join(" ")).not.toMatch(/gltf/i);
 

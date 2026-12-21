@@ -81,7 +81,7 @@ describe("padló lerakása", () => {
     expect(lerakasSorEltolas("KOTES", 0)).toBe(0);
     expect(lerakasSorEltolas("KOTES", 1)).toBe(0.5);
     expect(lerakasSorEltolas("KOTES", 2)).toBe(0);
-    expect(lerakasMintaUv(0.2, 1.4, "KOTES")).toEqual({ u: 0.7, v: 1.4 });
+    expect(lerakasMintaUv(1.2, 1.4, "KOTES")).toEqual({ u: 1.2, v: 1.9 });
 
     const alap = rectangle();
     const room = onlyRoom(alap);
@@ -105,7 +105,7 @@ describe("padló lerakása", () => {
       fragmentShader: "#include <map_fragment>\n#include <normal_fragment_maps>",
     };
     anyag.onBeforeCompile(shader as never, null as never);
-    expect(shader.fragmentShader).toContain("mod(floor(lerakasUv.y), 2.0) * 0.5");
+    expect(shader.fragmentShader).toContain("lerakasUv.y += mod(floor(lerakasUv.x), 2.0) * 0.5");
     expect(shader.fragmentShader).toContain("texture2D( map, lerakasUv )");
 
     const haz = shellGroup(kotott);
@@ -121,7 +121,8 @@ describe("padló lerakása", () => {
     expect(lerakasSorEltolas("HARMAD", 1)).toBeCloseTo(1 / 3, 10);
     expect(lerakasSorEltolas("HARMAD", 2)).toBeCloseTo(2 / 3, 10);
     expect(lerakasSorEltolas("HARMAD", 3)).toBe(0);
-    expect(lerakasMintaUv(1, 2.1, "HARMAD").u).toBeCloseTo(1 + 2 / 3, 10);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD").v).toBeCloseTo(2.1 + 1 / 3, 10);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD").u).toBe(1);
 
     const alap = rectangle();
     const room = onlyRoom(alap);
@@ -136,7 +137,7 @@ describe("padló lerakása", () => {
       fragmentShader: "#include <map_fragment>\n#include <normal_fragment_maps>",
     };
     anyag.onBeforeCompile(shader as never, null as never);
-    expect(shader.fragmentShader).toContain("mod(floor(lerakasUv.y), 3.0)");
+    expect(shader.fragmentShader).toContain("lerakasUv.y += mod(floor(lerakasUv.x), 3.0)");
     disposeObject(seta);
 
     const regi = parseBuildingModel({
@@ -235,7 +236,7 @@ describe("padló lerakása", () => {
     }
   });
 
-  it("a kötés és az 1/3 a kis oldalon tol, mindkét lapiránynál", () => {
+  it("a kötés és az 1/3 a kis oldalon lépő sort tolja, mindkét lapiránynál", () => {
     const xMeret = lerakasMeret(150, 900, "X");
     const yMeret = lerakasMeret(150, 900, "Y");
     expect(xMeret).toEqual({ szelessegMm: 900, magassagMm: 150 });
@@ -243,14 +244,16 @@ describe("padló lerakása", () => {
     expect(lerakasKisOldalTengely(xMeret.szelessegMm, xMeret.magassagMm)).toBe("V");
     expect(lerakasKisOldalTengely(yMeret.szelessegMm, yMeret.magassagMm)).toBe("U");
 
-    expect(lerakasMintaUv(1.4, 0.2, "KOTES", xMeret)).toEqual({ u: 1.4, v: 0.7 });
-    expect(lerakasMintaUv(0.2, 1.4, "KOTES", yMeret)).toEqual({ u: 0.7, v: 1.4 });
-    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).v).toBeCloseTo(1 + 2 / 3, 10);
-    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).u).toBe(2.1);
-    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).u).toBeCloseTo(1 + 2 / 3, 10);
-    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).v).toBe(2.1);
+    expect(lerakasMintaUv(1.4, 1.2, "KOTES", xMeret)).toEqual({ u: 1.9, v: 1.2 });
+    expect(lerakasMintaUv(1.2, 1.4, "KOTES", yMeret)).toEqual({ u: 1.2, v: 1.9 });
+    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).u).toBeCloseTo(2.1 + 1 / 3, 10);
+    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).v).toBe(1);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).v).toBeCloseTo(2.1 + 1 / 3, 10);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).u).toBe(1);
     expect(lerakasMintaUv(0.3, 0.4, "HALO", xMeret)).toEqual({ u: 0.3, v: 0.4 });
     expect(lerakasMintaUv(0.3, 0.4, "HALO", yMeret)).toEqual({ u: 0.3, v: 0.4 });
+    expect(lerakasMintaUv(1.5, 0.2, "HARMAD", yMeret).v - lerakasMintaUv(0.5, 0.2, "HARMAD", yMeret).v).toBeCloseTo(1 / 3, 10);
+    expect(lerakasMintaUv(0.2, 1.5, "HARMAD", xMeret).u - lerakasMintaUv(0.2, 0.5, "HARMAD", xMeret).u).toBeCloseTo(1 / 3, 10);
 
     const adat = new Uint8Array([180, 140, 90, 255]);
     const kep = new THREE.DataTexture(adat, 1, 1);
@@ -286,10 +289,10 @@ describe("padló lerakása", () => {
         };
         anyag.onBeforeCompile(shader as never, null as never);
         expect(shader.fragmentShader).toContain(
-          `lerakasUv.${eset.kis} += mod(floor(lerakasUv.${eset.hosszu}), ${eset.period}) * ${eset.lepes}`,
+          `lerakasUv.${eset.hosszu} += mod(floor(lerakasUv.${eset.kis}), ${eset.period}) * ${eset.lepes}`,
         );
         expect(shader.fragmentShader).not.toContain(
-          `lerakasUv.${eset.hosszu} += mod(floor(lerakasUv.${eset.kis})`,
+          `lerakasUv.${eset.kis} += mod(floor(lerakasUv.${eset.hosszu})`,
         );
 
         const haz = shellGroup(modell);
@@ -304,7 +307,7 @@ describe("padló lerakása", () => {
         };
         hazAnyag.onBeforeCompile(hazShader as never, null as never);
         expect(hazShader.fragmentShader).toContain(
-          `lerakasUv.${eset.kis} += mod(floor(lerakasUv.${eset.hosszu}), ${eset.period}) * ${eset.lepes}`,
+          `lerakasUv.${eset.hosszu} += mod(floor(lerakasUv.${eset.kis}), ${eset.period}) * ${eset.lepes}`,
         );
 
         disposeObject(seta);

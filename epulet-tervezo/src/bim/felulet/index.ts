@@ -7,6 +7,7 @@ export {
   irPadloLerakas,
   lapIrany,
   lerakasAnyagra,
+  lerakasKisOldalTengely,
   lerakasMeret,
   lerakasMinta,
   lerakasMintaUv,

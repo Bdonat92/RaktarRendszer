@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { irHelyisegMezo } from "./felulet";
 import {
   irPadloLerakas,
+  lerakasKisOldalTengely,
+  lerakasMeret,
   lerakasMintaUv,
   lerakasSorEltolas,
   padloLerakas,
@@ -228,6 +230,100 @@ describe("padló lerakása", () => {
       disposeObject(setaX);
       disposeObject(hazX);
       disposeObject(setaY);
+    } finally {
+      anyagKepTorol(8);
+    }
+  });
+
+  it("a kötés és az 1/3 a kis oldalon tol, mindkét lapiránynál", () => {
+    const xMeret = lerakasMeret(150, 900, "X");
+    const yMeret = lerakasMeret(150, 900, "Y");
+    expect(xMeret).toEqual({ szelessegMm: 900, magassagMm: 150 });
+    expect(yMeret).toEqual({ szelessegMm: 150, magassagMm: 900 });
+    expect(lerakasKisOldalTengely(xMeret.szelessegMm, xMeret.magassagMm)).toBe("V");
+    expect(lerakasKisOldalTengely(yMeret.szelessegMm, yMeret.magassagMm)).toBe("U");
+
+    expect(lerakasMintaUv(1.4, 0.2, "KOTES", xMeret)).toEqual({ u: 1.4, v: 0.7 });
+    expect(lerakasMintaUv(0.2, 1.4, "KOTES", yMeret)).toEqual({ u: 0.7, v: 1.4 });
+    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).v).toBeCloseTo(1 + 2 / 3, 10);
+    expect(lerakasMintaUv(2.1, 1, "HARMAD", xMeret).u).toBe(2.1);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).u).toBeCloseTo(1 + 2 / 3, 10);
+    expect(lerakasMintaUv(1, 2.1, "HARMAD", yMeret).v).toBe(2.1);
+    expect(lerakasMintaUv(0.3, 0.4, "HALO", xMeret)).toEqual({ u: 0.3, v: 0.4 });
+    expect(lerakasMintaUv(0.3, 0.4, "HALO", yMeret)).toEqual({ u: 0.3, v: 0.4 });
+
+    const adat = new Uint8Array([180, 140, 90, 255]);
+    const kep = new THREE.DataTexture(adat, 1, 1);
+    kep.needsUpdate = true;
+    anyagKepBeallit(8, kep, { szelessegMm: 150, magassagMm: 900 });
+    try {
+      const alap = rectangle();
+      const room = onlyRoom(alap);
+      const burkolt = csempesPadlo(alap);
+      const elotte = quantities(burkolt);
+
+      const esetek: { minta: "KOTES" | "HARMAD"; irany: "X" | "Y"; kis: "x" | "y"; hosszu: "x" | "y"; period: string; lepes: string }[] = [
+        { minta: "KOTES", irany: "X", kis: "y", hosszu: "x", period: "2.0", lepes: "0.5" },
+        { minta: "KOTES", irany: "Y", kis: "x", hosszu: "y", period: "2.0", lepes: "0.5" },
+        { minta: "HARMAD", irany: "X", kis: "y", hosszu: "x", period: "3.0", lepes: `${1 / 3}` },
+        { minta: "HARMAD", irany: "Y", kis: "x", hosszu: "y", period: "3.0", lepes: `${1 / 3}` },
+      ];
+
+      for (const eset of esetek) {
+        const modell = irPadloLerakas(burkolt, room.id, { minta: eset.minta, irany: eset.irany });
+        expect(quantities(modell)).toEqual(elotte);
+        expect(modell.schemaVersion).toBe(1);
+
+        const seta = setaCsoport(modell, room, false, []);
+        const padlo = seta.getObjectByName("seta-padlo") as THREE.Mesh;
+        const anyag = padlo.material as THREE.MeshStandardMaterial;
+        expect(anyag.userData.lerakas).toBe(eset.minta);
+        expect(anyag.userData.lerakasTengely).toBe(eset.kis === "y" ? "V" : "U");
+        const shader = {
+          uniforms: {},
+          vertexShader: "",
+          fragmentShader: "#include <map_fragment>\n#include <normal_fragment_maps>",
+        };
+        anyag.onBeforeCompile(shader as never, null as never);
+        expect(shader.fragmentShader).toContain(
+          `lerakasUv.${eset.kis} += mod(floor(lerakasUv.${eset.hosszu}), ${eset.period}) * ${eset.lepes}`,
+        );
+        expect(shader.fragmentShader).not.toContain(
+          `lerakasUv.${eset.hosszu} += mod(floor(lerakasUv.${eset.kis})`,
+        );
+
+        const haz = shellGroup(modell);
+        const lap = haz.getObjectByName(`padlo-${room.id}`) as THREE.Mesh;
+        const hazAnyag = lap.material as THREE.MeshStandardMaterial;
+        expect(hazAnyag.userData.lerakas).toBe(eset.minta);
+        expect(hazAnyag.userData.lerakasTengely).toBe(anyag.userData.lerakasTengely);
+        const hazShader = {
+          uniforms: {},
+          vertexShader: "",
+          fragmentShader: "#include <map_fragment>\n#include <normal_fragment_maps>",
+        };
+        hazAnyag.onBeforeCompile(hazShader as never, null as never);
+        expect(hazShader.fragmentShader).toContain(
+          `lerakasUv.${eset.kis} += mod(floor(lerakasUv.${eset.hosszu}), ${eset.period}) * ${eset.lepes}`,
+        );
+
+        disposeObject(seta);
+        disposeObject(haz);
+      }
+
+      const halo = irPadloLerakas(burkolt, room.id, { minta: "HALO", irany: "X" });
+      const setaHalo = setaCsoport(halo, room, false, []);
+      const padloHalo = setaHalo.getObjectByName("seta-padlo") as THREE.Mesh;
+      const haloAnyag = padloHalo.material as THREE.MeshStandardMaterial;
+      expect(haloAnyag.userData.lerakas).toBe("HALO");
+      expect(haloAnyag.userData.lerakasTengely).toBeNull();
+      expect(haloAnyag.onBeforeCompile.length).toBe(0);
+      const hazHalo = shellGroup(halo);
+      const lapHalo = hazHalo.getObjectByName(`padlo-${room.id}`) as THREE.Mesh;
+      expect((lapHalo.material as THREE.MeshStandardMaterial).userData.lerakas).toBe("HALO");
+      expect((lapHalo.material as THREE.MeshStandardMaterial).onBeforeCompile.length).toBe(0);
+      disposeObject(setaHalo);
+      disposeObject(hazHalo);
     } finally {
       anyagKepTorol(8);
     }

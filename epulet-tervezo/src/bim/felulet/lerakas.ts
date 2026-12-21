@@ -57,7 +57,7 @@ export function padloLerakas(model: BuildingModel, roomId: string): PadloLerakas
 }
 
 /**
- * A sor eltolása a lap hossza mentén, 0..1. Háló: 0. Kötés: fél lap.
+ * A sor eltolása a lap kis oldala mentén, 0..1. Háló: 0. Kötés: fél lap.
  * 1/3: a sor indexe modulo 3, harmadokban.
  */
 export function lerakasSorEltolas(minta: LerakasMinta, sor: number): number {
@@ -68,8 +68,33 @@ export function lerakasSorEltolas(minta: LerakasMinta, sor: number): number {
   return 0;
 }
 
-/** A töredék UV a választott mintával. A tesztek és a nézet ugyanazt a képletet használja. */
-export function lerakasMintaUv(u: number, v: number, minta: LerakasMinta): { u: number; v: number } {
+/**
+ * A kis oldal UV tengelye. U a szélesség, V a magasság.
+ * Ha a magasság a rövidebb, a kis oldal a V. Négyzetnél és hiányzó méretnél U.
+ */
+export function lerakasKisOldalTengely(
+  szelessegMm?: number | null,
+  magassagMm?: number | null,
+): "U" | "V" {
+  if (typeof szelessegMm === "number" && typeof magassagMm === "number"
+    && szelessegMm > 0 && magassagMm > 0 && magassagMm < szelessegMm) {
+    return "V";
+  }
+  return "U";
+}
+
+/**
+ * A töredék UV a választott mintával. Az eltolás a lap kis oldalán fut,
+ * a sor a hosszú oldal. Méret nélkül a régi U tengely marad.
+ */
+export function lerakasMintaUv(
+  u: number,
+  v: number,
+  minta: LerakasMinta,
+  meret?: LerakasMeret | null,
+): { u: number; v: number } {
+  const tengely = lerakasKisOldalTengely(meret?.szelessegMm, meret?.magassagMm);
+  if (tengely === "V") return { u, v: v + lerakasSorEltolas(minta, u) };
   return { u: u + lerakasSorEltolas(minta, v), v };
 }
 
@@ -136,19 +161,27 @@ export function kiosztasUres(sor: HelyisegKiosztas): boolean {
 }
 
 /**
- * A kötés és az 1/3 a töredékben tolja el a sort. A csúcs UV marad
- * milliméter / lapméret, hogy a háló a régi rács legyen.
+ * A kötés és az 1/3 a töredékben tolja el a lapot a kis oldalon.
+ * A csúcs UV marad milliméter / lapméret, hogy a háló a régi rács legyen.
  */
-export function lerakasAnyagra(anyag: THREE.MeshStandardMaterial, minta: LerakasMinta): void {
+export function lerakasAnyagra(
+  anyag: THREE.MeshStandardMaterial,
+  minta: LerakasMinta,
+  meret?: LerakasMeret | null,
+): void {
   anyag.userData.lerakas = minta;
+  const tengely = lerakasKisOldalTengely(meret?.szelessegMm, meret?.magassagMm);
+  anyag.userData.lerakasTengely = minta === "HALO" ? null : tengely;
   if (minta === "HALO") return;
   const period = minta === "KOTES" ? 2 : 3;
   const lepes = minta === "KOTES" ? 0.5 : 1 / 3;
-  anyag.customProgramCacheKey = () => `lerakas-${minta}`;
+  const kis = tengely === "V" ? "y" : "x";
+  const hosszu = tengely === "V" ? "x" : "y";
+  anyag.customProgramCacheKey = () => `lerakas-${minta}-${tengely}`;
   anyag.onBeforeCompile = (shader) => {
     const eltolt = `
 	vec2 lerakasUv = vMapUv;
-	lerakasUv.x += mod(floor(lerakasUv.y), ${period}.0) * ${lepes};
+	lerakasUv.${kis} += mod(floor(lerakasUv.${hosszu}), ${period}.0) * ${lepes};
 `;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
@@ -165,7 +198,7 @@ ${eltolt}
       "#include <normal_fragment_maps>",
       `#ifdef USE_NORMALMAP_OBJECTSPACE
 	vec2 lerakasNormalUv = vNormalMapUv;
-	lerakasNormalUv.x += mod(floor(lerakasNormalUv.y), ${period}.0) * ${lepes};
+	lerakasNormalUv.${kis} += mod(floor(lerakasNormalUv.${hosszu}), ${period}.0) * ${lepes};
 	normal = texture2D( normalMap, lerakasNormalUv ).xyz * 2.0 - 1.0;
 	#ifdef FLIP_SIDED
 		normal = - normal;
@@ -176,7 +209,7 @@ ${eltolt}
 	normal = normalize( normalMatrix * normal );
 #elif defined( USE_NORMALMAP_TANGENTSPACE )
 	vec2 lerakasNormalUv = vNormalMapUv;
-	lerakasNormalUv.x += mod(floor(lerakasNormalUv.y), ${period}.0) * ${lepes};
+	lerakasNormalUv.${kis} += mod(floor(lerakasNormalUv.${hosszu}), ${period}.0) * ${lepes};
 	vec3 mapN = texture2D( normalMap, lerakasNormalUv ).xyz * 2.0 - 1.0;
 	mapN.xy *= normalScale;
 	normal = normalize( tbn * mapN );

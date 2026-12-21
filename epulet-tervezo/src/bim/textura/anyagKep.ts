@@ -66,7 +66,7 @@ export function anyagKepAnyag(
   anyag.userData.anyagKep = eszkozId;
   anyag.userData.ismetlesMm = { szelesseg: meret.szelessegMm, magassag: meret.magassagMm };
   if (rajz?.irany) anyag.userData.lapIrany = rajz.irany;
-  lerakasAnyagra(anyag, rajz?.minta ?? "HALO");
+  lerakasAnyagra(anyag, rajz?.minta ?? "HALO", meret);
   return anyag;
 }
 

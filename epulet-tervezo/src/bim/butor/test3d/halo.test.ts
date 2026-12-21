@@ -50,6 +50,77 @@ function boundsOf(mesh: ButorHalo): Bounds {
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
+interface FlatTri {
+  y: number;
+  ny: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  cx: number;
+  cz: number;
+}
+
+function flatTriangles(mesh: ButorHalo): FlatTri[] {
+  const out: FlatTri[] = [];
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const ia = mesh.indices[i] * 3;
+    const ib = mesh.indices[i + 1] * 3;
+    const ic = mesh.indices[i + 2] * 3;
+    const ax = mesh.positions[ia];
+    const ay = mesh.positions[ia + 1];
+    const az = mesh.positions[ia + 2];
+    const bx = mesh.positions[ib];
+    const by = mesh.positions[ib + 1];
+    const bz = mesh.positions[ib + 2];
+    const cx = mesh.positions[ic];
+    const cy = mesh.positions[ic + 1];
+    const cz = mesh.positions[ic + 2];
+    if (Math.abs(ay - by) > 1e-5 || Math.abs(ay - cy) > 1e-5) continue;
+    const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    if (Math.abs(ny) < 1e-8) continue;
+    out.push({ y: ay, ny, ax, az, bx, bz, cx, cz });
+  }
+  return out;
+}
+
+function coversPlan(tri: FlatTri, x: number, z: number): boolean {
+  const v0x = tri.cx - tri.ax;
+  const v0z = tri.cz - tri.az;
+  const v1x = tri.bx - tri.ax;
+  const v1z = tri.bz - tri.az;
+  const v2x = x - tri.ax;
+  const v2z = z - tri.az;
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+  const den = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(den) < 1e-14) return false;
+  const inv = 1 / den;
+  const u = (dot11 * dot02 - dot01 * dot12) * inv;
+  const v = (dot00 * dot12 - dot01 * dot02) * inv;
+  return u >= -1e-5 && v >= -1e-5 && u + v <= 1 + 1e-5;
+}
+
+/** A belső fenék +Y felé néz, a külső alj −Y felé, és a kettő nem ugyanaz a lap. */
+function expectClosedTubBottom(mesh: ButorHalo, points: ReadonlyArray<readonly [number, number]>): void {
+  expectSolid(mesh);
+  const flats = flatTriangles(mesh);
+  const interior = flats.filter((tri) => tri.ny > 0 && tri.y > 0.02 && tri.y < 0.2);
+  const exterior = flats.filter((tri) => tri.ny < 0 && tri.y < 0.015);
+  expect(interior.length).toBeGreaterThan(8);
+  expect(exterior.length).toBeGreaterThan(8);
+  for (const [x, z] of points) {
+    const inner = interior.filter((tri) => coversPlan(tri, x, z));
+    const outer = exterior.filter((tri) => coversPlan(tri, x, z));
+    expect(inner.length, `${x},${z} belső fenék`).toBeGreaterThan(0);
+    expect(outer.length, `${x},${z} külső alj`).toBeGreaterThan(0);
+    expect(Math.min(...inner.map((tri) => tri.y))).toBeGreaterThan(Math.max(...outer.map((tri) => tri.y)));
+  }
+}
+
 function expectSolid(mesh: ButorHalo): void {
   expect(Array.isArray(mesh.positions)).toBe(true);
   expect(Array.isArray(mesh.indices)).toBe(true);
@@ -130,6 +201,29 @@ describe("butorHalo", () => {
     expect(headBottom).toBeGreaterThan(1.5);
     expect(headSpan).toBeGreaterThan(0.05);
     expect(headSpan).toBeLessThan(0.25);
+  });
+
+  it("a kád és a sarokkád alja zárt háromszögeket tartalmaz", () => {
+    const kadBelso: ReadonlyArray<readonly [number, number]> = [
+      [0, 0],
+      [0.5, 0],
+      [-0.5, 0],
+      [0, 0.2],
+      [0, -0.2],
+    ];
+    expectClosedTubBottom(butorHalo("KAD", 1700, 750, 580), kadBelso);
+    expectClosedTubBottom(butorHalo("bath", 1700, 750, 580), kadBelso);
+
+    const sarok = -0.7;
+    const sarokBelso: Array<[number, number]> = [];
+    for (const radius of [0.4, 0.7, 1.05]) {
+      for (const deg of [25, 45, 65]) {
+        const angle = (deg * Math.PI) / 180;
+        sarokBelso.push([sarok + Math.cos(angle) * radius, sarok + Math.sin(angle) * radius]);
+      }
+    }
+    expectClosedTubBottom(butorHalo("SAROKKAD", 1400, 1400, 580), sarokBelso);
+    expectClosedTubBottom(butorHalo("cornerBath", 1400, 1400, 580), sarokBelso);
   });
 
   it("a kád, a WC, a kézmosó és a zuhanyzó nem egyetlen tömör doboz", () => {

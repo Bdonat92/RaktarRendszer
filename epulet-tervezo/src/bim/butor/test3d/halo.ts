@@ -717,8 +717,8 @@ function addEllipseDisk(
     mesh.positions.push((cx + Math.cos(a) * rx) / 1000, y / 1000, (cz + Math.sin(a) * rz) / 1000);
   }
   for (let i = 0; i < segments; i++) {
-    if (up) mesh.indices.push(center, center + 1 + i, center + 2 + i);
-    else mesh.indices.push(center, center + 2 + i, center + 1 + i);
+    if (up) mesh.indices.push(center, center + 2 + i, center + 1 + i);
+    else mesh.indices.push(center, center + 1 + i, center + 2 + i);
   }
 }
 
@@ -795,8 +795,8 @@ function addQuarterDisk(
     mesh.positions.push((cx + Math.cos(a) * rx) / 1000, y / 1000, (cz + Math.sin(a) * rz) / 1000);
   }
   for (let i = 0; i < segments; i++) {
-    if (up) mesh.indices.push(center, center + 1 + i, center + 2 + i);
-    else mesh.indices.push(center, center + 2 + i, center + 1 + i);
+    if (up) mesh.indices.push(center, center + 2 + i, center + 1 + i);
+    else mesh.indices.push(center, center + 1 + i, center + 2 + i);
   }
 }
 

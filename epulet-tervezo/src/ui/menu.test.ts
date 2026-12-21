@@ -8,7 +8,7 @@ describe("menüsáv", () => {
       ["Alaprajz betöltése", "Export", "Import", "Lap letöltése", "IFC letöltése"],
       ["Visszavonás", "Újra", "Másolás", "Tükrözés"],
       ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"],
-      ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"],
+      ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék", "Kád", "Sarokkád", "Fali WC", "Álló WC", "Zuhanyzó", "Fürdőszoba tároló", "Kézmosó", "Dupla kézmosó", "Csap", "Alsó szekrény", "Felső szekrény", "Álló kamraszekrény", "Konyhapult", "Mosogató", "Tűzhely", "Sütő", "Hűtő", "Mosogatógép", "Páraelszívó"],
       ["Villamos", "Gépészet"],
       ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató", "Látványterv"],
     ]);

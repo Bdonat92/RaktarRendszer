@@ -8,11 +8,30 @@ describe("bútor alapméret tábla", () => {
   it("a modell exportált alapmérete a 50..6000 tartományban van", () => {
     expect(Object.keys(BUTOR_DEFAULT_MM).sort()).toEqual([
       "AGY",
+      "ALLOWC",
+      "ALSOSZEKRENY",
       "ASZTAL",
+      "CSAP",
+      "DUPLAKEZMOSO",
+      "FALIWC",
+      "FELSOSZEKRENY",
+      "FURDOBUTOR",
+      "HUTO",
+      "KAD",
+      "KAMRASZEKRENY",
       "KANAPE",
+      "KEZMOSO",
       "LAMPATEST",
+      "MOSOGATO",
+      "MOSOGATOGEP",
+      "MUNKALAP",
+      "PARAELSZIVO",
+      "SAROKKAD",
+      "SUTO",
       "SZEK",
       "SZEKRENY",
+      "TUZHELY",
+      "ZUHANYZO",
     ]);
     expect(BUTOR_MIN_MM).toBe(50);
     expect(BUTOR_MAX_MM).toBe(6000);

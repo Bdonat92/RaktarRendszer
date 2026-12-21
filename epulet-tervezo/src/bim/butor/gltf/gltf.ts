@@ -6,7 +6,33 @@
  * Nincs textúra, kép, és nincs hálózati hivatkozás.
  */
 
-export const BUTOR_FAJTAK = ["AGY", "KANAPE", "SZEKRENY", "LAMPATEST", "ASZTAL", "SZEK"] as const;
+export const BUTOR_FAJTAK = [
+  "AGY",
+  "KANAPE",
+  "SZEKRENY",
+  "LAMPATEST",
+  "ASZTAL",
+  "SZEK",
+  "KAD",
+  "SAROKKAD",
+  "FALIWC",
+  "ALLOWC",
+  "ZUHANYZO",
+  "FURDOBUTOR",
+  "KEZMOSO",
+  "DUPLAKEZMOSO",
+  "CSAP",
+  "ALSOSZEKRENY",
+  "FELSOSZEKRENY",
+  "KAMRASZEKRENY",
+  "MUNKALAP",
+  "MOSOGATO",
+  "TUZHELY",
+  "SUTO",
+  "HUTO",
+  "MOSOGATOGEP",
+  "PARAELSZIVO",
+] as const;
 
 export type ButorKind = (typeof BUTOR_FAJTAK)[number];
 

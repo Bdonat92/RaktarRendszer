@@ -42,6 +42,15 @@ describe("bútor alapméret", () => {
     expect(BUTOR_DEFAULT_MM.LAMPATEST).toEqual({ widthMm: 200, depthMm: 200, heightMm: 1600 });
     expect(BUTOR_DEFAULT_MM.ASZTAL).toEqual({ widthMm: 1400, depthMm: 800, heightMm: 750 });
     expect(BUTOR_DEFAULT_MM.SZEK).toEqual({ widthMm: 450, depthMm: 450, heightMm: 900 });
+    expect(BUTOR_DEFAULT_MM.KAD).toEqual({ widthMm: 1700, depthMm: 750, heightMm: 580 });
+    expect(BUTOR_DEFAULT_MM.SAROKKAD).toEqual({ widthMm: 1400, depthMm: 1400, heightMm: 580 });
+    expect(BUTOR_DEFAULT_MM.FALIWC).toEqual({ widthMm: 370, depthMm: 540, heightMm: 400 });
+    expect(BUTOR_DEFAULT_MM.ALLOWC).toEqual({ widthMm: 380, depthMm: 680, heightMm: 800 });
+    expect(BUTOR_DEFAULT_MM.ZUHANYZO).toEqual({ widthMm: 900, depthMm: 900, heightMm: 2000 });
+    expect(BUTOR_DEFAULT_MM.FURDOBUTOR).toEqual({ widthMm: 800, depthMm: 460, heightMm: 850 });
+    expect(BUTOR_DEFAULT_MM.KEZMOSO).toEqual({ widthMm: 600, depthMm: 480, heightMm: 850 });
+    expect(BUTOR_DEFAULT_MM.DUPLAKEZMOSO).toEqual({ widthMm: 1200, depthMm: 500, heightMm: 850 });
+    expect(BUTOR_DEFAULT_MM.CSAP).toEqual({ widthMm: 160, depthMm: 200, heightMm: 280 });
   });
 
   it("hiányzó eszkozId null, a megadott nulla megmarad", () => {

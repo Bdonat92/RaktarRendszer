@@ -9,7 +9,33 @@ import type { Discipline } from "../../../model/types";
  * ha a fajta minden példánya ugyanazt viseli.
  */
 
-export const BUTOR_FAJTAK = ["AGY", "KANAPE", "SZEKRENY", "LAMPATEST", "ASZTAL", "SZEK"] as const;
+export const BUTOR_FAJTAK = [
+  "AGY",
+  "KANAPE",
+  "SZEKRENY",
+  "LAMPATEST",
+  "ASZTAL",
+  "SZEK",
+  "KAD",
+  "SAROKKAD",
+  "FALIWC",
+  "ALLOWC",
+  "ZUHANYZO",
+  "FURDOBUTOR",
+  "KEZMOSO",
+  "DUPLAKEZMOSO",
+  "CSAP",
+  "ALSOSZEKRENY",
+  "FELSOSZEKRENY",
+  "KAMRASZEKRENY",
+  "MUNKALAP",
+  "MOSOGATO",
+  "TUZHELY",
+  "SUTO",
+  "HUTO",
+  "MOSOGATOGEP",
+  "PARAELSZIVO",
+] as const;
 
 export type ButorFajta = (typeof BUTOR_FAJTAK)[number];
 
@@ -42,6 +68,25 @@ const FAJTA_CIMKE: Record<ButorFajta, string> = {
   LAMPATEST: "Lámpa",
   ASZTAL: "Asztal",
   SZEK: "Szék",
+  KAD: "Kád",
+  SAROKKAD: "Sarokkád",
+  FALIWC: "Fali WC",
+  ALLOWC: "Álló WC",
+  ZUHANYZO: "Zuhanyzó",
+  FURDOBUTOR: "Fürdőszoba tároló",
+  KEZMOSO: "Kézmosó",
+  DUPLAKEZMOSO: "Dupla kézmosó",
+  CSAP: "Csap",
+  ALSOSZEKRENY: "Alsó szekrény",
+  FELSOSZEKRENY: "Felső szekrény",
+  KAMRASZEKRENY: "Álló kamraszekrény",
+  MUNKALAP: "Konyhapult",
+  MOSOGATO: "Mosogató",
+  TUZHELY: "Tűzhely",
+  SUTO: "Sütő",
+  HUTO: "Hűtő",
+  MOSOGATOGEP: "Mosogatógép",
+  PARAELSZIVO: "Páraelszívó",
 };
 
 /** Hamis, amíg a "BERENDEZES" nincs a zárt Discipline unióban. Akkor a címke előtagja elhagyható. */

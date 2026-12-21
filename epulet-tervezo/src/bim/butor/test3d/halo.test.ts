@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { butorHalo, type ButorFajta, type ButorHalo } from "./index";
 
-const KINDS = ["bed", "sofa", "wardrobe", "lamp", "table", "chair"] as const satisfies readonly ButorFajta[];
+const KINDS = [
+  "bed",
+  "sofa",
+  "wardrobe",
+  "lamp",
+  "table",
+  "chair",
+  "bath",
+  "cornerBath",
+  "wallToilet",
+  "floorToilet",
+  "shower",
+  "bathCabinet",
+  "basin",
+  "doubleBasin",
+  "faucet",
+] as const satisfies readonly ButorFajta[];
 
 interface Bounds {
   minX: number;
@@ -67,14 +83,15 @@ describe("butorHalo", () => {
   it("scales each kind to the given height in metres", () => {
     for (const kind of KINDS) {
       const bounds = boundsOf(butorHalo(kind, 1000, 800, 2200));
-      expect(bounds.minY, kind).toBeCloseTo(0, 5);
+      if (kind !== "wallToilet") expect(bounds.minY, kind).toBeCloseTo(0, 5);
+      else expect(bounds.minY, kind).toBeGreaterThan(0);
       expect(bounds.maxY, kind).toBeCloseTo(2.2, 5);
     }
   });
 
-  it("fills the plan footprint of every kind except the lamp", () => {
+  it("fills the plan footprint of every kind except the lamp and the faucet", () => {
     for (const kind of KINDS) {
-      if (kind === "lamp") continue;
+      if (kind === "lamp" || kind === "faucet") continue;
       const bounds = boundsOf(butorHalo(kind, 1000, 800, 900));
       expect(bounds.maxX - bounds.minX, kind).toBeCloseTo(1, 5);
       expect(bounds.maxZ - bounds.minZ, kind).toBeCloseTo(0.8, 5);
@@ -113,6 +130,23 @@ describe("butorHalo", () => {
     expect(headBottom).toBeGreaterThan(1.5);
     expect(headSpan).toBeGreaterThan(0.05);
     expect(headSpan).toBeLessThan(0.25);
+  });
+
+  it("a kád, a WC, a kézmosó és a zuhanyzó nem egyetlen tömör doboz", () => {
+    const kad = butorHalo("KAD", 1700, 750, 580);
+    const wc = butorHalo("ALLOWC", 380, 680, 800);
+    const mosdo = butorHalo("DUPLAKEZMOSO", 1200, 500, 850);
+    const zuhany = butorHalo("ZUHANYZO", 900, 900, 2000);
+    const szekreny = butorHalo("SZEKRENY", 1200, 600, 2200);
+    for (const mesh of [kad, wc, mosdo, zuhany, szekreny]) {
+      expectSolid(mesh);
+      expect(mesh.indices.length).toBeGreaterThan(36);
+    }
+    expect(butorHalo("kad", 1700, 750, 580).positions).toEqual(kad.positions);
+    const kadY = kad.positions.filter((_, index) => index % 3 === 1);
+    expect(Math.min(...kadY)).toBeCloseTo(0, 5);
+    expect(Math.max(...kadY)).toBeCloseTo(0.58, 5);
+    expect(kadY.some((y) => y > 0.02 && y < 0.4)).toBe(true);
   });
 
   it("returns an empty mesh for a non-positive size", () => {

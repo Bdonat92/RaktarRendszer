@@ -5,7 +5,7 @@ export const MENU_SAV = [
   { id: "fajl", cimke: "Fájl", tetelek: ["Alaprajz betöltése", "Export", "Import", "Lap letöltése", "IFC letöltése"] },
   { id: "szerkesztes", cimke: "Szerkesztés", tetelek: ["Visszavonás", "Újra", "Másolás", "Tükrözés"] },
   { id: "epites", cimke: "Építés", tetelek: ["Kijelölés", "Fal", "Nyílászáró", "Felület", "Lépcső", "Pillér", "Tengely", "Faljelöltek a rajzról"] },
-  { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék"] },
+  { id: "berendezes", cimke: "Berendezés", tetelek: ["Ágy", "Kanapé", "Szekrény", "Lámpa", "Asztal", "Szék", "Kád", "Sarokkád", "Fali WC", "Álló WC", "Zuhanyzó", "Fürdőszoba tároló", "Kézmosó", "Dupla kézmosó", "Csap", "Alsó szekrény", "Felső szekrény", "Álló kamraszekrény", "Konyhapult", "Mosogató", "Tűzhely", "Sütő", "Hűtő", "Mosogatógép", "Páraelszívó"] },
   { id: "szakag", cimke: "Szakág", tetelek: ["Villamos", "Gépészet"] },
   { id: "nezet", cimke: "Nézet", tetelek: ["Teljes képernyő", "Szint", "Rétegek", "3D", "Kóták", "Metszetvonal", "Bemutató", "Látványterv"] },
 ] as const;

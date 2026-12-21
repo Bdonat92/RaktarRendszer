@@ -3,7 +3,26 @@
  * A `butorok` mező opcionális: a lista nélküli modell továbbra is 1-es séma.
  */
 
-export const BUTOR_KINDS = ["AGY", "KANAPE", "SZEKRENY", "LAMPATEST", "ASZTAL", "SZEK"] as const;
+import { KONYHA_DEFAULT_MM, KONYHA_FAJTAK } from "../konyha/fajtak";
+
+export const BUTOR_KINDS = [
+  "AGY",
+  "KANAPE",
+  "SZEKRENY",
+  "LAMPATEST",
+  "ASZTAL",
+  "SZEK",
+  "KAD",
+  "SAROKKAD",
+  "FALIWC",
+  "ALLOWC",
+  "ZUHANYZO",
+  "FURDOBUTOR",
+  "KEZMOSO",
+  "DUPLAKEZMOSO",
+  "CSAP",
+  ...KONYHA_FAJTAK,
+] as const;
 
 export type ButorKind = (typeof BUTOR_KINDS)[number];
 
@@ -39,6 +58,16 @@ export const BUTOR_DEFAULT_MM: Record<ButorKind, Pick<Butor, "widthMm" | "depthM
   LAMPATEST: { widthMm: 200, depthMm: 200, heightMm: 1600 },
   ASZTAL: { widthMm: 1400, depthMm: 800, heightMm: 750 },
   SZEK: { widthMm: 450, depthMm: 450, heightMm: 900 },
+  KAD: { widthMm: 1700, depthMm: 750, heightMm: 580 },
+  SAROKKAD: { widthMm: 1400, depthMm: 1400, heightMm: 580 },
+  FALIWC: { widthMm: 370, depthMm: 540, heightMm: 400 },
+  ALLOWC: { widthMm: 380, depthMm: 680, heightMm: 800 },
+  ZUHANYZO: { widthMm: 900, depthMm: 900, heightMm: 2000 },
+  FURDOBUTOR: { widthMm: 800, depthMm: 460, heightMm: 850 },
+  KEZMOSO: { widthMm: 600, depthMm: 480, heightMm: 850 },
+  DUPLAKEZMOSO: { widthMm: 1200, depthMm: 500, heightMm: 850 },
+  CSAP: { widthMm: 160, depthMm: 200, heightMm: 280 },
+  ...KONYHA_DEFAULT_MM,
 };
 
 export const BUTOR_MIN_MM = 50;

@@ -575,6 +575,40 @@ function butorSzin(butor: Butor): number {
       return 0x8a6a45;
     case "SZEK":
       return 0x6a4b38;
+    case "KAD":
+    case "SAROKKAD":
+    case "KEZMOSO":
+    case "DUPLAKEZMOSO":
+      return 0xf4f7fb;
+    case "FALIWC":
+    case "ALLOWC":
+      return 0xf7f9fc;
+    case "ZUHANYZO":
+      return 0xd5e4ee;
+    case "FURDOBUTOR":
+      return 0xd8d2c8;
+    case "CSAP":
+      return 0xc5ccd1;
+    case "ALSOSZEKRENY":
+      return 0xd8d2c8;
+    case "FELSOSZEKRENY":
+      return 0xe4ddd2;
+    case "KAMRASZEKRENY":
+      return 0xcfc6b8;
+    case "MUNKALAP":
+      return 0xb9a48a;
+    case "MOSOGATO":
+      return 0xd5dde3;
+    case "TUZHELY":
+      return 0x4a4f55;
+    case "SUTO":
+      return 0x3f444a;
+    case "HUTO":
+      return 0xe8eef2;
+    case "MOSOGATOGEP":
+      return 0xd0d5d8;
+    case "PARAELSZIVO":
+      return 0xc5ccd1;
     default: {
       const unknown: never = butor.kind;
       return unknown;

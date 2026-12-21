@@ -140,6 +140,21 @@ describe("planSymbol", () => {
     expect(symbol.label).toEqual({ text: "Ágy", x: 5000, y: 2500, rotationDeg: 45 });
   });
 
+  it("draws a bathtub oval, a corner tub arc, toilets, a shower and basins", () => {
+    expect(planSymbol(item("KAD", { widthMm: 1700, depthMm: 750 })).label.text).toBe("Kád");
+    expect(planSymbol(item("KAD", { widthMm: 1700, depthMm: 750 })).segments.length).toBeGreaterThan(4);
+    expect(planSymbol(item("SAROKKAD", { widthMm: 1400, depthMm: 1400 })).label.text).toBe("Sarokkád");
+    expect(planSymbol(item("FALIWC", { widthMm: 370, depthMm: 540 })).label.text).toBe("Fali WC");
+    expect(planSymbol(item("ALLOWC", { widthMm: 380, depthMm: 680 })).segments.length).toBeGreaterThan(5);
+    expect(planSymbol(item("ZUHANYZO", { widthMm: 900, depthMm: 900 })).label.text).toBe("Zuhanyzó");
+    expect(planSymbol(item("FURDOBUTOR", { widthMm: 800, depthMm: 460 })).segments.length).toBeGreaterThan(4);
+    expect(planSymbol(item("KEZMOSO", { widthMm: 600, depthMm: 480 })).label.text).toBe("Kézmosó");
+    expect(planSymbol(item("DUPLAKEZMOSO", { widthMm: 1200, depthMm: 500 })).segments.length).toBeGreaterThan(
+      planSymbol(item("KEZMOSO", { widthMm: 600, depthMm: 480 })).segments.length,
+    );
+    expect(planSymbol(item("CSAP", { widthMm: 160, depthMm: 200 })).label.text).toBe("Csap");
+  });
+
   it("does not mutate the furniture and skips a non-positive size", () => {
     const source = bed();
     const frozen = Object.freeze({ ...source });

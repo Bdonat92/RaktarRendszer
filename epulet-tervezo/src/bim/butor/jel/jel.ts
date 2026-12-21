@@ -1,3 +1,6 @@
+import { konyhaJelol } from "../konyha/jel";
+import { isKonyhaFajta } from "../konyha/fajtak";
+
 /**
  * Alaprajzi bútorjel milliméterben. Tiszta függvény: nem módosítja a bútort.
  * Az (x, y) a téglalap középpontja, a forgatás e körül történik.
@@ -6,7 +9,33 @@
  * A 0/90/180/270 fok egész szögön a tengelyek cseréje kerekítés nélkül pontos.
  */
 
-export const BUTOR_FAJTAK = ["AGY", "KANAPE", "SZEKRENY", "LAMPATEST", "ASZTAL", "SZEK"] as const;
+export const BUTOR_FAJTAK = [
+  "AGY",
+  "KANAPE",
+  "SZEKRENY",
+  "LAMPATEST",
+  "ASZTAL",
+  "SZEK",
+  "KAD",
+  "SAROKKAD",
+  "FALIWC",
+  "ALLOWC",
+  "ZUHANYZO",
+  "FURDOBUTOR",
+  "KEZMOSO",
+  "DUPLAKEZMOSO",
+  "CSAP",
+  "ALSOSZEKRENY",
+  "FELSOSZEKRENY",
+  "KAMRASZEKRENY",
+  "MUNKALAP",
+  "MOSOGATO",
+  "TUZHELY",
+  "SUTO",
+  "HUTO",
+  "MOSOGATOGEP",
+  "PARAELSZIVO",
+] as const;
 
 export type ButorFajta = (typeof BUTOR_FAJTAK)[number];
 
@@ -54,6 +83,25 @@ const FELIRAT: Record<ButorFajta, string> = {
   LAMPATEST: "Lámpa",
   ASZTAL: "Asztal",
   SZEK: "Szék",
+  KAD: "Kád",
+  SAROKKAD: "Sarokkád",
+  FALIWC: "Fali WC",
+  ALLOWC: "Álló WC",
+  ZUHANYZO: "Zuhanyzó",
+  FURDOBUTOR: "Fürdőszoba tároló",
+  KEZMOSO: "Kézmosó",
+  DUPLAKEZMOSO: "Dupla kézmosó",
+  CSAP: "Csap",
+  ALSOSZEKRENY: "Alsó szekrény",
+  FELSOSZEKRENY: "Felső szekrény",
+  KAMRASZEKRENY: "Álló kamraszekrény",
+  MUNKALAP: "Konyhapult",
+  MOSOGATO: "Mosogató",
+  TUZHELY: "Tűzhely",
+  SUTO: "Sütő",
+  HUTO: "Hűtő",
+  MOSOGATOGEP: "Mosogatógép",
+  PARAELSZIVO: "Páraelszívó",
 };
 
 /** Párnasáv a matrac hátlapjától, építészeti méret, nem rajzfilm-párna. */
@@ -117,6 +165,35 @@ function localSymbol(kind: ButorFajta, widthMm: number, depthMm: number): LocalS
       return rectangle(widthMm, depthMm);
     case "LAMPATEST":
       return circle(Math.min(widthMm, depthMm) / 2);
+    case "KAD":
+      return bathtub(widthMm, depthMm);
+    case "SAROKKAD":
+      return cornerTub(widthMm, depthMm);
+    case "FALIWC":
+      return wallToilet(widthMm, depthMm);
+    case "ALLOWC":
+      return floorToilet(widthMm, depthMm);
+    case "ZUHANYZO":
+      return shower(widthMm, depthMm);
+    case "FURDOBUTOR":
+      return bathCabinet(widthMm, depthMm);
+    case "KEZMOSO":
+      return basin(widthMm, depthMm, 1);
+    case "DUPLAKEZMOSO":
+      return basin(widthMm, depthMm, 2);
+    case "CSAP":
+      return faucet(widthMm, depthMm);
+    case "ALSOSZEKRENY":
+    case "FELSOSZEKRENY":
+    case "KAMRASZEKRENY":
+    case "MUNKALAP":
+    case "MOSOGATO":
+    case "TUZHELY":
+    case "SUTO":
+    case "HUTO":
+    case "MOSOGATOGEP":
+    case "PARAELSZIVO":
+      return isKonyhaFajta(kind) ? konyhaJelol(kind, widthMm, depthMm) : [];
     default: {
       const _never: never = kind;
       return _never;
@@ -153,6 +230,98 @@ function wardrobe(widthMm: number, depthMm: number): LocalSegment[] {
     lines.push(...doorSwing(widthMm / 2, front, radius, 180, 90));
   } else {
     lines.push(...doorSwing(-widthMm / 2, front, widthMm, 0, 90));
+  }
+  return lines;
+}
+
+/** Kád: külső perem és a belső medence oválisa. */
+function bathtub(widthMm: number, depthMm: number): LocalSegment[] {
+  const lines = rectangle(widthMm, depthMm);
+  const rx = Math.max(widthMm * 0.38, 1);
+  const ry = Math.max(depthMm * 0.32, 1);
+  lines.push(...ellipse(0, 0, rx, ry));
+  return lines;
+}
+
+/** Sarokkád: a két hátél a sarok, a homlokzat negyedív. */
+function cornerTub(widthMm: number, depthMm: number): LocalSegment[] {
+  const x = widthMm / 2;
+  const y = depthMm / 2;
+  const lines = [
+    seg(-x, -y, x, -y),
+    seg(-x, -y, -x, y),
+    ...arc(-x, -y, Math.min(widthMm, depthMm), 0, 90, KOR_LEPES),
+  ];
+  const inner = Math.min(widthMm, depthMm) * 0.62;
+  if (inner > 0) lines.push(...arc(-x, -y, inner, 8, 82, 10));
+  return lines;
+}
+
+/** Fali WC: a csésze oválisa a hátlap felől, tartály nélkül. */
+function wallToilet(widthMm: number, depthMm: number): LocalSegment[] {
+  const lines = rectangle(widthMm, depthMm);
+  lines.push(...ellipse(0, depthMm * 0.08, widthMm * 0.32, depthMm * 0.34));
+  lines.push(seg(-widthMm / 2, -depthMm / 2, widthMm / 2, -depthMm / 2));
+  return lines;
+}
+
+/** Álló WC: tartály a hátlapon, csésze előtte. */
+function floorToilet(widthMm: number, depthMm: number): LocalSegment[] {
+  const lines = rectangle(widthMm, depthMm);
+  const tank = Math.min(depthMm * 0.28, 180);
+  const y = -depthMm / 2 + tank;
+  lines.push(seg(-widthMm / 2, y, widthMm / 2, y));
+  lines.push(...ellipse(0, depthMm * 0.12, widthMm * 0.34, depthMm * 0.3));
+  return lines;
+}
+
+/** Zuhanytálca, lefolyó kör, és a két üvegfal a homlokzat felől. */
+function shower(widthMm: number, depthMm: number): LocalSegment[] {
+  const lines = rectangle(widthMm, depthMm);
+  const drain = Math.min(widthMm, depthMm) * 0.08;
+  lines.push(...circle(Math.max(drain, 20)));
+  const inset = Math.min(widthMm, depthMm) * 0.06;
+  lines.push(seg(-widthMm / 2 + inset, depthMm / 2, widthMm / 2 - inset, depthMm / 2));
+  lines.push(seg(widthMm / 2, -depthMm / 2 + inset, widthMm / 2, depthMm / 2 - inset));
+  return lines;
+}
+
+/** Fürdőszobaszekrény: test és ajtónyílás, alacsonyabb, mint a ruhásszekrény. */
+function bathCabinet(widthMm: number, depthMm: number): LocalSegment[] {
+  return wardrobe(widthMm, depthMm);
+}
+
+/** Egy vagy két ovális medence a pulton. */
+function basin(widthMm: number, depthMm: number, count: 1 | 2): LocalSegment[] {
+  const lines = rectangle(widthMm, depthMm);
+  const ry = Math.max(depthMm * 0.28, 1);
+  if (count === 1) {
+    lines.push(...ellipse(0, 0, Math.max(widthMm * 0.32, 1), ry));
+    return lines;
+  }
+  const rx = Math.max(widthMm * 0.18, 1);
+  lines.push(...ellipse(-widthMm * 0.22, 0, rx, ry));
+  lines.push(...ellipse(widthMm * 0.22, 0, rx, ry));
+  return lines;
+}
+
+/** Csaptelep: kör a talp, a kifolyó a homlokzat felé. */
+function faucet(widthMm: number, depthMm: number): LocalSegment[] {
+  const radius = Math.min(widthMm, depthMm) * 0.28;
+  const lines = circle(Math.max(radius, 8));
+  lines.push(seg(0, 0, 0, depthMm / 2));
+  return lines;
+}
+
+function ellipse(cx: number, cy: number, rx: number, ry: number): LocalSegment[] {
+  if (!(rx > 0) || !(ry > 0)) return [];
+  const lines: LocalSegment[] = [];
+  let previous = { x: cx + rx, y: cy };
+  for (let i = 1; i <= KOR_LEPES; i++) {
+    const deg = (360 * i) / KOR_LEPES;
+    const next = { x: cx + rx * cosDeg(deg), y: cy + ry * sinDeg(deg) };
+    lines.push(seg(previous.x, previous.y, next.x, next.y));
+    previous = next;
   }
   return lines;
 }

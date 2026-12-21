@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { metszetVagasMm, szintBelmagassagMm } from "../bim/szint";
 import { DEFAULT_VIEW3D_VISIBILITY, drawnView3d, type View3dVisibility } from "../bim/nezet3d";
+import { anyagKepRendererhez } from "../bim/textura/anyagKep";
 import { modelBounds } from "../model/geometry";
 import type { BuildingModel } from "../model/types";
 import type { Butor } from "./butor";
@@ -83,6 +84,7 @@ export function View3D({
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    anyagKepRendererhez(renderer);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;

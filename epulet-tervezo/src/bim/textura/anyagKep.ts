@@ -17,20 +17,42 @@ interface AnyagKep {
 }
 
 const kepek = new Map<number, AnyagKep>();
+/** A renderer max anizotrópiája. 1, amíg a séta vagy a 3D nézet meg nem adja. */
+let anizotropia = 1;
 
 export function anyagKepVan(eszkozId: number | null | undefined): boolean {
   return typeof eszkozId === "number" && kepek.has(eszkozId);
+}
+
+/**
+ * A séta és a 3D renderer maximuma. A ferde padló ettől marad élesebb.
+ * A már betöltött képekre is rákerül.
+ */
+export function anyagKepRendererhez(renderer: THREE.WebGLRenderer): void {
+  const max = renderer.capabilities.getMaxAnisotropy();
+  const kovetkezo = Number.isFinite(max) && max > 1 ? Math.floor(max) : 1;
+  if (kovetkezo > anizotropia) anizotropia = kovetkezo;
+  for (const kep of kepek.values()) kepSzures(kep.szin);
 }
 
 export function anyagKepBeallit(eszkozId: number, szin: THREE.Texture, meret: AnyagKepMeret): void {
   if (!Number.isFinite(eszkozId) || !(meret.szelessegMm > 0) || !(meret.magassagMm > 0)) return;
   const regi = kepek.get(eszkozId);
   if (regi && regi.szin !== szin) regi.szin.dispose();
+  kepSzures(szin);
+  kepek.set(eszkozId, { szin, meret: { szelessegMm: meret.szelessegMm, magassagMm: meret.magassagMm } });
+}
+
+/** Ismétlés, sRGB és a ferde nézet szűrése. A képpontméretet nem írja át. */
+function kepSzures(szin: THREE.Texture): void {
   szin.wrapS = THREE.RepeatWrapping;
   szin.wrapT = THREE.RepeatWrapping;
+  szin.magFilter = THREE.LinearFilter;
+  szin.minFilter = THREE.LinearMipmapLinearFilter;
+  szin.generateMipmaps = true;
+  szin.anisotropy = anizotropia;
   szin.colorSpace = THREE.SRGBColorSpace;
   szin.needsUpdate = true;
-  kepek.set(eszkozId, { szin, meret: { szelessegMm: meret.szelessegMm, magassagMm: meret.magassagMm } });
 }
 
 export function anyagKepTorol(eszkozId: number): void {

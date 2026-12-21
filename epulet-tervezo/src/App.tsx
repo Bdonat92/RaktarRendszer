@@ -2970,7 +2970,11 @@ export function App() {
     const szel = Math.round(Number(anyagSzel));
     const mag = Math.round(Number(anyagMag));
     if (!anyagFajl) {
-      setStatus("Válassz PNG vagy JPG anyagképet.");
+      setStatus("Válassz PNG, JPG vagy WEBP anyagképet.");
+      return;
+    }
+    if (!anyagKepFajlJo(anyagFajl)) {
+      setStatus("A fájl nem PNG, JPG vagy WEBP.");
       return;
     }
     if (!(szel >= 1 && szel <= 10000 && mag >= 1 && mag <= 10000)) {
@@ -3237,7 +3241,7 @@ export function App() {
               <input
                 aria-label="Anyagkép"
                 type="file"
-                accept="image/png,image/jpeg"
+                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                 onChange={(event) => setAnyagFajl(event.target.files?.[0] ?? null)}
               />
             </label>
@@ -4373,6 +4377,13 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
     image.onerror = () => reject(new Error("kep"));
     image.src = src;
   });
+}
+
+function anyagKepFajlJo(file: File): boolean {
+  const tipus = (file.type || "").toLowerCase();
+  if (tipus === "image/png" || tipus === "image/jpeg" || tipus === "image/webp") return true;
+  const nev = file.name.toLowerCase();
+  return nev.endsWith(".png") || nev.endsWith(".jpg") || nev.endsWith(".jpeg") || nev.endsWith(".webp");
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {

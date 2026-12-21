@@ -4,6 +4,7 @@ import { LATVANY_MAX_PX, LATVANY_MIN_PX } from "../bim/latvany";
 import { belsoKontur, setaCsoport, setaKameraAllas, setaLepes, setaNez, szarnyKattintas, szarnySugar, type SetaKamera, type SetaSzin } from "../bim/seta";
 import type { TokEszkoz } from "../bim/nyilas/spaletta";
 import type { BuildingModel, Room } from "../model/types";
+import { anyagKepRendererhez } from "../bim/textura/anyagKep";
 import { disposeObject } from "./buildingScene";
 
 interface SetaNezetProps {
@@ -288,6 +289,7 @@ export const SetaNezet = forwardRef<SetaNezetHandle, SetaNezetProps>(function Se
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    anyagKepRendererhez(renderer);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;

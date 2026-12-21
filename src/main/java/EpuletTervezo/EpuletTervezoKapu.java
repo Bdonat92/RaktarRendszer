@@ -45,7 +45,7 @@ import javax.swing.SwingUtilities;
  * A tárolt előnézet a kisebb DPI. {@code GET /api/pdf-vonalak} az első oldal
  * egyeneseit adja, a PNG útvonal és a mm/képpont változatlan.
  * {@code GET /api/eszkozok} a Gipszkartonszerelés eszközfa és a burkolati lap termékek. Rajz nélkül a modell a memóriában marad.
- * {@code GET /api/eszkoz-anyag} az eszköz feltöltött anyagképe. {@code PUT} a PNG vagy JPG,
+ * {@code GET /api/eszkoz-anyag} az eszköz feltöltött anyagképe. {@code PUT} a PNG, JPG vagy WEBP,
  * a minta mérete milliméter. {@code DELETE} a képet törli. Katalógussort nem ír.
  * {@code POST /api/latvany} a szín, mélység és él képből FLUX látványt készít.
  * A kulcs a {@code beallitasok} tábla {@code latvany_flux_key} sora. A böngésző nem küldi.

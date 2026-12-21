@@ -51,7 +51,7 @@ public final class EpuletAnyagKep {
         }
     }
 
-    /** PNG vagy JPEG, különben null. */
+    /** PNG, JPEG vagy WEBP, különben null. A bájtot nem kicsinyíti. */
     public static String mime(byte[] adat) {
         if (adat == null || adat.length < 8) {
             return null;
@@ -61,6 +61,11 @@ public final class EpuletAnyagKep {
         }
         if ((adat[0] & 0xff) == 0xff && (adat[1] & 0xff) == 0xd8 && (adat[2] & 0xff) == 0xff) {
             return "image/jpeg";
+        }
+        if (adat.length >= 12
+                && adat[0] == 'R' && adat[1] == 'I' && adat[2] == 'F' && adat[3] == 'F'
+                && adat[8] == 'W' && adat[9] == 'E' && adat[10] == 'B' && adat[11] == 'P') {
+            return "image/webp";
         }
         return null;
     }
@@ -144,7 +149,7 @@ public final class EpuletAnyagKep {
         }
         String mime = mime(adat);
         if (mime == null) {
-            return "A fájl nem PNG vagy JPG.";
+            return "A fájl nem PNG, JPG vagy WEBP.";
         }
         if (adat.length > MAX_BAJT) {
             return "A kép túl nagy.";

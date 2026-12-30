@@ -127,7 +127,10 @@ public final class GipszKoltsegvetesOszlopDialog {
 
         final GipszKoltsegvetesOszlop[] eredmeny = {null};
         Runnable frissit = () -> {
-            szerkesztesLezar(szerepTabla);
+            // setValueAt már lezárta a cellát; innen újra stopCellEditing rekurziót okozna.
+            if (!szerepModell.alkalmazasFolyamatban()) {
+                szerkesztesLezar(szerepTabla);
+            }
             allapot.setText(allapotSzoveg(mapping, kep));
             folytat.setEnabled(mapping.folytathato());
             szerepTabla.repaint();
@@ -234,15 +237,19 @@ public final class GipszKoltsegvetesOszlopDialog {
     }
 
     private static void szerkesztesLezar(JTable tabla) {
+        if (tabla.getModel() instanceof SzerepModell modell && modell.alkalmazasFolyamatban()) {
+            return;
+        }
         if (tabla.isEditing() && tabla.getCellEditor() != null) {
             tabla.getCellEditor().stopCellEditing();
         }
     }
 
-    private static final class SzerepModell extends AbstractTableModel {
+    static final class SzerepModell extends AbstractTableModel {
         private final GipszKoltsegvetesOlvaso.OszlopKep kep;
         private final GipszKoltsegvetesOszlop mapping;
         private Runnable frissit;
+        private boolean alkalmazas;
 
         SzerepModell(GipszKoltsegvetesOlvaso.OszlopKep kep, GipszKoltsegvetesOszlop mapping) {
             this.kep = kep;
@@ -251,6 +258,10 @@ public final class GipszKoltsegvetesOszlopDialog {
 
         void setFrissit(Runnable frissit) {
             this.frissit = frissit;
+        }
+
+        boolean alkalmazasFolyamatban() {
+            return alkalmazas;
         }
 
         @Override
@@ -294,16 +305,24 @@ public final class GipszKoltsegvetesOszlopDialog {
 
         @Override
         public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
-            if (columnIndex != 2) {
+            if (columnIndex != 2 || alkalmazas) {
                 return;
             }
             GipszKoltsegvetesOszlop.Szerep szerep = aValue instanceof GipszKoltsegvetesOszlop.Szerep
                     ? (GipszKoltsegvetesOszlop.Szerep) aValue
                     : GipszKoltsegvetesOszlop.Szerep.NINCS;
-            mapping.oszlopSzerep(rowIndex, szerep);
-            fireTableDataChanged();
-            if (frissit != null) {
-                frissit.run();
+            alkalmazas = true;
+            try {
+                mapping.oszlopSzerep(rowIndex, szerep);
+                // fireTableDataChanged a JTable-ben leállítja a szerkesztést, és újra setValueAt-et hív.
+                if (getRowCount() > 0) {
+                    fireTableRowsUpdated(0, getRowCount() - 1);
+                }
+                if (frissit != null) {
+                    frissit.run();
+                }
+            } finally {
+                alkalmazas = false;
             }
         }
 

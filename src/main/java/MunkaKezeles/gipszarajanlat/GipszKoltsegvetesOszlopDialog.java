@@ -74,14 +74,15 @@ public final class GipszKoltsegvetesOszlopDialog {
         combo.setFont(BETU);
         TableColumn szerepOszlop = szerepTabla.getColumnModel().getColumn(2);
         szerepOszlop.setCellEditor(new DefaultCellEditor(combo));
-        szerepTabla.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+        DefaultTableCellRenderer szerepRenderer = new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                     boolean hasFocus, int row, int column) {
                 Component comp = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 if (!isSelected) {
                     GipszKoltsegvetesOszlop.Szerep szerep = mapping.szerep(row);
-                    if (mapping.bizonytalan && szerep == GipszKoltsegvetesOszlop.Szerep.NINCS
+                    if ((mapping.bizonytalan || mapping.feloldatlanEgysegarUtkozes())
+                            && szerep == GipszKoltsegvetesOszlop.Szerep.NINCS
                             && bizonytalanCimke(kep, row)) {
                         comp.setBackground(BIZONYTALAN);
                     } else if (szerep.arSzerep()) {
@@ -92,7 +93,10 @@ public final class GipszKoltsegvetesOszlopDialog {
                 }
                 return comp;
             }
-        });
+        };
+        szerepTabla.setDefaultRenderer(Object.class, szerepRenderer);
+        szerepTabla.setDefaultRenderer(String.class, szerepRenderer);
+        szerepTabla.setDefaultRenderer(GipszKoltsegvetesOszlop.Szerep.class, szerepRenderer);
 
         ElonezetModell elonezetModell = new ElonezetModell(kep);
         JTable elonezetTabla = new JTable(elonezetModell);
@@ -105,8 +109,9 @@ public final class GipszKoltsegvetesOszlopDialog {
 
         JLabel sugo = new JLabel("<html>A fejléc alapján tippelt szerepek felülírhatók. Egy oszlop egy szerepet kap. "
                 + "Az összegoszlopok elhagyhatók (nincs ilyen oszlop). "
-                + "A folytatáshoz kell a Megnevezés, a Mennyiség és legalább egy egységár "
-                + "(anyag, díj vagy egyetlen Egységár). Az árakat a program most csak azonosítja, "
+                + "A folytatáshoz a Megnevezés és a Mennyiség kell. "
+                + "Ha nincs egységár oszlop, a beemelés akkor is mehet; a későbbi ár-visszaíráshoz viszont kell. "
+                + "Két Egységár oszlopnál kézzel kell választani. Az árakat a program most csak azonosítja, "
                 + "a kalkuláció árazása változatlan.</html>");
         sugo.setFont(BETU);
         sugo.setBorder(new EmptyBorder(8, 10, 4, 10));
@@ -209,6 +214,10 @@ public final class GipszKoltsegvetesOszlopDialog {
         }
         if (mapping.bizonytalan && mapping.bizonytalanOk != null && !mapping.bizonytalanOk.isBlank()) {
             sb.append("<br>").append(escape(mapping.bizonytalanOk));
+        }
+        String visszaIras = mapping.visszaIrasiFigyelmeztetes();
+        if (visszaIras != null && !visszaIras.isBlank()) {
+            sb.append("<br>").append(escape(visszaIras));
         }
         if (!mapping.folytathato()) {
             sb.append("<br>").append(escape(mapping.hianyUzenet()));

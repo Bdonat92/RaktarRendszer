@@ -195,8 +195,13 @@ public class GipszKoltsegvetesOszlop {
         return anyagEgysegar >= 0 || dijEgysegar >= 0 || egysegar >= 0;
     }
 
+    /**
+     * A beemeléshez a Megnevezés és a Mennyiség kell. Az egységár hiánya nem állítja meg
+     * az importot; a későbbi visszaírás kérheti.
+     * Két Egységár oszlopnál a kézi választás megmarad.
+     */
     public boolean folytathato() {
-        return megnevezes >= 0 && mennyiseg >= 0 && vanEgysegarOszlop() && !utkozes();
+        return megnevezes >= 0 && mennyiseg >= 0 && !utkozes() && !feloldatlanEgysegarUtkozes();
     }
 
     public String hianyUzenet() {
@@ -207,8 +212,8 @@ public class GipszKoltsegvetesOszlop {
         if (mennyiseg < 0) {
             hiany.add("Mennyiség");
         }
-        if (!vanEgysegarOszlop()) {
-            hiany.add("egységár (anyag, díj vagy egyetlen Egységár)");
+        if (feloldatlanEgysegarUtkozes()) {
+            hiany.add("az egységár oszlop kézi kiválasztása");
         }
         if (utkozes()) {
             hiany.add("egy oszlop csak egy szerepet kaphat");
@@ -217,6 +222,37 @@ public class GipszKoltsegvetesOszlop {
             return "";
         }
         return "A folytatáshoz jelölje ki: " + String.join(", ", hiany) + ".";
+    }
+
+    /** Nincs egységár szerep: import mehet, a visszaírás később kérheti az oszlopot. */
+    public String visszaIrasiFigyelmeztetes() {
+        if (vanEgysegarOszlop() || feloldatlanEgysegarUtkozes()) {
+            return "";
+        }
+        return "Nincs kijelölt egységár oszlop. A beemelés folytatható, "
+                + "a későbbi ár-visszaíráshoz azonban kell egy egységár oszlop.";
+    }
+
+    /**
+     * A fejléc több azonos egységár szerepet tippelt, és még nincs kézzel kijelölt egységár.
+     */
+    public boolean feloldatlanEgysegarUtkozes() {
+        if (vanEgysegarOszlop() || fejlecCimkek == null || fejlecCimkek.isEmpty()) {
+            return false;
+        }
+        Map<Szerep, Integer> darab = new EnumMap<>(Szerep.class);
+        for (String cimke : fejlecCimkek) {
+            Szerep szerep = szerepACimkebol(cimke);
+            if (szerep.egysegarSzerep()) {
+                darab.put(szerep, darab.getOrDefault(szerep, 0) + 1);
+            }
+        }
+        for (Integer db : darab.values()) {
+            if (db != null && db > 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean utkozes() {

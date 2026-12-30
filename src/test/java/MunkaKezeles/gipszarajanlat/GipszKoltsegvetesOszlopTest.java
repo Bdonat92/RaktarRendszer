@@ -2,6 +2,7 @@ package MunkaKezeles.gipszarajanlat;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -221,6 +222,53 @@ class GipszKoltsegvetesOszlopTest {
     }
 
     @Test
+    void nincsArOszlopFolytathatoFigyelmeztetessel() throws Exception {
+        File fajl = tempDir.resolve("egyszeru.csv").toFile();
+        try (InputStream in = getClass().getResourceAsStream("/koltsegvetes/egyszeru.csv")) {
+            assertNotNull(in);
+            Files.copy(in, fajl.toPath());
+        }
+        GipszKoltsegvetesOlvaso.OszlopKep kep = GipszKoltsegvetesOlvaso.oszlopKep(fajl, 0);
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(kep.fejlecCimkek);
+        mapping.fejlecCimkek = new java.util.ArrayList<>(kep.fejlecCimkek);
+        assertEquals(0, mapping.megnevezes);
+        assertEquals(1, mapping.mennyiseg);
+        assertEquals(2, mapping.egyseg);
+        assertFalse(mapping.vanEgysegarOszlop());
+        assertTrue(mapping.folytathato());
+        assertTrue(mapping.visszaIrasiFigyelmeztetes().contains("visszaírás"));
+        assertEquals("Árazatlan költségvetés.", mapping.arAllapot(kep));
+    }
+
+    @Test
+    void uresEgysegarOszlopFolytathato() throws Exception {
+        File fajl = csv("ures-egysegar.csv",
+                "Megnevezés;Mennyiség;Egység;Egységár\n"
+                        + "Gipszkarton válaszfal;12,5;m2;\n"
+                        + "CW 75 profil;8;fm;\n");
+        GipszKoltsegvetesOlvaso.OszlopKep kep = GipszKoltsegvetesOlvaso.oszlopKep(fajl, 0);
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(kep.fejlecCimkek);
+        mapping.fejlecCimkek = new java.util.ArrayList<>(kep.fejlecCimkek);
+        assertEquals(3, mapping.egysegar);
+        assertTrue(mapping.vanEgysegarOszlop());
+        assertTrue(mapping.folytathato());
+        assertEquals("", mapping.visszaIrasiFigyelmeztetes());
+        assertEquals("Árazatlan költségvetés.", mapping.arAllapot(kep));
+    }
+
+    @Test
+    void csakOsszesenOszlopFolytathato() {
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(List.of(
+                "Megnevezés", "Mennyiség", "Egység", "Összesen"));
+        mapping.fejlecCimkek = new java.util.ArrayList<>(List.of(
+                "Megnevezés", "Mennyiség", "Egység", "Összesen"));
+        assertEquals(3, mapping.sorosszeg);
+        assertFalse(mapping.vanEgysegarOszlop());
+        assertTrue(mapping.folytathato());
+        assertTrue(mapping.visszaIrasiFigyelmeztetes().contains("egységár"));
+    }
+
+    @Test
     void egyOszlopEgySzerep() {
         GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(List.of(
                 "Megnevezés", "Mennyiség", "Egység", "Egységár"));
@@ -230,6 +278,12 @@ class GipszKoltsegvetesOszlopTest {
         assertEquals(-1, mapping.egysegar);
         assertEquals(GipszKoltsegvetesOszlop.Szerep.NINCS, mapping.szerep(3));
         assertEquals(-1, mapping.egyseg);
+    }
+
+    private File csv(String nev, String tartalom) throws IOException {
+        Path ut = tempDir.resolve(nev);
+        Files.writeString(ut, tartalom);
+        return ut.toFile();
     }
 
     private File xlsx(String nev, Munkafuzet iro) throws IOException {

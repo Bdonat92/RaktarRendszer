@@ -40,7 +40,8 @@ public class GipszTarolo {
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
             + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
-            + "koltsegvetes_oszlop_json";
+            + "koltsegvetes_oszlop_json, koltsegvetes_forras_ut, koltsegvetes_masolat_ut, "
+            + "koltsegvetes_lap_nev, koltsegvetes_lap_index";
 
     private static volatile boolean semaKesz;
     /** A kész katalógus karbantartása folyamatonként egyszer fut. */
@@ -763,6 +764,10 @@ public class GipszTarolo {
             + "munkadij_kedvezmeny_szazalek DOUBLE NULL, "
             + "forras_rajz_id INT NULL, "
             + "koltsegvetes_oszlop_json MEDIUMTEXT NULL, "
+            + "koltsegvetes_forras_ut TEXT NULL, "
+            + "koltsegvetes_masolat_ut TEXT NULL, "
+            + "koltsegvetes_lap_nev VARCHAR(255) NULL, "
+            + "koltsegvetes_lap_index INT NULL, "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -800,6 +805,12 @@ public class GipszTarolo {
             + "anyag_egysegar_vegleges TINYINT(1) NOT NULL DEFAULT 0, "
             + "kedvezmenyes_anyag_kezi DOUBLE NULL, "
             + "kedvezmenyes_munkadij_kezi DOUBLE NULL, "
+            + "forras_lap_nev VARCHAR(255) NULL, "
+            + "forras_lap_index INT NULL, "
+            + "forras_sor INT NULL, "
+            + "tetelszam VARCHAR(80) NULL, "
+            + "eredeti_szoveg TEXT NULL, "
+            + "eredeti_egyseg VARCHAR(32) NULL, "
             + "KEY ix_gipsz_felulet_helyiseg (helyiseg_id, sorrend)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_nyilas ("
@@ -952,6 +963,17 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_anyag_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_munkadij_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_oszlop_json", "MEDIUMTEXT NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_forras_ut", "TEXT NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_masolat_ut", "TEXT NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_lap_nev", "VARCHAR(255) NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_lap_index", "INT NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "forras_lap_nev", "VARCHAR(255) NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "forras_lap_index", "INT NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "forras_sor", "INT NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "tetelszam", "VARCHAR(80) NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "eredeti_szoveg", "TEXT NULL");
+        oszlopHaHianyzik(conn, "gipsz_felulet", "eredeti_egyseg", "VARCHAR(32) NULL");
+        feluletNevText(conn);
         munkamagassagKeziOszlop(conn);
         haszonKeziOszlop(conn);
         regiHaszonKeziVissza(conn);
@@ -1003,6 +1025,23 @@ public class GipszTarolo {
         try (Statement st = conn.createStatement()) {
             st.execute("ALTER TABLE gipsz_felulet ADD COLUMN munkamagassag_kezi TINYINT(1) NOT NULL DEFAULT 0");
             st.executeUpdate("UPDATE gipsz_felulet SET munkamagassag_kezi=1 WHERE munkamagassag_m IS NOT NULL");
+        }
+    }
+
+    /** D11: a hosszú egyedi/eredeti megnevezés ne vágódjon VARCHAR(255)-re. */
+    private static void feluletNevText(Connection conn) throws SQLException {
+        String letezik = "SHOW COLUMNS FROM gipsz_felulet LIKE 'nev'";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(letezik)) {
+            if (!rs.next()) {
+                return;
+            }
+            String tipus = rs.getString("Type");
+            if (tipus == null || !tipus.toLowerCase(Locale.ROOT).startsWith("varchar")) {
+                return;
+            }
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("ALTER TABLE gipsz_felulet MODIFY COLUMN nev TEXT NOT NULL");
         }
     }
 
@@ -1313,10 +1352,11 @@ public class GipszTarolo {
                     + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
                     + "vizszintes_hordas_m=?, emelet=?, tipus=?, haszon_kezi=?, "
                     + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=?, lift=?, "
-                    + "koltsegvetes_oszlop_json=? WHERE id=?";
+                    + "koltsegvetes_oszlop_json=?, koltsegvetes_forras_ut=?, koltsegvetes_masolat_ut=?, "
+                    + "koltsegvetes_lap_nev=?, koltsegvetes_lap_index=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(25, arajanlat.id);
+                ps.setInt(29, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -1326,8 +1366,9 @@ public class GipszTarolo {
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
                 + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
                 + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
-                + "koltsegvetes_oszlop_json) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "koltsegvetes_oszlop_json, koltsegvetes_forras_ut, koltsegvetes_masolat_ut, "
+                + "koltsegvetes_lap_nev, koltsegvetes_lap_index) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -1379,6 +1420,14 @@ public class GipszTarolo {
         } else {
             ps.setString(24, oszlopJson);
         }
+        setNullableString(ps, 25, arajanlat.koltsegvetesForrasUt);
+        setNullableString(ps, 26, arajanlat.koltsegvetesMasolatUt);
+        setNullableString(ps, 27, arajanlat.koltsegvetesLapNev);
+        if (arajanlat.koltsegvetesLapIndex == null) {
+            ps.setNull(28, Types.INTEGER);
+        } else {
+            ps.setInt(28, arajanlat.koltsegvetesLapIndex);
+        }
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1414,8 +1463,9 @@ public class GipszTarolo {
                 + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
                 + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, ajanlat_nev, egyedi_anyag_json, "
                 + "munkadij_egyseg_kezi, anyag_egyseg_kezi, hulladek, munkamagassag_kezi, haszon_szazalek_kezi, "
-                + "anyag_egysegar_vegleges, kedvezmenyes_anyag_kezi, kedvezmenyes_munkadij_kezi) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "anyag_egysegar_vegleges, kedvezmenyes_anyag_kezi, kedvezmenyes_munkadij_kezi, "
+                + "forras_lap_nev, forras_lap_index, forras_sor, tetelszam, eredeti_szoveg, eredeti_egyseg) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         String nySql = "INSERT INTO gipsz_nyilas (felulet_id, nev, szelesseg_m, magassag_m, sorrend) "
                 + "VALUES (?,?,?,?,?)";
         for (GipszHelyiseg helyiseg : arajanlat.helyisegek) {
@@ -1468,6 +1518,12 @@ public class GipszTarolo {
                     ps.setBoolean(22, felulet.anyagEgysegVegleges && felulet.anyagEgysegKezi != null);
                     setNullableDouble(ps, 23, felulet.kedvezmenyesAnyagKezi);
                     setNullableDouble(ps, 24, felulet.kedvezmenyesMunkadijKezi);
+                    setNullableString(ps, 25, felulet.forrasLapNev);
+                    setNullableInt(ps, 26, felulet.forrasLapIndex);
+                    setNullableInt(ps, 27, felulet.forrasSor);
+                    setNullableString(ps, 28, felulet.tetelszam);
+                    setNullableString(ps, 29, felulet.eredetiSzoveg);
+                    setNullableString(ps, 30, felulet.eredetiEgyseg);
                     ps.executeUpdate();
                     felulet.id = ujId(ps);
                 }
@@ -1543,6 +1599,10 @@ public class GipszTarolo {
         int rajz = rs.getInt("forras_rajz_id");
         arajanlat.forrasRajzId = rs.wasNull() || rajz <= 0 ? null : rajz;
         arajanlat.koltsegvetesOszlop = koltsegvetesOszlopJsonbol(rs.getString("koltsegvetes_oszlop_json"));
+        arajanlat.koltsegvetesForrasUt = nullableString(rs, "koltsegvetes_forras_ut");
+        arajanlat.koltsegvetesMasolatUt = nullableString(rs, "koltsegvetes_masolat_ut");
+        arajanlat.koltsegvetesLapNev = nullableString(rs, "koltsegvetes_lap_nev");
+        arajanlat.koltsegvetesLapIndex = nullableInt(rs, "koltsegvetes_lap_index");
         return arajanlat;
     }
 
@@ -1553,6 +1613,19 @@ public class GipszTarolo {
 
     static String ajanlatFejOszlopokSql() {
         return FEJ_OSZLOPOK;
+    }
+
+    static String feluletMentesSql() {
+        return "INSERT INTO gipsz_felulet (helyiseg_id, norma_id, nev, hossz_m, magassag_m, "
+                + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
+                + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, ajanlat_nev, egyedi_anyag_json, "
+                + "munkadij_egyseg_kezi, anyag_egyseg_kezi, hulladek, munkamagassag_kezi, haszon_szazalek_kezi, "
+                + "anyag_egysegar_vegleges, kedvezmenyes_anyag_kezi, kedvezmenyes_munkadij_kezi, "
+                + "forras_lap_nev, forras_lap_index, forras_sor, tetelszam, eredeti_szoveg, eredeti_egyseg)";
+    }
+
+    static String feluletOlvasasSql() {
+        return "f.forras_lap_nev, f.forras_lap_index, f.forras_sor, f.tetelszam, f.eredeti_szoveg, f.eredeti_egyseg";
     }
 
     private List<GipszHelyiseg> olvasHelyisegek(Connection conn, int arajanlatId) throws SQLException {
@@ -1589,7 +1662,9 @@ public class GipszTarolo {
                 + "f.ajanlat_nev, f.egyedi_anyag_json, "
                 + "f.munkadij_egyseg_kezi, f.anyag_egyseg_kezi, f.hulladek, f.munkamagassag_kezi, "
                 + "f.haszon_szazalek_kezi, f.anyag_egysegar_vegleges, "
-                + "f.kedvezmenyes_anyag_kezi, f.kedvezmenyes_munkadij_kezi "
+                + "f.kedvezmenyes_anyag_kezi, f.kedvezmenyes_munkadij_kezi, "
+                + "f.forras_lap_nev, f.forras_lap_index, f.forras_sor, f.tetelszam, "
+                + "f.eredeti_szoveg, f.eredeti_egyseg "
                 + "FROM gipsz_felulet f INNER JOIN gipsz_helyiseg h ON h.id = f.helyiseg_id "
                 + "WHERE h.arajanlat_id=? ORDER BY f.helyiseg_id, f.sorrend, f.id";
         Map<Integer, GipszFelulet> feluletek = new HashMap<>();
@@ -1623,6 +1698,12 @@ public class GipszTarolo {
                     felulet.anyagEgysegVegleges = rs.getInt("anyag_egysegar_vegleges") != 0;
                     felulet.kedvezmenyesAnyagKezi = nullableDouble(rs, "kedvezmenyes_anyag_kezi");
                     felulet.kedvezmenyesMunkadijKezi = nullableDouble(rs, "kedvezmenyes_munkadij_kezi");
+                    felulet.forrasLapNev = nullableString(rs, "forras_lap_nev");
+                    felulet.forrasLapIndex = nullableInt(rs, "forras_lap_index");
+                    felulet.forrasSor = nullableInt(rs, "forras_sor");
+                    felulet.tetelszam = nullableString(rs, "tetelszam");
+                    felulet.eredetiSzoveg = nullableString(rs, "eredeti_szoveg");
+                    felulet.eredetiEgyseg = nullableString(rs, "eredeti_egyseg");
                     GipszHelyiseg helyiseg = helyisegek.get(helyisegId);
                     if (helyiseg != null) {
                         helyiseg.feluletek.add(felulet);
@@ -2195,6 +2276,39 @@ public class GipszTarolo {
             return null;
         }
         return ertek;
+    }
+
+    private static Integer nullableInt(ResultSet rs, String oszlop) throws SQLException {
+        int ertek = rs.getInt(oszlop);
+        if (rs.wasNull()) {
+            return null;
+        }
+        return ertek;
+    }
+
+    private static String nullableString(ResultSet rs, String oszlop) throws SQLException {
+        String ertek = rs.getString(oszlop);
+        if (ertek == null) {
+            return null;
+        }
+        String t = ertek.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static void setNullableString(PreparedStatement ps, int index, String ertek) throws SQLException {
+        if (ertek == null || ertek.isBlank()) {
+            ps.setNull(index, Types.VARCHAR);
+        } else {
+            ps.setString(index, ertek);
+        }
+    }
+
+    private static void setNullableInt(PreparedStatement ps, int index, Integer ertek) throws SQLException {
+        if (ertek == null) {
+            ps.setNull(index, Types.INTEGER);
+        } else {
+            ps.setInt(index, ertek);
+        }
     }
 
     private static String ures(String szoveg) {

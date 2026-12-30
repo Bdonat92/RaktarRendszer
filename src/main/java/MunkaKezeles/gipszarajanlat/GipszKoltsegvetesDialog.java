@@ -87,14 +87,14 @@ public final class GipszKoltsegvetesDialog {
         tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         tabla.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        int[] szel = {340, 90, 80, 320, 150, 90};
+        int[] szel = {130, 340, 90, 80, 320, 150, 90};
         for (int i = 0; i < szel.length && i < tabla.getColumnCount(); i++) {
             tabla.getColumnModel().getColumn(i).setPreferredWidth(szel[i]);
         }
         DefaultTableCellRenderer jobb = new DefaultTableCellRenderer();
         jobb.setHorizontalAlignment(JLabel.RIGHT);
-        tabla.getColumnModel().getColumn(1).setCellRenderer(jobb);
-        tabla.getColumnModel().getColumn(3).setCellRenderer(new DefaultTableCellRenderer() {
+        tabla.getColumnModel().getColumn(2).setCellRenderer(jobb);
+        tabla.getColumnModel().getColumn(4).setCellRenderer(new DefaultTableCellRenderer() {
             private final JButton gomb = new JButton();
 
             @Override
@@ -121,7 +121,8 @@ public final class GipszKoltsegvetesDialog {
 
         JLabel sugo = new JLabel("<html>A biztos sorok be vannak jelölve. A javasolt normára kattintva a normafa nyílik. "
                 + "A nincs illesztésű sor egyedi tételként kerül be, ha bejelöli, "
-                + "az eredeti szöveggel és mennyiséggel, ár nélkül. Az egységeltérés nem vált át mennyiséget.</html>");
+                + "az eredeti szöveggel és mennyiséggel, ár nélkül. Az egységeltérés nem vált át mennyiséget. "
+                + "A Forrássor a munkalap és az Excel/CSV sor. Az Elfogadva a norma párosítására marad.</html>");
         sugo.setFont(BETU);
         sugo.setBorder(new EmptyBorder(8, 10, 4, 10));
 
@@ -136,7 +137,7 @@ public final class GipszKoltsegvetesDialog {
                 }
                 int viewCol = tabla.columnAtPoint(e.getPoint());
                 int viewRow = tabla.rowAtPoint(e.getPoint());
-                if (viewRow < 0 || viewCol < 0 || tabla.convertColumnIndexToModel(viewCol) != 3) {
+                if (viewRow < 0 || viewCol < 0 || tabla.convertColumnIndexToModel(viewCol) != 4) {
                     return;
                 }
                 szerkesztesLezar(tabla);
@@ -150,7 +151,7 @@ public final class GipszKoltsegvetesDialog {
                 if (uj == null) {
                     return;
                 }
-                modell.setValueAt(uj, modelRow, 3);
+                modell.setValueAt(uj, modelRow, 4);
                 osszeg.setText(osszegzes(sorok));
             }
         });
@@ -160,12 +161,7 @@ public final class GipszKoltsegvetesDialog {
         biztosak.setFont(BETU);
         biztosak.addActionListener(e -> {
             szerkesztesLezar(tabla);
-            for (GipszKoltsegvetesSor sor : sorok) {
-                if (sor == null) {
-                    continue;
-                }
-                sor.elfogadva = sor.biztos && sor.javasoltNormaId > 0;
-            }
+            mindetABiztosakbol(sorok);
             modell.fireTableDataChanged();
             osszeg.setText(osszegzes(sorok));
         });
@@ -201,11 +197,28 @@ public final class GipszKoltsegvetesDialog {
         dialog.getRootPane().setDefaultButton(beemel);
         dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
-        dialog.setSize(1120, 560);
+        dialog.setSize(1240, 560);
         dialog.setMinimumSize(new Dimension(860, 420));
         dialog.setLocationRelativeTo(szulo);
         dialog.setVisible(true);
         return elfogadva[0];
+    }
+
+    /**
+     * A biztos sorokat bejelöli. A bizonytalan sorokon a felhasználó pipái megmaradnak.
+     */
+    public static void mindetABiztosakbol(List<GipszKoltsegvetesSor> sorok) {
+        if (sorok == null) {
+            return;
+        }
+        for (GipszKoltsegvetesSor sor : sorok) {
+            if (sor == null) {
+                continue;
+            }
+            if (sor.biztos && sor.javasoltNormaId > 0) {
+                sor.elfogadva = true;
+            }
+        }
     }
 
     private static void szerkesztesLezar(JTable tabla) {
@@ -317,7 +330,8 @@ public final class GipszKoltsegvetesDialog {
     }
 
     private static final class Modell extends AbstractTableModel {
-        private final String[] fej = {"Eredeti szöveg", "Mennyiség", "Egység", "Javasolt norma", "Bizonyosság", "Elfogadva"};
+        private final String[] fej = {"Forrássor", "Eredeti szöveg", "Mennyiség", "Egység", "Javasolt norma",
+            "Bizonyosság", "Elfogadva"};
         private final List<GipszKoltsegvetesSor> sorok;
         private final List<GipszNorma> normak;
 
@@ -350,10 +364,10 @@ public final class GipszKoltsegvetesDialog {
 
         @Override
         public Class<?> getColumnClass(int column) {
-            if (column == 5) {
+            if (column == 6) {
                 return Boolean.class;
             }
-            if (column == 3) {
+            if (column == 4) {
                 return Integer.class;
             }
             return String.class;
@@ -361,7 +375,7 @@ public final class GipszKoltsegvetesDialog {
 
         @Override
         public boolean isCellEditable(int row, int column) {
-            return column == 5;
+            return column == 6;
         }
 
         @Override
@@ -372,16 +386,18 @@ public final class GipszKoltsegvetesDialog {
             }
             switch (column) {
                 case 0:
-                    return sor.eredeti == null ? "" : sor.eredeti;
+                    return GipszKoltsegvetesAzonossag.forrasSorFelirat(sor);
                 case 1:
-                    return GipszArajanlatAblak.szam(sor.mennyiseg);
+                    return sor.eredeti == null ? "" : sor.eredeti;
                 case 2:
-                    return sor.egyseg == null || sor.egyseg.isBlank() ? "—" : sor.egyseg;
+                    return GipszArajanlatAblak.szam(sor.mennyiseg);
                 case 3:
-                    return sor.javasoltNormaId;
+                    return sor.egyseg == null || sor.egyseg.isBlank() ? "—" : sor.egyseg;
                 case 4:
-                    return GipszKoltsegvetesIlleszto.bizonyossagFelirat(sor);
+                    return sor.javasoltNormaId;
                 case 5:
+                    return GipszKoltsegvetesIlleszto.bizonyossagFelirat(sor);
+                case 6:
                     return sor.elfogadva;
                 default:
                     return "";
@@ -394,9 +410,9 @@ public final class GipszKoltsegvetesDialog {
             if (sor == null) {
                 return;
             }
-            if (column == 5) {
+            if (column == 6) {
                 sor.elfogadva = Boolean.TRUE.equals(value);
-            } else if (column == 3) {
+            } else if (column == 4) {
                 int id = value instanceof Number ? ((Number) value).intValue() : 0;
                 GipszKoltsegvetesIlleszto.felhasznaloValaszt(sor, id, normak);
             }

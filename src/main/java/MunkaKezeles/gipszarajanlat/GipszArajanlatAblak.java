@@ -191,6 +191,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private JPanel alapBelso;
     private boolean alapNyitva = true;
     private final JLabel idotartamCimke = new JLabel("Időtartam: —");
+    private final JLabel koltsegvetesForrasCimke = new JLabel(" ");
     private final JLabel belsoInfo = new JLabel(" ");
     private final JTextField megjegyzesMezo = new JTextField(28);
 
@@ -612,6 +613,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
         ido.fill = GridBagConstraints.HORIZONTAL;
         idotartamCimke.setForeground(HALVANY_SZOVEG);
         adatok.add(idotartamCimke, ido);
+        y++;
+        GridBagConstraints forrasHely = grid(0, y);
+        forrasHely.gridwidth = 4;
+        forrasHely.weightx = 1;
+        forrasHely.fill = GridBagConstraints.HORIZONTAL;
+        koltsegvetesForrasCimke.setForeground(HALVANY_SZOVEG);
+        adatok.add(koltsegvetesForrasCimke, forrasHely);
         y++;
         GridBagConstraints c = grid(0, y);
         c.weightx = 0;
@@ -3180,6 +3188,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             liftKapcsolo.setSelected(ajanlat.lift);
             hulladekKapcsolo.setSelected(ajanlat.hulladekElszallitas);
             megjegyzesMezo.setText(ures(ajanlat.megjegyzes));
+            koltsegvetesForrasCimkeFrissit();
             munkaCimkeFrissit();
             tipusCombo.setSelectedItem(ajanlat.dokumentumCim());
             helyisegModel.clear();
@@ -4973,6 +4982,39 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         ajanlat.koltsegvetesOszlop = mapping;
 
+        final GipszKoltsegvetesOlvaso.Eredmeny[] mappingOlvasott = {olvasott};
+        final GipszKoltsegvetesOlvaso.ValasztasiLap[] valasztasiTar = {null};
+        try {
+            koltsegvetesHatterben("Tételek előkészítése…", "Külső fájl megnyitás", () -> {
+                mappingOlvasott[0] = GipszKoltsegvetesOlvaso.beolvas(fajl, lapIndex, mapping);
+                valasztasiTar[0] = GipszKoltsegvetesOlvaso.valasztasiLap(fajl, lapIndex, mapping);
+                return Boolean.TRUE;
+            });
+        } catch (Exception ex) {
+            hiba(ex);
+            return;
+        }
+        if (mappingOlvasott[0] != null) {
+            olvasott = mappingOlvasott[0];
+        }
+        GipszKoltsegvetesOlvaso.ValasztasiLap valasztasiLap = valasztasiTar[0];
+        if (valasztasiLap == null || valasztasiLap.sorok == null || valasztasiLap.sorok.isEmpty()) {
+            info("A munkalapon nincs megjeleníthető sor.");
+            return;
+        }
+        List<GipszKoltsegvetesSor> kivalasztott = GipszKoltsegvetesValasztoDialog.mutat(this, valasztasiLap);
+        if (kivalasztott == null) {
+            return;
+        }
+        if (kivalasztott.isEmpty()) {
+            info("Nincs kijelölt tétel.");
+            return;
+        }
+        File masolat = GipszKoltsegvetesAzonossag.munkamasolat(fajl);
+        GipszKoltsegvetesAzonossag.masolAjanlatra(ajanlat, fajl, masolat,
+                olvasott.lapNev, olvasott.lapIndex);
+        koltsegvetesForrasCimkeFrissit();
+
         JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Külső fájl megnyitás", Dialog.ModalityType.APPLICATION_MODAL);
         JLabel allapot = new JLabel("Illesztés…");
@@ -4995,7 +5037,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         varakozo.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
 
         final String[] hibaSzoveg = new String[1];
-        final List<GipszKoltsegvetesSor> nyersSorok = olvasott.sorok;
+        final List<GipszKoltsegvetesSor> nyersSorok = kivalasztott;
         SwingWorker<List<GipszKoltsegvetesSor>, String> munka = new SwingWorker<>() {
             @Override
             protected List<GipszKoltsegvetesSor> doInBackground() {
@@ -5253,7 +5295,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
             GipszNorma norma = sor.javasoltNormaId > 0 ? normaKeres(sor.javasoltNormaId) : null;
             if (norma != null) {
-                hely.feluletek.add(feluletNormabol(hely, norma, sor.mennyiseg));
+                GipszFelulet felulet = feluletNormabol(hely, norma, sor.mennyiseg);
+                GipszKoltsegvetesAzonossag.masolFeluletre(sor, felulet);
+                hely.feluletek.add(felulet);
                 normaDb++;
                 if (sor.javasoltNormaId != sor.eredetiJavaslatId) {
                     String fraze = GipszKoltsegvetesIlleszto.normalizaltFraze(sor.eredeti);
@@ -5271,7 +5315,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     continue;
                 }
                 String egyseg = sor.fajlEgyseg == null || sor.fajlEgyseg.isBlank() ? sor.egyseg : sor.fajlEgyseg;
-                hely.feluletek.add(feluletEgyedibol(hely, nev, egyseg, sor.mennyiseg));
+                GipszFelulet felulet = feluletEgyedibol(hely, nev, egyseg, sor.mennyiseg);
+                GipszKoltsegvetesAzonossag.masolFeluletre(sor, felulet);
+                hely.feluletek.add(felulet);
                 egyediDb++;
             }
         }
@@ -5290,6 +5336,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         }
         szamolEsFrissit();
+        koltsegvetesForrasCimkeFrissit();
         String uzenet = (normaDb + egyediDb) + " tétel beemelve (" + normaDb + " norma, " + egyediDb + " egyedi).";
         if (tanult > 0) {
             uzenet += " " + tanult + " megfeleltetés bekerült a szótárba.";
@@ -5298,6 +5345,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
             uzenet += " A szótár mentése " + tanulasHiba + " sornál nem sikerült.";
         }
         info(uzenet);
+    }
+
+    private void koltsegvetesForrasCimkeFrissit() {
+        String szoveg = GipszKoltsegvetesAzonossag.forrasCimke(ajanlat);
+        koltsegvetesForrasCimke.setText(szoveg == null || szoveg.isBlank() ? " " : szoveg);
     }
 
     private GipszHelyiseg helyisegNevSzerint(String nev) {

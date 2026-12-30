@@ -37,4 +37,31 @@ public class GipszKoltsegvetesSor {
     public int forrasSor = -1;
     /** Igaz, ha a sor fejezet- vagy címsor, nem árazandó tétel. */
     public boolean szakasz;
+    /** Igaz, ha összesítő, áthozat vagy áfa sor. Látszik, de nem jelölhető. */
+    public boolean osszesito;
+    /** Igaz, ha a sor üres. Látszik, de nem jelölhető. */
+    public boolean ures;
+    /**
+     * Munkakör-kijelölés. A felülvizsgáló {@link #elfogadva} jelölőjétől független.
+     * Összesítő, üres és címsor soha nem kerül a kalkulációba.
+     */
+    public boolean kivalasztva;
+    /** A fájlban már szereplő egységár, ha az oszlopazonosítás talált ilyet. */
+    public Double meglevoEgysegar;
+    public Double meglevoAnyagEgysegar;
+    public Double meglevoDijEgysegar;
+
+    /** Árazható tétel: van mennyiség (a 0 is), nem címsor, nem összesítő, nem üres. */
+    public boolean tetel() {
+        return !szakasz && !osszesito && !ures;
+    }
+
+    public boolean valaszthato() {
+        return tetel();
+    }
+
+    /** Stabil azonosító: munkalap indexe és a 0-alapú forrássor. */
+    public String sorAzonosito() {
+        return lapIndex + ":" + forrasSor;
+    }
 }

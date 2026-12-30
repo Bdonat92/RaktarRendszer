@@ -59,4 +59,23 @@ public class GipszFelulet {
     public double hulladek = 0.05;
     public int sorrend;
     public List<GipszNyilas> nyilasok = new ArrayList<>();
+    /**
+     * A külső költségvetés forrásmunkalapja. null, ha a sor nem importból jött,
+     * vagy régi ajánlat.
+     */
+    public String forrasLapNev;
+    /** 0-alapú munkalap index. null, ha nincs forrás. */
+    public Integer forrasLapIndex;
+    /**
+     * 0-alapú Excel/CSV sor a forráslapon. A megjelenő Forrássor ettől 1-gyel nagyobb.
+     * Törlés és átrendezés ezt nem írja át.
+     */
+    public Integer forrasSor;
+    public String tetelszam;
+    /**
+     * A költségvetés eredeti megnevezése. A {@link #nev} normaillesztéskor a norma
+     * neve lehet; ez a mező akkor is megmarad. TEXT, nem VARCHAR(255).
+     */
+    public String eredetiSzoveg;
+    public String eredetiEgyseg;
 }

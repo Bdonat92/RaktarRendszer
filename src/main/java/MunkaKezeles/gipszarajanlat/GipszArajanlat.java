@@ -68,6 +68,16 @@ public class GipszArajanlat {
      * oszlopazonosítás. A kalkuláció árazását nem változtatja.
      */
     public GipszKoltsegvetesOszlop koltsegvetesOszlop;
+    /** A megnyitott költségvetés eredeti útvonala. null régi ajánlaton. */
+    public String koltsegvetesForrasUt;
+    /**
+     * Az alkalmazás adatainál tartott munkamásolat. A későbbi visszaírás ezt használhatja.
+     * null, ha nem készült másolat.
+     */
+    public String koltsegvetesMasolatUt;
+    public String koltsegvetesLapNev;
+    /** 0-alapú munkalap. null, ha nincs forrás. */
+    public Integer koltsegvetesLapIndex;
     public List<GipszHelyiseg> helyisegek = new ArrayList<>();
 
     public String dokumentumCim() {

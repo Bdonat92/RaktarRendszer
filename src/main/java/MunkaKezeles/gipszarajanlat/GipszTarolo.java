@@ -39,7 +39,8 @@ public class GipszTarolo {
             = "id, munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, utazas_km, "
             + "oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift";
+            + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
+            + "koltsegvetes_oszlop_json";
 
     private static volatile boolean semaKesz;
     /** A kész katalógus karbantartása folyamatonként egyszer fut. */
@@ -761,6 +762,7 @@ public class GipszTarolo {
             + "anyag_kedvezmeny_szazalek DOUBLE NULL, "
             + "munkadij_kedvezmeny_szazalek DOUBLE NULL, "
             + "forras_rajz_id INT NULL, "
+            + "koltsegvetes_oszlop_json MEDIUMTEXT NULL, "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -949,6 +951,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "anyag_egysegar_vegleges", "TINYINT(1) NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_anyag_kezi", "DOUBLE NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "kedvezmenyes_munkadij_kezi", "DOUBLE NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_oszlop_json", "MEDIUMTEXT NULL");
         munkamagassagKeziOszlop(conn);
         haszonKeziOszlop(conn);
         regiHaszonKeziVissza(conn);
@@ -1309,10 +1312,11 @@ public class GipszTarolo {
                     + "ervenyes_nap=?, utazas_km=?, oradij=?, afa_szazalek=?, kedvezmeny_szazalek=?, megjegyzes=?, "
                     + "letszam=?, napi_ora=?, haszon_szazalek=?, hulladek_elszallitas=?, "
                     + "vizszintes_hordas_m=?, emelet=?, tipus=?, haszon_kezi=?, "
-                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=?, lift=? WHERE id=?";
+                    + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=?, lift=?, "
+                    + "koltsegvetes_oszlop_json=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(24, arajanlat.id);
+                ps.setInt(25, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -1321,8 +1325,9 @@ public class GipszTarolo {
         String sql = "INSERT INTO gipsz_arajanlat (munkaid, nev, megrendelo, helyszin, datum, ervenyes_nap, "
                 + "utazas_km, oradij, afa_szazalek, kedvezmeny_szazalek, megjegyzes, letszam, napi_ora, "
                 + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
-                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
+                + "koltsegvetes_oszlop_json) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -1368,6 +1373,12 @@ public class GipszTarolo {
             ps.setInt(22, arajanlat.forrasRajzId);
         }
         ps.setBoolean(23, arajanlat.lift);
+        String oszlopJson = arajanlat.koltsegvetesOszlop == null ? null : arajanlat.koltsegvetesOszlop.json();
+        if (oszlopJson == null || oszlopJson.isBlank()) {
+            ps.setNull(24, Types.VARCHAR);
+        } else {
+            ps.setString(24, oszlopJson);
+        }
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1531,7 +1542,17 @@ public class GipszTarolo {
         arajanlat.munkadijKedvezmenySzazalek = nullableDouble(rs, "munkadij_kedvezmeny_szazalek");
         int rajz = rs.getInt("forras_rajz_id");
         arajanlat.forrasRajzId = rs.wasNull() || rajz <= 0 ? null : rajz;
+        arajanlat.koltsegvetesOszlop = koltsegvetesOszlopJsonbol(rs.getString("koltsegvetes_oszlop_json"));
         return arajanlat;
+    }
+
+    /** Régi ajánlat: null JSON. Hibás JSON szintén mapping nélkül töltődik. */
+    static GipszKoltsegvetesOszlop koltsegvetesOszlopJsonbol(String json) {
+        return GipszKoltsegvetesOszlop.jsonbol(json);
+    }
+
+    static String ajanlatFejOszlopokSql() {
+        return FEJ_OSZLOPOK;
     }
 
     private List<GipszHelyiseg> olvasHelyisegek(Connection conn, int arajanlatId) throws SQLException {

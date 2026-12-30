@@ -4932,9 +4932,50 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
 
+        final GipszKoltsegvetesOlvaso.Eredmeny[] olvasottTar = {null};
+        final GipszKoltsegvetesOlvaso.OszlopKep[] kepTar = {null};
+        final String[] olvasasHiba = {null};
+        try {
+            koltsegvetesHatterben("Beolvasás…", "Külső fájl megnyitás", () -> {
+                olvasottTar[0] = GipszKoltsegvetesOlvaso.beolvas(fajl, lapIndex);
+                kepTar[0] = GipszKoltsegvetesOlvaso.oszlopKep(fajl, lapIndex);
+                return Boolean.TRUE;
+            });
+        } catch (Exception ex) {
+            String uzenet = ex.getMessage();
+            olvasasHiba[0] = uzenet == null || uzenet.isBlank() ? "A fájl nem olvasható." : uzenet;
+        }
+        if (olvasasHiba[0] != null) {
+            hiba(olvasasHiba[0]);
+            return;
+        }
+        GipszKoltsegvetesOlvaso.Eredmeny olvasott = olvasottTar[0];
+        GipszKoltsegvetesOlvaso.OszlopKep kep = kepTar[0];
+        if (olvasott == null || olvasott.sorok == null || olvasott.sorok.isEmpty()) {
+            info(olvasott == null || olvasott.uresUzenet() == null || olvasott.uresUzenet().isBlank()
+                    ? "A fájlban nincs mennyiséggel rendelkező tétel."
+                    : olvasott.uresUzenet());
+            return;
+        }
+        if (olvasott.megjegyzes != null && !olvasott.megjegyzes.isBlank()) {
+            info(olvasott.megjegyzes);
+        }
+        GipszKoltsegvetesOszlop javasolt = GipszKoltsegvetesOszlop.talal(kep == null ? List.of() : kep.fejlecCimkek);
+        if (kep != null) {
+            javasolt.lapNev = kep.lapNev;
+            javasolt.lapIndex = kep.lapIndex;
+            javasolt.fejlecSor = kep.fejlecSor;
+            javasolt.fejlecSorok = kep.fejlecSorok;
+        }
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlopDialog.mutat(this, kep, javasolt);
+        if (mapping == null) {
+            return;
+        }
+        ajanlat.koltsegvetesOszlop = mapping;
+
         JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Külső fájl megnyitás", Dialog.ModalityType.APPLICATION_MODAL);
-        JLabel allapot = new JLabel("Beolvasás…");
+        JLabel allapot = new JLabel("Illesztés…");
         allapot.setBorder(new EmptyBorder(16, 20, 8, 20));
         AtomicBoolean megall = new AtomicBoolean(false);
         JButton megse = new JButton("Mégse");
@@ -4954,20 +4995,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         varakozo.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
 
         final String[] hibaSzoveg = new String[1];
-        final String[] megjegyzes = new String[1];
-        final String[] uresUzenet = new String[1];
+        final List<GipszKoltsegvetesSor> nyersSorok = olvasott.sorok;
         SwingWorker<List<GipszKoltsegvetesSor>, String> munka = new SwingWorker<>() {
             @Override
             protected List<GipszKoltsegvetesSor> doInBackground() {
                 try {
-                    publish("Beolvasás…");
-                    GipszKoltsegvetesOlvaso.Eredmeny olvasott = GipszKoltsegvetesOlvaso.beolvas(fajl, lapIndex);
-                    megjegyzes[0] = olvasott.megjegyzes;
-                    uresUzenet[0] = olvasott.uresUzenet();
-                    List<GipszKoltsegvetesSor> sorok = olvasott.sorok;
-                    if (sorok.isEmpty()) {
-                        return sorok;
-                    }
+                    List<GipszKoltsegvetesSor> sorok = nyersSorok;
                     publish("Szótár és szabályok…");
                     Map<String, int[]> nyers;
                     try {
@@ -5055,13 +5088,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         if (sorok == null || sorok.isEmpty()) {
-            info(uresUzenet[0] == null || uresUzenet[0].isBlank()
-                    ? "A fájlban nincs mennyiséggel rendelkező tétel."
-                    : uresUzenet[0]);
+            info("A fájlban nincs mennyiséggel rendelkező tétel.");
             return;
-        }
-        if (megjegyzes[0] != null && !megjegyzes[0].isBlank()) {
-            info(megjegyzes[0]);
         }
         if (!GipszKoltsegvetesDialog.mutat(this, sorok, katalogus)) {
             return;
@@ -5072,9 +5100,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
     /**
      * Egy használható, látható lapnál automatikus. Több lapnál választó.
      * Rejtett lap csak választás után. -1, ha a felhasználó megszakította.
+     * A lapok listázása háttérszálon fut, a választó az EDT-n jelenik meg.
      */
     private int koltsegvetesLapValaszt(File fajl) throws Exception {
-        List<GipszKoltsegvetesOlvaso.LapJelolt> jeloltek = GipszKoltsegvetesOlvaso.lapJelolttek(fajl);
+        List<GipszKoltsegvetesOlvaso.LapJelolt> jeloltek = koltsegvetesHatterben(
+                "Munkalapok vizsgálata…", "Külső fájl megnyitás",
+                () -> GipszKoltsegvetesOlvaso.lapJelolttek(fajl));
         List<GipszKoltsegvetesOlvaso.LapJelolt> alap = GipszKoltsegvetesOlvaso.valaszthatoLapok(jeloltek);
         if (alap.isEmpty()) {
             throw new IllegalStateException(koltsegvetesLapDiagnosztika(jeloltek));
@@ -5116,6 +5147,42 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         }
         return lista.get(0).index;
+    }
+
+    /** Háttérmunka várakozó ablakkal. A hívó az EDT-n marad, a munka nem. */
+    private <T> T koltsegvetesHatterben(String allapotSzoveg, String cim, java.util.concurrent.Callable<T> munka)
+            throws Exception {
+        JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
+                cim, Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel allapot = new JLabel(allapotSzoveg);
+        allapot.setBorder(new EmptyBorder(16, 20, 16, 20));
+        varakozo.setContentPane(allapot);
+        varakozo.setSize(420, 120);
+        varakozo.setLocationRelativeTo(this);
+        varakozo.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        final Exception[] hibaTar = {null};
+        SwingWorker<T, Void> worker = new SwingWorker<>() {
+            @Override
+            protected T doInBackground() {
+                try {
+                    return munka.call();
+                } catch (Exception ex) {
+                    hibaTar[0] = ex;
+                    return null;
+                }
+            }
+
+            @Override
+            protected void done() {
+                varakozo.dispose();
+            }
+        };
+        worker.execute();
+        varakozo.setVisible(true);
+        if (hibaTar[0] != null) {
+            throw hibaTar[0];
+        }
+        return worker.get();
     }
 
     private static String koltsegvetesLapDiagnosztika(List<GipszKoltsegvetesOlvaso.LapJelolt> jeloltek) {

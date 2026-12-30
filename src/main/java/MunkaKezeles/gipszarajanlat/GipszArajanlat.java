@@ -63,6 +63,11 @@ public class GipszArajanlat {
     /** Bekapcsolva a keletkezett hulladék elszállítása külön díj. */
     public boolean hulladekElszallitas;
     public String megjegyzes = "";
+    /**
+     * A külső költségvetés oszlopszerepei. null, ha régi ajánlat, vagy még nem volt
+     * oszlopazonosítás. A kalkuláció árazását nem változtatja.
+     */
+    public GipszKoltsegvetesOszlop koltsegvetesOszlop;
     public List<GipszHelyiseg> helyisegek = new ArrayList<>();
 
     public String dokumentumCim() {

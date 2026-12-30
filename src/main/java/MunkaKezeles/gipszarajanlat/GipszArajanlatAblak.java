@@ -4921,6 +4921,17 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         }
 
+        final int lapIndex;
+        try {
+            lapIndex = koltsegvetesLapValaszt(fajl);
+        } catch (Exception ex) {
+            hiba(ex);
+            return;
+        }
+        if (lapIndex < 0) {
+            return;
+        }
+
         JDialog varakozo = new JDialog(SwingUtilities.getWindowAncestor(this),
                 "Külső fájl megnyitás", Dialog.ModalityType.APPLICATION_MODAL);
         JLabel allapot = new JLabel("Beolvasás…");
@@ -4944,13 +4955,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
         final String[] hibaSzoveg = new String[1];
         final String[] megjegyzes = new String[1];
+        final String[] uresUzenet = new String[1];
         SwingWorker<List<GipszKoltsegvetesSor>, String> munka = new SwingWorker<>() {
             @Override
             protected List<GipszKoltsegvetesSor> doInBackground() {
                 try {
                     publish("Beolvasás…");
-                    GipszKoltsegvetesOlvaso.Eredmeny olvasott = GipszKoltsegvetesOlvaso.beolvas(fajl);
+                    GipszKoltsegvetesOlvaso.Eredmeny olvasott = GipszKoltsegvetesOlvaso.beolvas(fajl, lapIndex);
                     megjegyzes[0] = olvasott.megjegyzes;
+                    uresUzenet[0] = olvasott.uresUzenet();
                     List<GipszKoltsegvetesSor> sorok = olvasott.sorok;
                     if (sorok.isEmpty()) {
                         return sorok;
@@ -5042,7 +5055,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         if (sorok == null || sorok.isEmpty()) {
-            info("A fájlban nincs mennyiséggel rendelkező tétel.");
+            info(uresUzenet[0] == null || uresUzenet[0].isBlank()
+                    ? "A fájlban nincs mennyiséggel rendelkező tétel."
+                    : uresUzenet[0]);
             return;
         }
         if (megjegyzes[0] != null && !megjegyzes[0].isBlank()) {
@@ -5052,6 +5067,80 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         koltsegvetesBeemel(sorok);
+    }
+
+    /**
+     * Egy használható, látható lapnál automatikus. Több lapnál választó.
+     * Rejtett lap csak választás után. -1, ha a felhasználó megszakította.
+     */
+    private int koltsegvetesLapValaszt(File fajl) throws Exception {
+        List<GipszKoltsegvetesOlvaso.LapJelolt> jeloltek = GipszKoltsegvetesOlvaso.lapJelolttek(fajl);
+        List<GipszKoltsegvetesOlvaso.LapJelolt> alap = GipszKoltsegvetesOlvaso.valaszthatoLapok(jeloltek);
+        if (alap.isEmpty()) {
+            throw new IllegalStateException(koltsegvetesLapDiagnosztika(jeloltek));
+        }
+        List<GipszKoltsegvetesOlvaso.LapJelolt> lista = new ArrayList<>(alap);
+        boolean kellValaszto = lista.size() > 1 || lista.get(0).rejtett;
+        if (kellValaszto) {
+            for (GipszKoltsegvetesOlvaso.LapJelolt jelolt : jeloltek) {
+                if (jelolt != null && jelolt.rejtett && jelolt.hasznalhato() && !lista.contains(jelolt)) {
+                    lista.add(jelolt);
+                }
+            }
+        } else {
+            return lista.get(0).index;
+        }
+        String[] cimkek = new String[lista.size()];
+        int ajanlott = 0;
+        for (int i = 0; i < lista.size(); i++) {
+            GipszKoltsegvetesOlvaso.LapJelolt jelolt = lista.get(i);
+            String cimke = jelolt.nev + " (" + jelolt.tetelDb + " tétel)";
+            if (jelolt.rejtett) {
+                cimke += " [rejtett]";
+            }
+            cimkek[i] = cimke;
+            if (jelolt.tetelDb > 0 && lista.get(ajanlott).tetelDb <= 0) {
+                ajanlott = i;
+            }
+        }
+        Object valasz = JOptionPane.showInputDialog(this,
+                "Több munkalap is használható. Válassza ki a költségvetést:",
+                "Munkalap választása", JOptionPane.QUESTION_MESSAGE, null, cimkek, cimkek[ajanlott]);
+        if (valasz == null) {
+            return -1;
+        }
+        String kivalasztott = String.valueOf(valasz);
+        for (int i = 0; i < cimkek.length; i++) {
+            if (cimkek[i].equals(kivalasztott)) {
+                return lista.get(i).index;
+            }
+        }
+        return lista.get(0).index;
+    }
+
+    private static String koltsegvetesLapDiagnosztika(List<GipszKoltsegvetesOlvaso.LapJelolt> jeloltek) {
+        if (jeloltek == null || jeloltek.isEmpty()) {
+            return "A fájlban nem találtam fejlécet (megnevezés, mennyiség vagy egység).";
+        }
+        StringBuilder sb = new StringBuilder("Egyik munkalapon sem találtam beolvasható költségvetést.");
+        for (GipszKoltsegvetesOlvaso.LapJelolt jelolt : jeloltek) {
+            if (jelolt == null) {
+                continue;
+            }
+            sb.append(' ').append(jelolt.nev);
+            if (jelolt.rejtett) {
+                sb.append(" [rejtett]");
+            }
+            sb.append(": ");
+            if (jelolt.hasznalhato()) {
+                sb.append(jelolt.tetelDb).append(" tétel.");
+            } else if (jelolt.hiba != null && !jelolt.hiba.isBlank()) {
+                sb.append(jelolt.hiba);
+            } else {
+                sb.append("nincs fejléc.");
+            }
+        }
+        return sb.toString();
     }
 
     private void koltsegvetesBeemel(List<GipszKoltsegvetesSor> sorok) {

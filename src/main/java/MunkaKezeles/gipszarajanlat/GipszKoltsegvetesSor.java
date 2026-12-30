@@ -29,4 +29,12 @@ public class GipszKoltsegvetesSor {
     public String forras = "";
     public int szabalyPont;
     public int szabalyNormaId;
+    /** A forrásmunkalap neve. Üres, ha a hívó nem töltötte. */
+    public String lapNev = "";
+    /** A forrásmunkalap 0-alapú indexe. CSV-nél 0. */
+    public int lapIndex = -1;
+    /** A forrás 0-alapú sora a munkalapon vagy a CSV táblában. */
+    public int forrasSor = -1;
+    /** Igaz, ha a sor fejezet- vagy címsor, nem árazandó tétel. */
+    public boolean szakasz;
 }

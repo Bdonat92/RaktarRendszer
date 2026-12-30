@@ -10,12 +10,15 @@ import java.util.List;
 import java.util.Locale;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.CellValue;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
 
 /**
  * Árazatlan költségvetés olvasása xlsx, xls vagy csv fájlból.
@@ -23,9 +26,9 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
  */
 public final class GipszKoltsegvetesOlvaso {
 
-    private static final int MAX_SOR = 3000;
-    private static final int MAX_VIZSGALT_SOR = 5000;
-    private static final int MAX_OSZLOP = 30;
+    static final int MAX_SOR = 3000;
+    static final int MAX_VIZSGALT_SOR = 20000;
+    static final int MAX_OSZLOP = 256;
 
     private static final int NEV = 0;
     private static final int MENNY = 1;
@@ -38,44 +41,225 @@ public final class GipszKoltsegvetesOlvaso {
 
     public static final class Eredmeny {
         public final List<GipszKoltsegvetesSor> sorok;
-        /** Üres, ha minden tétel befért. */
+        /** Fejezet- és címsorok mennyiség nélkül. Nem árazandó tételek. */
+        public final List<GipszKoltsegvetesSor> szakaszok;
+        /** Üres, ha minden tétel befért és nem volt csonkolás. */
         public final String megjegyzes;
+        public final String lapNev;
+        public final int lapIndex;
+        /** 0-alapú fejlécsor, vagy -1. */
+        public final int fejlecSor;
+        /** 1 vagy 2 fejlécsor. */
+        public final int fejlecSorok;
 
-        Eredmeny(List<GipszKoltsegvetesSor> sorok, String megjegyzes) {
+        Eredmeny(List<GipszKoltsegvetesSor> sorok, List<GipszKoltsegvetesSor> szakaszok, String megjegyzes,
+                String lapNev, int lapIndex, int fejlecSor, int fejlecSorok) {
             this.sorok = sorok;
+            this.szakaszok = szakaszok == null ? List.of() : szakaszok;
             this.megjegyzes = megjegyzes == null ? "" : megjegyzes;
+            this.lapNev = lapNev == null ? "" : lapNev;
+            this.lapIndex = lapIndex;
+            this.fejlecSor = fejlecSor;
+            this.fejlecSorok = fejlecSorok;
+        }
+
+        /** Üres beolvasás emberi diagnosztikája: munkalap, fejléc, figyelmeztetés. */
+        public String uresUzenet() {
+            StringBuilder sb = new StringBuilder("A fájlban nincs mennyiséggel rendelkező tétel.");
+            if (lapNev != null && !lapNev.isBlank()) {
+                sb.append(" Munkalap: ").append(lapNev).append('.');
+            }
+            if (fejlecSor >= 0) {
+                sb.append(" Fejléc a(z) ").append(fejlecSor + 1).append(". sorban");
+                if (fejlecSorok > 1) {
+                    sb.append(" (").append(fejlecSorok).append(" soros fejléc)");
+                }
+                sb.append('.');
+            } else {
+                sb.append(" Fejlécet nem találtam.");
+            }
+            if (megjegyzes != null && !megjegyzes.isBlank()) {
+                sb.append(' ').append(megjegyzes);
+            }
+            return sb.toString();
+        }
+    }
+
+    /** Egy munkalap vagy a CSV jelöltje a választóhoz és a diagnosztikához. */
+    public static final class LapJelolt {
+        public final int index;
+        public final String nev;
+        public final boolean rejtett;
+        public final boolean fejlecVan;
+        public final int tetelDb;
+        public final String hiba;
+
+        LapJelolt(int index, String nev, boolean rejtett, boolean fejlecVan, int tetelDb, String hiba) {
+            this.index = index;
+            this.nev = nev == null ? "" : nev;
+            this.rejtett = rejtett;
+            this.fejlecVan = fejlecVan;
+            this.tetelDb = tetelDb;
+            this.hiba = hiba == null ? "" : hiba;
+        }
+
+        public boolean hasznalhato() {
+            return fejlecVan;
         }
     }
 
     public static Eredmeny beolvas(File fajl) throws IOException {
+        return beolvas(fajl, -1);
+    }
+
+    /**
+     * @param lapIndex 0-alapú munkalap, vagy -1 az automatikus választáshoz.
+     *                 Rejtett lap csak kifejezett indexszel olvasható.
+     */
+    public static Eredmeny beolvas(File fajl, int lapIndex) throws IOException {
         if (fajl == null || !fajl.isFile()) {
             throw new IOException("A fájl nem olvasható.");
         }
         String nev = fajl.getName().toLowerCase(Locale.ROOT);
         if (nev.endsWith(".csv")) {
-            return lapbol(csvLap(fajl));
+            if (lapIndex > 0) {
+                throw new IOException("A CSV fájlnak csak egy lapja van.");
+            }
+            OlvasottLap olvasott = csvLap(fajl);
+            return lapbol(olvasott.lap, fajl.getName(), 0, olvasott.figyelmeztetesek);
         }
         if (nev.endsWith(".xlsx") || nev.endsWith(".xls")) {
-            return excelbol(fajl);
+            return excelbol(fajl, lapIndex);
         }
         throw new IOException("Csak xlsx, xls vagy csv fájl olvasható.");
     }
 
-    private static Eredmeny excelbol(File fajl) throws IOException {
+    /** Munkalapjelöltek. CSV-nél egyetlen lap. A rejtett lapok is szerepelnek. */
+    public static List<LapJelolt> lapJelolttek(File fajl) throws IOException {
+        if (fajl == null || !fajl.isFile()) {
+            throw new IOException("A fájl nem olvasható.");
+        }
+        String nev = fajl.getName().toLowerCase(Locale.ROOT);
+        if (nev.endsWith(".csv")) {
+            try {
+                Eredmeny eredmeny = beolvas(fajl, 0);
+                return List.of(new LapJelolt(0, fajl.getName(), false, true, tetelDb(eredmeny), ""));
+            } catch (IOException ex) {
+                return List.of(new LapJelolt(0, fajl.getName(), false, false, 0, uzenet(ex)));
+            }
+        }
+        if (!nev.endsWith(".xlsx") && !nev.endsWith(".xls")) {
+            throw new IOException("Csak xlsx, xls vagy csv fájl olvasható.");
+        }
+        DataFormatter formatter = new DataFormatter(new Locale("hu", "HU"));
+        List<LapJelolt> jeloltek = new ArrayList<>();
+        try (Workbook wb = WorkbookFactory.create(fajl)) {
+            FormulaEvaluator evaluator = evaluator(wb);
+            for (int i = 0; i < wb.getNumberOfSheets(); i++) {
+                Sheet sheet = wb.getSheetAt(i);
+                boolean rejtett = wb.isSheetHidden(i) || wb.isSheetVeryHidden(i);
+                String lapNev = sheet == null ? ("Lap " + (i + 1)) : sheet.getSheetName();
+                if (sheet == null) {
+                    jeloltek.add(new LapJelolt(i, lapNev, rejtett, false, 0, "A munkalap nem olvasható."));
+                    continue;
+                }
+                try {
+                    OlvasottLap olvasott = excelLap(sheet, formatter, evaluator);
+                    Eredmeny eredmeny = lapbol(olvasott.lap, lapNev, i, olvasott.figyelmeztetesek);
+                    jeloltek.add(new LapJelolt(i, lapNev, rejtett, true, tetelDb(eredmeny), ""));
+                } catch (IOException ex) {
+                    jeloltek.add(new LapJelolt(i, lapNev, rejtett, false, 0, uzenet(ex)));
+                }
+            }
+        } catch (IOException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            String uzenet = ex.getMessage() == null ? "" : ex.getMessage();
+            throw new IOException(uzenet.isBlank() ? "A táblázat nem olvasható." : "A táblázat nem olvasható: " + uzenet, ex);
+        }
+        return jeloltek;
+    }
+
+    /**
+     * Látható, fejlécet tartalmazó lapok. Ha van tételes lap, a csak fejlécet
+     * tartalmazó üres lapok kimaradnak. Több tételes lapnál a hívó választ.
+     */
+    public static List<LapJelolt> valaszthatoLapok(List<LapJelolt> jeloltek) {
+        List<LapJelolt> lathato = new ArrayList<>();
+        List<LapJelolt> teteles = new ArrayList<>();
+        List<LapJelolt> rejtettTeteles = new ArrayList<>();
+        if (jeloltek == null) {
+            return lathato;
+        }
+        for (LapJelolt jelolt : jeloltek) {
+            if (jelolt == null || !jelolt.hasznalhato()) {
+                continue;
+            }
+            if (jelolt.rejtett) {
+                if (jelolt.tetelDb > 0) {
+                    rejtettTeteles.add(jelolt);
+                }
+                continue;
+            }
+            lathato.add(jelolt);
+            if (jelolt.tetelDb > 0) {
+                teteles.add(jelolt);
+            }
+        }
+        if (!teteles.isEmpty()) {
+            return teteles;
+        }
+        if (!lathato.isEmpty()) {
+            return lathato;
+        }
+        return rejtettTeteles;
+    }
+
+    private static Eredmeny excelbol(File fajl, int kertLap) throws IOException {
         DataFormatter formatter = new DataFormatter(new Locale("hu", "HU"));
         try (Workbook wb = WorkbookFactory.create(fajl)) {
+            FormulaEvaluator evaluator = evaluator(wb);
+            if (kertLap >= 0) {
+                if (kertLap >= wb.getNumberOfSheets()) {
+                    throw new IOException("A kért munkalap nem található.");
+                }
+                Sheet sheet = wb.getSheetAt(kertLap);
+                if (sheet == null) {
+                    throw new IOException("A kért munkalap nem olvasható.");
+                }
+                OlvasottLap olvasott = excelLap(sheet, formatter, evaluator);
+                return lapbol(olvasott.lap, sheet.getSheetName(), kertLap, olvasott.figyelmeztetesek);
+            }
             IOException utolso = null;
+            Eredmeny uresFejlec = null;
+            Eredmeny elsoTeteles = null;
             for (int i = 0; i < wb.getNumberOfSheets(); i++) {
+                if (wb.isSheetHidden(i) || wb.isSheetVeryHidden(i)) {
+                    continue;
+                }
                 Sheet sheet = wb.getSheetAt(i);
                 if (sheet == null) {
                     continue;
                 }
-                List<List<Cella>> lap = excelLap(sheet, formatter);
                 try {
-                    return lapbol(lap);
+                    OlvasottLap olvasott = excelLap(sheet, formatter, evaluator);
+                    Eredmeny eredmeny = lapbol(olvasott.lap, sheet.getSheetName(), i, olvasott.figyelmeztetesek);
+                    if (tetelDb(eredmeny) > 0) {
+                        if (elsoTeteles == null) {
+                            elsoTeteles = eredmeny;
+                        }
+                    } else if (uresFejlec == null) {
+                        uresFejlec = eredmeny;
+                    }
                 } catch (IOException ex) {
                     utolso = ex;
                 }
+            }
+            if (elsoTeteles != null) {
+                return elsoTeteles;
+            }
+            if (uresFejlec != null) {
+                return uresFejlec;
             }
             if (utolso != null) {
                 throw utolso;
@@ -89,68 +273,204 @@ public final class GipszKoltsegvetesOlvaso {
         }
     }
 
-    private static List<List<Cella>> excelLap(Sheet sheet, DataFormatter formatter) {
+    private static FormulaEvaluator evaluator(Workbook wb) {
+        try {
+            return wb.getCreationHelper().createFormulaEvaluator();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static OlvasottLap excelLap(Sheet sheet, DataFormatter formatter, FormulaEvaluator evaluator) {
         List<List<Cella>> lap = new ArrayList<>();
-        int vege = Math.min(sheet.getLastRowNum(), MAX_VIZSGALT_SOR);
+        List<String> figyelmeztetesek = new ArrayList<>();
+        boolean[] formulaHiany = {false};
+        int utolsoSor = sheet.getLastRowNum();
+        if (utolsoSor >= MAX_VIZSGALT_SOR) {
+            figyelmeztetesek.add("A munkalap " + (utolsoSor + 1) + " sora közül csak az első "
+                    + MAX_VIZSGALT_SOR + " sort vizsgáltam.");
+        }
+        int vege = Math.min(utolsoSor, MAX_VIZSGALT_SOR - 1);
+        int szelesseg = hasznaltSzelesseg(sheet, vege);
+        if (szelesseg > MAX_OSZLOP) {
+            figyelmeztetesek.add("A munkalap " + szelesseg + " oszlopa közül csak az első "
+                    + MAX_OSZLOP + " oszlopot olvastam.");
+            szelesseg = MAX_OSZLOP;
+        }
         for (int r = 0; r <= vege; r++) {
-            Row row = sheet.getRow(r);
-            if (row == null) {
-                lap.add(new ArrayList<>());
-                continue;
-            }
-            int db = Math.min(row.getLastCellNum(), MAX_OSZLOP);
             List<Cella> sor = new ArrayList<>();
-            for (int c = 0; c < db; c++) {
-                sor.add(cella(row.getCell(c), formatter));
+            for (int c = 0; c < szelesseg; c++) {
+                sor.add(cella(origoCella(sheet, r, c), formatter, evaluator, formulaHiany, origoSor(sheet, r, c)));
             }
             lap.add(sor);
         }
-        return lap;
+        if (formulaHiany[0]) {
+            figyelmeztetesek.add("Egyes képleteknek nem volt kiértékelhető vagy gyorsítótárazott értéke.");
+        }
+        return new OlvasottLap(lap, figyelmeztetesek);
     }
 
-    private static Cella cella(Cell cell, DataFormatter formatter) {
+    private static int hasznaltSzelesseg(Sheet sheet, int vegeSor) {
+        int szelesseg = 0;
+        for (int r = 0; r <= vegeSor; r++) {
+            Row row = sheet.getRow(r);
+            if (row != null && row.getLastCellNum() > szelesseg) {
+                szelesseg = row.getLastCellNum();
+            }
+        }
+        for (CellRangeAddress tartomany : sheet.getMergedRegions()) {
+            if (tartomany.getFirstRow() <= vegeSor && tartomany.getLastColumn() + 1 > szelesseg) {
+                szelesseg = tartomany.getLastColumn() + 1;
+            }
+        }
+        return Math.max(szelesseg, 0);
+    }
+
+    private static Cell origoCella(Sheet sheet, int sor, int oszlop) {
+        for (CellRangeAddress tartomany : sheet.getMergedRegions()) {
+            if (tartomany.isInRange(sor, oszlop)) {
+                Row originSor = sheet.getRow(tartomany.getFirstRow());
+                return originSor == null ? null : originSor.getCell(tartomany.getFirstColumn());
+            }
+        }
+        Row row = sheet.getRow(sor);
+        return row == null ? null : row.getCell(oszlop);
+    }
+
+    private static int origoSor(Sheet sheet, int sor, int oszlop) {
+        for (CellRangeAddress tartomany : sheet.getMergedRegions()) {
+            if (tartomany.isInRange(sor, oszlop)) {
+                return tartomany.getFirstRow();
+            }
+        }
+        return sor;
+    }
+
+    private static Cella cella(Cell cell, DataFormatter formatter, FormulaEvaluator evaluator, boolean[] formulaHiany) {
+        return cella(cell, formatter, evaluator, formulaHiany, -1);
+    }
+
+    private static Cella cella(Cell cell, DataFormatter formatter, FormulaEvaluator evaluator, boolean[] formulaHiany,
+            int origoSor) {
         if (cell == null) {
-            return new Cella("", null);
+            return new Cella("", null, origoSor);
         }
         CellType tipus = cell.getCellType();
         if (tipus == CellType.FORMULA) {
+            Cella kiertekelt = kepletCella(cell, formatter, evaluator);
+            if (kiertekelt != null) {
+                return new Cella(kiertekelt.szoveg, kiertekelt.szam, origoSor);
+            }
             tipus = cell.getCachedFormulaResultType();
+            if (tipus == CellType.BLANK || tipus == CellType.ERROR || tipus == CellType.FORMULA) {
+                if (formulaHiany != null) {
+                    formulaHiany[0] = true;
+                }
+                return new Cella("", null, origoSor);
+            }
         }
+        Cella ertek = ertekCella(cell, tipus, formatter, evaluator);
+        return new Cella(ertek.szoveg, ertek.szam, origoSor);
+    }
+
+    private static Cella kepletCella(Cell cell, DataFormatter formatter, FormulaEvaluator evaluator) {
+        if (evaluator == null) {
+            return null;
+        }
+        try {
+            CellValue ertek = evaluator.evaluate(cell);
+            if (ertek == null) {
+                return null;
+            }
+            CellType tipus = ertek.getCellType();
+            if (tipus == CellType.BLANK || tipus == CellType.ERROR) {
+                return new Cella("", null);
+            }
+            String szoveg;
+            try {
+                szoveg = formatter.formatCellValue(cell, evaluator);
+            } catch (Exception ex) {
+                szoveg = "";
+            }
+            if (szoveg == null) {
+                szoveg = "";
+            }
+            szoveg = szoveg.trim();
+            if (tipus == CellType.NUMERIC && !DateUtil.isCellDateFormatted(cell)) {
+                return new Cella(szoveg, ertek.getNumberValue());
+            }
+            if (tipus == CellType.BOOLEAN) {
+                return new Cella(szoveg.isEmpty() ? String.valueOf(ertek.getBooleanValue()) : szoveg, null);
+            }
+            return new Cella(szoveg, null);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static Cella ertekCella(Cell cell, CellType tipus, DataFormatter formatter, FormulaEvaluator evaluator) {
         if (tipus == CellType.BLANK || tipus == CellType.ERROR) {
             return new Cella("", null);
         }
         String szoveg;
         try {
-            szoveg = formatter.formatCellValue(cell);
+            szoveg = evaluator == null ? formatter.formatCellValue(cell) : formatter.formatCellValue(cell, evaluator);
         } catch (Exception ex) {
-            szoveg = "";
+            try {
+                szoveg = formatter.formatCellValue(cell);
+            } catch (Exception ignored) {
+                szoveg = "";
+            }
         }
         if (szoveg == null) {
             szoveg = "";
         }
         szoveg = szoveg.trim();
         if (tipus == CellType.NUMERIC && !DateUtil.isCellDateFormatted(cell)) {
-            return new Cella(szoveg, cell.getNumericCellValue());
+            double szam = cell.getCellType() == CellType.FORMULA
+                    ? cell.getNumericCellValue()
+                    : cell.getNumericCellValue();
+            return new Cella(szoveg, szam);
         }
         return new Cella(szoveg, null);
     }
 
-    private static List<List<Cella>> csvLap(File fajl) throws IOException {
+    private static OlvasottLap csvLap(File fajl) throws IOException {
         byte[] nyers = Files.readAllBytes(fajl.toPath());
         String szoveg = szovegkent(nyers);
         char elvalaszto = elvalaszto(szoveg);
         List<List<String>> tabla = csvBont(szoveg, elvalaszto);
+        List<String> figyelmeztetesek = new ArrayList<>();
+        if (tabla.size() > MAX_VIZSGALT_SOR) {
+            figyelmeztetesek.add("A CSV " + tabla.size() + " sora közül csak az első "
+                    + MAX_VIZSGALT_SOR + " sort vizsgáltam.");
+        }
+        int vege = Math.min(tabla.size(), MAX_VIZSGALT_SOR);
         List<List<Cella>> lap = new ArrayList<>();
-        for (List<String> sor : tabla) {
+        int maxOszlop = 0;
+        for (int r = 0; r < vege; r++) {
+            List<String> nyersSor = tabla.get(r);
+            if (nyersSor != null && nyersSor.size() > maxOszlop) {
+                maxOszlop = nyersSor.size();
+            }
+        }
+        int oszlopDb = maxOszlop;
+        if (oszlopDb > MAX_OSZLOP) {
+            figyelmeztetesek.add("A CSV " + oszlopDb + " oszlopa közül csak az első "
+                    + MAX_OSZLOP + " oszlopot olvastam.");
+            oszlopDb = MAX_OSZLOP;
+        }
+        for (int r = 0; r < vege; r++) {
+            List<String> nyersSor = tabla.get(r);
             List<Cella> cellak = new ArrayList<>();
-            int db = Math.min(sor.size(), MAX_OSZLOP);
+            int db = nyersSor == null ? 0 : Math.min(nyersSor.size(), oszlopDb);
             for (int i = 0; i < db; i++) {
-                String ertek = sor.get(i) == null ? "" : sor.get(i).trim();
-                cellak.add(new Cella(ertek, null));
+                String ertek = nyersSor.get(i) == null ? "" : nyersSor.get(i).trim();
+                cellak.add(new Cella(ertek, null, r));
             }
             lap.add(cellak);
         }
-        return lap;
+        return new OlvasottLap(lap, figyelmeztetesek);
     }
 
     private static String szovegkent(byte[] nyers) {
@@ -237,31 +557,34 @@ public final class GipszKoltsegvetesOlvaso {
         return tabla;
     }
 
-    private static Eredmeny lapbol(List<List<Cella>> lap) throws IOException {
-        int fej = fejlecSor(lap);
-        if (fej < 0) {
-            throw new IOException("A fájlban nem találtam fejlécet (megnevezés, mennyiség vagy egység).");
+    private static Eredmeny lapbol(List<List<Cella>> lap, String lapNev, int lapIndex, List<String> figyelmeztetesek)
+            throws IOException {
+        FejlecTalalat fej = fejlecTalalat(lap);
+        if (fej == null) {
+            throw new IOException(fejlecHianyUzenet(lapNev));
         }
-        int[] oszlop = oszlopok(lap.get(fej));
+        int[] oszlop = oszlopok(fej.cellak);
         if (oszlop[MENNY] < 0 && oszlop[EGYSEG] > oszlop[NEV]) {
             for (int i = oszlop[NEV] + 1; i < oszlop[EGYSEG]; i++) {
-                if (szerep(lap.get(fej), i) < 0) {
+                if (szerep(fej.cellak, i) < 0 && !arSzeru(fej.cellak, i)) {
                     oszlop[MENNY] = i;
                     break;
                 }
             }
         }
         List<GipszKoltsegvetesSor> sorok = new ArrayList<>();
+        List<GipszKoltsegvetesSor> szakaszok = new ArrayList<>();
         String fejezet = "";
         boolean csonka = false;
-        for (int r = fej + 1; r < lap.size(); r++) {
+        int adatKezdet = fej.sor + fej.sorok;
+        for (int r = adatKezdet; r < lap.size(); r++) {
             if (sorok.size() >= MAX_SOR) {
                 csonka = true;
                 break;
             }
             List<Cella> row = lap.get(r);
             String nev = szoveg(row, oszlop[NEV]);
-            if (nev.isEmpty() || osszesito(nev) || fejlecSzoveg(nev)) {
+            if (nev.isEmpty() || osszesito(nev) || fejlecSzoveg(nev) || osszevontFolytatas(row, oszlop[NEV], r)) {
                 continue;
             }
             if (oszlop[FEJEZET] >= 0) {
@@ -273,38 +596,148 @@ public final class GipszKoltsegvetesOlvaso {
             Cella mennyCella = cella(row, oszlop[MENNY]);
             String egysegNyers = szoveg(row, oszlop[EGYSEG]);
             Double menny = mennyiseg(mennyCella);
-            if (menny == null && mennyCella != null && !mennyCella.szoveg.isBlank()) {
+            if (mennyCella != null && !mennyCella.szoveg.isBlank()) {
                 Bontott bont = bontottMennyiseg(mennyCella.szoveg);
-                menny = bont.szam;
-                if (egysegNyers.isEmpty()) {
+                if (menny == null) {
+                    menny = bont.szam;
+                }
+                if (egysegNyers.isEmpty() && !bont.egyseg.isEmpty()) {
                     egysegNyers = bont.egyseg;
                 }
             }
             if (menny == null) {
+                GipszKoltsegvetesSor szakasz = ujSor(nev, row, oszlop, fejezet, 0, egysegNyers, lapNev, lapIndex, r);
+                szakasz.szakasz = true;
+                szakaszok.add(szakasz);
                 continue;
             }
-            GipszKoltsegvetesSor sor = new GipszKoltsegvetesSor();
-            sor.eredeti = nev;
-            sor.tetelszam = szoveg(row, oszlop[TETEL]);
-            sor.fejezet = oszlop[FEJEZET] >= 0 ? fejezet : "";
-            sor.mennyiseg = menny;
-            sor.fajlEgyseg = egysegNyers;
-            sor.egyseg = egysegNyers.isBlank() ? "" : egysegNyers.trim();
+            GipszKoltsegvetesSor sor = ujSor(nev, row, oszlop, oszlop[FEJEZET] >= 0 ? fejezet : "",
+                    menny, egysegNyers, lapNev, lapIndex, r);
             sorok.add(sor);
         }
-        String megjegyzes = csonka ? "Az első " + MAX_SOR + " tétel került beolvasásra." : "";
-        return new Eredmeny(sorok, megjegyzes);
+        List<String> megjegyzesek = new ArrayList<>();
+        if (figyelmeztetesek != null) {
+            megjegyzesek.addAll(figyelmeztetesek);
+        }
+        if (csonka) {
+            megjegyzesek.add("Az első " + MAX_SOR + " tétel került beolvasásra.");
+        }
+        return new Eredmeny(sorok, szakaszok, String.join(" ", megjegyzesek), lapNev, lapIndex, fej.sor, fej.sorok);
     }
 
-    private static int fejlecSor(List<List<Cella>> lap) {
+    private static GipszKoltsegvetesSor ujSor(String nev, List<Cella> row, int[] oszlop, String fejezet,
+            double menny, String egysegNyers, String lapNev, int lapIndex, int forrasSor) {
+        GipszKoltsegvetesSor sor = new GipszKoltsegvetesSor();
+        sor.eredeti = nev;
+        sor.tetelszam = szoveg(row, oszlop[TETEL]);
+        sor.fejezet = fejezet == null ? "" : fejezet;
+        sor.mennyiseg = menny;
+        sor.fajlEgyseg = egysegNyers == null ? "" : egysegNyers;
+        sor.egyseg = sor.fajlEgyseg.isBlank() ? "" : sor.fajlEgyseg.trim();
+        sor.lapNev = lapNev == null ? "" : lapNev;
+        sor.lapIndex = lapIndex;
+        sor.forrasSor = forrasSor;
+        return sor;
+    }
+
+    private static FejlecTalalat fejlecTalalat(List<List<Cella>> lap) {
         int vege = Math.min(lap.size(), 40);
         for (int r = 0; r < vege; r++) {
-            int[] oszlop = oszlopok(lap.get(r));
-            if (oszlop[NEV] >= 0 && (oszlop[MENNY] >= 0 || oszlop[EGYSEG] >= 0)) {
-                return r;
+            if (r + 1 < lap.size()) {
+                List<Cella> egyutt = osszefuz(lap.get(r), lap.get(r + 1));
+                if (fejlecE(egyutt) && ketSorosFejlec(lap.get(r), lap.get(r + 1), egyutt)) {
+                    return new FejlecTalalat(r, 2, egyutt);
+                }
+            }
+            if (fejlecE(lap.get(r))) {
+                return new FejlecTalalat(r, 1, lap.get(r));
             }
         }
-        return -1;
+        return null;
+    }
+
+    private static boolean ketSorosFejlec(List<Cella> elso, List<Cella> masodik, List<Cella> egyutt) {
+        if (adatSor(masodik)) {
+            return false;
+        }
+        if (!fejlecE(elso)) {
+            return true;
+        }
+        return fejlecFolytatas(masodik) || fejlecE(masodik);
+    }
+
+    private static boolean fejlecE(List<Cella> sor) {
+        int[] oszlop = oszlopok(sor);
+        return oszlop[NEV] >= 0 && (oszlop[MENNY] >= 0 || oszlop[EGYSEG] >= 0);
+    }
+
+    private static boolean adatSor(List<Cella> sor) {
+        if (sor == null) {
+            return false;
+        }
+        boolean vanNev = false;
+        boolean vanSzam = false;
+        for (Cella cella : sor) {
+            if (cella == null || cella.szoveg == null || cella.szoveg.isBlank()) {
+                continue;
+            }
+            String kulcs = GipszKoltsegvetesIlleszto.fejlecKulcs(cella.szoveg);
+            if (fejlecJellegu(kulcs) || arSzeruKulcs(kulcs)) {
+                continue;
+            }
+            if (cella.szam != null || szam(cella.szoveg) != null) {
+                vanSzam = true;
+            } else {
+                vanNev = true;
+            }
+        }
+        return vanNev && vanSzam;
+    }
+
+    private static boolean fejlecFolytatas(List<Cella> sor) {
+        if (sor == null || adatSor(sor)) {
+            return false;
+        }
+        for (Cella cella : sor) {
+            if (cella == null || cella.szoveg == null || cella.szoveg.isBlank()) {
+                continue;
+            }
+            String kulcs = GipszKoltsegvetesIlleszto.fejlecKulcs(cella.szoveg);
+            if (fejlecJellegu(kulcs) || arSzeruKulcs(kulcs) || kulcs.equals("anyag") || kulcs.equals("dij")
+                    || kulcs.equals("munkadij") || kulcs.equals("netto") || kulcs.equals("brutto")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean fejlecJellegu(String kulcs) {
+        if (kulcs == null || kulcs.isEmpty()) {
+            return false;
+        }
+        return kulcs.contains("megnevez") || kulcs.contains("leiras") || kulcs.contains("menny")
+                || kulcs.contains("mertekegyseg") || kulcs.equals("egyseg") || kulcs.equals("me")
+                || kulcs.contains("tetelszam") || kulcs.contains("sorszam") || kulcs.contains("fejezet")
+                || kulcs.contains("munkanem") || kulcs.equals("tetel");
+    }
+
+    private static List<Cella> osszefuz(List<Cella> elso, List<Cella> masodik) {
+        int db = Math.max(elso == null ? 0 : elso.size(), masodik == null ? 0 : masodik.size());
+        List<Cella> egyutt = new ArrayList<>();
+        for (int i = 0; i < db; i++) {
+            String a = szoveg(elso, i);
+            String b = szoveg(masodik, i);
+            String szoveg;
+            if (a.isEmpty()) {
+                szoveg = b;
+            } else if (b.isEmpty() || a.equalsIgnoreCase(b)) {
+                szoveg = a;
+            } else {
+                szoveg = a + " " + b;
+            }
+            egyutt.add(new Cella(szoveg, null, -1));
+        }
+        return egyutt;
     }
 
     private static int[] oszlopok(List<Cella> sor) {
@@ -329,8 +762,10 @@ public final class GipszKoltsegvetesOlvaso {
         if (kulcs.contains("tetelszam") || kulcs.contains("sorszam")) {
             return TETEL;
         }
-        if (kulcs.contains("mertekegyseg") || kulcs.contains("egyseg") || kulcs.equals("me")
-                || kulcs.equals("m e") || kulcs.startsWith("egys")) {
+        if (arSzeruKulcs(kulcs)) {
+            return -1;
+        }
+        if (egysegOszlop(kulcs)) {
             return EGYSEG;
         }
         if (kulcs.contains("menny")) {
@@ -345,10 +780,38 @@ public final class GipszKoltsegvetesOlvaso {
         return -1;
     }
 
+    static boolean arSzeruKulcs(String kulcs) {
+        if (kulcs == null || kulcs.isEmpty()) {
+            return false;
+        }
+        if (kulcs.contains("egysegar") || kulcs.contains("osszeg")) {
+            return true;
+        }
+        for (String token : kulcs.split(" ")) {
+            if (token.equals("ar") || token.equals("dij") || token.equals("ft")
+                    || token.equals("netto") || token.equals("brutto")
+                    || token.endsWith("dij") || (token.endsWith("ar") && token.length() > 2
+                    && !token.equals("szam") && !token.contains("hatar"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean arSzeru(List<Cella> sor, int index) {
+        return arSzeruKulcs(GipszKoltsegvetesIlleszto.fejlecKulcs(szoveg(sor, index)));
+    }
+
+    private static boolean egysegOszlop(String kulcs) {
+        return kulcs.equals("egyseg") || kulcs.equals("mertekegyseg") || kulcs.equals("me")
+                || kulcs.equals("m e") || kulcs.equals("egyseg me") || kulcs.startsWith("egyseg ")
+                || kulcs.contains("mertekegyseg");
+    }
+
     private static boolean fejlecSzoveg(String nev) {
         String kulcs = GipszKoltsegvetesIlleszto.fejlecKulcs(nev);
         return kulcs.equals("megnevezes") || kulcs.equals("leiras") || kulcs.equals("tetel")
-                || kulcs.equals("mennyiseg") || kulcs.equals("egyseg");
+                || kulcs.equals("mennyiseg") || kulcs.equals("egyseg") || arSzeruKulcs(kulcs);
     }
 
     private static boolean osszesito(String nev) {
@@ -410,6 +873,8 @@ public final class GipszKoltsegvetesOlvaso {
             }
         } else if (vesszo >= 0) {
             t = t.replace(',', '.');
+        } else if (pont >= 0) {
+            t = pontEzresVagyTizedes(t);
         }
         StringBuilder szam = new StringBuilder();
         for (int i = 0; i < t.length(); i++) {
@@ -430,6 +895,30 @@ public final class GipszKoltsegvetesOlvaso {
         }
     }
 
+    /** Egy pont és pontosan 3 számjegy utána, vessző nélkül: magyar ezres tagolás. */
+    private static String pontEzresVagyTizedes(String t) {
+        int elso = t.indexOf('.');
+        int utolso = t.lastIndexOf('.');
+        if (elso != utolso) {
+            return t.replace(".", "");
+        }
+        String egesz = t.substring(0, elso).replace("-", "").replace("+", "");
+        String tort = t.substring(elso + 1);
+        if (tort.length() == 3 && csakSzamjegy(tort) && !egesz.isEmpty() && csakSzamjegy(egesz)) {
+            return t.replace(".", "");
+        }
+        return t;
+    }
+
+    private static boolean csakSzamjegy(String t) {
+        for (int i = 0; i < t.length(); i++) {
+            if (!Character.isDigit(t.charAt(i))) {
+                return false;
+            }
+        }
+        return !t.isEmpty();
+    }
+
     private static String szoveg(List<Cella> sor, int index) {
         Cella cella = cella(sor, index);
         if (cella == null || cella.szoveg == null) {
@@ -445,13 +934,43 @@ public final class GipszKoltsegvetesOlvaso {
         return sor.get(index);
     }
 
+    /** Függőlegesen összevont név/mennyiség: csak az origó sor a tétel. */
+    private static boolean osszevontFolytatas(List<Cella> row, int nevOszlop, int sorIndex) {
+        Cella nev = cella(row, nevOszlop);
+        return nev != null && nev.origoSor >= 0 && nev.origoSor < sorIndex;
+    }
+
+    private static int tetelDb(Eredmeny eredmeny) {
+        return eredmeny == null || eredmeny.sorok == null ? 0 : eredmeny.sorok.size();
+    }
+
+    private static String fejlecHianyUzenet(String lapNev) {
+        if (lapNev == null || lapNev.isBlank()) {
+            return "A fájlban nem találtam fejlécet (megnevezés, mennyiség vagy egység).";
+        }
+        return "A(z) \"" + lapNev + "\" munkalapon nem találtam fejlécet (megnevezés, mennyiség vagy egység).";
+    }
+
+    private static String uzenet(Exception ex) {
+        if (ex == null || ex.getMessage() == null || ex.getMessage().isBlank()) {
+            return "A táblázat nem olvasható.";
+        }
+        return ex.getMessage();
+    }
+
     private static final class Cella {
         final String szoveg;
         final Double szam;
+        final int origoSor;
 
         Cella(String szoveg, Double szam) {
+            this(szoveg, szam, -1);
+        }
+
+        Cella(String szoveg, Double szam, int origoSor) {
             this.szoveg = szoveg == null ? "" : szoveg;
             this.szam = szam;
+            this.origoSor = origoSor;
         }
     }
 
@@ -462,6 +981,28 @@ public final class GipszKoltsegvetesOlvaso {
         Bontott(Double szam, String egyseg) {
             this.szam = szam;
             this.egyseg = egyseg == null ? "" : egyseg;
+        }
+    }
+
+    private static final class OlvasottLap {
+        final List<List<Cella>> lap;
+        final List<String> figyelmeztetesek;
+
+        OlvasottLap(List<List<Cella>> lap, List<String> figyelmeztetesek) {
+            this.lap = lap;
+            this.figyelmeztetesek = figyelmeztetesek == null ? List.of() : figyelmeztetesek;
+        }
+    }
+
+    private static final class FejlecTalalat {
+        final int sor;
+        final int sorok;
+        final List<Cella> cellak;
+
+        FejlecTalalat(int sor, int sorok, List<Cella> cellak) {
+            this.sor = sor;
+            this.sorok = sorok;
+            this.cellak = cellak;
         }
     }
 }

@@ -488,12 +488,12 @@ public final class GipszKoltsegvetesVisszairo {
             }
             List<String> sor = tabla.get(r);
             boolean irt = false;
-            irt |= csvAr(sor, terv.mapping.anyagEgysegar, tetel.anyagEgysegar, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.dijEgysegar, tetel.dijEgysegar, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.egysegar, tetel.egysegar, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.anyagOsszeg, tetel.anyagOsszeg, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.dijOsszeg, tetel.dijOsszeg, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.sorosszeg, tetel.sorosszeg, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.anyagEgysegar, tetel.anyagEgysegar, false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.dijEgysegar, tetel.dijEgysegar, false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.egysegar, tetel.egysegar, false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.anyagOsszeg, tetel.anyagOsszeg, true, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.dijOsszeg, tetel.dijOsszeg, true, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.sorosszeg, tetel.sorosszeg, true, kitoltottFelulir, eredmeny);
             if (irt) {
                 eredmeny.irtSor++;
             }
@@ -511,15 +511,19 @@ public final class GipszKoltsegvetesVisszairo {
         Files.write(cel.toPath(), adat);
     }
 
-    private static boolean csvAr(List<String> sor, int oszlop, Double ertek, boolean kitoltottFelulir,
-            Eredmeny eredmeny) {
+    private static boolean csvAr(List<String> sor, int oszlop, Double ertek, boolean osszeg,
+            boolean kitoltottFelulir, Eredmeny eredmeny) {
         if (oszlop < 0 || ertek == null || sor == null) {
             return false;
         }
         while (sor.size() <= oszlop) {
             sor.add("");
         }
-        if (!kitoltottFelulir && cellaKitoltott(sor.get(oszlop))) {
+        String meglevo = sor.get(oszlop);
+        if (osszeg && meglevo != null && meglevo.trim().startsWith("=")) {
+            return false;
+        }
+        if (!kitoltottFelulir && cellaKitoltott(meglevo)) {
             eredmeny.kihagyottCella++;
             return false;
         }

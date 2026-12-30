@@ -165,6 +165,26 @@ class GipszKoltsegvetesVisszairoTest {
     }
 
     @Test
+    void csvKepletOsszegValtozatlanEgysegarUtan() throws Exception {
+        File csv = csv("keplet.csv",
+                "Megnevezés;Mennyiség;Egység;Anyag egységár;Sorösszeg\n"
+                        + "Gipszkarton válaszfal;10;m2;;=B2*D2\n");
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(
+                List.of("Megnevezés", "Mennyiség", "Egység", "Anyag egységár", "Sorösszeg"));
+        mapping.lapNev = "keplet.csv";
+        mapping.lapIndex = 0;
+        GipszArajanlat ajanlat = ajanlat(csv, mapping, 1, false);
+        GipszSzamitasEredmeny szamolt = szamol(ajanlat);
+        GipszKoltsegvetesVisszairo.Terv terv = GipszKoltsegvetesVisszairo.terv(ajanlat, szamolt);
+        GipszKoltsegvetesVisszairo.ir(terv, terv.masolatCel, true);
+        String ki = Files.readString(terv.masolatCel.toPath(), StandardCharsets.UTF_8);
+        String[] sorok = ki.split("\\R");
+        String[] mezok = sorok[1].split(";", -1);
+        assertEquals(szamolt.sorok.get(0).vallaltAnyagEgyseg, Double.parseDouble(mezok[3].replace(',', '.')), 0.01);
+        assertEquals("=B2*D2", mezok[4]);
+    }
+
+    @Test
     void csvElvalasztoEsCsakArMezokValtoznak() throws Exception {
         File csv = csv("koltsegvetes.csv",
                 "Megnevezés;Mennyiség;Egység;Anyag egységár;Díj egységár;Sorösszeg\n"

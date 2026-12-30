@@ -498,6 +498,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
         sav.add(gomb("Külső fájl megnyitás", this::arazatlanKoltsegvetes));
+        sav.add(gomb("Árak visszaírása a költségvetésbe", this::koltsegvetesArakVisszairasa));
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
         sav.add(gomb("Bezárás", this::bezar));
         return sav;
@@ -5350,6 +5351,84 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private void koltsegvetesForrasCimkeFrissit() {
         String szoveg = GipszKoltsegvetesAzonossag.forrasCimke(ajanlat);
         koltsegvetesForrasCimke.setText(szoveg == null || szoveg.isBlank() ? " " : szoveg);
+    }
+
+    /**
+     * A már kiszámolt ajánlati egységárakat írja a költségvetés másolatába.
+     * Az eredeti fájl csak külön megerősítés után változik.
+     */
+    private void koltsegvetesArakVisszairasa() {
+        szerkesztesLezar();
+        if (!datumMezoRendben()) {
+            hiba("A dátum éééé-hh-nn formátumú legyen.");
+            return;
+        }
+        szamolEsFrissit();
+        if (ajanlat == null || eredmeny == null) {
+            hiba("A visszaírás előtt a számítás nem készült el.");
+            return;
+        }
+        final GipszKoltsegvetesVisszairo.Terv terv;
+        try {
+            terv = GipszKoltsegvetesVisszairo.terv(ajanlat, eredmeny);
+        } catch (Exception ex) {
+            hiba(ex);
+            return;
+        }
+        GipszKoltsegvetesVisszairasDialog.Dontes dontes = GipszKoltsegvetesVisszairasDialog.mutat(this, terv);
+        if (dontes == null || dontes.celFajl == null) {
+            return;
+        }
+        if (dontes.eredetiFelulir) {
+            if (!igenNem("Az eredeti költségvetés felülíródik:\n" + dontes.celFajl.getAbsolutePath()
+                    + "\nFolytatja?")) {
+                return;
+            }
+        }
+        boolean kitoltottFelulir = true;
+        if (terv.vanKitoltottAr) {
+            Object[] opciok = {"Kitöltött árak felülírása", "Kitöltöttek kihagyása", "Mégse"};
+            int valasz = JOptionPane.showOptionDialog(this,
+                    "A költségvetésben már van kitöltött ár. Egyszer kérdezzük meg, mi legyen ezekkel.",
+                    "Árak visszaírása a költségvetésbe",
+                    JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE,
+                    null, opciok, opciok[1]);
+            if (valasz == 2 || valasz == JOptionPane.CLOSED_OPTION) {
+                return;
+            }
+            kitoltottFelulir = valasz == 0;
+        }
+        File cel = dontes.celFajl;
+        while (true) {
+            try {
+                GipszKoltsegvetesVisszairo.Eredmeny ki = GipszKoltsegvetesVisszairo.ir(terv, cel, kitoltottFelulir);
+                info("Az árak visszaírva:\n" + ki.celFajl.getAbsolutePath()
+                        + "\nÍrt sorok: " + ki.irtSor
+                        + (ki.kihagyottCella > 0 ? "\nKihagyott kitöltött cellák: " + ki.kihagyottCella : ""));
+                return;
+            } catch (GipszKoltsegvetesVisszairo.VisszairasHiba ex) {
+                if (!ex.zarolt) {
+                    hiba(ex);
+                    return;
+                }
+                hiba(ex.getMessage());
+                JFileChooser valaszto = new JFileChooser();
+                valaszto.setDialogTitle("Árazott költségvetés mentése más néven");
+                File javasolt = terv.masolatCel != null ? terv.masolatCel : cel;
+                if (javasolt.getParentFile() != null) {
+                    valaszto.setCurrentDirectory(javasolt.getParentFile());
+                }
+                valaszto.setSelectedFile(javasolt);
+                if (valaszto.showSaveDialog(this) != JFileChooser.APPROVE_OPTION
+                        || valaszto.getSelectedFile() == null) {
+                    return;
+                }
+                cel = valaszto.getSelectedFile();
+            } catch (Exception ex) {
+                hiba(ex);
+                return;
+            }
+        }
     }
 
     private GipszHelyiseg helyisegNevSzerint(String nev) {

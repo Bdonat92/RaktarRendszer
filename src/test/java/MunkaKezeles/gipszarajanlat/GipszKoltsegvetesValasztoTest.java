@@ -204,7 +204,65 @@ class GipszKoltsegvetesValasztoTest {
         assertTrue(GipszTarolo.feluletMentesSql().contains("eredeti_szoveg"));
         assertTrue(GipszTarolo.feluletMentesSql().contains("forras_sor"));
         assertTrue(GipszTarolo.feluletOlvasasSql().contains("eredeti_szoveg"));
+        assertTrue(GipszTarolo.feluletOlvasasSql().contains("forras_sor"));
         assertFalse(GipszTarolo.feluletMentesSql().contains("VARCHAR(255)"));
+    }
+
+    /**
+     * Valódi mentés/betöltés, ha a {@link FoSzal.Mysql} kapcsolata él.
+     * A jelszót a teszt nem írja ki. Ha a kapcsolat nincs, a SQL-építők maradnak a legerősebb ellenőrzésnek.
+     */
+    @Test
+    void mentesBetoltesForrasSorEsEredetiSzovegAdatbazisbol() {
+        assertTrue(GipszTarolo.feluletMentesSql().contains("forras_sor"));
+        assertTrue(GipszTarolo.feluletMentesSql().contains("eredeti_szoveg"));
+        assertTrue(GipszTarolo.feluletOlvasasSql().contains("forras_sor"));
+        assertTrue(GipszTarolo.feluletOlvasasSql().contains("eredeti_szoveg"));
+        FoSzal.Mysql mysql;
+        try {
+            mysql = new FoSzal.Mysql(null);
+        } catch (RuntimeException ex) {
+            return;
+        }
+        if (mysql == null || !mysql.kapcsolatElerheto()) {
+            return;
+        }
+        GipszTarolo tarolo = new GipszTarolo(mysql);
+        int mentettId = 0;
+        try {
+            GipszArajanlat ajanlat = new GipszArajanlat();
+            ajanlat.nev = "TESZT-forras-sor-" + System.currentTimeMillis();
+            ajanlat.datum = java.sql.Date.valueOf(java.time.LocalDate.now());
+            ajanlat.koltsegvetesForrasUt = "C:\\adat\\teszt_koltsegvetes.xlsx";
+            ajanlat.koltsegvetesLapNev = "Költségvetés";
+            ajanlat.koltsegvetesLapIndex = 0;
+            GipszHelyiseg hely = new GipszHelyiseg();
+            hely.nev = "Szárazépítés";
+            GipszFelulet felulet = new GipszFelulet();
+            felulet.nev = "Norma név";
+            felulet.egyedi = true;
+            felulet.egyediEgyseg = "m2";
+            felulet.mennyisegKezi = 12.5;
+            felulet.forrasLapNev = "Költségvetés";
+            felulet.forrasLapIndex = 0;
+            felulet.forrasSor = 45;
+            String hosszu = "B".repeat(280) + " eredeti költségvetési megnevezés";
+            felulet.eredetiSzoveg = hosszu;
+            felulet.eredetiEgyseg = "m2";
+            hely.feluletek.add(felulet);
+            ajanlat.helyisegek.add(hely);
+            mentettId = tarolo.mentesArajanlat(ajanlat);
+            GipszArajanlat vissza = tarolo.betolt(mentettId);
+            assertNotNull(vissza);
+            GipszFelulet visszaFelulet = vissza.helyisegek.get(0).feluletek.get(0);
+            assertEquals(45, visszaFelulet.forrasSor);
+            assertEquals(hosszu, visszaFelulet.eredetiSzoveg);
+            assertTrue(visszaFelulet.eredetiSzoveg.length() > 255);
+        } finally {
+            if (mentettId > 0) {
+                tarolo.torolArajanlat(mentettId);
+            }
+        }
     }
 
     @Test

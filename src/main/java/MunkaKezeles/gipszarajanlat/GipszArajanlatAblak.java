@@ -205,6 +205,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private final FeluletModell feluletModell = new FeluletModell();
     private final JTable feluletTabla = new JTable(feluletModell);
+    /** A Kiírás oszlop nézetbeli példánya. Saját ajánlaton kikerül a táblából. */
+    private TableColumn kiirasOszlop;
     private final DefaultListModel<String> kategoriaModel = new DefaultListModel<>();
     private final JList<String> kategoriaLista = new JList<>(kategoriaModel);
     private final JTextField tetelKeres = new JTextField(16);
@@ -3635,8 +3637,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         oszlopMelle(COL_KIIRAS, COL_NEV);
         int kiirasNezet = feluletTabla.convertColumnIndexToView(COL_KIIRAS);
         if (kiirasNezet >= 0) {
-            feluletTabla.getColumnModel().getColumn(kiirasNezet).setPreferredWidth(220);
-            feluletTabla.getColumnModel().getColumn(kiirasNezet).setCellRenderer(new DefaultTableCellRenderer() {
+            kiirasOszlop = feluletTabla.getColumnModel().getColumn(kiirasNezet);
+            kiirasOszlop.setPreferredWidth(220);
+            kiirasOszlop.setCellRenderer(new DefaultTableCellRenderer() {
                 @Override
                 public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                         boolean hasFocus, int row, int column) {
@@ -3646,6 +3649,23 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return this;
                 }
             });
+        }
+        kiirasOszlopFrissit();
+    }
+
+    /** A Kiírás oszlop csak külső fájl megnyitása után látszik. Saját ajánlaton rejtve marad. */
+    private void kiirasOszlopFrissit() {
+        if (kiirasOszlop == null) {
+            return;
+        }
+        boolean kell = GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(ajanlat);
+        int nezet = feluletTabla.convertColumnIndexToView(COL_KIIRAS);
+        if (kell && nezet < 0) {
+            feluletTabla.addColumn(kiirasOszlop);
+            oszlopMelle(COL_KIIRAS, COL_NEV);
+        } else if (!kell && nezet >= 0) {
+            kiirasOszlop = feluletTabla.getColumnModel().getColumn(nezet);
+            feluletTabla.removeColumn(kiirasOszlop);
         }
     }
 
@@ -3725,6 +3745,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void kiirasCimkeFrissit() {
+        if (!GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(ajanlat)) {
+            kiirasCimke.setText(" ");
+            kiirasCimke.setToolTipText(null);
+            return;
+        }
         GipszFelulet f = kijeloltFelulet();
         String kiiras = GipszKoltsegvetesAzonossag.kiirasFelirat(f);
         if (kiiras.isEmpty()) {
@@ -5483,6 +5508,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private void koltsegvetesForrasCimkeFrissit() {
         String szoveg = GipszKoltsegvetesAzonossag.forrasCimke(ajanlat);
         koltsegvetesForrasCimke.setText(szoveg == null || szoveg.isBlank() ? " " : szoveg);
+        kiirasOszlopFrissit();
+        kiirasCimkeFrissit();
     }
 
     /**

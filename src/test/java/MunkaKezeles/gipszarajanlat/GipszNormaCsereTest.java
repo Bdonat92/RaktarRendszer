@@ -90,6 +90,30 @@ class GipszNormaCsereTest {
     }
 
     @Test
+    void kiirasOszlopCsakKulsoFajlnalKell() {
+        GipszArajanlat sajat = new GipszArajanlat();
+        sajat.nev = "Saját ajánlat";
+        GipszHelyiseg hely = new GipszHelyiseg();
+        hely.nev = "Szoba";
+        GipszFelulet sajatSor = new GipszFelulet();
+        sajatSor.nev = "Válaszfal CW75";
+        sajatSor.normaId = 12;
+        hely.feluletek.add(sajatSor);
+        sajat.helyisegek.add(hely);
+        assertFalse(GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(sajat));
+
+        GipszArajanlat kulso = new GipszArajanlat();
+        kulso.koltsegvetesForrasUt = "C:\\adat\\G9D_PWR Labor kialakítása.xls";
+        assertTrue(GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(kulso));
+
+        GipszArajanlat csakSor = new GipszArajanlat();
+        GipszHelyiseg importHely = new GipszHelyiseg();
+        importHely.feluletek.add(beemeltNorma());
+        csakSor.helyisegek.add(importHely);
+        assertTrue(GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(csakSor));
+    }
+
+    @Test
     void kiirasFeliratAzEredetiSzoveg() {
         GipszFelulet felulet = beemeltNorma();
         assertEquals("03.01 Válaszfal CW 75 két oldalon 2x12,5 mm",

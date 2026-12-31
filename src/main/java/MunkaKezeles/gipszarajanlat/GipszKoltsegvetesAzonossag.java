@@ -39,6 +39,36 @@ public final class GipszKoltsegvetesAzonossag {
         return forrasSorFelirat(felulet.forrasLapNev, felulet.forrasSor);
     }
 
+    /**
+     * Igaz, ha az ajánlathoz külső költségvetési fájl tartozik.
+     * Saját ajánlaton hamis: ilyenkor a Kiírás oszlop nem kell.
+     */
+    public static boolean kulsoFajlMegnyitva(GipszArajanlat ajanlat) {
+        if (ajanlat == null) {
+            return false;
+        }
+        if (nemUres(ajanlat.koltsegvetesForrasUt) || nemUres(ajanlat.koltsegvetesMasolatUt)) {
+            return true;
+        }
+        if (ajanlat.helyisegek == null) {
+            return false;
+        }
+        for (GipszHelyiseg hely : ajanlat.helyisegek) {
+            if (hely == null || hely.feluletek == null) {
+                continue;
+            }
+            for (GipszFelulet felulet : hely.feluletek) {
+                if (felulet == null) {
+                    continue;
+                }
+                if (felulet.forrasSor != null || nemUres(felulet.eredetiSzoveg)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** A költségvetés kiírás szerinti megnevezése. Üres, ha a sor nem importból jött. */
     public static String kiirasFelirat(GipszFelulet felulet) {
         if (felulet == null || felulet.eredetiSzoveg == null) {
@@ -189,6 +219,10 @@ public final class GipszKoltsegvetesAzonossag {
             }
         }
         return true;
+    }
+
+    private static boolean nemUres(String szoveg) {
+        return szoveg != null && !szoveg.isBlank();
     }
 
     private static String uresNull(String szoveg) {

@@ -257,6 +257,29 @@ class GipszKoltsegvetesOszlopTest {
     }
 
     @Test
+    void rovidAnyagDijEsEgysegCimkek() {
+        assertEquals(GipszKoltsegvetesOszlop.Szerep.EGYSEG,
+                GipszKoltsegvetesOszlop.szerepACimkebol("egys."));
+        assertEquals(GipszKoltsegvetesOszlop.Szerep.ANYAG_EGYSEGAR,
+                GipszKoltsegvetesOszlop.szerepACimkebol("Anyag"));
+        assertEquals(GipszKoltsegvetesOszlop.Szerep.DIJ_EGYSEGAR,
+                GipszKoltsegvetesOszlop.szerepACimkebol("Díj"));
+        assertEquals(GipszKoltsegvetesOszlop.Szerep.EGYSEGAR,
+                GipszKoltsegvetesOszlop.szerepACimkebol("Anyag+Díj"));
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(List.of(
+                "ssz.", "leírás", "menny.", "egys.", "Anyag", "Díj", "Anyag+Díj", "összeg"));
+        assertEquals(1, mapping.megnevezes);
+        assertEquals(2, mapping.mennyiseg);
+        assertEquals(3, mapping.egyseg);
+        assertEquals(4, mapping.anyagEgysegar);
+        assertEquals(5, mapping.dijEgysegar);
+        assertEquals(6, mapping.egysegar);
+        assertEquals(7, mapping.sorosszeg);
+        assertTrue(mapping.vanEgysegarOszlop());
+        assertTrue(mapping.folytathato());
+    }
+
+    @Test
     void csakOsszesenOszlopFolytathato() {
         GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(List.of(
                 "Megnevezés", "Mennyiség", "Egység", "Összesen"));

@@ -363,7 +363,10 @@ public class GipszKoltsegvetesOszlop {
             }
             return Szerep.SOROSSZEG;
         }
-        if (anyag && arJelleg(kulcs)) {
+        if (anyag && dij) {
+            return Szerep.EGYSEGAR;
+        }
+        if (anyag && (arJelleg(kulcs) || kulcs.equals("anyag"))) {
             return Szerep.ANYAG_EGYSEGAR;
         }
         if (dij && (arJelleg(kulcs) || kulcs.equals("dij") || kulcs.equals("munkadij")
@@ -384,7 +387,7 @@ public class GipszKoltsegvetesOszlop {
         if (GipszKoltsegvetesOlvaso.arSzeruKulcs(kulcs)) {
             return false;
         }
-        return kulcs.equals("egyseg") || kulcs.equals("mertekegyseg") || kulcs.equals("me")
+        return kulcs.equals("egyseg") || kulcs.equals("egys") || kulcs.equals("mertekegyseg") || kulcs.equals("me")
                 || kulcs.equals("m e") || kulcs.equals("egyseg me") || kulcs.startsWith("egyseg ")
                 || kulcs.contains("mertekegyseg");
     }

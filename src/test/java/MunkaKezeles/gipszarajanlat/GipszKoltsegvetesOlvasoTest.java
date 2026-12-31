@@ -149,6 +149,38 @@ class GipszKoltsegvetesOlvasoTest {
     }
 
     @Test
+    void osszesenSorNemKerulAzOszlopnevekbe() throws Exception {
+        File fajl = xlsx("osszesen-fejlec-folott.xlsx", wb -> {
+            Sheet lap = wb.createSheet("Munka1");
+            Row ossz = lap.createRow(0);
+            ossz.createCell(0).setCellValue("Összesen");
+            ossz.createCell(7).setCellValue(0);
+            lap.addMergedRegion(new CellRangeAddress(0, 0, 0, 6));
+            fejlec(lap, 1, "ssz.", "leírás", "menny.", "egys.", "Anyag", "Díj", "Anyag+Díj", "összeg");
+            Row fejezet = lap.createRow(2);
+            fejezet.createCell(0).setCellValue("1");
+            fejezet.createCell(1).setCellValue("Előkészítés, felvonulás");
+            Row tetel = lap.createRow(3);
+            tetel.createCell(0).setCellValue("1.1");
+            tetel.createCell(1).setCellValue("Meglévő padlóburkolatok megvédése");
+            tetel.createCell(2).setCellValue(200);
+            tetel.createCell(3).setCellValue("m2");
+        });
+        GipszKoltsegvetesOlvaso.OszlopKep kep = GipszKoltsegvetesOlvaso.oszlopKep(fajl, 0);
+        assertEquals(1, kep.fejlecSor);
+        assertEquals(1, kep.fejlecSorok);
+        assertEquals(List.of("ssz.", "leírás", "menny.", "egys.", "Anyag", "Díj", "Anyag+Díj", "összeg"),
+                kep.fejlecCimkek);
+        GipszKoltsegvetesOlvaso.Eredmeny eredmeny = GipszKoltsegvetesOlvaso.beolvas(fajl);
+        assertEquals(1, eredmeny.fejlecSorok);
+        assertEquals(1, eredmeny.sorok.size());
+        assertEquals("Meglévő padlóburkolatok megvédése", eredmeny.sorok.get(0).eredeti);
+        assertEquals(200d, eredmeny.sorok.get(0).mennyiseg, 1e-9);
+        assertEquals("m2", eredmeny.sorok.get(0).egyseg);
+        assertEquals(3, eredmeny.sorok.get(0).forrasSor);
+    }
+
+    @Test
     void osszevontNevEsMennyisegAdatcella() throws Exception {
         File fajl = xlsx("osszevont-adat.xlsx", wb -> {
             Sheet lap = wb.createSheet("Lap1");

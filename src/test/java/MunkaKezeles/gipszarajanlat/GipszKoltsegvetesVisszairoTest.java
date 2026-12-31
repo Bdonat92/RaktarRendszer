@@ -67,6 +67,37 @@ class GipszKoltsegvetesVisszairoTest {
     }
 
     @Test
+    void egysegarKepletValtozatlan() throws Exception {
+        File eredeti = xlsx("egysegar-keplet.xlsx", wb -> {
+            Sheet lap = wb.createSheet("Költségvetés");
+            fejlec(lap, 0, "Megnevezés", "Mennyiség", "Egység", "Anyag", "Díj", "Anyag+Díj", "összeg");
+            Row tetel = lap.createRow(1);
+            tetel.createCell(0).setCellValue("Gipszkarton válaszfal");
+            tetel.createCell(1).setCellValue(10);
+            tetel.createCell(2).setCellValue("m2");
+            tetel.createCell(5).setCellFormula("D2+E2");
+            tetel.createCell(6).setCellFormula("B2*F2");
+        });
+        GipszKoltsegvetesOszlop mapping = GipszKoltsegvetesOszlop.talal(List.of(
+                "Megnevezés", "Mennyiség", "Egység", "Anyag", "Díj", "Anyag+Díj", "összeg"));
+        mapping.lapNev = "Költségvetés";
+        mapping.lapIndex = 0;
+        GipszArajanlat ajanlat = ajanlat(eredeti, mapping, 1, false);
+        GipszSzamitasEredmeny szamolt = szamol(ajanlat);
+        GipszKoltsegvetesVisszairo.Terv terv = GipszKoltsegvetesVisszairo.terv(ajanlat, szamolt);
+        GipszKoltsegvetesVisszairo.ir(terv, terv.masolatCel, true);
+        try (Workbook wb = WorkbookFactory.create(terv.masolatCel)) {
+            Sheet lap = wb.getSheetAt(0);
+            assertEquals(szamolt.sorok.get(0).vallaltAnyagEgyseg, lap.getRow(1).getCell(3).getNumericCellValue(), 0.01);
+            assertEquals(szamolt.sorok.get(0).vallaltMunkaEgyseg, lap.getRow(1).getCell(4).getNumericCellValue(), 0.01);
+            assertEquals(CellType.FORMULA, lap.getRow(1).getCell(5).getCellType());
+            assertEquals("D2+E2", lap.getRow(1).getCell(5).getCellFormula());
+            assertEquals(CellType.FORMULA, lap.getRow(1).getCell(6).getCellType());
+            assertEquals("B2*F2", lap.getRow(1).getCell(6).getCellFormula());
+        }
+    }
+
+    @Test
     void ertekOsszegFrissul() throws Exception {
         File eredeti = xlsxAlap("ertek.xlsx", false, false);
         GipszArajanlat ajanlat = ajanlat(eredeti, mappingKulon(), 1, false);

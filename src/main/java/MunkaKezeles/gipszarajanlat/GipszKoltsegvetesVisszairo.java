@@ -402,7 +402,7 @@ public final class GipszKoltsegvetesVisszairo {
     }
 
     /**
-     * Összegképletet nem ír felül. Összevont tartománynál csak az origó cellát írja.
+     * Képletet nem ír felül. Összevont tartománynál csak az origó cellát írja.
      *
      * @return igaz, ha a cellába került érték
      */
@@ -415,7 +415,7 @@ public final class GipszKoltsegvetesVisszairo {
         if (cell == null) {
             return false;
         }
-        if (osszeg && cell.getCellType() == CellType.FORMULA) {
+        if (cell.getCellType() == CellType.FORMULA) {
             return false;
         }
         if (!kitoltottFelulir && excelCellaKitoltott(cell)) {
@@ -520,7 +520,7 @@ public final class GipszKoltsegvetesVisszairo {
             sor.add("");
         }
         String meglevo = sor.get(oszlop);
-        if (osszeg && meglevo != null && meglevo.trim().startsWith("=")) {
+        if (meglevo != null && meglevo.trim().startsWith("=")) {
             return false;
         }
         if (!kitoltottFelulir && cellaKitoltott(meglevo)) {

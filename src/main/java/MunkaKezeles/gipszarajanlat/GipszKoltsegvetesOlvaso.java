@@ -1041,10 +1041,52 @@ public final class GipszKoltsegvetesOlvaso {
         if (adatSor(masodik)) {
             return false;
         }
+        // Az összesítő sor, például a fejléc fölötti „Összesen”, nem oszlopnév.
+        if (osszesitoSor(elso)) {
+            return false;
+        }
+        // Ha a második sor már teljes fejléc, az előző sor csak akkor tartozik hozzá,
+        // ha maga is fejléc vagy oszlopcsoport (Anyag / Díj), nem cím vagy összegsor.
+        if (fejlecE(masodik) && !fejlecCsoportSor(elso)) {
+            return false;
+        }
         if (!fejlecE(elso)) {
             return true;
         }
         return fejlecFolytatas(masodik) || fejlecE(masodik);
+    }
+
+    /** Összesítő sor: van „Összesen” vagy hasonló felirat, és a sor nem fejléc. */
+    private static boolean osszesitoSor(List<Cella> sor) {
+        if (sor == null || fejlecE(sor)) {
+            return false;
+        }
+        for (Cella cella : sor) {
+            if (cella != null && osszesitoBelso(cella.szoveg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A felső sor fejléc vagy árcsoport, ezért a következő sorral összevonható. */
+    private static boolean fejlecCsoportSor(List<Cella> sor) {
+        if (sor == null || osszesitoSor(sor)) {
+            return false;
+        }
+        if (fejlecE(sor) || fejlecFolytatas(sor)) {
+            return true;
+        }
+        for (Cella cella : sor) {
+            if (cella == null || cella.szoveg == null || cella.szoveg.isBlank()) {
+                continue;
+            }
+            String kulcs = GipszKoltsegvetesIlleszto.fejlecKulcs(cella.szoveg);
+            if (kulcs.contains("anyag") || kulcs.contains("dij") || kulcs.contains("munkadij")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean fejlecE(List<Cella> sor) {
@@ -1184,7 +1226,7 @@ public final class GipszKoltsegvetesOlvaso {
     }
 
     private static boolean egysegOszlop(String kulcs) {
-        return kulcs.equals("egyseg") || kulcs.equals("mertekegyseg") || kulcs.equals("me")
+        return kulcs.equals("egyseg") || kulcs.equals("egys") || kulcs.equals("mertekegyseg") || kulcs.equals("me")
                 || kulcs.equals("m e") || kulcs.equals("egyseg me") || kulcs.startsWith("egyseg ")
                 || kulcs.contains("mertekegyseg");
     }

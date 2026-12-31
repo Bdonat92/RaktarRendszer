@@ -98,6 +98,30 @@ class GipszKoltsegvetesOlvasoTest {
     }
 
     @Test
+    void felarTetelMennyiseggelMegmarad() throws Exception {
+        File fajl = xlsx("felar.xlsx", wb -> {
+            Sheet lap = wb.createSheet("Költségvetés");
+            fejlec(lap, 0, "Megnevezés", "Mennyiség", "Egység");
+            tetel(lap, 1, "Gipszkarton álmennyezet", 17.42, "m2");
+            tetel(lap, 2, "Impregnált gipszkarton felár a normál lap helyett", 2.48, "m2");
+            Row ismetelt = lap.createRow(3);
+            ismetelt.createCell(0).setCellValue("Egységár");
+        });
+        GipszKoltsegvetesOlvaso.Eredmeny eredmeny = GipszKoltsegvetesOlvaso.beolvas(fajl);
+        assertEquals(2, eredmeny.sorok.size());
+        assertEquals("Impregnált gipszkarton felár a normál lap helyett", eredmeny.sorok.get(1).eredeti);
+        assertEquals(2.48d, eredmeny.sorok.get(1).mennyiseg, 1e-9);
+        GipszKoltsegvetesOlvaso.ValasztasiLap lap = GipszKoltsegvetesOlvaso.valasztasiLap(fajl, 0, null);
+        int tetel = 0;
+        for (GipszKoltsegvetesSor sor : lap.sorok) {
+            if (sor != null && sor.tetel()) {
+                tetel++;
+            }
+        }
+        assertEquals(2, tetel);
+    }
+
+    @Test
     void ketSorosFejlecEsOsszevontMegnevezes() throws Exception {
         File fajl = xlsx("ketsoros.xlsx", wb -> {
             Sheet lap = wb.createSheet("Lap1");

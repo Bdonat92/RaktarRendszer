@@ -3439,7 +3439,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         int sor = feluletTabla.getSelectedRow();
         if (!feluletTabla.isEditing() && feluletModell.getRowCount() > 0) {
-            feluletModell.fireTableRowsUpdated(0, feluletModell.getRowCount() - 1);
+            if (feluletTabla.getRowCount() != feluletModell.getRowCount()) {
+                feluletModell.fireTableDataChanged();
+            } else {
+                feluletModell.fireTableRowsUpdated(0, feluletModell.getRowCount() - 1);
+            }
         }
         if (sor >= 0 && sor < feluletTabla.getRowCount() && feluletTabla.getSelectedRow() != sor) {
             feluletTabla.setRowSelectionInterval(sor, sor);
@@ -5275,7 +5279,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         int egyediDb = 0;
         int tanult = 0;
         int tanulasHiba = 0;
+        int helyDb = 0;
         GipszHelyiseg elso = null;
+        java.util.IdentityHashMap<GipszHelyiseg, Boolean> erintett = new java.util.IdentityHashMap<>();
         for (GipszKoltsegvetesSor sor : sorok) {
             if (sor == null || !sor.elfogadva) {
                 continue;
@@ -5299,6 +5305,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 GipszFelulet felulet = feluletNormabol(hely, norma, sor.mennyiseg);
                 GipszKoltsegvetesAzonossag.masolFeluletre(sor, felulet);
                 hely.feluletek.add(felulet);
+                if (erintett.put(hely, Boolean.TRUE) == null) {
+                    helyDb++;
+                }
                 normaDb++;
                 if (sor.javasoltNormaId != sor.eredetiJavaslatId) {
                     String fraze = GipszKoltsegvetesIlleszto.normalizaltFraze(sor.eredeti);
@@ -5319,6 +5328,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 GipszFelulet felulet = feluletEgyedibol(hely, nev, egyseg, sor.mennyiseg);
                 GipszKoltsegvetesAzonossag.masolFeluletre(sor, felulet);
                 hely.feluletek.add(felulet);
+                if (erintett.put(hely, Boolean.TRUE) == null) {
+                    helyDb++;
+                }
                 egyediDb++;
             }
         }
@@ -5339,6 +5351,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamolEsFrissit();
         koltsegvetesForrasCimkeFrissit();
         String uzenet = (normaDb + egyediDb) + " tétel beemelve (" + normaDb + " norma, " + egyediDb + " egyedi).";
+        if (helyDb > 1) {
+            uzenet += " A tételek " + helyDb + " helyiségbe kerültek. A Felületek lista a kijelölt helyiség tételeit mutatja.";
+        }
         if (tanult > 0) {
             uzenet += " " + tanult + " megfeleltetés bekerült a szótárba.";
         }

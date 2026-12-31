@@ -341,6 +341,30 @@ class GipszKoltsegvetesValasztoTest {
     }
 
     @Test
+    void lezarAKijeloltSorokatBeemelesreJeloli() {
+        GipszKoltsegvetesSor biztos = new GipszKoltsegvetesSor();
+        biztos.eredeti = "Gipszkarton válaszfal";
+        biztos.mennyiseg = 12;
+        biztos.biztos = true;
+        biztos.javasoltNormaId = 4;
+        GipszKoltsegvetesSor egyedi = new GipszKoltsegvetesSor();
+        egyedi.eredeti = "Festés";
+        egyedi.mennyiseg = 20;
+        egyedi.biztos = false;
+        egyedi.javasoltNormaId = 0;
+        GipszNorma norma = new GipszNorma();
+        norma.id = 4;
+        norma.nev = "Válaszfal";
+        norma.egyseg = "m2";
+        norma.aktiv = true;
+        GipszKoltsegvetesIlleszto.lezar(List.of(biztos, egyedi), List.of(norma));
+        assertTrue(biztos.elfogadva);
+        assertTrue(egyedi.elfogadva);
+        assertTrue(biztos.eredetilegBiztos);
+        assertFalse(egyedi.eredetilegBiztos);
+    }
+
+    @Test
     void mindetABiztosakbolMegtartjaABizonytalanPipakat() {
         GipszKoltsegvetesSor biztos = new GipszKoltsegvetesSor();
         biztos.biztos = true;

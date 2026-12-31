@@ -41,8 +41,8 @@ import javax.swing.tree.TreePath;
 
 /**
  * Felülvizsgálat, mielőtt az árazatlan sorok a kalkulációba kerülnének.
- * A biztos sorok eleve be vannak jelölve. A nincs illesztésű sor csak bejelölve,
- * egyedi tételként megy tovább.
+ * A kijelölt tételek eleve be vannak jelölve. A nincs illesztésű sor
+ * egyedi tételként megy tovább, hacsak a pipát le nem veszik.
  */
 public final class GipszKoltsegvetesDialog {
 
@@ -119,10 +119,11 @@ public final class GipszKoltsegvetesDialog {
             }
         });
 
-        JLabel sugo = new JLabel("<html>A biztos sorok be vannak jelölve. A javasolt normára kattintva a normafa nyílik. "
-                + "A nincs illesztésű sor egyedi tételként kerül be, ha bejelöli, "
-                + "az eredeti szöveggel és mennyiséggel, ár nélkül. Az egységeltérés nem vált át mennyiséget. "
-                + "A Forrássor a munkalap és az Excel/CSV sor. Az Elfogadva a norma párosítására marad.</html>");
+        JLabel sugo = new JLabel("<html>A kijelölt tételek be vannak jelölve, és beemeléskor mind bekerülnek. "
+                + "A javasolt normára kattintva a normafa nyílik. "
+                + "A nincs illesztésű sor egyedi tételként kerül be, az eredeti szöveggel és mennyiséggel, ár nélkül. "
+                + "A pipát levenni csak akkor kell, ha a sort mégsem kéri. Az egységeltérés nem vált át mennyiséget. "
+                + "A Forrássor a munkalap és az Excel/CSV sor.</html>");
         sugo.setFont(BETU);
         sugo.setBorder(new EmptyBorder(8, 10, 4, 10));
 

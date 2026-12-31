@@ -721,7 +721,8 @@ public final class GipszKoltsegvetesOlvaso {
             }
             List<Cella> row = lap.get(r);
             String nev = szoveg(row, oszlop[NEV]);
-            if (nev.isEmpty() || osszesito(nev) || fejlecSzoveg(nev) || osszevontFolytatas(row, oszlop[NEV], r)) {
+            if (nev.isEmpty() || osszesito(nev) || ismeteltFejlec(nev, row, oszlop)
+                    || osszevontFolytatas(row, oszlop[NEV], r)) {
                 continue;
             }
             if (oszlop[FEJEZET] >= 0) {
@@ -792,7 +793,7 @@ public final class GipszKoltsegvetesOlvaso {
             }
             List<Cella> row = r < lap.size() ? lap.get(r) : List.of();
             String nev = szoveg(row, oszlop[NEV]);
-            if (fejlecSzoveg(nev) || osszevontFolytatas(row, oszlop[NEV], r)) {
+            if (ismeteltFejlec(nev, row, oszlop) || osszevontFolytatas(row, oszlop[NEV], r)) {
                 continue;
             }
             if (oszlop[FEJEZET] >= 0) {
@@ -966,7 +967,8 @@ public final class GipszKoltsegvetesOlvaso {
                 continue;
             }
             String nev = szoveg(row, oszlop[NEV]);
-            if (nev.isEmpty() || osszesito(nev) || fejlecSzoveg(nev) || osszevontFolytatas(row, oszlop[NEV], r)) {
+            if (nev.isEmpty() || osszesito(nev) || ismeteltFejlec(nev, row, oszlop)
+                    || osszevontFolytatas(row, oszlop[NEV], r)) {
                 continue;
             }
             Cella mennyCella = cella(row, oszlop[MENNY]);
@@ -1191,6 +1193,29 @@ public final class GipszKoltsegvetesOlvaso {
         String kulcs = GipszKoltsegvetesIlleszto.fejlecKulcs(nev);
         return kulcs.equals("megnevezes") || kulcs.equals("leiras") || kulcs.equals("tetel")
                 || kulcs.equals("mennyiseg") || kulcs.equals("egyseg") || arSzeruKulcs(kulcs);
+    }
+
+    /**
+     * Ismételt fejléc csak mennyiség nélkül. A „felár” és a hasonló tételnév
+     * az árszerű szóra még tétel marad, ha van mennyisége.
+     */
+    private static boolean ismeteltFejlec(String nev, List<Cella> row, int[] oszlop) {
+        if (!fejlecSzoveg(nev)) {
+            return false;
+        }
+        return !vanMennyiseg(row, oszlop);
+    }
+
+    private static boolean vanMennyiseg(List<Cella> row, int[] oszlop) {
+        if (oszlop == null || oszlop.length <= MENNY) {
+            return false;
+        }
+        Cella mennyCella = cella(row, oszlop[MENNY]);
+        if (mennyiseg(mennyCella) != null) {
+            return true;
+        }
+        return mennyCella != null && !mennyCella.szoveg.isBlank()
+                && bontottMennyiseg(mennyCella.szoveg).szam != null;
     }
 
     private static boolean osszesitoBelso(String nev) {

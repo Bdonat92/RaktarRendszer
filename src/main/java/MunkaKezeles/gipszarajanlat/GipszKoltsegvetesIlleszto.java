@@ -182,7 +182,9 @@ public final class GipszKoltsegvetesIlleszto {
             sor.eredetiJavaslatId = sor.javasoltNormaId;
             sor.eredetilegBiztos = sor.biztos && sor.javasoltNormaId > 0;
             sor.biztos = sor.eredetilegBiztos;
-            sor.elfogadva = sor.eredetilegBiztos;
+            // A tételválasztó már kijelölte a sorokat. A felülvizsgálat a norma párosítását nézi,
+            // a beemeléshez nem kell még egyszer bepipálni a nem biztos sorokat.
+            sor.elfogadva = sor.tetel();
         }
     }
 

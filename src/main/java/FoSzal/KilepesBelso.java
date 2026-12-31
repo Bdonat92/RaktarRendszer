@@ -21,16 +21,19 @@ public class KilepesBelso extends javax.swing.JDialog {
 
 
 
-    private final KezeloFelulet foAblak;
+    private final Runnable kilepeskor;
 
     public KilepesBelso(KezeloFelulet FoAblak) {
-        this.foAblak = FoAblak;
+        this(FoAblak, FoAblak == null ? null : FoAblak::KilepesMentessel);
+    }
+
+    KilepesBelso(java.awt.Window tulajdonos, Runnable kilepeskor) {
+        super(tulajdonos, "Kilépés megerősítés", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        this.kilepeskor = kilepeskor;
         initComponents();
-        //FoAblak.TartalomTerulet.add(this);
-        setLocation(200, 200);
-        show();
-        setName("Kilpés");
-        setTitle("Kilépés megerősítés");
+        setName("Kilpes");
+        setLocationRelativeTo(tulajdonos);
+        setVisible(true);
     }
 
 
@@ -88,10 +91,9 @@ public class KilepesBelso extends javax.swing.JDialog {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        if (foAblak != null) {
-            foAblak.KilepesMentessel();
-        } else {
-            System.exit(0);
+        dispose();
+        if (kilepeskor != null) {
+            kilepeskor.run();
         }
     }//GEN-LAST:event_jButton1ActionPerformed
 

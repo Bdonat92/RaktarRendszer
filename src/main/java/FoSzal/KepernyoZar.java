@@ -128,7 +128,7 @@ public class KepernyoZar extends JPanel {
                     // Ha a jelkód megtalálható az adatbázisban, akkor sikeres a belépés.
                     FoAblak.setVisible(false);
                     FoAblak.dispose();
-                    FoAblak.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+                    KezeloFelulet.kilepesCsakMegerositesUtan(FoAblak);
                     FoAblak.setUndecorated(true);
                     FoAblak.setExtendedState(JFrame.MAXIMIZED_BOTH);
                     FoAblak.setVisible(true);

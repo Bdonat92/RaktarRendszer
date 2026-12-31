@@ -99,7 +99,6 @@ import javax.swing.JInternalFrame;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.UIManager;
-import org.flexdock.demos.util.DemoUtility;
 import org.flexdock.docking.Dockable;
 import org.flexdock.docking.DockingPort;
 import org.flexdock.docking.DockableFactory;
@@ -405,7 +404,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         configureDocking();
 
         SwingUtility.centerOnScreen(this);
-        DemoUtility.setCloseOperation(this);
+        kilepesCsakMegerositesUtan(this);
         setContentPane(createContentPane());
         // Alap nézetben nincs FlexDock a fában — a mentett elrendezés a rajz (p5) fül választásakor töltődik.
         FrissitTabKontenerLathatosag();
@@ -3077,9 +3076,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }//GEN-LAST:event_TeljesKepernyoActionPerformed
 
     private void KilepesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_KilepesActionPerformed
-        //new Kilepes(this,true).setVisible(true);
-        KilepesBelso KilepesBelso = new KilepesBelso(this);
-        DockingManager.registerDockable(KilepesBelso);
+        kilepesMegerositese();
     }//GEN-LAST:event_KilepesActionPerformed
 
     private void UjFoKategoriaMenuActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_UjFoKategoriaMenuActionPerformed
@@ -3196,8 +3193,7 @@ public final class KezeloFelulet extends javax.swing.JFrame {
     }//GEN-LAST:event_ElolegBtnActionPerformed
 
     private void formWindowClosing(java.awt.event.WindowEvent evt) {//GEN-FIRST:event_formWindowClosing
-        KilepesBelso KilepesBelso = new KilepesBelso(this);
-        DockingManager.registerDockable(KilepesBelso);
+        kilepesMegerositese();
     }//GEN-LAST:event_formWindowClosing
 
     private void SzabadsabBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_SzabadsabBtnActionPerformed
@@ -3863,6 +3859,18 @@ private static void updateTablesRecursively(Component comp, Font newFont) {
         MappaEll();
         frissitEmailMenuJelzes();
         frissitNyitottEmailAblakok();
+    }
+
+    /** A főablak bezárása csak a Kilépés gomb után történhet meg. */
+    public static void kilepesCsakMegerositesUtan(javax.swing.JFrame ablak) {
+        if (ablak != null) {
+            ablak.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+        }
+    }
+
+    private void kilepesMegerositese() {
+        kilepesCsakMegerositesUtan(this);
+        new KilepesBelso(this);
     }
 
     public void KilepesMentessel() {

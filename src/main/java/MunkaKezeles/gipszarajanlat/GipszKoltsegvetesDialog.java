@@ -8,6 +8,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Insets;
+import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -422,10 +423,19 @@ public final class GipszKoltsegvetesDialog {
     }
 
     /**
+     * Norma választása a kalkuláció sorához is. Null, ha a felhasználó mégse-t nyom.
+     * A 0 az egyedi tétel.
+     */
+    static Integer normaValaszt(Component szulo, List<GipszNorma> normak, int aktualisId) {
+        Window ablak = szulo instanceof Window ? (Window) szulo : SwingUtilities.getWindowAncestor(szulo);
+        return normaFa(ablak, normak, aktualisId);
+    }
+
+    /**
      * A tétel hozzáadásánál használt normafa. Null, ha a felhasználó mégse-t nyom.
      * A 0 az egyedi tétel.
      */
-    private static Integer normaFa(JDialog szulo, List<GipszNorma> normak, int aktualisId) {
+    private static Integer normaFa(Window szulo, List<GipszNorma> normak, int aktualisId) {
         List<GipszNorma> forras = normak == null ? List.of() : normak;
         JTree fa = new JTree(new DefaultTreeModel(GipszArajanlatAblak.faGyoker(forras, "")));
         fa.setRootVisible(false);

@@ -39,6 +39,14 @@ public final class GipszKoltsegvetesAzonossag {
         return forrasSorFelirat(felulet.forrasLapNev, felulet.forrasSor);
     }
 
+    /** A költségvetés kiírás szerinti megnevezése. Üres, ha a sor nem importból jött. */
+    public static String kiirasFelirat(GipszFelulet felulet) {
+        if (felulet == null || felulet.eredetiSzoveg == null) {
+            return "";
+        }
+        return felulet.eredetiSzoveg.trim();
+    }
+
     /** Beemeléskor a forrásmezők a felületre kerülnek. A {@code nev} ettől független. */
     public static void masolFeluletre(GipszKoltsegvetesSor sor, GipszFelulet felulet) {
         if (sor == null || felulet == null) {

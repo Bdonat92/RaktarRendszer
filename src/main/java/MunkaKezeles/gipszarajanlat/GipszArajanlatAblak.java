@@ -113,12 +113,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private static final int COL_KEDV_ANYAG = 17;
     /** A modell végén van; a nézetben a munkadíj egységár mellé kerül. */
     private static final int COL_KEDV_MUNKA = 18;
+    /** A modell végén van; a nézetben a Megnevezés mellé kerül. A kiírás szerinti szöveg. */
+    private static final int COL_KIIRAS = 19;
 
     private static final String[] OSZLOPOK = {
         "Megnevezés", "Rendszer", "Egység", "Méret 1 (m)", "Méret 2 (m)", "Nettó",
         "Munkadíj Ft/egység", "Anyag Ft/egység",
         "Munkamagasság", "Vízszintes m", "Alak", "Óra", "Munkadíj", "Anyag", "Összesen", "Hulladék %",
-        "Haszonkulcs %", "Kedvezményes anyagár", "Kedvezményes munkadíj"
+        "Haszonkulcs %", "Kedvezményes anyagár", "Kedvezményes munkadíj", "Kiírás"
     };
 
     private static final String[] KATEGORIA_SORREND = {
@@ -214,6 +216,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextArea anyagLista = new JTextArea(4, 40);
     private final JLabel nyilasCimke = new JLabel("Nincs nyílás a kijelölt felületen.");
     private final JLabel meretSugo = new JLabel("Válasszon sort: a méret a tétel egységétől függ.");
+    private final JLabel kiirasCimke = new JLabel(" ");
     private final JLabel anyagNettoErtek = ertekCimke();
     private final JLabel munkadijErtek = ertekCimke();
     private final JLabel kiszallasErtek = ertekCimke();
@@ -723,6 +726,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         gombok.add(gomb("Tétel hozzáadása", this::tetelHozzaad));
         gombok.add(gomb("Egyedi tétel", this::egyediTetel));
         gombok.add(gomb("Egyedi szerkesztése", this::egyediTetelSzerkeszt));
+        gombok.add(gomb("Norma módosítása", this::normaModosit));
         gombok.add(gomb("Képlet szerint", this::kepletSzerint));
         gombok.add(gomb("Felület törlése", this::feluletTorol));
         JButton athelyezes = new JButton("Áthelyezés");
@@ -737,7 +741,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         feluletTabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         feluletTabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         feluletTabla.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        feluletTabla.setToolTipText("Kézi Nettó törli a Méret 1–2-t; Méret beírása törli a kézi Nettót. Üres Nettó: m² mindkét méret → szorzat (− nyílás), csak Méret 1 → az; fm/db → Méret 1. Üres munkamagasság és vízszintes hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója.");
+        feluletTabla.setToolTipText("Kézi Nettó törli a Méret 1–2-t; Méret beírása törli a kézi Nettót. Üres Nettó: m² mindkét méret → szorzat (− nyílás), csak Méret 1 → az; fm/db → Méret 1. Üres munkamagasság és vízszintes hordás a helyiség értéke. Alak 0 vagy üres: a norma szorzója. A Kiírás oszlop a költségvetés eredeti megnevezése. A Rendszer oszlopon dupla kattintás módosítja a normát.");
         feluletTabla.getSelectionModel().addListSelectionListener(e -> {
             if (!hangos() || e.getValueIsAdjusting()) {
                 return;
@@ -749,13 +753,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
             if (e.getValueIsAdjusting()) {
                 return;
             }
-            jegyezMeretOszlop(feluletTabla.getSelectedColumn());
+            jegyezMeretOszlop(modellOszlop(feluletTabla.getSelectedColumn()));
         });
         feluletTabla.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
                 int col = feluletTabla.columnAtPoint(e.getPoint());
-                jegyezMeretOszlop(col);
+                jegyezMeretOszlop(modellOszlop(col));
             }
 
             @Override
@@ -764,15 +768,24 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     return;
                 }
                 int sor = feluletTabla.rowAtPoint(e.getPoint());
+                int col = modellOszlop(feluletTabla.columnAtPoint(e.getPoint()));
                 GipszFelulet f = felulet(sor);
-                if (f != null && f.egyedi && f.normaId <= 0) {
+                if (f == null) {
+                    return;
+                }
+                if (col == COL_RENDSZER) {
+                    feluletTabla.setRowSelectionInterval(sor, sor);
+                    normaModosit();
+                    return;
+                }
+                if (f.egyedi && f.normaId <= 0) {
                     egyediTetelDialogus(f);
                 }
             }
         });
         feluletTabla.addPropertyChangeListener("tableCellEditor", e -> {
             if (feluletTabla.isEditing()) {
-                jegyezMeretOszlop(feluletTabla.getEditingColumn());
+                jegyezMeretOszlop(modellOszlop(feluletTabla.getEditingColumn()));
             }
         });
         feluletTabla.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "feluletSorTorol");
@@ -814,7 +827,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
             }
         });
         kedvezmenyesOszlopElokeszit();
-        feluletTabla.getColumnModel().getColumn(COL_RENDSZER).setCellRenderer(new DefaultTableCellRenderer() {
+        int rendszerNezet = feluletTabla.convertColumnIndexToView(COL_RENDSZER);
+        feluletTabla.getColumnModel().getColumn(rendszerNezet < 0 ? COL_RENDSZER : rendszerNezet).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
@@ -824,6 +838,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 } else {
                     setText(value instanceof GipszNorma ? normaFelirat((GipszNorma) value) : "");
                 }
+                setToolTipText("Dupla kattintás: a norma módosítása. A mennyiség és a kiírás szerinti megnevezés megmarad.");
                 return this;
             }
         });
@@ -838,10 +853,16 @@ public class GipszArajanlatAblak extends JInternalFrame {
         nyilasCimke.setForeground(HALVANY_SZOVEG);
         meretSugo.setBorder(new EmptyBorder(4, 8, 0, 8));
         meretSugo.setForeground(HALVANY_SZOVEG);
+        kiirasCimke.setBorder(new EmptyBorder(2, 8, 2, 8));
+        kiirasCimke.setForeground(HALVANY_SZOVEG);
 
         JPanel lab = new JPanel(new BorderLayout());
         lab.setOpaque(false);
-        lab.add(meretSugo, BorderLayout.NORTH);
+        JPanel labFelso = new JPanel(new BorderLayout());
+        labFelso.setOpaque(false);
+        labFelso.add(kiirasCimke, BorderLayout.NORTH);
+        labFelso.add(meretSugo, BorderLayout.SOUTH);
+        lab.add(labFelso, BorderLayout.NORTH);
         lab.add(nyilasCimke, BorderLayout.SOUTH);
 
         JPanel panel = kartyaKeret();
@@ -2150,6 +2171,59 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         egyediTetelDialogus(f);
+    }
+
+    /** Beemelés után is cserélhető a sor normája. A mennyiség és a kiírás megmarad. */
+    private void normaModosit() {
+        GipszFelulet f = kijeloltFelulet();
+        if (f == null) {
+            info("Válasszon tételt a felületlistából.");
+            return;
+        }
+        List<GipszNorma> forras = normakMind == null || normakMind.isEmpty() ? normak : normakMind;
+        Integer ujId = GipszKoltsegvetesDialog.normaValaszt(this, forras, f.normaId);
+        if (ujId == null) {
+            return;
+        }
+        GipszNorma regi = normaKeres(f.normaId);
+        boolean valtozott;
+        GipszNorma uj = null;
+        if (ujId <= 0) {
+            valtozott = GipszNormaCsere.egyedire(f, regi);
+        } else {
+            uj = normaKeres(ujId);
+            if (uj == null) {
+                hiba("A kiválasztott norma nem található.");
+                return;
+            }
+            valtozott = GipszNormaCsere.normara(f, regi, uj, alapHulladek());
+        }
+        if (!valtozott) {
+            return;
+        }
+        if (uj != null && f.eredetiSzoveg != null && !f.eredetiSzoveg.isBlank() && tarolo != null) {
+            String fraze = GipszKoltsegvetesIlleszto.normalizaltFraze(f.eredetiSzoveg);
+            int eszkoz = uj.eszkozId == null ? 0 : uj.eszkozId;
+            try {
+                tarolo.koltsegvetesSzotarMent(fraze, eszkoz, uj.id);
+            } catch (Exception ex) {
+                hiba("A norma módosult, de a szótár mentése nem sikerült.");
+            }
+        }
+        int kijelolt = feluletTabla.getSelectedRow();
+        feluletModell.fireTableDataChanged();
+        if (kijelolt >= 0 && kijelolt < feluletTabla.getRowCount()) {
+            feluletTabla.setRowSelectionInterval(kijelolt, kijelolt);
+        }
+        szamolEsFrissit();
+        if (uj != null && f.eredetiEgyseg != null && !f.eredetiEgyseg.isBlank()) {
+            GipszKoltsegvetesSor ellenor = new GipszKoltsegvetesSor();
+            ellenor.fajlEgyseg = f.eredetiEgyseg;
+            String figyelmeztetes = GipszKoltsegvetesIlleszto.egysegFigyelmeztetes(ellenor, uj);
+            if (figyelmeztetes != null && !figyelmeztetes.isBlank()) {
+                info(figyelmeztetes);
+            }
+        }
     }
 
     /**
@@ -3558,6 +3632,21 @@ public class GipszArajanlatAblak extends JInternalFrame {
         kedvezmenyOszlopTipp(COL_KEDV_MUNKA, "Kedvezményes munkadíj. Üres cella: a százalék. Beírt szám csak erre a sorra vonatkozik.");
         oszlopMelle(COL_KEDV_MUNKA, COL_MUNKA_EGYS);
         oszlopMelle(COL_KEDV_ANYAG, COL_ANYAG_EGYS);
+        oszlopMelle(COL_KIIRAS, COL_NEV);
+        int kiirasNezet = feluletTabla.convertColumnIndexToView(COL_KIIRAS);
+        if (kiirasNezet >= 0) {
+            feluletTabla.getColumnModel().getColumn(kiirasNezet).setPreferredWidth(220);
+            feluletTabla.getColumnModel().getColumn(kiirasNezet).setCellRenderer(new DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                        boolean hasFocus, int row, int column) {
+                    super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                    String szoveg = value == null ? "" : String.valueOf(value);
+                    setToolTipText(szoveg.isBlank() ? "Ehhez a sorhoz nincs kiírás szerinti megnevezés." : szoveg);
+                    return this;
+                }
+            });
+        }
     }
 
     private void kedvezmenyOszlopTipp(int oszlop, String tipp) {
@@ -3615,6 +3704,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void nyilasCimkeFrissit() {
         meretSugoFrissit();
+        kiirasCimkeFrissit();
         GipszFelulet f = kijeloltFelulet();
         if (f == null || f.nyilasok == null || f.nyilasok.isEmpty()) {
             nyilasCimke.setText("Nincs nyílás a kijelölt felületen.");
@@ -3632,6 +3722,32 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void meretSugoFrissit() {
         meretSugo.setText(meretSugoSzoveg(kijeloltFelulet()));
+    }
+
+    private void kiirasCimkeFrissit() {
+        GipszFelulet f = kijeloltFelulet();
+        String kiiras = GipszKoltsegvetesAzonossag.kiirasFelirat(f);
+        if (kiiras.isEmpty()) {
+            kiirasCimke.setText(" ");
+            kiirasCimke.setToolTipText(null);
+            return;
+        }
+        kiirasCimke.setText("Kiírás: " + kiiras);
+        kiirasCimke.setToolTipText(kiiras);
+    }
+
+    private int modellOszlop(int nezetOszlop) {
+        if (nezetOszlop < 0) {
+            return -1;
+        }
+        return feluletTabla.convertColumnIndexToModel(nezetOszlop);
+    }
+
+    private int nezetOszlop(int modellOszlop) {
+        if (modellOszlop < 0) {
+            return -1;
+        }
+        return feluletTabla.convertColumnIndexToView(modellOszlop);
     }
 
     private String meretSugoSzoveg(GipszFelulet f) {
@@ -4451,7 +4567,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
      */
     private int celMeretOszlop(boolean[] alapertelmezettKi) {
         if (feluletTabla.isEditing()) {
-            int editing = feluletTabla.getEditingColumn();
+            int editing = modellOszlop(feluletTabla.getEditingColumn());
             if (editing == COL_HOSSZ || editing == COL_MAG || editing == COL_NETTO) {
                 if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
                     alapertelmezettKi[0] = false;
@@ -4459,7 +4575,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 return editing;
             }
         }
-        int selected = feluletTabla.getSelectedColumn();
+        int selected = modellOszlop(feluletTabla.getSelectedColumn());
         if (selected == COL_HOSSZ || selected == COL_MAG || selected == COL_NETTO) {
             if (alapertelmezettKi != null && alapertelmezettKi.length > 0) {
                 alapertelmezettKi[0] = false;
@@ -4657,9 +4773,10 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamolEsFrissit();
         ajanlatElorehoz();
         int row = feluletTabla.getSelectedRow();
-        if (row >= 0) {
-            feluletTabla.setColumnSelectionInterval(cel, cel);
-            feluletTabla.editCellAt(row, cel);
+        int nezetCel = nezetOszlop(cel);
+        if (row >= 0 && nezetCel >= 0) {
+            feluletTabla.setColumnSelectionInterval(nezetCel, nezetCel);
+            feluletTabla.editCellAt(row, nezetCel);
             Component editor = feluletTabla.getEditorComponent();
             if (editor != null) {
                 editor.requestFocusInWindow();
@@ -5669,6 +5786,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
                         return "Egyedi tétel";
                     }
                     return ures(f.nev);
+                case COL_KIIRAS:
+                    return GipszKoltsegvetesAzonossag.kiirasFelirat(f);
                 case COL_RENDSZER:
                     return normaKeres(f.normaId);
                 case COL_EGYSEG:
@@ -5740,17 +5859,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_RENDSZER:
                     if (aValue instanceof GipszNorma) {
                         GipszNorma n = (GipszNorma) aValue;
-                        f.normaId = n.id;
-                        if (f.nev == null || f.nev.isBlank()) {
-                            f.nev = n.nev;
-                        }
-                        if (db(egysegNorma(n))) {
-                            if (f.mennyisegKezi == null) {
-                                f.mennyisegKezi = 1.0;
-                            }
-                        } else {
-                            f.mennyisegKezi = null;
-                        }
+                        GipszNormaCsere.normara(f, normaKeres(f.normaId), n, alapHulladek());
                     }
                     break;
                 case COL_HOSSZ:

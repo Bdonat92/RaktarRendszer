@@ -78,10 +78,16 @@ public final class GipszExcel {
     private static final int EMU_MM = 36000;
     private static final int V_UTOLSO = 6;
 
+    private static final ThreadLocal<GipszArajanlat> KIMENET = new ThreadLocal<>();
+
     private GipszExcel() {
     }
 
     public static void ment(GipszArajanlat ajanlat, GipszSzamitasEredmeny eredmeny, GipszBeallitas beallitas, File file) throws Exception {
+        String euroHiba = GipszEuroKimenet.ellenorzes(ajanlat);
+        if (!euroHiba.isEmpty()) {
+            throw new IllegalArgumentException(euroHiba);
+        }
         if (file == null) {
             throw new IllegalArgumentException("Hiányzó célfájl.");
         }
@@ -91,8 +97,9 @@ public final class GipszExcel {
         }
         Adat adat = new Adat(eredmeny, beallitas);
         byte[] logo = logoBajtok();
+        KIMENET.set(ajanlat);
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
-            Stilusok st = new Stilusok(wb);
+            Stilusok st = new Stilusok(wb, GipszEuroKimenet.aktiv(ajanlat));
             vevoi(wb, st, ajanlat, adat, logo);
             anyagok(wb, st, ajanlat, adat);
             String cim = ajanlat == null || ajanlat.nev == null || ajanlat.nev.isBlank() ? "Árajánlat" : ajanlat.nev.trim();
@@ -102,6 +109,8 @@ public final class GipszExcel {
             try (FileOutputStream out = new FileOutputStream(file)) {
                 wb.write(out);
             }
+        } finally {
+            KIMENET.remove();
         }
     }
 
@@ -168,6 +177,14 @@ public final class GipszExcel {
             Row lift = sheet.createRow(r);
             lift.setHeightInPoints(18f);
             sav(lift, 0, utolso, "Lift", st.metaErtek);
+            r++;
+        }
+        String euroMegjegyzes = GipszEuroKimenet.megjegyzes(ajanlat);
+        if (!euroMegjegyzes.isEmpty()) {
+            Row euro = sheet.createRow(r);
+            euro.setHeightInPoints(18f);
+            sav(euro, 0, utolso, euroMegjegyzes, st.metaErtek);
+            r++;
         }
         r++;
 
@@ -307,10 +324,10 @@ public final class GipszExcel {
             szamCella(row, 10, sor.emeletSzorzo, st.menny);
             szamCella(row, 11, sor.alakSzorzo, st.menny);
             szamCella(row, 12, sor.ora, st.menny);
-            szamCella(row, 13, sor.oradij, st.penz);
-            szamCella(row, 14, sor.munkadij, st.penz);
-            szamCella(row, 15, sor.anyag, st.penz);
-            szamCella(row, 16, sor.osszesen, st.penz);
+            penzCella(row, 13, sor.oradij, st.penz);
+            penzCella(row, 14, sor.munkadij, st.penz);
+            penzCella(row, 15, sor.anyag, st.penz);
+            penzCella(row, 16, sor.osszesen, st.penz);
             szovegCella(row, 17, sor.keplet, st.keplet);
             kepletMagassag(row, sor.keplet);
             r++;
@@ -360,6 +377,13 @@ public final class GipszExcel {
             sav(nev, 0, utolso, ajanlat.nev.trim(), st.belsoNev);
             r++;
         }
+        String euroMegjegyzes = GipszEuroKimenet.megjegyzes(ajanlat);
+        if (!euroMegjegyzes.isEmpty()) {
+            Row euro = sheet.createRow(r);
+            euro.setHeightInPoints(18f);
+            sav(euro, 0, utolso, euroMegjegyzes, st.metaErtek);
+            r++;
+        }
         r++;
 
         int fejlecSor = r;
@@ -385,8 +409,8 @@ public final class GipszExcel {
                 szovegCella(row, 2, anyag.nev, savos ? st.szovegSav : st.szoveg);
                 szovegCella(row, 3, anyag.egyseg, savos ? st.kozepSav : st.kozep);
                 szamCella(row, 4, anyag.mennyiseg, savos ? st.mennySav : st.menny);
-                szamCella(row, 5, anyag.egysegar, savos ? st.penzSav : st.penz);
-                szamCella(row, 6, anyag.osszesen, savos ? st.penzSav : st.penz);
+                penzCella(row, 5, anyag.egysegar, savos ? st.penzSav : st.penz);
+                penzCella(row, 6, anyag.osszesen, savos ? st.penzSav : st.penz);
                 r++;
             }
         }
@@ -430,12 +454,12 @@ public final class GipszExcel {
         osszevon(sheet, sor, 0, 1);
         szamCella(row, 2, mennyiseg, menny);
         szovegCella(row, 3, egyseg == null ? "" : egyseg, kozep);
-        szamCella(row, 4, anyagAr, penz);
-        szamCella(row, 5, munkaAr, penz);
+        penzCella(row, 4, anyagAr, penz);
+        penzCella(row, 5, munkaAr, penz);
         int col = 6;
         if (anyagOszlop) {
             if (sorElter) {
-                szamCella(row, col, kedvAnyag, penz);
+                penzCella(row, col, kedvAnyag, penz);
             } else {
                 szovegCella(row, col, "", penz);
             }
@@ -443,13 +467,13 @@ public final class GipszExcel {
         }
         if (munkaOszlop) {
             if (sorElter) {
-                szamCella(row, col, kedvMunka, penz);
+                penzCella(row, col, kedvMunka, penz);
             } else {
                 szovegCella(row, col, "", penz);
             }
             col++;
         }
-        szamCella(row, col, osszesen, penz);
+        penzCella(row, col, osszesen, penz);
     }
 
     private static int vevoiFejlec(Sheet sheet, int rowIdx, Stilusok st, boolean anyagOszlop, boolean munkaOszlop) {
@@ -562,7 +586,7 @@ public final class GipszExcel {
         if (ertekOszlop - 1 > cimkeOszlop) {
             osszevon(sheet, rowIdx, cimkeOszlop, ertekOszlop - 1);
         }
-        szamCella(row, ertekOszlop, ertek, penzSt);
+        penzCella(row, ertekOszlop, ertek, penzSt);
         return rowIdx + 1;
     }
 
@@ -589,6 +613,10 @@ public final class GipszExcel {
         if (stilus != null) {
             cella.setCellStyle(stilus);
         }
+    }
+
+    private static void penzCella(Row row, int col, double forint, CellStyle stilus) {
+        szamCella(row, col, GipszEuroKimenet.kimenetiOsszeg(forint, KIMENET.get()), stilus);
     }
 
     private static void szamCella(Row row, int col, double ertek, CellStyle stilus) {
@@ -993,9 +1021,9 @@ public final class GipszExcel {
         final CellStyle cegNev;
         final CellStyle cegSor;
 
-        Stilusok(XSSFWorkbook wb) {
+        Stilusok(XSSFWorkbook wb, boolean euro) {
             DataFormat df = wb.createDataFormat();
-            short penzFmt = df.getFormat("#,##0 \"Ft\"");
+            short penzFmt = df.getFormat(euro ? "#,##0.00 \"€\"" : "#,##0 \"Ft\"");
             short mennyFmt = df.getFormat("#,##0.00");
 
             XSSFFont cimFont = betu(wb, true, (short) 20, SOTET);

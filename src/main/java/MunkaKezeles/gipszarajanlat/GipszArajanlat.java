@@ -78,6 +78,13 @@ public class GipszArajanlat {
     public String koltsegvetesLapNev;
     /** 0-alapú munkalap. null, ha nincs forrás. */
     public Integer koltsegvetesLapIndex;
+    /**
+     * Bekapcsolva a PDF, az Excel és a költségvetés-visszaírás euróban készül.
+     * A képernyő táblája és a számítás forint marad.
+     */
+    public boolean euroKimenet;
+    /** 1 euró hány forint. Csak a kimeneti fájl váltásakor számít. */
+    public double euroArfolyam;
     public List<GipszHelyiseg> helyisegek = new ArrayList<>();
 
     public String dokumentumCim() {

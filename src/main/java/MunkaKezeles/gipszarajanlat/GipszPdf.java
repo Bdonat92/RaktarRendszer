@@ -58,10 +58,13 @@ public final class GipszPdf {
     private static final float MARGO_FELSO = 28f;
     private static final float MARGO_ALSO = 50f;
 
+    private static final ThreadLocal<GipszArajanlat> KIMENET = new ThreadLocal<>();
+
     private GipszPdf() {
     }
 
     public static void ment(GipszArajanlat ajanlat, GipszSzamitasEredmeny eredmeny, GipszBeallitas beallitas, File file) throws Exception {
+        euroEllenoriz(ajanlat);
         if (file == null) {
             throw new IllegalArgumentException("Hiányzó célfájl.");
         }
@@ -73,6 +76,7 @@ public final class GipszPdf {
         Betuk betuk = Betuk.betolt();
         byte[] logo = logoBajtok();
         Document doc = new Document(PageSize.A4, MARGO_BAL, MARGO_JOBB, MARGO_FELSO, MARGO_ALSO);
+        KIMENET.set(ajanlat);
         try (FileOutputStream out = new FileOutputStream(file)) {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(new Lablec(betuk));
@@ -86,10 +90,13 @@ public final class GipszPdf {
             } finally {
                 doc.close();
             }
+        } finally {
+            KIMENET.remove();
         }
     }
 
     public static void mentBelso(GipszArajanlat ajanlat, GipszSzamitasEredmeny eredmeny, GipszBeallitas beallitas, File file) throws Exception {
+        euroEllenoriz(ajanlat);
         if (file == null) {
             throw new IllegalArgumentException("Hiányzó célfájl.");
         }
@@ -101,6 +108,7 @@ public final class GipszPdf {
         Betuk betuk = Betuk.betolt();
         byte[] logo = logoBajtok();
         Document doc = new Document(PageSize.A4, MARGO_BAL, MARGO_JOBB, MARGO_FELSO, MARGO_ALSO);
+        KIMENET.set(ajanlat);
         try (FileOutputStream out = new FileOutputStream(file)) {
             PdfWriter writer = PdfWriter.getInstance(doc, out);
             writer.setPageEvent(new Lablec(betuk));
@@ -112,6 +120,8 @@ public final class GipszPdf {
             } finally {
                 doc.close();
             }
+        } finally {
+            KIMENET.remove();
         }
     }
 
@@ -129,6 +139,10 @@ public final class GipszPdf {
         }
         vevoiTabla(doc, betuk, ajanlat, adat);
         osszesito(doc, betuk, ajanlat, adat);
+        String euroMegjegyzes = GipszEuroKimenet.megjegyzes(ajanlat);
+        if (!euroMegjegyzes.isEmpty()) {
+            megjegyzesBlokk(doc, betuk, euroMegjegyzes);
+        }
         megjegyzesBlokk(doc, betuk, megjegyzes(ajanlat));
     }
 
@@ -137,6 +151,12 @@ public final class GipszPdf {
         String datum = datumSzoveg(ajanlat == null ? null : ajanlat.datum);
         String erv = felmeresiNaplo(ajanlat) ? "" : ervenyessegSzoveg(ajanlat);
         fejlec(doc, betuk, logo, 18f, "Belső kalkuláció", nev, datum, erv);
+        String euroMegjegyzes = GipszEuroKimenet.megjegyzes(ajanlat);
+        if (!euroMegjegyzes.isEmpty()) {
+            Paragraph euro = new Paragraph(betuk.t(euroMegjegyzes), betuk.kis);
+            euro.setSpacingBefore(6f);
+            doc.add(euro);
+        }
 
         boolean voltTetel = false;
         for (GipszSorEredmeny sor : adat.belsoSorok) {
@@ -876,7 +896,19 @@ public final class GipszPdf {
         return formatum.format(ertek);
     }
 
+    private static void euroEllenoriz(GipszArajanlat ajanlat) {
+        String hiba = GipszEuroKimenet.ellenorzes(ajanlat);
+        if (!hiba.isEmpty()) {
+            throw new IllegalArgumentException(hiba);
+        }
+    }
+
     private static String ft(double ertek) {
+        GipszArajanlat ajanlat = KIMENET.get();
+        if (GipszEuroKimenet.aktiv(ajanlat)) {
+            double euro = GipszEuroKimenet.kimenetiOsszeg(tiszta(ertek), ajanlat);
+            return formazott(euro, "#,##0.00") + "\u00A0€";
+        }
         double v = tiszta(ertek);
         boolean egesz = Math.abs(v - Math.rint(v)) < 0.0005;
         return formazott(v, egesz ? "#,##0" : "#,##0.00") + "\u00A0Ft";

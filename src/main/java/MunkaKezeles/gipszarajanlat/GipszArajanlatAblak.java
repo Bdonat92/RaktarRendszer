@@ -188,6 +188,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JCheckBox haszonAuto = new JCheckBox("Automatikus");
     private final JComboBox<String> tipusCombo = new JComboBox<>(new String[]{"Árajánlat", "Felmérési napló"});
     private final JCheckBox hulladekKapcsolo = new JCheckBox("Keletkezett hulladék elszállítása");
+    private final JCheckBox euroKapcsolo = new JCheckBox("Euróban számolt kimenet");
+    private final JTextField euroArfolyamMezo = new JTextField(8);
     private final JButton alapGomb = new JButton("Alapadatok elrejtése");
     private final JLabel munkaCimke = new JLabel(" ");
     private JPanel alapBelso;
@@ -599,6 +601,16 @@ public class GipszArajanlatAblak extends JInternalFrame {
         emeletMezo.setToolTipText("0 = földszint. Szintenként nő a norma ideje. Nem a munkamagasság.");
         y++;
         mezo(adatok, 0, y, "Típus", tipusCombo);
+        y++;
+        euroKapcsolo.setOpaque(false);
+        euroKapcsolo.setToolTipText("A táblázat forintban marad. A PDF, az Excel és a költségvetésbe visszaírt árak euróban készülnek.");
+        euroArfolyamMezo.setToolTipText("1 euró hány forint. A kimenet: forint / árfolyam.");
+        euroKapcsolo.addActionListener(e -> euroMezoAllapot());
+        JPanel euroSor = new JPanel(new BorderLayout(8, 0));
+        euroSor.setOpaque(false);
+        euroSor.add(euroKapcsolo, BorderLayout.WEST);
+        euroSor.add(euroArfolyamMezo, BorderLayout.CENTER);
+        mezo(adatok, 0, y, "Árfolyam Ft/EUR", euroSor);
         y++;
         GridBagConstraints hull = grid(0, y);
         hull.gridwidth = 4;
@@ -1863,6 +1875,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
             hiba("Az export előtt a számítás nem készült el.");
             return;
         }
+        if (!euroKimenetRendben()) {
+            return;
+        }
         JFileChooser valaszto = new JFileChooser();
         valaszto.setDialogTitle("Belső kalkuláció PDF");
         File javasolt = belsoFajl();
@@ -1899,6 +1914,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamolEsFrissit();
         if (ajanlat == null || eredmeny == null || beallitas == null) {
             hiba("Az export előtt a számítás nem készült el.");
+            return;
+        }
+        if (!euroKimenetRendben()) {
             return;
         }
         JFileChooser valaszto = new JFileChooser();
@@ -3264,6 +3282,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
             emeletMezo.setText(Integer.toString(Math.max(0, ajanlat.emelet)));
             liftKapcsolo.setSelected(ajanlat.lift);
             hulladekKapcsolo.setSelected(ajanlat.hulladekElszallitas);
+            euroKapcsolo.setSelected(ajanlat.euroKimenet);
+            euroArfolyamMezo.setText(ajanlat.euroArfolyam > 0d ? szam(ajanlat.euroArfolyam) : "");
+            euroMezoAllapot();
             megjegyzesMezo.setText(ures(ajanlat.megjegyzes));
             koltsegvetesForrasCimkeFrissit();
             munkaCimkeFrissit();
@@ -3354,6 +3375,21 @@ public class GipszArajanlatAblak extends JInternalFrame {
         feluletModell.fireTableDataChanged();
     }
 
+    private void euroMezoAllapot() {
+        euroArfolyamMezo.setEnabled(euroKapcsolo.isSelected());
+    }
+
+    /** A képernyő forint marad. Euró csak a kimeneti fájlhoz kell, érvényes árfolyammal. */
+    private boolean euroKimenetRendben() {
+        fejOlvas();
+        String hiba = GipszEuroKimenet.ellenorzes(ajanlat);
+        if (hiba == null || hiba.isBlank()) {
+            return true;
+        }
+        hiba(hiba);
+        return false;
+    }
+
     private void fejOlvas() {
         if (ajanlat == null) {
             return;
@@ -3392,6 +3428,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         ajanlat.lift = liftKapcsolo.isSelected();
         ajanlat.hulladekElszallitas = hulladekKapcsolo.isSelected();
+        ajanlat.euroKimenet = euroKapcsolo.isSelected();
+        if (euroArfolyamMezo.getText() == null || euroArfolyamMezo.getText().trim().isEmpty()) {
+            ajanlat.euroArfolyam = 0d;
+        } else {
+            Double arfolyam = olvas(euroArfolyamMezo.getText());
+            ajanlat.euroArfolyam = arfolyam == null || arfolyam < 0d ? 0d : arfolyam;
+        }
+        euroMezoAllapot();
         szamMezo(afaMezo, ertek -> ajanlat.afaSzazalek = ertek);
         if (letszamMezo.getText().trim().isEmpty()) {
             ajanlat.letszam = 2;
@@ -5525,6 +5569,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         szamolEsFrissit();
         if (ajanlat == null || eredmeny == null) {
             hiba("A visszaírás előtt a számítás nem készült el.");
+            return;
+        }
+        if (!euroKimenetRendben()) {
             return;
         }
         final GipszKoltsegvetesVisszairo.Terv terv;

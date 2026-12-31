@@ -51,6 +51,24 @@ class GipszKoltsegvetesVisszairoTest {
     }
 
     @Test
+    void euroKimenetAFajlbaKerulATervForintMarad() throws Exception {
+        File eredeti = xlsxAlap("euro.xlsx", false, false);
+        GipszArajanlat ajanlat = ajanlat(eredeti, mappingKulon(), 1, false);
+        ajanlat.euroKimenet = true;
+        ajanlat.euroArfolyam = 400d;
+        GipszSzamitasEredmeny szamolt = szamol(ajanlat);
+        GipszKoltsegvetesVisszairo.Terv terv = GipszKoltsegvetesVisszairo.terv(ajanlat, szamolt);
+        double forint = szamolt.sorok.get(0).vallaltAnyagEgyseg;
+        assertEquals(forint, terv.irando.get(0).anyagEgysegar, 0.01);
+        GipszKoltsegvetesVisszairo.ir(terv, terv.masolatCel, true);
+        try (Workbook wb = WorkbookFactory.create(terv.masolatCel)) {
+            double euro = wb.getSheetAt(0).getRow(1).getCell(3).getNumericCellValue();
+            assertEquals(GipszEuroKimenet.euro(forint, 400d), euro, 0.001);
+            assertNotEquals(forint, euro, 0.01);
+        }
+    }
+
+    @Test
     void kepletOsszegValtozatlanEgysegarUtan() throws Exception {
         File eredeti = xlsxAlap("keplet.xlsx", true, false);
         GipszArajanlat ajanlat = ajanlat(eredeti, mappingKulon(), 1, false);

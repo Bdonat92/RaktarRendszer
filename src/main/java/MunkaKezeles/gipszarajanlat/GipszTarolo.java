@@ -41,7 +41,7 @@ public class GipszTarolo {
             + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
             + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
             + "koltsegvetes_oszlop_json, koltsegvetes_forras_ut, koltsegvetes_masolat_ut, "
-            + "koltsegvetes_lap_nev, koltsegvetes_lap_index";
+            + "koltsegvetes_lap_nev, koltsegvetes_lap_index, euro_kimenet, euro_arfolyam";
 
     private static volatile boolean semaKesz;
     /** A kész katalógus karbantartása folyamatonként egyszer fut. */
@@ -768,6 +768,8 @@ public class GipszTarolo {
             + "koltsegvetes_masolat_ut TEXT NULL, "
             + "koltsegvetes_lap_nev VARCHAR(255) NULL, "
             + "koltsegvetes_lap_index INT NULL, "
+            + "euro_kimenet TINYINT(1) NOT NULL DEFAULT 0, "
+            + "euro_arfolyam DOUBLE NOT NULL DEFAULT 0, "
             + "KEY ix_gipsz_arajanlat_munka (munkaid)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             "CREATE TABLE IF NOT EXISTS gipsz_helyiseg ("
@@ -967,6 +969,8 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_masolat_ut", "TEXT NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_lap_nev", "VARCHAR(255) NULL");
         oszlopHaHianyzik(conn, "gipsz_arajanlat", "koltsegvetes_lap_index", "INT NULL");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "euro_kimenet", "TINYINT(1) NOT NULL DEFAULT 0");
+        oszlopHaHianyzik(conn, "gipsz_arajanlat", "euro_arfolyam", "DOUBLE NOT NULL DEFAULT 0");
         oszlopHaHianyzik(conn, "gipsz_felulet", "forras_lap_nev", "VARCHAR(255) NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "forras_lap_index", "INT NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "forras_sor", "INT NULL");
@@ -1353,10 +1357,10 @@ public class GipszTarolo {
                     + "vizszintes_hordas_m=?, emelet=?, tipus=?, haszon_kezi=?, "
                     + "anyag_kedvezmeny_szazalek=?, munkadij_kedvezmeny_szazalek=?, forras_rajz_id=?, lift=?, "
                     + "koltsegvetes_oszlop_json=?, koltsegvetes_forras_ut=?, koltsegvetes_masolat_ut=?, "
-                    + "koltsegvetes_lap_nev=?, koltsegvetes_lap_index=? WHERE id=?";
+                    + "koltsegvetes_lap_nev=?, koltsegvetes_lap_index=?, euro_kimenet=?, euro_arfolyam=? WHERE id=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 fejParameterek(ps, arajanlat);
-                ps.setInt(29, arajanlat.id);
+                ps.setInt(31, arajanlat.id);
                 if (ps.executeUpdate() > 0) {
                     return arajanlat.id;
                 }
@@ -1367,8 +1371,8 @@ public class GipszTarolo {
                 + "haszon_szazalek, hulladek_elszallitas, vizszintes_hordas_m, emelet, tipus, haszon_kezi, "
                 + "anyag_kedvezmeny_szazalek, munkadij_kedvezmeny_szazalek, forras_rajz_id, lift, "
                 + "koltsegvetes_oszlop_json, koltsegvetes_forras_ut, koltsegvetes_masolat_ut, "
-                + "koltsegvetes_lap_nev, koltsegvetes_lap_index) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                + "koltsegvetes_lap_nev, koltsegvetes_lap_index, euro_kimenet, euro_arfolyam) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             fejParameterek(ps, arajanlat);
             ps.executeUpdate();
@@ -1428,6 +1432,8 @@ public class GipszTarolo {
         } else {
             ps.setInt(28, arajanlat.koltsegvetesLapIndex);
         }
+        ps.setBoolean(29, arajanlat.euroKimenet);
+        ps.setDouble(30, arajanlat.euroArfolyam > 0d ? arajanlat.euroArfolyam : 0d);
     }
 
     private void torolFa(Connection conn, int arajanlatId) throws SQLException {
@@ -1603,6 +1609,11 @@ public class GipszTarolo {
         arajanlat.koltsegvetesMasolatUt = nullableString(rs, "koltsegvetes_masolat_ut");
         arajanlat.koltsegvetesLapNev = nullableString(rs, "koltsegvetes_lap_nev");
         arajanlat.koltsegvetesLapIndex = nullableInt(rs, "koltsegvetes_lap_index");
+        arajanlat.euroKimenet = rs.getInt("euro_kimenet") != 0;
+        arajanlat.euroArfolyam = rs.getDouble("euro_arfolyam");
+        if (arajanlat.euroArfolyam < 0d || Double.isNaN(arajanlat.euroArfolyam)) {
+            arajanlat.euroArfolyam = 0d;
+        }
         return arajanlat;
     }
 

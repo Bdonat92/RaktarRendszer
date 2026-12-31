@@ -69,6 +69,9 @@ public final class GipszKoltsegvetesVisszairo {
         public boolean kedvezmenyesArak;
         public boolean vanKitoltottAr;
         public boolean csv;
+        /** A terv forintban marad. A fájlba íráskor vált euróra, ha be van kapcsolva. */
+        public boolean euroKimenet;
+        public double euroArfolyam;
         public final List<SorTetel> irando = new ArrayList<>();
         public final List<SorTetel> kihagyott = new ArrayList<>();
         public String oszlopFelirat = "";
@@ -90,6 +93,10 @@ public final class GipszKoltsegvetesVisszairo {
         }
         if (eredmeny == null || eredmeny.sorok == null) {
             throw new VisszairasHiba("A visszaírás előtt a számítás nem készült el.");
+        }
+        String euroHiba = GipszEuroKimenet.ellenorzes(ajanlat);
+        if (!euroHiba.isEmpty()) {
+            throw new VisszairasHiba(euroHiba);
         }
         GipszKoltsegvetesOszlop mapping = ajanlat.koltsegvetesOszlop;
         if (mapping == null) {
@@ -113,6 +120,8 @@ public final class GipszKoltsegvetesVisszairo {
         terv.lapIndex = lapIndex;
         terv.lapNev = lapNev(ajanlat, mapping);
         terv.csv = csvFajl(olvasando);
+        terv.euroKimenet = ajanlat.euroKimenet;
+        terv.euroArfolyam = ajanlat.euroArfolyam;
         terv.kedvezmenyesArak = kedvezmenyJelen(ajanlat, eredmeny);
         terv.masolatCel = alapMasolatUt(terv.eredetiFajl != null ? terv.eredetiFajl : olvasando);
         terv.oszlopFelirat = oszlopFelirat(mapping);
@@ -380,17 +389,17 @@ public final class GipszKoltsegvetesVisszairo {
             for (SorTetel tetel : terv.irando) {
                 boolean irt = false;
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.anyagEgysegar,
-                        tetel.anyagEgysegar, false, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.anyagEgysegar), false, kitoltottFelulir, eredmeny);
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.dijEgysegar,
-                        tetel.dijEgysegar, false, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.dijEgysegar), false, kitoltottFelulir, eredmeny);
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.egysegar,
-                        tetel.egysegar, false, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.egysegar), false, kitoltottFelulir, eredmeny);
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.anyagOsszeg,
-                        tetel.anyagOsszeg, true, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.anyagOsszeg), true, kitoltottFelulir, eredmeny);
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.dijOsszeg,
-                        tetel.dijOsszeg, true, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.dijOsszeg), true, kitoltottFelulir, eredmeny);
                 irt |= excelAr(sheet, tetel.forrasSor, terv.mapping.sorosszeg,
-                        tetel.sorosszeg, true, kitoltottFelulir, eredmeny);
+                        kimenetiAr(terv, tetel.sorosszeg), true, kitoltottFelulir, eredmeny);
                 if (irt) {
                     eredmeny.irtSor++;
                 }
@@ -488,12 +497,12 @@ public final class GipszKoltsegvetesVisszairo {
             }
             List<String> sor = tabla.get(r);
             boolean irt = false;
-            irt |= csvAr(sor, terv.mapping.anyagEgysegar, tetel.anyagEgysegar, false, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.dijEgysegar, tetel.dijEgysegar, false, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.egysegar, tetel.egysegar, false, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.anyagOsszeg, tetel.anyagOsszeg, true, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.dijOsszeg, tetel.dijOsszeg, true, kitoltottFelulir, eredmeny);
-            irt |= csvAr(sor, terv.mapping.sorosszeg, tetel.sorosszeg, true, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.anyagEgysegar, kimenetiAr(terv, tetel.anyagEgysegar), false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.dijEgysegar, kimenetiAr(terv, tetel.dijEgysegar), false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.egysegar, kimenetiAr(terv, tetel.egysegar), false, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.anyagOsszeg, kimenetiAr(terv, tetel.anyagOsszeg), true, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.dijOsszeg, kimenetiAr(terv, tetel.dijOsszeg), true, kitoltottFelulir, eredmeny);
+            irt |= csvAr(sor, terv.mapping.sorosszeg, kimenetiAr(terv, tetel.sorosszeg), true, kitoltottFelulir, eredmeny);
             if (irt) {
                 eredmeny.irtSor++;
             }
@@ -642,6 +651,13 @@ public final class GipszKoltsegvetesVisszairo {
             return "ismeretlen hiba";
         }
         return ex.getMessage();
+    }
+
+    private static Double kimenetiAr(Terv terv, Double forint) {
+        if (terv == null) {
+            return forint;
+        }
+        return GipszEuroKimenet.kimenetiOsszeg(forint, terv.euroKimenet, terv.euroArfolyam);
     }
 
     private static double kerekFt(double ertek) {

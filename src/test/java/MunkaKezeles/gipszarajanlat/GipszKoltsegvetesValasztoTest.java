@@ -59,6 +59,22 @@ class GipszKoltsegvetesValasztoTest {
     }
 
     @Test
+    void fejezetReszbenKijelolveHaCsakEgyTetelVanBejelolve() throws Exception {
+        GipszKoltsegvetesOlvaso.ValasztasiLap lap = GipszKoltsegvetesOlvaso.valasztasiLap(projektCsv(), 0, mapping());
+        GipszKoltsegvetesValaszto.Csomopont gyoker = GipszKoltsegvetesValaszto.fa(lap);
+        GipszKoltsegvetesValaszto.Csomopont szaraz = fejezet(gyoker, "Szárazépítés");
+        assertNotNull(szaraz);
+        GipszKoltsegvetesSor fal = tetelNevvel(lap.sorok, "Gipszkarton válaszfal");
+        assertNotNull(fal);
+        GipszKoltsegvetesValaszto.tetelBejelol(gyoker, fal, true);
+        assertEquals(1, GipszKoltsegvetesValaszto.jelAllapot(szaraz));
+        assertEquals(2, GipszKoltsegvetesValaszto.jelAllapot(gyerekTetel(szaraz, fal)));
+        GipszKoltsegvetesValaszto.fejezetBejelol(szaraz, true);
+        GipszKoltsegvetesValaszto.frissitSzuloket(gyoker);
+        assertEquals(2, GipszKoltsegvetesValaszto.jelAllapot(szaraz));
+    }
+
+    @Test
     void osszesitoSorNemValaszthato() throws Exception {
         GipszKoltsegvetesOlvaso.ValasztasiLap lap = GipszKoltsegvetesOlvaso.valasztasiLap(projektCsv(), 0, mapping());
         GipszKoltsegvetesSor ossz = null;
@@ -408,6 +424,16 @@ class GipszKoltsegvetesValasztoTest {
     private static GipszKoltsegvetesValaszto.Csomopont fejezet(GipszKoltsegvetesValaszto.Csomopont gyoker, String nev) {
         for (GipszKoltsegvetesValaszto.Csomopont gyerek : gyoker.gyerekek) {
             if (nev.equals(gyerek.cimke)) {
+                return gyerek;
+            }
+        }
+        return null;
+    }
+
+    private static GipszKoltsegvetesValaszto.Csomopont gyerekTetel(GipszKoltsegvetesValaszto.Csomopont fejezet,
+            GipszKoltsegvetesSor sor) {
+        for (GipszKoltsegvetesValaszto.Csomopont gyerek : fejezet.gyerekek) {
+            if (gyerek.sor == sor) {
                 return gyerek;
             }
         }

@@ -1,5 +1,6 @@
 package MunkaKezeles.gipszarajanlat;
 
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -7,10 +8,16 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -24,12 +31,13 @@ import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreeCellRenderer;
 import javax.swing.tree.TreePath;
 
 /**
@@ -69,28 +77,9 @@ public final class GipszKoltsegvetesValasztoDialog {
         JTree fa = new JTree(modell);
         fa.setRootVisible(true);
         fa.setShowsRootHandles(true);
-        fa.setRowHeight(24);
+        fa.setRowHeight(26);
         fa.setFont(BETU);
-        fa.setCellRenderer(new DefaultTreeCellRenderer() {
-            @Override
-            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded,
-                    boolean leaf, int row, boolean hasFocus) {
-                super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
-                setFont(BETU);
-                GipszKoltsegvetesValaszto.Csomopont cs = csomopont(value);
-                if (cs == null) {
-                    return this;
-                }
-                String jel = cs.valaszthato() ? (cs.bejelolve ? "☑ " : "☐ ") : "    ";
-                setText(jel + cs.cimke + extra(cs));
-                if (!cs.valaszthato()) {
-                    setForeground(SZURKE);
-                } else if (!selected) {
-                    setForeground(Color.BLACK);
-                }
-                return this;
-            }
-        });
+        fa.setCellRenderer(new JeloloRenderer());
         kibont(fa);
 
         JLabel osszeg = new JLabel(osszegzes(gyoker));
@@ -103,6 +92,14 @@ public final class GipszKoltsegvetesValasztoDialog {
             modell.setRoot(uj);
             kibont(fa);
             osszeg.setText(osszegzes(gyoker));
+        };
+        Runnable jelolesUtan = () -> {
+            if (csakKijelolt.isSelected()) {
+                ujraepit.run();
+            } else {
+                fa.repaint();
+                osszeg.setText(osszegzes(gyoker));
+            }
         };
         keres.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -125,18 +122,32 @@ public final class GipszKoltsegvetesValasztoDialog {
 
         fa.addMouseListener(new MouseAdapter() {
             @Override
-            public void mouseClicked(MouseEvent e) {
+            public void mousePressed(MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
                 TreePath path = fa.getPathForLocation(e.getX(), e.getY());
                 if (path == null) {
                     return;
                 }
-                GipszKoltsegvetesValaszto.Csomopont cs = csomopont(path.getLastPathComponent());
-                if (cs == null || !cs.valaszthato()) {
+                Rectangle bounds = fa.getPathBounds(path);
+                if (bounds != null && e.getX() < bounds.x) {
                     return;
                 }
-                GipszKoltsegvetesValaszto.fejezetBejelol(cs, !cs.bejelolve);
-                GipszKoltsegvetesValaszto.frissitSzuloket(gyoker);
-                ujraepit.run();
+                if (jelol(gyoker, path)) {
+                    fa.setSelectionPath(path);
+                    jelolesUtan.run();
+                }
+            }
+        });
+        fa.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "tetelJelol");
+        fa.getActionMap().put("tetelJelol", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                TreePath path = fa.getSelectionPath();
+                if (path != null && jelol(gyoker, path)) {
+                    jelolesUtan.run();
+                }
             }
         });
 
@@ -209,6 +220,17 @@ public final class GipszKoltsegvetesValasztoDialog {
         return new List[1];
     }
 
+    private static boolean jelol(GipszKoltsegvetesValaszto.Csomopont gyoker, TreePath path) {
+        GipszKoltsegvetesValaszto.Csomopont cs = csomopont(path.getLastPathComponent());
+        if (cs == null || !cs.valaszthato()) {
+            return false;
+        }
+        boolean be = GipszKoltsegvetesValaszto.jelAllapot(cs) != 2;
+        GipszKoltsegvetesValaszto.fejezetBejelol(cs, be);
+        GipszKoltsegvetesValaszto.frissitSzuloket(gyoker);
+        return true;
+    }
+
     private static DefaultMutableTreeNode swingFa(GipszKoltsegvetesValaszto.Csomopont csomopont,
             String keres, boolean csakKijelolt, boolean csakGipsz) {
         DefaultMutableTreeNode node = new DefaultMutableTreeNode(csomopont);
@@ -251,6 +273,79 @@ public final class GipszKoltsegvetesValasztoDialog {
     private static void kibont(JTree fa) {
         for (int i = 0; i < fa.getRowCount(); i++) {
             fa.expandRow(i);
+        }
+    }
+
+    private static final class JeloloRenderer extends JPanel implements TreeCellRenderer {
+        private final JeloloDoboz doboz = new JeloloDoboz();
+        private final JLabel cimke = new JLabel();
+
+        JeloloRenderer() {
+            super(new BorderLayout(6, 0));
+            setOpaque(true);
+            doboz.setPreferredSize(new Dimension(22, 22));
+            cimke.setFont(BETU);
+            add(doboz, BorderLayout.WEST);
+            add(cimke, BorderLayout.CENTER);
+        }
+
+        @Override
+        public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded,
+                boolean leaf, int row, boolean hasFocus) {
+            GipszKoltsegvetesValaszto.Csomopont cs = csomopont(value);
+            int allapot = GipszKoltsegvetesValaszto.jelAllapot(cs);
+            doboz.setVisible(allapot >= 0);
+            doboz.allapot = Math.max(allapot, 0);
+            doboz.engedelyezett = cs != null && cs.valaszthato();
+            cimke.setText(cs == null ? String.valueOf(value) : cs.cimke + extra(cs));
+            Color hatter = selected
+                    ? szin("Tree.selectionBackground", new Color(184, 207, 229))
+                    : (tree.getBackground() == null ? Color.WHITE : tree.getBackground());
+            setBackground(hatter);
+            doboz.setBackground(hatter);
+            if (cs != null && !cs.valaszthato()) {
+                cimke.setForeground(SZURKE);
+            } else if (selected) {
+                cimke.setForeground(szin("Tree.selectionForeground", Color.BLACK));
+            } else {
+                cimke.setForeground(Color.BLACK);
+            }
+            return this;
+        }
+
+        private static Color szin(String kulcs, Color tartalek) {
+            Color szin = UIManager.getColor(kulcs);
+            return szin == null ? tartalek : szin;
+        }
+    }
+
+    private static final class JeloloDoboz extends JComponent {
+        int allapot;
+        boolean engedelyezett = true;
+
+        JeloloDoboz() {
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int meret = 15;
+            int x = Math.max(0, (getWidth() - meret) / 2);
+            int y = Math.max(0, (getHeight() - meret) / 2);
+            g2.setColor(Color.WHITE);
+            g2.fillRect(x, y, meret, meret);
+            g2.setColor(engedelyezett ? new Color(50, 50, 50) : SZURKE);
+            g2.drawRect(x, y, meret, meret);
+            if (allapot == 2) {
+                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawLine(x + 3, y + 8, x + 6, y + 11);
+                g2.drawLine(x + 6, y + 11, x + 12, y + 4);
+            } else if (allapot == 1) {
+                g2.fillRect(x + 3, y + 6, meret - 6, 3);
+            }
+            g2.dispose();
         }
     }
 }

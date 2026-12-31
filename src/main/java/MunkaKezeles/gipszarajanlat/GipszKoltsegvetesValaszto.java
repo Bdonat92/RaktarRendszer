@@ -146,6 +146,28 @@ public final class GipszKoltsegvetesValaszto {
         return szamol(gyoker, true);
     }
 
+    /**
+     * 0 = üres, 1 = részben kijelölt fejezet, 2 = teljesen kijelölt.
+     * −1, ha a sor nem jelölhető.
+     */
+    public static int jelAllapot(Csomopont csomopont) {
+        if (csomopont == null || !csomopont.valaszthato()) {
+            return -1;
+        }
+        if (csomopont.tipus == Tipus.TETEL) {
+            return csomopont.sor != null && csomopont.sor.kivalasztva ? 2 : 0;
+        }
+        int db = tetelDb(csomopont);
+        int ki = kivalasztottDb(csomopont);
+        if (db <= 0) {
+            return csomopont.bejelolve ? 2 : 0;
+        }
+        if (ki <= 0) {
+            return 0;
+        }
+        return ki == db ? 2 : 1;
+    }
+
     public static boolean gipszJellegu(GipszKoltsegvetesSor sor) {
         if (sor == null || !sor.tetel()) {
             return false;

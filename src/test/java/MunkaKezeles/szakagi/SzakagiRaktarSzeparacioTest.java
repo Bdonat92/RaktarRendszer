@@ -51,6 +51,15 @@ class SzakagiRaktarSzeparacioTest {
         assertFalse(komuves.contains("termekek"));
         assertFalse(komuves.contains("eszkozok"));
         assertFalse(komuves.contains("termek_arak"));
+        String komuvesAr = Files.readString(Path.of("src/main/resources/sql/szakagi_komuves_arak.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(komuvesAr.contains("insert into szakagi_anyag_ar"));
+        assertTrue(komuvesAr.contains("where not exists"));
+        assertFalse(komuvesAr.contains("termekek"));
+        assertFalse(komuvesAr.contains("termek_arak"));
+        assertFalse(komuvesAr.contains("anyag_id=101"));
+        assertFalse(komuvesAr.contains("anyag_id=124"));
+        assertFalse(komuvesAr.contains("anyag_id=1)"));
         String nyilaszaro = Files.readString(Path.of("src/main/resources/sql/szakagi_nyilaszaro_katalogus.sql"),
                 StandardCharsets.UTF_8).toLowerCase();
         assertTrue(nyilaszaro.contains("insert into szakagi_anyag"));

@@ -108,6 +108,7 @@ class SzakagiKomuvesKatalogusTest {
         String tarolo = Files.readString(Path.of("src/main/java/MunkaKezeles/szakagi/SzakagiTarolo.java"),
                 StandardCharsets.UTF_8);
         assertTrue(tarolo.contains("szakagi_komuves_katalogus.sql"));
+        assertTrue(tarolo.contains("szakagi_komuves_arak.sql"));
         assertTrue(tarolo.contains("komuvesKatalogusHaHianyzik"));
         assertTrue(tarolo.contains("SZAKAG_KOMUVES"));
         String biztosit = tarolo.substring(tarolo.indexOf("public void biztosit()"),
@@ -304,9 +305,14 @@ class SzakagiKomuvesKatalogusTest {
             assertEquals(27, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Kőműves'"));
             assertEquals(miniNev, szoveg(st,
                     "SELECT nev FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-MINI'"));
-            assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+            assertEquals(19, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.szakag='Kőműves' AND ar.internetes=1 AND ar.aktiv=1"));
+            assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.cikkszam IN ('BET-C12','BET-C20','BET-C25','ZSALU-DESZKA','ELVEDO','KEM-REND','PARKANY','KUSZOB') "
+                    + "AND ar.aktiv=1"));
+            assertEquals(6, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar WHERE anyag_id BETWEEN 1 AND 6 AND aktiv=1"));
             try (ResultSet rs = st.executeQuery(
                     "SELECT a.cikkszam FROM szakagi_anyag a WHERE a.szakag='Kőműves' AND a.id < 101")) {
                 assertFalse(rs.next(), "Kőműves anyag nem kerülhet a földmunka azonosítósávjába.");
@@ -316,21 +322,28 @@ class SzakagiKomuvesKatalogusTest {
         List<SzakagiNorma> normak = tarolo.normak(true);
         Set<String> szakagak = new LinkedHashSet<>();
         boolean pth = false;
+        boolean szerbeton = false;
         for (SzakagiNorma n : normak) {
             szakagak.add(n.szakag);
             if ("KM-FAL-PTH30".equals(n.kod)) {
                 pth = true;
                 assertEquals(SzakagiAzon.SZAKAG_KOMUVES, n.szakag);
                 assertFalse(n.anyagok.isEmpty());
-                assertTrue(n.anyagok.get(0).arHianyzik);
+                assertFalse(n.anyagok.get(0).arHianyzik);
                 GipszNorma g = SzakagiTarolo.mintGipsz(n);
                 assertTrue(g.anyagok.get(0).fuggetlen);
                 assertNull(g.anyagok.get(0).termekId);
+            }
+            if ("KM-SZERBET".equals(n.kod)) {
+                szerbeton = true;
+                assertFalse(n.anyagok.isEmpty());
+                assertTrue(n.anyagok.get(0).arHianyzik);
             }
         }
         assertTrue(szakagak.contains(SzakagiAzon.SZAKAG_GEPI_FOLDMUNKA));
         assertTrue(szakagak.contains(SzakagiAzon.SZAKAG_KOMUVES));
         assertTrue(pth);
+        assertTrue(szerbeton);
 
         List<GipszNorma> faForras = new ArrayList<>();
         GipszNorma gipsz = new GipszNorma();

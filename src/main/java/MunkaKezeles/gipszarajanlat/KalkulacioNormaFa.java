@@ -149,6 +149,98 @@ public final class KalkulacioNormaFa {
         return lista;
     }
 
+    /**
+     * Árazatlan, ha nincs megbízható nettó ár. Szakági anyagnál a törzs jelzése vagy a hiányzó
+     * egységár; gipszkartonnál csak feloldott anyagnál a hiányzó raktári ár. Árat nem talál ki.
+     */
+    public static boolean arazatlanAnyag(GipszNormaAnyag a, GipszNorma n) {
+        if (a == null) {
+            return false;
+        }
+        if (a.arHianyzik) {
+            return true;
+        }
+        boolean szakagi = (n != null && n.szakagi()) || a.fuggetlen;
+        if (szakagi) {
+            return a.egysegar <= 0;
+        }
+        if (n != null && !n.anyagFeloldva) {
+            return false;
+        }
+        if (a.termekId == null || a.termekId <= 0) {
+            return true;
+        }
+        return a.egysegar <= 0 && a.nettoAr <= 0 && a.nettoAr2 <= 0;
+    }
+
+    /** Igaz, ha a norma legalább egy anyaga árazatlan. Anyag nélküli tétel nem árazatlan. */
+    public static boolean arazatlanNorma(GipszNorma n) {
+        if (n == null || n.anyagok == null) {
+            return false;
+        }
+        for (GipszNormaAnyag a : n.anyagok) {
+            if (arazatlanAnyag(a, n)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A fa csomópontja árazatlan, ha a tétel, vagy bármely leszármazott tétel árazatlan anyagot
+     * tartalmaz. A szülő munkanem és szakág így nyitás nélkül is látszik.
+     */
+    public static boolean arazatlanCsomopont(DefaultMutableTreeNode csomop) {
+        if (csomop == null) {
+            return false;
+        }
+        Object adat = csomop.getUserObject();
+        if (adat instanceof GipszNorma) {
+            return arazatlanNorma((GipszNorma) adat);
+        }
+        for (int i = 0; i < csomop.getChildCount(); i++) {
+            if (arazatlanCsomopont((DefaultMutableTreeNode) csomop.getChildAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Az árazatlan anyagok megjelenő nevei, a figyelmeztetéshez. */
+    public static List<String> arazatlanAnyagnevek(GipszNorma n) {
+        List<String> nevek = new ArrayList<>();
+        if (n == null || n.anyagok == null) {
+            return nevek;
+        }
+        boolean szakagi = n.szakagi();
+        for (GipszNormaAnyag a : n.anyagok) {
+            if (arazatlanAnyag(a, n)) {
+                nevek.add(anyagNev(a, szakagi));
+            }
+        }
+        return nevek;
+    }
+
+    /**
+     * Figyelmeztető szöveg tétel hozzáadáskor. Null, ha a norma minden anyaga árazott.
+     * A tétel ettől még hozzáadható.
+     */
+    public static String arazatlanFigyelmeztetes(GipszNorma n) {
+        List<String> nevek = arazatlanAnyagnevek(n);
+        if (nevek.isEmpty()) {
+            return null;
+        }
+        String tetel = ures(n == null ? null : n.kod);
+        if (n != null && n.nev != null && !n.nev.isBlank()) {
+            tetel = tetel.isEmpty() ? n.nev.trim() : tetel + "  " + n.nev.trim();
+        }
+        String anyagok = String.join(", ", nevek);
+        if (tetel.isEmpty()) {
+            return "A tétel árazatlan anyagot tartalmaz: " + anyagok + ".";
+        }
+        return "A(z) " + tetel + " tétel árazatlan anyagot tartalmaz: " + anyagok + ".";
+    }
+
     public static DefaultMutableTreeNode keresUt(DefaultMutableTreeNode gyoker, String... cimek) {
         DefaultMutableTreeNode aktualis = gyoker;
         if (aktualis == null || cimek == null) {

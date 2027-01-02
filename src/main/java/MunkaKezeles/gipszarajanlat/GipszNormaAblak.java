@@ -10,6 +10,7 @@ import MunkaKezeles.szakagi.SzakagiNorma;
 import MunkaKezeles.szakagi.SzakagiTarolo;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -185,11 +186,15 @@ public class GipszNormaAblak extends JInternalFrame {
                     boolean leaf, int row, boolean hasFocus) {
                 super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus);
                 if (value instanceof DefaultMutableTreeNode) {
-                    Object adat = ((DefaultMutableTreeNode) value).getUserObject();
+                    DefaultMutableTreeNode csomop = (DefaultMutableTreeNode) value;
+                    Object adat = csomop.getUserObject();
                     if (adat instanceof GipszNorma) {
                         GipszNorma n = (GipszNorma) adat;
                         setText(ures(n.kod) + "  " + ures(n.nev) + "  " + ures(n.egyseg) + "  "
                                 + GipszArajanlatAblak.szam(n.oraPerEgyseg) + " óra");
+                    }
+                    if (!selected && KalkulacioNormaFa.arazatlanCsomopont(csomop)) {
+                        setForeground(Color.RED);
                     }
                 }
                 return this;
@@ -392,6 +397,9 @@ public class GipszNormaAblak extends JInternalFrame {
             } catch (RuntimeException ex) {
                 hiba(ex);
             }
+        }
+        if (tarolo != null) {
+            tarolo.feloldNormak(normak);
         }
     }
 

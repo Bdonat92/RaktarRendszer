@@ -3101,6 +3101,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (valasztott == null) {
             return;
         }
+        if (tarolo != null && !valasztott.szakagi()) {
+            tarolo.feloldNormak(List.of(valasztott));
+        }
+        String arazatlan = KalkulacioNormaFa.arazatlanFigyelmeztetes(valasztott);
+        if (arazatlan != null && !arazatlan.isBlank()) {
+            Component szulo = isShowing() ? this : foAblak;
+            JOptionPane.showMessageDialog(szulo, arazatlan, "Tétel hozzáadása",
+                    JOptionPane.WARNING_MESSAGE);
+        }
         GipszHelyiseg h = celHelyiseg();
         feluletBeszur(h, valasztott, h.feluletek == null ? 0 : h.feluletek.size(), false, null);
     }

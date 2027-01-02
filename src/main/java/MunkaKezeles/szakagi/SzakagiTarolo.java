@@ -32,6 +32,7 @@ public class SzakagiTarolo {
     private static final String FORRAS_SQL = "/sql/szakagi_gepi_foldmunka_forras.sql";
     private static final String ARAK_SQL = "/sql/szakagi_gepi_foldmunka_arak.sql";
     private static final String KOMUVES_KATALOGUS_SQL = "/sql/szakagi_komuves_katalogus.sql";
+    private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
     private static volatile boolean biztositva;
@@ -60,6 +61,7 @@ public class SzakagiTarolo {
                     semaKesz = true;
                 }
                 katalogusSqlHaUres(conn);
+                kombiFelvonulasHaHianyzik(conn);
                 komuvesKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
@@ -649,6 +651,16 @@ public class SzakagiTarolo {
         }
         futtatSqlHa(conn, KATALOGUS_SQL, false);
         NAPLO.info("Szakági katalógus SQL betöltve.");
+    }
+
+    /**
+     * Már betöltött földmunka törzsbe a kombi-traktor ki-be állás tételét teszi be, ha hiányzik,
+     * meglévő GF-FEL-KOMBI sornál pedig a saját lábon érkező ki-be állás tartalmát írja.
+     * Az üres kapu ezt nem pótolja. Azonosítás: szakág + kód. Más GF sort nem ír.
+     */
+    private void kombiFelvonulasHaHianyzik(Connection conn) throws SQLException {
+        futtatSqlHa(conn, KOMBI_FELVONULAS_SQL, false);
+        NAPLO.info("Kombi-traktor ki-be állás norma biztosítva.");
     }
 
     /** Kőműves: csak akkor tölt, ha ennek a szakágnak még nincs normája. Második indulás nem dupláz. */

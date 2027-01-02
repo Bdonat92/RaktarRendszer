@@ -7,6 +7,8 @@ import EpuletTervezo.EpuletModellTarolo;
 import EpuletTervezo.EpuletTervezoKapu;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
+import MunkaKezeles.szakagi.SzakagiAnyagAblak;
+import MunkaKezeles.szakagi.SzakagiNormaAblak;
 import RajzKezeles.Tervezo;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -213,6 +215,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private TableColumn kiirasOszlop;
     /** Árak visszaírása: csak külső fájl megnyitása után látszik. */
     private JButton koltsegvetesVisszairasGomb;
+    private JButton normakGomb;
     private final DefaultListModel<String> kategoriaModel = new DefaultListModel<>();
     private final JList<String> kategoriaLista = new JList<>(kategoriaModel);
     private final JTextField tetelKeres = new JTextField(16);
@@ -504,7 +507,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Törlés", this::torles));
         sav.add(gomb("Mentés", () -> mentes()));
         sav.add(gomb("Mentés másként", this::mentesMaskent));
-        sav.add(gomb("Normák", this::normakMegnyit));
+        normakGomb = gomb("Normák", this::normakMegnyit);
+        normakGomb.setToolTipText("Gipszkarton normák, szakági anyagok, szakági munkadíj normák");
+        sav.add(normakGomb);
         sav.add(gomb("Beállítások", this::beallitasokMegnyit));
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
@@ -1962,8 +1967,43 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void normakMegnyit() {
         szerkesztesLezar();
-        GipszNormaAblak ablak = new GipszNormaAblak(foAblak, this::normakUjratolt);
-        ablak.setVisible(true);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem gipsz = new JMenuItem("Gipszkarton normák");
+        gipsz.addActionListener(e -> gipszNormakMegnyit());
+        menu.add(gipsz);
+        JMenuItem anyag = new JMenuItem("Szakági anyagok");
+        anyag.addActionListener(e -> szakagiAnyagokMegnyit());
+        menu.add(anyag);
+        JMenuItem munka = new JMenuItem("Szakági munkadíj normák");
+        munka.addActionListener(e -> szakagiMunkadijNormakMegnyit());
+        menu.add(munka);
+        JComponent forras = normakGomb != null ? normakGomb : this;
+        menu.show(forras, 0, forras.getHeight());
+    }
+
+    private void gipszNormakMegnyit() {
+        try {
+            GipszNormaAblak ablak = new GipszNormaAblak(foAblak, this::normakUjratolt);
+            ablak.setVisible(true);
+        } catch (Exception ex) {
+            hiba(ex);
+        }
+    }
+
+    private void szakagiAnyagokMegnyit() {
+        try {
+            new SzakagiAnyagAblak(foAblak);
+        } catch (Exception ex) {
+            hiba(ex);
+        }
+    }
+
+    private void szakagiMunkadijNormakMegnyit() {
+        try {
+            new SzakagiNormaAblak(foAblak);
+        } catch (Exception ex) {
+            hiba(ex);
+        }
     }
 
     private void beallitasokMegnyit() {

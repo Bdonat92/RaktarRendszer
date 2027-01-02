@@ -283,6 +283,7 @@ public class SzakagiAnyagPanel extends JPanel {
         szakag.addItem(SzakagiAzon.SZAKAG_ACS);
         szakag.addItem(SzakagiAzon.SZAKAG_TETOFEDES);
         szakag.addItem(SzakagiAzon.SZAKAG_BADOGOZAS);
+        szakag.addItem(SzakagiAzon.SZAKAG_SZIGETELES);
         for (String s : tarolo.szakagak()) {
             if (s != null && !s.isBlank() && ((DefaultComboBoxModel<String>) szakag.getModel()).getIndexOf(s) < 0) {
                 szakag.addItem(s);

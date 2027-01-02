@@ -41,6 +41,8 @@ public class SzakagiTarolo {
     private static final String TETOFEDES_ARAK_SQL = "/sql/szakagi_tetofedes_arak.sql";
     private static final String BADOGOZAS_KATALOGUS_SQL = "/sql/szakagi_badogozas_katalogus.sql";
     private static final String BADOGOZAS_ARAK_SQL = "/sql/szakagi_badogozas_arak.sql";
+    private static final String SZIGETELES_KATALOGUS_SQL = "/sql/szakagi_szigeteles_katalogus.sql";
+    private static final String SZIGETELES_ARAK_SQL = "/sql/szakagi_szigeteles_arak.sql";
     private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
@@ -76,6 +78,7 @@ public class SzakagiTarolo {
                 acsKatalogusHaHianyzik(conn);
                 tetofedesKatalogusHaHianyzik(conn);
                 badogozasKatalogusHaHianyzik(conn);
+                szigetelesKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 futtatSqlHa(conn, KOMUVES_ARAK_SQL, false);
@@ -83,6 +86,7 @@ public class SzakagiTarolo {
                 futtatSqlHa(conn, ACS_ARAK_SQL, false);
                 futtatSqlHa(conn, TETOFEDES_ARAK_SQL, false);
                 futtatSqlHa(conn, BADOGOZAS_ARAK_SQL, false);
+                futtatSqlHa(conn, SZIGETELES_ARAK_SQL, false);
                 biztositva = true;
             } catch (SQLException ex) {
                 throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);
@@ -724,6 +728,15 @@ public class SzakagiTarolo {
         }
         futtatSqlHa(conn, BADOGOZAS_KATALOGUS_SQL, false);
         NAPLO.info("Bádogozás katalógus SQL betöltve.");
+    }
+
+    /** Szigetelés: csak akkor tölt, ha ennek a szakágnak még nincs normája. */
+    private void szigetelesKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_SZIGETELES) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, SZIGETELES_KATALOGUS_SQL, false);
+        NAPLO.info("Szigetelés katalógus SQL betöltve.");
     }
 
     /** Teszthez: a folyamatonkénti gyorsítótár ürítése, hogy a második biztosítás újra fusson. */

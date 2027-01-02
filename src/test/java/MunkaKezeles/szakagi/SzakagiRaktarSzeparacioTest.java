@@ -82,6 +82,7 @@ class SzakagiRaktarSzeparacioTest {
         ellenorizTetosSql("szakagi_acs_katalogus.sql", "szakagi_acs_arak.sql");
         ellenorizTetosSql("szakagi_tetofedes_katalogus.sql", "szakagi_tetofedes_arak.sql");
         ellenorizTetosSql("szakagi_badogozas_katalogus.sql", "szakagi_badogozas_arak.sql");
+        ellenorizTetosSql("szakagi_szigeteles_katalogus.sql", "szakagi_szigeteles_arak.sql");
     }
 
     private static void ellenorizTetosSql(String katalogusNev, String arNev) throws IOException {

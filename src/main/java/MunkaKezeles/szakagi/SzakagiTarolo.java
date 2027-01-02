@@ -31,6 +31,7 @@ public class SzakagiTarolo {
     private static final String KATALOGUS_SQL = "/sql/szakagi_gepi_foldmunka_katalogus.sql";
     private static final String FORRAS_SQL = "/sql/szakagi_gepi_foldmunka_forras.sql";
     private static final String ARAK_SQL = "/sql/szakagi_gepi_foldmunka_arak.sql";
+    private static final String KOMUVES_KATALOGUS_SQL = "/sql/szakagi_komuves_katalogus.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
     private static volatile boolean biztositva;
@@ -59,6 +60,7 @@ public class SzakagiTarolo {
                     semaKesz = true;
                 }
                 katalogusSqlHaUres(conn);
+                komuvesKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 biztositva = true;
@@ -642,11 +644,28 @@ public class SzakagiTarolo {
     }
 
     private void katalogusSqlHaUres(Connection conn) throws SQLException {
-        if (darab(conn, "SELECT COUNT(*) FROM szakagi_norma") > 0) {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_GEPI_FOLDMUNKA) > 0) {
             return;
         }
         futtatSqlHa(conn, KATALOGUS_SQL, false);
         NAPLO.info("Szakági katalógus SQL betöltve.");
+    }
+
+    /** Kőműves: csak akkor tölt, ha ennek a szakágnak még nincs normája. Második indulás nem dupláz. */
+    private void komuvesKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_KOMUVES) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, KOMUVES_KATALOGUS_SQL, false);
+        NAPLO.info("Kőműves katalógus SQL betöltve.");
+    }
+
+    /** Teszthez: a folyamatonkénti gyorsítótár ürítése, hogy a második biztosítás újra fusson. */
+    void ujraBiztositTesztnek() {
+        synchronized (BIZTOSIT_ZAR) {
+            biztositva = false;
+        }
+        biztosit();
     }
 
     private void futtatSqlHa(Connection conn, String eroforras, boolean csakUresUrl) throws SQLException {
@@ -786,6 +805,16 @@ public class SzakagiTarolo {
     private static int darab(Connection conn, String sql) throws SQLException {
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    private static int darabSzakag(Connection conn, String szakag) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT COUNT(*) FROM szakagi_norma WHERE szakag=?")) {
+            ps.setString(1, szakag);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
         }
     }
 

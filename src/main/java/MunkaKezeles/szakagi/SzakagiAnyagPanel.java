@@ -258,10 +258,23 @@ public class SzakagiAnyagPanel extends JPanel {
 
     private void szerkeszt(SzakagiAnyag meglevo) {
         SzakagiAnyag a = meglevo == null ? new SzakagiAnyag() : masol(meglevo);
-        if (a.szakag == null || a.szakag.isBlank()) {
-            a.szakag = SzakagiAzon.SZAKAG_GEPI_FOLDMUNKA;
+        if (meglevo == null && (a.szakag == null || a.szakag.isBlank())) {
+            String szuro = (String) szakagCombo.getSelectedItem();
+            if (szuro != null && !szuro.isBlank() && !"(mind)".equals(szuro)) {
+                a.szakag = szuro;
+            }
         }
-        JTextField szakag = new JTextField(a.szakag);
+        JComboBox<String> szakag = new JComboBox<>();
+        szakag.setEditable(true);
+        szakag.addItem("");
+        szakag.addItem(SzakagiAzon.SZAKAG_GEPI_FOLDMUNKA);
+        szakag.addItem(SzakagiAzon.SZAKAG_KOMUVES);
+        for (String s : tarolo.szakagak()) {
+            if (s != null && !s.isBlank() && ((DefaultComboBoxModel<String>) szakag.getModel()).getIndexOf(s) < 0) {
+                szakag.addItem(s);
+            }
+        }
+        szakag.setSelectedItem(a.szakag == null ? "" : a.szakag);
         JTextField gyarto = new JTextField(a.gyarto);
         JTextField cikkszam = new JTextField(a.cikkszam);
         JTextField nev = new JTextField(a.nev);
@@ -276,7 +289,13 @@ public class SzakagiAnyagPanel extends JPanel {
         c.insets = new Insets(3, 3, 3, 3);
         c.fill = GridBagConstraints.HORIZONTAL;
         c.weightx = 1;
-        addSor(p, c, 0, "Szakág", szakag);
+        c.gridx = 0;
+        c.gridy = 0;
+        c.weightx = 0;
+        p.add(new JLabel("Szakág"), c);
+        c.gridx = 1;
+        c.weightx = 1;
+        p.add(szakag, c);
         addSor(p, c, 1, "Gyártó", gyarto);
         addSor(p, c, 2, "Cikkszám", cikkszam);
         addSor(p, c, 3, "Név", nev);
@@ -295,7 +314,8 @@ public class SzakagiAnyagPanel extends JPanel {
         if (ok != JOptionPane.OK_OPTION) {
             return;
         }
-        a.szakag = szakag.getText().trim();
+        Object szakValaszt = szakag.isEditable() ? szakag.getEditor().getItem() : szakag.getSelectedItem();
+        a.szakag = szakValaszt == null ? "" : szakValaszt.toString().trim();
         a.gyarto = gyarto.getText().trim();
         a.cikkszam = cikkszam.getText().trim();
         a.nev = nev.getText().trim();

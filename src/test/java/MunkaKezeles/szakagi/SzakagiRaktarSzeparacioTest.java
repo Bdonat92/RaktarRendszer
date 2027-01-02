@@ -42,5 +42,14 @@ class SzakagiRaktarSzeparacioTest {
         assertTrue(arSql.contains("insert into szakagi_anyag_ar"));
         assertFalse(arSql.contains("termekek"));
         assertFalse(arSql.contains("termek_arak"));
+        String komuves = Files.readString(Path.of("src/main/resources/sql/szakagi_komuves_katalogus.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(komuves.contains("insert into szakagi_anyag"));
+        assertTrue(komuves.contains("insert into szakagi_norma"));
+        assertTrue(komuves.contains("insert into szakagi_norma_anyag"));
+        assertFalse(komuves.contains("insert into szakagi_anyag_ar"));
+        assertFalse(komuves.contains("termekek"));
+        assertFalse(komuves.contains("eszkozok"));
+        assertFalse(komuves.contains("termek_arak"));
     }
 }

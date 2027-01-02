@@ -32,6 +32,9 @@ public class SzakagiTarolo {
     private static final String FORRAS_SQL = "/sql/szakagi_gepi_foldmunka_forras.sql";
     private static final String ARAK_SQL = "/sql/szakagi_gepi_foldmunka_arak.sql";
     private static volatile boolean semaKesz;
+    /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
+    private static volatile boolean biztositva;
+    private static final Object BIZTOSIT_ZAR = new Object();
 
     private final Mysql mysql;
 
@@ -43,16 +46,25 @@ public class SzakagiTarolo {
     }
 
     public void biztosit() {
-        try (Connection conn = mysql.getConnection()) {
-            if (!semaKesz) {
-                sema(conn);
-                semaKesz = true;
+        if (biztositva) {
+            return;
+        }
+        synchronized (BIZTOSIT_ZAR) {
+            if (biztositva) {
+                return;
             }
-            katalogusSqlHaUres(conn);
-            futtatSqlHa(conn, FORRAS_SQL, false);
-            futtatSqlHa(conn, ARAK_SQL, false);
-        } catch (SQLException ex) {
-            throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);
+            try (Connection conn = mysql.getConnection()) {
+                if (!semaKesz) {
+                    sema(conn);
+                    semaKesz = true;
+                }
+                katalogusSqlHaUres(conn);
+                futtatSqlHa(conn, FORRAS_SQL, false);
+                futtatSqlHa(conn, ARAK_SQL, false);
+                biztositva = true;
+            } catch (SQLException ex) {
+                throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);
+            }
         }
     }
 
@@ -168,6 +180,32 @@ public class SzakagiTarolo {
 
     public SzakagiAnyagAr valasztottAr(int anyagId, String egyseg) {
         return SzakagiArValaszto.valaszt(arak(anyagId), egyseg);
+    }
+
+    /** Az összes szakági ár egy lekérdezéssel, anyagazonosító szerint. */
+    public List<SzakagiAnyagAr> arakMind() {
+        biztosit();
+        try (Connection conn = mysql.getConnection()) {
+            return arakMindNyers(conn);
+        } catch (SQLException ex) {
+            throw new IllegalStateException("A szakági árak olvasása sikertelen: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** Listaárak tömegesen: anyagazonosító → érvényes ár. Nincs anyagonkénti lekérdezés. */
+    public Map<Integer, SzakagiAnyagAr> valasztottArak(List<SzakagiAnyag> anyagok) {
+        Map<Integer, List<SzakagiAnyagAr>> csoport = SzakagiArValaszto.csoportosit(arakMind());
+        Map<Integer, SzakagiAnyagAr> ki = new LinkedHashMap<>();
+        if (anyagok == null) {
+            return ki;
+        }
+        for (SzakagiAnyag anyag : anyagok) {
+            if (anyag == null) {
+                continue;
+            }
+            ki.put(anyag.id, SzakagiArValaszto.valaszt(csoport.get(anyag.id), anyag.egyseg));
+        }
+        return ki;
     }
 
     public void mentesKeziAr(int anyagId, double netto, String egyseg, String megjegyzes, String irta) {
@@ -313,20 +351,25 @@ public class SzakagiTarolo {
     }
 
     public List<SzakagiNorma> normakAnyaghoz(int anyagId) {
-        List<SzakagiNorma> mind = normak(false);
-        List<SzakagiNorma> talalt = new ArrayList<>();
-        for (SzakagiNorma n : mind) {
-            if (n.anyagok == null) {
-                continue;
-            }
-            for (SzakagiNormaAnyag a : n.anyagok) {
-                if (a != null && a.anyagId == anyagId) {
-                    talalt.add(n);
-                    break;
+        biztosit();
+        String sql = "SELECT DISTINCT n.id, n.szakag, n.kategoria, n.kod, n.nev, n.ajanlat_nev, n.egyseg, "
+                + "n.gepora_per_egyseg, n.szakmunkas_ora_per_egyseg, n.ora_per_egyseg, n.gep_tipus, n.hulladek, "
+                + "n.megjegyzes, n.ora_indoklas, n.sorrend, n.aktiv "
+                + "FROM szakagi_norma n INNER JOIN szakagi_norma_anyag na ON na.norma_id = n.id "
+                + "WHERE na.anyag_id=? ORDER BY n.szakag, n.kategoria, n.sorrend, n.id";
+        try (Connection conn = mysql.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, anyagId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<SzakagiNorma> lista = new ArrayList<>();
+                while (rs.next()) {
+                    lista.add(olvasNorma(rs));
                 }
+                return lista;
             }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("A kapcsolt normák olvasása sikertelen: " + ex.getMessage(), ex);
         }
-        return talalt;
     }
 
     public void mentesNorma(SzakagiNorma norma, String irta) {
@@ -465,6 +508,7 @@ public class SzakagiTarolo {
                 + "na.veszteseg, na.sorrend, a.nev, a.egyseg AS anyag_egyseg "
                 + "FROM szakagi_norma_anyag na INNER JOIN szakagi_anyag a ON a.id = na.anyag_id "
                 + "ORDER BY na.norma_id, na.sorrend, na.id";
+        Map<Integer, List<SzakagiAnyagAr>> arak = SzakagiArValaszto.csoportosit(arakMindNyers(conn));
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 SzakagiNorma norma = szerint.get(rs.getInt("norma_id"));
@@ -482,7 +526,7 @@ public class SzakagiTarolo {
                 a.sorrend = rs.getInt("sorrend");
                 a.anyagNev = ures(rs.getString("nev"));
                 a.anyagEgyseg = ures(rs.getString("anyag_egyseg"));
-                SzakagiAnyagAr ar = SzakagiArValaszto.valaszt(arakNyers(conn, a.anyagId),
+                SzakagiAnyagAr ar = SzakagiArValaszto.valaszt(arak.get(a.anyagId),
                         a.egyseg.isBlank() ? a.anyagEgyseg : a.egyseg);
                 if (ar != null && ar.vanAr()) {
                     a.nettoEgysegar = ar.nettoEgysegar;
@@ -498,19 +542,16 @@ public class SzakagiTarolo {
         }
     }
 
-    private List<SzakagiAnyagAr> arakNyers(Connection conn, int anyagId) throws SQLException {
+    private List<SzakagiAnyagAr> arakMindNyers(Connection conn) throws SQLException {
         String sql = "SELECT id, anyag_id, netto_egysegar, penznem, egyseg, forras_url, lekeres_ideje, "
                 + "beszallito, afa_jelleg, kezi, internetes, megjegyzes, aktiv "
-                + "FROM szakagi_anyag_ar WHERE anyag_id=?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, anyagId);
-            try (ResultSet rs = ps.executeQuery()) {
-                List<SzakagiAnyagAr> lista = new ArrayList<>();
-                while (rs.next()) {
-                    lista.add(olvasAr(rs));
-                }
-                return lista;
+                + "FROM szakagi_anyag_ar ORDER BY anyag_id, kezi DESC, lekeres_ideje DESC, id DESC";
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            List<SzakagiAnyagAr> lista = new ArrayList<>();
+            while (rs.next()) {
+                lista.add(olvasAr(rs));
             }
+            return lista;
         }
     }
 

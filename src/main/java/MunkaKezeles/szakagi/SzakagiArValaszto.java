@@ -3,7 +3,9 @@ package MunkaKezeles.szakagi;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Árválasztás a független anyagtörzsben.
@@ -16,6 +18,21 @@ public final class SzakagiArValaszto {
             "Azonos anyag, azonos egység: ha van kézi ár, az érvényes; különben a rögzített nyilvános forrás legutóbbi megbízható nettó ára. Listás oldalon csak a megnevezett termék ára írható.";
 
     private SzakagiArValaszto() {
+    }
+
+    /** Árak anyagazonosító szerint, a bemeneti sorrend megtartásával. */
+    public static Map<Integer, List<SzakagiAnyagAr>> csoportosit(List<SzakagiAnyagAr> arak) {
+        Map<Integer, List<SzakagiAnyagAr>> ki = new LinkedHashMap<>();
+        if (arak == null) {
+            return ki;
+        }
+        for (SzakagiAnyagAr ar : arak) {
+            if (ar == null) {
+                continue;
+            }
+            ki.computeIfAbsent(ar.anyagId, k -> new ArrayList<>()).add(ar);
+        }
+        return ki;
     }
 
     public static SzakagiAnyagAr valaszt(List<SzakagiAnyagAr> arak, String kertEgyseg) {

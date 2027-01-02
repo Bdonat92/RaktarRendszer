@@ -8,7 +8,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
@@ -146,7 +148,7 @@ public class SzakagiAnyagAblak extends JInternalFrame {
                 kat = null;
             }
             sorok = tarolo.anyagok(szakag, kat, keres.getText());
-            modell.tolt(sorok, tarolo);
+            modell.tolt(sorok, tarolo.valasztottArak(sorok));
             comboFrissit();
             reszletFrissit();
         } catch (RuntimeException ex) {
@@ -211,14 +213,15 @@ public class SzakagiAnyagAblak extends JInternalFrame {
         sb.append("Adatlap: ").append(a.adatlapUrl).append('\n');
         sb.append("Forrás: ").append(a.keresoUrl).append('\n');
         sb.append(a.megjegyzes).append("\n\nÁrak:\n");
-        SzakagiAnyagAr valasztott = tarolo.valasztottAr(a.id, a.egyseg);
+        List<SzakagiAnyagAr> arLista = tarolo.arak(a.id);
+        SzakagiAnyagAr valasztott = SzakagiArValaszto.valaszt(arLista, a.egyseg);
         if (valasztott == null) {
             sb.append("Árazatlan — nincs megbízható nettó ár.\n");
         } else {
             sb.append("Érvényes: ").append(valasztott.nettoEgysegar).append(" Ft/").append(valasztott.egyseg);
             sb.append(valasztott.kezi ? " (kézi)\n" : " (internetes)\n");
         }
-        for (SzakagiAnyagAr ar : tarolo.arak(a.id)) {
+        for (SzakagiAnyagAr ar : arLista) {
             sb.append(" - ").append(ar.nettoEgysegar).append(" ").append(ar.penznem);
             sb.append(" / ").append(ar.egyseg);
             sb.append(ar.kezi ? " kézi" : " internet");
@@ -396,11 +399,11 @@ public class SzakagiAnyagAblak extends JInternalFrame {
             "Név", "Cikkszám", "Szakág", "Kategória", "Egység", "Nettó ár", "Állapot"
         };
         private List<SzakagiAnyag> sorok = new ArrayList<>();
-        private SzakagiTarolo tarolo;
+        private Map<Integer, SzakagiAnyagAr> arak = new HashMap<>();
 
-        void tolt(List<SzakagiAnyag> lista, SzakagiTarolo tarolo) {
+        void tolt(List<SzakagiAnyag> lista, Map<Integer, SzakagiAnyagAr> arak) {
             this.sorok = lista == null ? new ArrayList<>() : lista;
-            this.tarolo = tarolo;
+            this.arak = arak == null ? new HashMap<>() : arak;
             fireTableDataChanged();
         }
 
@@ -422,7 +425,7 @@ public class SzakagiAnyagAblak extends JInternalFrame {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             SzakagiAnyag a = sorok.get(rowIndex);
-            SzakagiAnyagAr ar = tarolo == null ? null : tarolo.valasztottAr(a.id, a.egyseg);
+            SzakagiAnyagAr ar = arak.get(a.id);
             switch (columnIndex) {
                 case 0:
                     return a.nev;

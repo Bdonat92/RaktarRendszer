@@ -88,6 +88,15 @@ class SzakagiNyilaszaroKatalogusTest {
         assertFalse(arAlso.contains("termek_arak"));
         assertTrue(arSql.contains("anyag_id=253"));
         assertTrue(arSql.contains("https://www.obi.hu/purhabok/purhab-750-ml/p/1813633"));
+        assertTrue(arAlso.contains("update szakagi_anyag_ar"));
+        assertTrue(arAlso.contains("kezi=0"));
+        assertTrue(arSql.contains("https://ajtonet.hu/belteri-ajtok/dekorfolias/milano-d-belteri-ajto/"));
+        assertTrue(arSql.contains("https://www.tiszaajto.hu/premier-dekorfolias-belteri-ajto"));
+        assertTrue(arSql.contains("https://www.unicspot.hu/country-fa-toloajto-feher"));
+        assertFalse(arSql.contains("belteri-ajto-patras"));
+        assertFalse(arSql.contains("tarra-feher-belteri"));
+        assertFalse(arSql.contains("radex-belteri"));
+        assertFalse(arSql.contains("tisza-uevegbetetes"));
         assertFalse(also.contains("termekek"));
         assertFalse(also.contains("eszkozok"));
         assertFalse(also.contains("termek_arak"));
@@ -387,13 +396,23 @@ class SzakagiNyilaszaroKatalogusTest {
             assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-KOMBI'"));
             assertEquals(miniNev, szoveg(st,
                     "SELECT nev FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-MINI'"));
-            assertEquals(13, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+            assertEquals(29, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.szakag='Nyílászáró' AND ar.internetes=1 AND ar.aktiv=1"));
             assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
-                    + "WHERE a.cikkszam IN ('MU-KOZ-BN','HALO-FIX','RED-VAK-ALU','RED-MOTOR','KONY-KUL') "
+                    + "WHERE a.cikkszam IN ('RED-VAK-ALU','RED-MOTOR','KONY-KUL','HALO-PLI','MU-PRE-BN') "
                     + "AND ar.aktiv=1"));
+            assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.cikkszam IN ('BEL-ALAP','BEL-KOZ','BEL-PRE','BEL-UVEG') "
+                    + "AND ar.aktiv=1 AND ar.kezi=0 AND ar.forras_url LIKE '%obi.hu%'"));
+            assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.cikkszam='MU-KOZ-BN' AND ar.aktiv=1"));
+            assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.cikkszam='HALO-FIX' AND ar.aktiv=1"));
             assertEquals(6, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar WHERE anyag_id BETWEEN 1 AND 6 AND aktiv=1"));
             assertEquals(19, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
@@ -421,7 +440,7 @@ class SzakagiNyilaszaroKatalogusTest {
                 kozep = true;
                 assertEquals(SzakagiAzon.SZAKAG_NYILASZARO, n.szakag);
                 assertFalse(n.anyagok.isEmpty());
-                assertTrue(n.anyagok.get(0).arHianyzik);
+                assertFalse(n.anyagok.get(0).arHianyzik);
                 GipszNorma g = SzakagiTarolo.mintGipsz(n);
                 assertTrue(g.anyagok.get(0).fuggetlen);
                 assertNull(g.anyagok.get(0).termekId);

@@ -73,6 +73,8 @@ class SzakagiRaktarSzeparacioTest {
                 StandardCharsets.UTF_8).toLowerCase();
         assertTrue(nyilaszaroAr.contains("insert into szakagi_anyag_ar"));
         assertTrue(nyilaszaroAr.contains("where not exists"));
+        assertTrue(nyilaszaroAr.contains("update szakagi_anyag_ar"));
+        assertTrue(nyilaszaroAr.contains("kezi=0"));
         assertFalse(nyilaszaroAr.contains("termekek"));
         assertFalse(nyilaszaroAr.contains("termek_arak"));
         assertFalse(nyilaszaroAr.contains("anyag_id=1)"));

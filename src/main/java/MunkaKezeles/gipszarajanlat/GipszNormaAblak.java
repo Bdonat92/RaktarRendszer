@@ -71,6 +71,7 @@ public class GipszNormaAblak extends JInternalFrame {
     private static final String MAGYARAZAT =
             "A fa szakáganként nyílik: Gipszkartonszerelés mellett a többi szakág. "
                     + "A tételre kattintva a gyári anyagszükséglet látszik. "
+                    + "Az egységár a táblában szerkeszthető. "
                     + "Gipszkartonnál óra = mennyiség × norma × magasság-szorzó × távolság-szorzó × alak-szorzó.";
 
     private static final String[] KATEGORIAK = {
@@ -1089,11 +1090,14 @@ public class GipszNormaAblak extends JInternalFrame {
 
         @Override
         public boolean isCellEditable(int rowIndex, int columnIndex) {
-            GipszNorma n = kijeloltNorma();
-            if (n != null && n.szakagi()) {
+            if (rowIndex < 0 || rowIndex >= anyagok().size()) {
                 return false;
             }
-            return (columnIndex == 1 || columnIndex == 3) && rowIndex >= 0 && rowIndex < anyagok().size();
+            GipszNorma n = kijeloltNorma();
+            if (n != null && n.szakagi()) {
+                return columnIndex == 4;
+            }
+            return columnIndex == 1 || columnIndex == 3 || columnIndex == 4;
         }
 
         @Override
@@ -1161,6 +1165,10 @@ public class GipszNormaAblak extends JInternalFrame {
             }
             GipszNormaAnyag a = lista.get(rowIndex);
             String szoveg = aValue == null ? "" : String.valueOf(aValue).trim();
+            if (columnIndex == 4) {
+                egysegarMent(a, szoveg, rowIndex);
+                return;
+            }
             if (columnIndex == 1) {
                 if (!szoveg.isEmpty()) {
                     a.arEgyseg = szoveg;
@@ -1651,8 +1659,8 @@ public class GipszNormaAblak extends JInternalFrame {
             anyagGombKartya.show(anyagGombKartyak, szak ? "szakagi" : "gipsz");
         }
         anyagSegitseg.setText(szak
-                ? "A szakági anyag a független törzsből jön, nem a raktárból. A mennyiség a gyári szükséglet 1 egységre."
-                : "A termék a törzsből jön. Az ár a beszállító legutóbbi nettó ára.");
+                ? "A szakági anyag a független törzsből jön, nem a raktárból. Az egységár a táblában szerkeszthető; a kézi ár felülírja az interneteset, és megmarad."
+                : "A termék a törzsből jön. Az egységár a táblában szerkeszthető, és a raktári nettó árat írja.");
         if (ujNormaGomb != null) {
             ujNormaGomb.setEnabled(!szak);
         }
@@ -1708,6 +1716,7 @@ public class GipszNormaAblak extends JInternalFrame {
 
     private void szakagiArakFrissit() {
         int megmaradt = kijelolt == null ? 0 : kijelolt.id;
+        int anyagSor = anyagTabla.getSelectedRow();
         katalogusBetolt();
         kijelolt = null;
         if (megmaradt > 0) {
@@ -1722,6 +1731,109 @@ public class GipszNormaAblak extends JInternalFrame {
         tetelMezoToltes();
         anyagFrissit();
         modValt();
+        if (anyagSor >= 0 && anyagSor < anyagTabla.getRowCount()) {
+            anyagTabla.setRowSelectionInterval(anyagSor, anyagSor);
+        }
+        if (mentve != null) {
+            mentve.run();
+        }
+    }
+
+    /**
+     * A kijelölt tétel anyagának egységára. Szakáginál a kézi {@code szakagi_anyag_ar}
+     * mentés, gipszkartonnál a raktári {@code termek_arak} út. A haszonképletet nem érinti.
+     */
+    private void egysegarMent(GipszNormaAnyag anyag, String szoveg, int rowIndex) {
+        Double ar = GipszArajanlatAblak.olvas(szoveg);
+        if (ar == null || ar <= 0) {
+            hiba("Az egységár pozitív szám legyen.");
+            anyagModell.fireTableRowsUpdated(rowIndex, rowIndex);
+            return;
+        }
+        GipszNorma n = kijeloltNorma();
+        if (n != null && n.szakagi()) {
+            szakagiEgysegarMent(anyag, ar, rowIndex);
+            return;
+        }
+        gipszEgysegarMent(anyag, ar, rowIndex);
+    }
+
+    private void szakagiEgysegarMent(GipszNormaAnyag anyag, double ar, int rowIndex) {
+        if (anyag == null || anyag.szakagiAnyagId == null || anyag.szakagiAnyagId <= 0 || szakagiTarolo == null) {
+            hiba("A szakági anyag nem azonosítható.");
+            anyagModell.fireTableRowsUpdated(rowIndex, rowIndex);
+            return;
+        }
+        if (!anyag.arHianyzik && Math.abs(anyag.egysegar - ar) < 0.005d) {
+            return;
+        }
+        SzakagiAnyag torzs = szakagiTarolo.anyag(anyag.szakagiAnyagId);
+        String egyseg = torzs == null || torzs.egyseg == null || torzs.egyseg.isBlank()
+                ? ures(anyag.egyseg) : torzs.egyseg;
+        try {
+            szakagiTarolo.mentesKeziAr(anyag.szakagiAnyagId, ar, egyseg, "kézi felülírás",
+                    System.getProperty("user.name", "ismeretlen"));
+        } catch (RuntimeException ex) {
+            hiba(ex);
+            anyagModell.fireTableRowsUpdated(rowIndex, rowIndex);
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            szakagiArakFrissit();
+            if (szakagiAnyagPanel != null) {
+                szakagiAnyagPanel.ujratolt();
+            }
+        });
+    }
+
+    private void gipszEgysegarMent(GipszNormaAnyag anyag, double ar, int rowIndex) {
+        if (anyag == null || anyag.termekId == null || anyag.termekId <= 0 || tarolo == null) {
+            hiba("Nincs párosított termék, az ár nem menthető.");
+            anyagModell.fireTableRowsUpdated(rowIndex, rowIndex);
+            return;
+        }
+        if (Math.abs(anyag.megjelenitoAr() - ar) < 0.005d) {
+            return;
+        }
+        boolean mentveAr = tarolo.mentesTermekNettoAr(anyag.termekId, anyag.beszallitoId,
+                anyag.megjelenitoEgyseg(), ar);
+        if (!mentveAr) {
+            hiba("Az anyag egységárát nem sikerült menteni.");
+            anyagModell.fireTableRowsUpdated(rowIndex, rowIndex);
+            return;
+        }
+        int termekId = anyag.termekId;
+        SwingUtilities.invokeLater(() -> gipszArakFrissit(termekId));
+    }
+
+    /** A raktári termék új ára után a fa minden érintett gipsz tételét újraolvassa. */
+    private void gipszArakFrissit(int termekId) {
+        if (termekId <= 0 || tarolo == null) {
+            return;
+        }
+        int anyagSor = anyagTabla.getSelectedRow();
+        List<GipszNorma> erintett = new ArrayList<>();
+        for (GipszNorma n : normak) {
+            if (n == null || n.szakagi() || n.anyagok == null) {
+                continue;
+            }
+            for (GipszNormaAnyag a : n.anyagok) {
+                if (a != null && a.termekId != null && a.termekId == termekId) {
+                    n.anyagFeloldva = false;
+                    erintett.add(n);
+                    break;
+                }
+            }
+        }
+        if (!erintett.isEmpty()) {
+            tarolo.feloldNormak(erintett);
+        }
+        faFrissit();
+        anyagFrissit();
+        if (anyagSor >= 0 && anyagSor < anyagTabla.getRowCount()) {
+            anyagTabla.setRowSelectionInterval(anyagSor, anyagSor);
+        }
+        normaFa.repaint();
         if (mentve != null) {
             mentve.run();
         }

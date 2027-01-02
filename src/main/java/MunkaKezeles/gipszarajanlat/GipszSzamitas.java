@@ -525,7 +525,7 @@ public final class GipszSzamitas {
         return rovid == null ? "" : rovid;
     }
 
-    /** Kézi mennyiség. Üres kézi: méretekből — m2 mindkettő → szorzat, csak Méret 1 → az; fm/db → Méret 1. */
+    /** Kézi mennyiség. Üres kézi: méretekből — m2/m3 mindkettő → szorzat, csak Méret 1 → az; fm/db → Méret 1. */
     private static double egyediMennyiseg(GipszFelulet felulet) {
         if (felulet.mennyisegKezi != null) {
             return felulet.mennyisegKezi;
@@ -593,17 +593,21 @@ public final class GipszSzamitas {
     /**
      * Nettó a méretekből (kézi override nélkül).
      * m2: mindkét méret → Méret1×Méret2 (− nyílás); csak Méret 1 → az (üres Méret 2 ne szorozzon 0-val).
-     * fm / egy dimenzió: Méret 1. db: Méret 1, ha üres akkor 1.
+     * m3: mindkét méret → Méret1×Méret2; csak Méret 1 → az. Nyílás nem vonódik.
+     * fm / óra / tétel: Méret 1. db: Méret 1, ha üres akkor 1.
      */
     private static double mennyisegMeretekbol(GipszFelulet felulet, String egyseg, boolean nyilasLevon) {
         if ("m²".equals(egyseg)) {
             egyseg = "m2";
         }
-        if ("m2".equals(egyseg)) {
+        if ("m³".equals(egyseg)) {
+            egyseg = "m3";
+        }
+        if ("m2".equals(egyseg) || "m3".equals(egyseg)) {
             double netto;
             if (felulet.hosszM != 0 && felulet.magassagM != 0) {
                 netto = felulet.hosszM * felulet.magassagM;
-                if (nyilasLevon) {
+                if (nyilasLevon && "m2".equals(egyseg)) {
                     netto -= nyilasTerulet(felulet);
                 }
             } else if (felulet.hosszM != 0) {
@@ -619,7 +623,7 @@ public final class GipszSzamitas {
         if ("db".equals(egyseg)) {
             return felulet.hosszM != 0 ? felulet.hosszM : 1;
         }
-        if ("m3".equals(egyseg) || "m³".equals(egyseg) || "ora".equals(egyseg) || "óra".equals(egyseg)
+        if ("ora".equals(egyseg) || "óra".equals(egyseg)
                 || "tetel".equals(egyseg) || "tétel".equals(egyseg)) {
             return felulet.hosszM;
         }

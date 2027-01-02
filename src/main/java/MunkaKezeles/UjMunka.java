@@ -18,7 +18,10 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
+import javax.swing.JFileChooser;
 import javax.swing.border.Border;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.plaf.basic.BasicInternalFrameUI;
 
 public class UjMunka extends javax.swing.JInternalFrame {
@@ -37,6 +40,9 @@ public class UjMunka extends javax.swing.JInternalFrame {
     KezeloFelulet FoAblak;
     Border EredetiBorder = null;
     String Nev_minta = "";
+    /** A felhasználó által kiválasztott, már létező munkamappa; null, ha új mappa készül. */
+    File kivalasztottMeglevoMappa = null;
+    boolean mappaNevProgramozott = false;
     
     public void AblakFrissit() {
         General_Lista();
@@ -52,6 +58,22 @@ public class UjMunka extends javax.swing.JInternalFrame {
         EpuletNev.setVisible(false);
         General_Lista();
         Nev_minta = FoAblak.mysql.Leker("general_kivitelezok", "minta_megnevez", "WHERE nev='Nem generál munka'");
+        MappaNev.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                mappaNevKezzelValtozott();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                mappaNevKezzelValtozott();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                mappaNevKezzelValtozott();
+            }
+        });
         Beill();
     }
 
@@ -77,6 +99,7 @@ public class UjMunka extends javax.swing.JInternalFrame {
         General_lista = new javax.swing.JComboBox();
         jLabel7 = new javax.swing.JLabel();
         MappaNev = new javax.swing.JTextField();
+        MeglevoMappaBtn = new javax.swing.JButton();
         MegrendeloTxt = new javax.swing.JLabel();
         Megrendelo_nev = new javax.swing.JTextField();
         EpuletTxt = new javax.swing.JLabel();
@@ -183,6 +206,15 @@ public class UjMunka extends javax.swing.JInternalFrame {
         MappaNev.setMinimumSize(new java.awt.Dimension(6, 22));
         MappaNev.setPreferredSize(new java.awt.Dimension(6, 22));
 
+        MeglevoMappaBtn.setFont(new java.awt.Font("Arial", 0, 12)); // NOI18N
+        MeglevoMappaBtn.setText("Meglévő mappa kiválasztása");
+        MeglevoMappaBtn.setToolTipText("Már létező munkamappa. A program ekkor nem hoz létre új mappát.");
+        MeglevoMappaBtn.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                MeglevoMappaBtnActionPerformed(evt);
+            }
+        });
+
         MegrendeloTxt.setFont(new java.awt.Font("Arial", 1, 12)); // NOI18N
         MegrendeloTxt.setForeground(new java.awt.Color(51, 51, 51));
         MegrendeloTxt.setText("Megrendelő neve:");
@@ -272,7 +304,8 @@ public class UjMunka extends javax.swing.JInternalFrame {
                                     .addComponent(EpuletNev, javax.swing.GroupLayout.PREFERRED_SIZE, 185, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(MunkaNev, javax.swing.GroupLayout.PREFERRED_SIZE, 185, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(Tavolsag, javax.swing.GroupLayout.PREFERRED_SIZE, 186, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(MappaNev, javax.swing.GroupLayout.PREFERRED_SIZE, 185, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                                    .addComponent(MappaNev, javax.swing.GroupLayout.PREFERRED_SIZE, 185, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addComponent(MeglevoMappaBtn))))
                         .addGap(1, 31, Short.MAX_VALUE))))
         );
         layout.setVerticalGroup(
@@ -320,6 +353,8 @@ public class UjMunka extends javax.swing.JInternalFrame {
                             .addComponent(MappaNev, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(jLabel7))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(MeglevoMappaBtn)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addComponent(ujMunkaBtn))
                     .addComponent(jLabel8))
                 .addContainerGap(31, Short.MAX_VALUE))
@@ -349,38 +384,17 @@ public class UjMunka extends javax.swing.JInternalFrame {
                 //Enev = EpuletNev.getText();
             }
             String General_mappa = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE nev='"+General_nev+"'");
-            
-            
-            String Palyazat_mappa = FoAblak.one_drive + "Munkák/" + General_mappa + "/" + MappaNev.getText() + "/";
-            logger.info("Pályázat: " + Palyazat_mappa +" \r\n");
-            //String Elnyert_mappa = FoAblak.one_drive + "Elnyert_munkák/" + General_mappa + "/" + MappaNev.getText() + "/";
-            //String Elnyert_mappa = FoAblak.one_drive + MappaNev.getText() + "/";
-            String munkaId = FoAblak.mysql.Leker("munkak", "id", "WHERE munkanev='"+MunkaNeve+"' AND munkacime='"+MunkaCime+"'");
-            //String Szallito_mappa = FoAblak.one_drive + "Elnyert_munkák/" + General_mappa + "/" + MappaNev.getText() + "/Szállítólevelek-"+munkaId+"/";
-            //String Szallito_mappa = FoAblak.one_drive + "/Szállítólevelek/";
-            //logger.info("Elnyert: " + Elnyert_mappa +" \r\n");
-            File Palyazat = new File(Palyazat_mappa);
-            //File Elnyert = new File(Elnyert_mappa);
-            //File Szallito = new File(Szallito_mappa);
+            UjMunkaMappa.Dontes mappaDontes = UjMunkaMappa.dontes(
+                    FoAblak.one_drive, General_mappa, MappaNev.getText(), kivalasztottMeglevoMappa);
+            logger.info("Pályázat: " + (mappaDontes.celMappa == null ? "" : mappaDontes.celMappa.getPath()) +" \r\n");
             try{
-                Palyazat.mkdir();
-                //Elnyert.mkdir();
-                //Szallito.mkdir();
+                UjMunkaMappa.alkalmaz(mappaDontes);
              } catch(SecurityException se){
-             }  
-            //String ElnyertMId = FoAblak.Drive.UjUresMappa(FoAblak.mysql.Leker("general_kivitelezok", "mappa_id", "WHERE nev='"+General_nev+"'"), MappaNev.getText());
-            //String SzallitoMId = FoAblak.Drive.UjUresMappa(ElnyertMId, "Szállítólevelek");
+             }
             String SzallitoMId = "";
-            FoAblak.mysql.UjMunka(MunkaNeve,MunkaCime,MunkaTavolsag,brutto_jel,FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='"+General_nev+"'"),MappaNev.getText(),Enev,SzallitoMId);
+            FoAblak.mysql.UjMunka(MunkaNeve,MunkaCime,MunkaTavolsag,brutto_jel,FoAblak.mysql.Leker("general_kivitelezok", "id", "WHERE nev='"+General_nev+"'"),mappaDontes.mappaNev,Enev,SzallitoMId);
             FoAblak.InfoPanel("Sikeres - Új munka hozzáadva adatbázishoz!");
-            //String MappaId = FoAblak.Drive.FajlFeltolt(MappaNev.getText(), null, FoAblak.mysql.Leker("general_kivitelezok", "mappa_id", "WHERE nev='"+General_nev+"'"), "application/vnd.google-apps.folder", Elnyert_mappa);
-            //FoAblak.Drive.FajlFeltolt("Szállítólevelek", null, MappaId, "application/vnd.google-apps.folder", Szallito_mappa);
-            //Szallito.delete();
-            //Elnyert.delete();
-            FoAblak.AblakFrissit("MunkaLista");
-            FoAblak.AblakFrissit("GipszArajanlatAblak");
-            FoAblak.AblakFrissit("RaktarUjAnyagKi");
-            FoAblak.AblakFrissit("MunkaKivalasztas",2);
+            UjMunkaListaFrissites.frissit(FoAblak);
         }
         else {
             FoAblak.InfoPanel("Sikertelen - Minden adat kitöltése kötelező!");
@@ -485,7 +499,63 @@ public class UjMunka extends javax.swing.JInternalFrame {
          }
          
         MunkaNev.setText(munka_nev.replaceAll("%", "-"));
-        MappaNev.setText(munka_nev.replaceAll(" ", "_").replaceAll("-", "_").replaceAll("%", "-"));
+        if (kivalasztottMeglevoMappa == null) {
+            mappaNevProgramozott = true;
+            try {
+                MappaNev.setText(munka_nev.replaceAll(" ", "_").replaceAll("-", "_").replaceAll("%", "-"));
+            } finally {
+                mappaNevProgramozott = false;
+            }
+        }
+    }
+
+    private void mappaNevKezzelValtozott() {
+        if (!mappaNevProgramozott) {
+            kivalasztottMeglevoMappa = null;
+            MappaNev.setToolTipText(null);
+        }
+    }
+
+    private String aktualisGeneralNev() {
+        if (GeneralE.isSelected() && General_lista.getSelectedItem() != null) {
+            return General_lista.getSelectedItem().toString();
+        }
+        if (GeneralE1.isSelected()) {
+            return "Generál kivitelezés";
+        }
+        return "Nem generál munka";
+    }
+
+    private void MeglevoMappaBtnActionPerformed(java.awt.event.ActionEvent evt) {
+        String generalNev = aktualisGeneralNev();
+        String generalMappa = FoAblak.mysql.Leker("general_kivitelezok", "mappa_nev", "WHERE nev='"+generalNev+"'");
+        JFileChooser valaszto = new JFileChooser();
+        valaszto.setDialogTitle("Meglévő munkamappa kiválasztása");
+        valaszto.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        valaszto.setAcceptAllFileFilterUsed(false);
+        File kezdo = UjMunkaMappa.valasztoKezdoMappa(FoAblak.one_drive, generalMappa);
+        if (kezdo != null) {
+            valaszto.setCurrentDirectory(kezdo);
+        }
+        if (kivalasztottMeglevoMappa != null) {
+            valaszto.setSelectedFile(kivalasztottMeglevoMappa);
+        }
+        if (valaszto.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File valasztott = valaszto.getSelectedFile();
+        if (valasztott == null || !valasztott.isDirectory()) {
+            FoAblak.InfoPanel("Sikertelen - Válasszon létező mappát!");
+            return;
+        }
+        kivalasztottMeglevoMappa = valasztott.getAbsoluteFile();
+        mappaNevProgramozott = true;
+        try {
+            MappaNev.setText(kivalasztottMeglevoMappa.getName());
+        } finally {
+            mappaNevProgramozott = false;
+        }
+        MappaNev.setToolTipText(kivalasztottMeglevoMappa.getPath());
     }
     
     public void General_Lista() {
@@ -544,6 +614,7 @@ public class UjMunka extends javax.swing.JInternalFrame {
     private javax.swing.JComboBox General_lista;
     private javax.swing.JLabel KivalasBtn;
     private javax.swing.JTextField MappaNev;
+    private javax.swing.JButton MeglevoMappaBtn;
     private javax.swing.JLabel MegrendeloTxt;
     private javax.swing.JTextField Megrendelo_nev;
     private javax.swing.JTextField MunkaCim;

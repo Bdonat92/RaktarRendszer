@@ -7,6 +7,7 @@ import EpuletTervezo.EpuletModellTarolo;
 import EpuletTervezo.EpuletTervezoKapu;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
+import MunkaKezeles.UjMunka;
 import MunkaKezeles.szakagi.SzakagiAnyagAblak;
 import MunkaKezeles.szakagi.SzakagiNormaAblak;
 import RajzKezeles.Tervezo;
@@ -3193,7 +3194,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         double netto;
         if (f.hosszM != 0 && f.magassagM != 0) {
             netto = f.hosszM * f.magassagM;
-            if (f.nyilasok != null) {
+            if (m2(e) && f.nyilasok != null) {
                 for (GipszNyilas ny : f.nyilasok) {
                     if (ny != null) {
                         netto -= ny.terulet();
@@ -3920,6 +3921,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (db(e)) {
             return "Méret 1 = darab, Méret 2 nem számít.";
         }
+        if (m3Egyseg(e)) {
+            return "Méret 1 × Méret 2 a térfogat; ha a Méret 2 üres, a Méret 1 a mennyiség.";
+        }
         if (egyDimenzio(e)) {
             return "Méret 1 = a tétel mennyisége (" + e + "), Méret 2 nem számít.";
         }
@@ -4434,58 +4438,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void ujMunkaDialog() {
-        if (tarolo == null || ajanlat == null) {
-            hiba("Az adattár nem elérhető.");
+        if (foAblak == null) {
+            hiba("A főablak nem elérhető.");
             return;
         }
-        JTextField nev = new JTextField(24);
-        JTextField cim = new JTextField(24);
-        JComboBox<String> kivitelezo = new JComboBox<>();
-        String alapKivitelezo = null;
-        try {
-            for (String taroltNev : tarolo.kivitelezok()) {
-                String felirat = "Generál kivitelezés".equalsIgnoreCase(taroltNev)
-                        ? "Saját generálkivitelezés" : taroltNev;
-                kivitelezo.addItem(felirat);
-                if ("Nem generál munka".equalsIgnoreCase(taroltNev)) {
-                    alapKivitelezo = felirat;
-                }
-            }
-        } catch (Exception ex) {
-            hiba(ex);
-        }
-        if (alapKivitelezo != null) {
-            kivitelezo.setSelectedItem(alapKivitelezo);
-        }
-        JPanel panel = new JPanel(new GridBagLayout());
-        mezoEgy(panel, 0, "Munka neve", nev);
-        mezoEgy(panel, 1, "Cím", cim);
-        mezoEgy(panel, 2, "Kivitelező", kivitelezo);
-        int valasz = JOptionPane.showConfirmDialog(this, panel, "Új munka", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (valasz != JOptionPane.OK_OPTION) {
-            return;
-        }
-        String felirat = kivitelezo.getSelectedItem() == null ? "Nem generál munka" : String.valueOf(kivitelezo.getSelectedItem());
-        String tarolt = "Saját generálkivitelezés".equalsIgnoreCase(felirat) ? "Generál kivitelezés" : felirat;
-        try {
-            int id = tarolo.ujMunka(nev.getText(), cim.getText(), tarolt);
-            ajanlat.munkaid = id;
-            if (foAblak != null) {
-                foAblak.AblakFrissit("GipszArajanlatAblak");
-                foAblak.AblakFrissit("MunkaLista");
-            } else {
-                munkaFaToltes();
-            }
-            nevMezo.setText(nev.getText().trim());
-            helyszinMezo.setText(cim.getText().trim());
-        } catch (Exception ex) {
-            String uzenet = ex.getMessage();
-            if (uzenet == null || uzenet.isBlank()) {
-                hiba(ex);
-            } else {
-                hiba(uzenet);
-            }
-        }
+        UjMunka ujMunka = new UjMunka(foAblak);
+        ujMunka.show();
     }
 
     private String normaFelirat(GipszNorma n) {
@@ -4702,6 +4660,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
         return "m2".equals(egyseg) || "m²".equals(egyseg);
     }
 
+    private static boolean m3Egyseg(String egyseg) {
+        return "m3".equals(egyseg) || "m³".equals(egyseg);
+    }
+
+    /** m2 és m3: a Méret 2 szerkeszthető, és kitöltve a mennyiség szorzója. */
+    private static boolean ketMeret(String egyseg) {
+        return m2(egyseg) || m3Egyseg(egyseg);
+    }
+
     private static boolean fm(String egyseg) {
         return "fm".equals(egyseg);
     }
@@ -4711,8 +4678,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private static boolean egyDimenzio(String egyseg) {
-        return "m3".equals(egyseg) || "m³".equals(egyseg)
-                || "ora".equals(egyseg) || "óra".equals(egyseg)
+        return "ora".equals(egyseg) || "óra".equals(egyseg)
                 || "tetel".equals(egyseg) || "tétel".equals(egyseg);
     }
 
@@ -4922,7 +4888,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         int cel = oszlop;
-        if (cel == COL_MAG && !m2(egyseg(f))) {
+        if (cel == COL_MAG && !ketMeret(egyseg(f))) {
             cel = COL_HOSSZ;
         }
         if (cel == COL_NETTO) {
@@ -5959,7 +5925,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     || columnIndex == COL_HULL || columnIndex == COL_HASZON) {
                 return true;
             }
-            return columnIndex == COL_MAG && m2(egyseg(felulet(rowIndex)));
+            return columnIndex == COL_MAG && ketMeret(egyseg(felulet(rowIndex)));
         }
 
         @Override
@@ -5985,7 +5951,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 case COL_HOSSZ:
                     return f.hosszM == 0 ? "" : szam(f.hosszM);
                 case COL_MAG:
-                    return m2(e) && f.magassagM != 0 ? szam(f.magassagM) : "";
+                    return ketMeret(e) && f.magassagM != 0 ? szam(f.magassagM) : "";
                 case COL_NETTO:
                     return sor == null ? "" : szam(sor.mennyiseg);
                 case COL_MUNKA_EGYS:

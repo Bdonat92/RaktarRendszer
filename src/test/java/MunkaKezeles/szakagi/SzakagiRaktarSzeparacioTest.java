@@ -83,6 +83,13 @@ class SzakagiRaktarSzeparacioTest {
         ellenorizTetosSql("szakagi_tetofedes_katalogus.sql", "szakagi_tetofedes_arak.sql");
         ellenorizTetosSql("szakagi_badogozas_katalogus.sql", "szakagi_badogozas_arak.sql");
         ellenorizTetosSql("szakagi_szigeteles_katalogus.sql", "szakagi_szigeteles_arak.sql");
+        ellenorizTetosSql("szakagi_epuletgepeszet_katalogus.sql", "szakagi_epuletgepeszet_arak.sql");
+        String esztrich = Files.readString(Path.of("src/main/resources/sql/szakagi_komuves_esztrich.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(esztrich.contains("km-esztrich"));
+        assertTrue(esztrich.contains("where not exists"));
+        assertFalse(esztrich.contains("termekek"));
+        assertFalse(esztrich.contains("km-aljzat"));
     }
 
     private static void ellenorizTetosSql(String katalogusNev, String arNev) throws IOException {

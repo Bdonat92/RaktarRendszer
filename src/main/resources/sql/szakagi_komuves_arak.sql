@@ -95,3 +95,8 @@ INSERT INTO szakagi_anyag_ar (anyag_id, netto_egysegar, penznem, egyseg, forras_
 SELECT 123, 97.825, 'HUF', 'kg', 'https://teglacentrum.hu/cemix-labazati-alapvakolat-sockelputz-40kg-14486', '2027-01-02 17:30:00', 'Hufbau Téglacentrum Pécs', 'nettó', 0, 1,
 'Azonosított termék: Cemix lábazati alapvakolat SOCKELPUTZ 40 kg. A bolt 3913 Ft + ÁFA zsákárat közölt. Átváltás: 3913/40. Az oldal dátumot nem közölt, lekérés 2027-01-02.', 1
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM szakagi_anyag_ar WHERE anyag_id=123);
+
+INSERT INTO szakagi_anyag_ar (anyag_id, netto_egysegar, penznem, egyseg, forras_url, lekeres_ideje, beszallito, afa_jelleg, kezi, internetes, megjegyzes, aktiv)
+SELECT 128, 51.95, 'HUF', 'kg', 'https://ujhazbodrogi.hu/epitoanyag/zsakos-esztrich-cement-beton-vakolat-habarcs-mesz-gips/esztrich-beton-cement/uh-006897-baumit-esztrich-e225-40-kg', '2027-01-02 20:10:00', 'Újház Bodrogi', 'nettó', 0, 1,
+'Azonosított termék: Baumit Esztrich E225 40 kg. Termékoldal nettó 2078 Ft/zsák, bruttó 2639 Ft. Nettó kg=2078/40=51,95. Az oldal dátumot nem közölt, lekérés 2027-01-02.', 1
+FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM szakagi_anyag_ar WHERE anyag_id=128);

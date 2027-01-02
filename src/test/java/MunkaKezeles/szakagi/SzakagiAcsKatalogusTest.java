@@ -173,7 +173,7 @@ class SzakagiAcsKatalogusTest {
         tarolo.ujraBiztositTesztnek();
         try (Connection conn = mysql.getConnection(); Statement st = conn.createStatement()) {
             assertEquals(44, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka'"));
-            assertEquals(53, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
+            assertEquals(54, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
             assertEquals(72, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Nyílászáró'"));
             assertEquals(25, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Ács'"));
             assertEquals(24, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Ács'"));

@@ -380,8 +380,8 @@ class SzakagiNyilaszaroKatalogusTest {
         }
         assertTrue(foldElotte >= 43, "A gépi földmunka katalógus hiányzik.");
         assertEquals("Minikotró felvonulás", miniNev);
-        assertEquals(53, komuvesElotte);
-        assertEquals(27, anyagKomuves);
+        assertEquals(54, komuvesElotte);
+        assertEquals(28, anyagKomuves);
         assertEquals(72, nyElotte);
         assertEquals(60, anyagNy);
         assertEquals(1, kombi);
@@ -389,8 +389,8 @@ class SzakagiNyilaszaroKatalogusTest {
         tarolo.ujraBiztositTesztnek();
         try (Connection conn = mysql.getConnection(); Statement st = conn.createStatement()) {
             assertEquals(foldElotte, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka'"));
-            assertEquals(53, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
-            assertEquals(27, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Kőműves'"));
+            assertEquals(54, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
+            assertEquals(28, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Kőműves'"));
             assertEquals(72, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Nyílászáró'"));
             assertEquals(60, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Nyílászáró'"));
             assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-KOMBI'"));
@@ -414,7 +414,7 @@ class SzakagiNyilaszaroKatalogusTest {
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.cikkszam='HALO-FIX' AND ar.aktiv=1"));
             assertEquals(6, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar WHERE anyag_id BETWEEN 1 AND 6 AND aktiv=1"));
-            assertEquals(19, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+            assertEquals(20, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.szakag='Kőműves' AND ar.internetes=1 AND ar.aktiv=1"));
             try (ResultSet rs = st.executeQuery(

@@ -43,7 +43,10 @@ public class SzakagiTarolo {
     private static final String BADOGOZAS_ARAK_SQL = "/sql/szakagi_badogozas_arak.sql";
     private static final String SZIGETELES_KATALOGUS_SQL = "/sql/szakagi_szigeteles_katalogus.sql";
     private static final String SZIGETELES_ARAK_SQL = "/sql/szakagi_szigeteles_arak.sql";
+    private static final String EPULETGEPESZET_KATALOGUS_SQL = "/sql/szakagi_epuletgepeszet_katalogus.sql";
+    private static final String EPULETGEPESZET_ARAK_SQL = "/sql/szakagi_epuletgepeszet_arak.sql";
     private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
+    private static final String KOMUVES_ESZTRICH_SQL = "/sql/szakagi_komuves_esztrich.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
     private static volatile boolean biztositva;
@@ -74,11 +77,13 @@ public class SzakagiTarolo {
                 katalogusSqlHaUres(conn);
                 kombiFelvonulasHaHianyzik(conn);
                 komuvesKatalogusHaHianyzik(conn);
+                komuvesEsztrichHaHianyzik(conn);
                 nyilaszaroKatalogusHaHianyzik(conn);
                 acsKatalogusHaHianyzik(conn);
                 tetofedesKatalogusHaHianyzik(conn);
                 badogozasKatalogusHaHianyzik(conn);
                 szigetelesKatalogusHaHianyzik(conn);
+                epuletgepeszetKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 futtatSqlHa(conn, KOMUVES_ARAK_SQL, false);
@@ -87,6 +92,7 @@ public class SzakagiTarolo {
                 futtatSqlHa(conn, TETOFEDES_ARAK_SQL, false);
                 futtatSqlHa(conn, BADOGOZAS_ARAK_SQL, false);
                 futtatSqlHa(conn, SZIGETELES_ARAK_SQL, false);
+                futtatSqlHa(conn, EPULETGEPESZET_ARAK_SQL, false);
                 biztositva = true;
             } catch (SQLException ex) {
                 throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);
@@ -694,6 +700,15 @@ public class SzakagiTarolo {
         NAPLO.info("Kőműves katalógus SQL betöltve.");
     }
 
+    /**
+     * Már betöltött kőműves törzsbe az esztrich beton tételét teszi be, ha hiányzik.
+     * Az üres kapu ezt nem pótolja. Azonosítás: szakág + kód. Más KM sort nem ír.
+     */
+    private void komuvesEsztrichHaHianyzik(Connection conn) throws SQLException {
+        futtatSqlHa(conn, KOMUVES_ESZTRICH_SQL, false);
+        NAPLO.info("Kőműves esztrich beton norma biztosítva.");
+    }
+
     /** Nyílászáró: csak akkor tölt, ha ennek a szakágnak még nincs normája. Második indulás nem dupláz. */
     private void nyilaszaroKatalogusHaHianyzik(Connection conn) throws SQLException {
         if (darabSzakag(conn, SzakagiAzon.SZAKAG_NYILASZARO) > 0) {
@@ -737,6 +752,15 @@ public class SzakagiTarolo {
         }
         futtatSqlHa(conn, SZIGETELES_KATALOGUS_SQL, false);
         NAPLO.info("Szigetelés katalógus SQL betöltve.");
+    }
+
+    /** Épületgépészet: csak akkor tölt, ha ennek a szakágnak még nincs normája. */
+    private void epuletgepeszetKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_EPULETGEPESZET) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, EPULETGEPESZET_KATALOGUS_SQL, false);
+        NAPLO.info("Épületgépészet katalógus SQL betöltve.");
     }
 
     /** Teszthez: a folyamatonkénti gyorsítótár ürítése, hogy a második biztosítás újra fusson. */

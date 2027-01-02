@@ -110,7 +110,7 @@ class SzakagiSzigetelesKatalogusTest {
         assertTrue(tarolo.contains("szakagi_szigeteles_katalogus.sql"));
         assertTrue(tarolo.contains("szigetelesKatalogusHaHianyzik"));
         String kapu = tarolo.substring(tarolo.indexOf("private void szigetelesKatalogusHaHianyzik"),
-                tarolo.indexOf("void ujraBiztositTesztnek"));
+                tarolo.indexOf("private void epuletgepeszetKatalogusHaHianyzik"));
         assertTrue(kapu.contains("SZAKAG_SZIGETELES"));
         assertTrue(kapu.contains("darabSzakag"));
         assertFalse(kapu.contains("szakagi_norma üres"));
@@ -182,7 +182,7 @@ class SzakagiSzigetelesKatalogusTest {
         tarolo.ujraBiztositTesztnek();
         try (Connection conn = mysql.getConnection(); Statement st = conn.createStatement()) {
             assertEquals(44, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka'"));
-            assertEquals(53, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
+            assertEquals(54, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
             assertEquals(72, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Nyílászáró'"));
             assertEquals(25, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Ács'"));
             assertEquals(22, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Tetőfedés'"));

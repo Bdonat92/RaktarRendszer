@@ -14,6 +14,7 @@ public final class SzakagiAzon {
     public static final String SZAKAG_TETOFEDES = "Tetőfedés";
     public static final String SZAKAG_BADOGOZAS = "Bádogozás";
     public static final String SZAKAG_SZIGETELES = "Szigetelés";
+    public static final String SZAKAG_EPULETGEPESZET = "Épületgépészet";
     /** Megjelenítési főmappa: a három tetőszakág egy munkakör. A DB szakágneve külön marad. */
     public static final String CSOPORT_ACS_TETO_BADOG = "Ács-tetőfedés és bádogozás";
 

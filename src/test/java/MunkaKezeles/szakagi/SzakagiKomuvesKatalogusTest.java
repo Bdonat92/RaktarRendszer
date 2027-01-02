@@ -41,7 +41,7 @@ class SzakagiKomuvesKatalogusTest {
         "KM-PINCE-ZSK", "KM-PINCE-BETON", "KM-FAL-PTH30", "KM-FAL-PTH38", "KM-FAL-AAC30", "KM-FAL-TEGLA",
         "KM-FAL-BEL25", "KM-PILLER", "KM-KOSZ-ZSALU", "KM-KOSZ-ACEL", "KM-KOSZ-BETON", "KM-ATH-E", "KM-ATH-MON",
         "KM-VAL-10", "KM-VAL-AAC10", "KM-VAL-TEGLA", "KM-KEM-FAL", "KM-KEM-REND",
-        "KM-FOD-E", "KM-FOD-MON", "KM-FELBETON", "KM-ALJZAT", "KM-LEPCSO",
+        "KM-FOD-E", "KM-FOD-MON", "KM-FELBETON", "KM-ALJZAT", "KM-ESZTRICH", "KM-LEPCSO",
         "KM-VAK-BEL", "KM-VAK-MENNY", "KM-VAK-HOM", "KM-VAK-LAB", "KM-VAK-KAVA",
         "KM-NYIL-BEFAL", "KM-PARKANY", "KM-KUSZOB", "KM-NYIL-UTOLAG",
         "KM-MOZG", "KM-MIXER", "KM-PUMP", "KM-FAGY"
@@ -51,7 +51,7 @@ class SzakagiKomuvesKatalogusTest {
         "BET-C12", "BET-C20", "BET-C25", "ACEL-B500", "HALO-6", "ZSALU-DESZKA", "ZSK-20", "ZSK-30",
         "PTH-30", "PTH-38", "PTH-25", "PTH-10", "AAC-30", "AAC-10", "TEGLA-KISM", "HAB-FAL", "RAG-AAC",
         "ATH-E", "GER-E", "BEL-TEST", "VAK-BEL", "VAK-HOM", "VAK-LAB", "ELVEDO", "KEM-REND", "PARKANY",
-        "KUSZOB"
+        "KUSZOB", "BET-ESZTRICH"
     };
 
     @Test
@@ -109,7 +109,9 @@ class SzakagiKomuvesKatalogusTest {
                 StandardCharsets.UTF_8);
         assertTrue(tarolo.contains("szakagi_komuves_katalogus.sql"));
         assertTrue(tarolo.contains("szakagi_komuves_arak.sql"));
+        assertTrue(tarolo.contains("szakagi_komuves_esztrich.sql"));
         assertTrue(tarolo.contains("komuvesKatalogusHaHianyzik"));
+        assertTrue(tarolo.contains("komuvesEsztrichHaHianyzik"));
         assertTrue(tarolo.contains("SZAKAG_KOMUVES"));
         String biztosit = tarolo.substring(tarolo.indexOf("public void biztosit()"),
                 tarolo.indexOf("public List<SzakagiAnyag> anyagok"));
@@ -295,19 +297,21 @@ class SzakagiKomuvesKatalogusTest {
         }
         assertTrue(foldElotte >= 43, "A gépi földmunka katalógus hiányzik.");
         assertEquals("Minikotró felvonulás", miniNev);
-        assertEquals(53, komuvesElotte);
-        assertEquals(27, anyagKomuves);
+        assertEquals(54, komuvesElotte);
+        assertEquals(28, anyagKomuves);
 
         tarolo.ujraBiztositTesztnek();
         try (Connection conn = mysql.getConnection(); Statement st = conn.createStatement()) {
             assertEquals(foldElotte, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka'"));
-            assertEquals(53, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
-            assertEquals(27, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Kőműves'"));
+            assertEquals(54, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves'"));
+            assertEquals(28, szam(st, "SELECT COUNT(*) FROM szakagi_anyag WHERE szakag='Kőműves'"));
             assertEquals(miniNev, szoveg(st,
                     "SELECT nev FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-MINI'"));
-            assertEquals(19, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+            assertEquals(20, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.szakag='Kőműves' AND ar.internetes=1 AND ar.aktiv=1"));
+            assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves' AND kod='KM-ESZTRICH'"));
+            assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Kőműves' AND kod='KM-ALJZAT'"));
             assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
                     + "WHERE a.cikkszam IN ('BET-C12','BET-C20','BET-C25','ZSALU-DESZKA','ELVEDO','KEM-REND','PARKANY','KUSZOB') "
@@ -359,6 +363,8 @@ class SzakagiKomuvesKatalogusTest {
         assertTrue(elso.contains("Gépi földmunka"));
         assertTrue(elso.contains("Kőműves"));
         assertNotNull(KalkulacioNormaFa.keresUt(gyoker, "Kőműves", "Függőleges teherhordó", "KM-FAL-PTH30"));
+        assertNotNull(KalkulacioNormaFa.keresUt(gyoker, "Kőműves", "Vízszintes szerkezet és aljzat", "KM-ESZTRICH"));
+        assertNotNull(KalkulacioNormaFa.keresUt(gyoker, "Kőműves", "Vízszintes szerkezet és aljzat", "KM-ALJZAT"));
         assertNotNull(KalkulacioNormaFa.keresUt(gyoker, "Gépi földmunka", "Felvonulás és gép", "GF-FEL-MINI"));
     }
 

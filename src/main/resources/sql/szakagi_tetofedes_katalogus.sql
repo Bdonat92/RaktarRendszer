@@ -1,0 +1,96 @@
+-- Tetőfedés katalógus családi ház magastetőjéhez.
+-- MySQL-mérvadó. Java lista nem tölti. Árat ez a fájl nem ír.
+-- Azonosítók 401-től. A fólia és a lécezés az Ács ágon marad.
+-- NY-TET tetőtéri ablak nem ez a kör. Első szállítás: mind a 24 anyag árazatlan.
+
+INSERT INTO szakagi_anyag (id, szakag, gyarto, cikkszam, nev, kategoria, egyseg, kiszereles, adatlap_url, kereso_url, megjegyzes, aktiv) VALUES
+(401, 'Tetőfedés', '', 'CSER-BET-ALAP', 'Betoncserép, alap', 'Betoncserép', 'db', 'db, kb. 10 db/m2', '', '', 'Alapfelületű betoncserép. Árazatlan: nincs külön alap termék azonosított nettó db árral.', 1),
+(402, 'Tetőfedés', 'Terrán', 'CSER-BET-KOZ', 'Betoncserép, közép', 'Betoncserép', 'db', 'db, 9,80-10,42 db/m2', '', '', 'Alapértelmezett új ház: közép betoncserép, azonosított minta Terrán Danubia ColorSystem. Ár külön fájlban, ha a forrás él.', 1),
+(403, 'Tetőfedés', '', 'CSER-BET-PRE', 'Betoncserép, prémium', 'Betoncserép', 'db', 'db, kb. 10 db/m2', '', '', 'Prémium felületű betoncserép. Ár külön fájlban, ha a forrás él.', 1),
+(404, 'Tetőfedés', 'Tondach', 'CSER-KER-ALAP', 'Kerámia cserép, alap, hornyolt', 'Kerámia cserép', 'db', 'db, kb. 9,2 db/m2', '', '', 'Alap hornyolt kerámia, azonosított minta Contiton 9 Natur. Ár külön fájlban, ha a forrás él.', 1),
+(405, 'Tetőfedés', 'Tondach', 'CSER-KER-KOZ', 'Kerámia cserép, közép, hornyolt', 'Kerámia cserép', 'db', 'db, 9,2 db/m2', '', '', 'Tipikus kerámia ház, azonosított minta Twiston 9 Natur. Ár külön fájlban, ha a forrás él.', 1),
+(406, 'Tetőfedés', 'Tondach', 'CSER-KER-PRE', 'Kerámia cserép, prémium', 'Kerámia cserép', 'db', 'db, 9,2 db/m2', '', '', 'Engób / mázas vagy FusionProtect kerámia. Ár külön fájlban, ha a forrás él.', 1),
+(407, 'Tetőfedés', 'Tondach', 'CSER-KER-SIK', 'Sík / hódfarkú kerámia cserép', 'Kerámia cserép', 'db', 'db, 17,9 db/m2', '', '', 'Hagyományos sík / hódfarkú, azonosított minta Pilis Max. Ár külön fájlban, ha a forrás él.', 1),
+(408, 'Tetőfedés', '', 'CSER-FEM', 'Fémcserép', 'Fém héjazat', 'm2', 'm2', '', '', 'Színes fémcserép, ha a kiírás kéri. Árazatlan: nincs azonosított nettó m2 ár.', 1),
+(409, 'Tetőfedés', '', 'LEM-TRAP', 'Trapézlemez', 'Fém héjazat', 'm2', 'm2', '', '', 'Horganyzott trapézlemez, melléképület. Árazatlan: nincs azonosított nettó m2 ár.', 1),
+(410, 'Tetőfedés', '', 'KUP', 'Kúpcserép', 'Gerinc', 'db', 'db, kb. 2,7 db/fm', '', '', 'Taréj- és élgerinc kúpcserepe. Ár külön fájlban, ha a forrás él.', 1),
+(411, 'Tetőfedés', '', 'SZEGELY-CS', 'Szegélycserép', 'Szegély', 'db', 'db', '', '', 'Oromszegély cserép, ha nem bádog. Ár külön fájlban, ha a forrás él.', 1),
+(412, 'Tetőfedés', '', 'SZELL-CS', 'Szellőzőcserép', 'Szellőzés', 'db', 'db', '', '', 'Tetőtér szellőzés. Ár külön fájlban, ha a forrás él.', 1),
+(413, 'Tetőfedés', '', 'HOFOGO', 'Fém hófogó', 'Hófogás', 'db', 'db', '', '', 'Felületi hófogás. A mennyiség a kiviteli darabszám. Ár külön fájlban, ha a forrás él.', 1),
+(414, 'Tetőfedés', '', 'HOFOGO-RACS', 'Hófogórács', 'Hófogás', 'fm', 'garnitúra, fm', '', '', 'Ha a kiírás rácsot kér. Ár külön fájlban, ha a forrás él.', 1),
+(415, 'Tetőfedés', '', 'KIBUVO', 'Tetőkibúvó', 'Kibúvó', 'db', 'db', '', '', 'Kijárás a tetőre, nem tetőtéri ablak. Ár külön fájlban, ha a forrás él.', 1),
+(416, 'Tetőfedés', '', 'ERESZ-SZELL', 'Ereszszellőző elem', 'Szellőzés', 'fm', 'fm', '', '', 'Ereszbeszellőzés. Ár külön fájlban, ha a forrás él.', 1),
+(417, 'Tetőfedés', '', 'GERINC-SZAL', 'Gerincszalag', 'Gerinc', 'fm', 'tekercs, fm', '', '', 'Gerincszellőzés szalagja. Ár külön fájlban, ha a forrás él.', 1),
+(418, 'Tetőfedés', '', 'KUP-ROGZ', 'Kúpcseréprögzítő', 'Gerinc', 'db', 'db', '', '', 'Kúpcserép rögzítése. Ár külön fájlban, ha a forrás él.', 1),
+(419, 'Tetőfedés', '', 'VIHARKAPOCS', 'Viharkapocs', 'Rögzítés', 'db', 'db', '', '', 'Cserép viharrögzítése a hajlás szerint. Ár külön fájlban, ha a forrás él.', 1),
+(420, 'Tetőfedés', '', 'JARO', 'Járórács', 'Tetőbiztonság', 'db', 'db', '', '', 'Kémény megközelítése. Ár külön fájlban, ha a forrás él.', 1),
+(421, 'Tetőfedés', '', 'BIZT-KAMPO', 'Tetőbiztonsági kampó', 'Tetőbiztonság', 'db', 'db', '', '', 'Ha a kiírás kéri. Ár külön fájlban, ha a forrás él.', 1),
+(422, 'Tetőfedés', '', 'VAPA-TOMITO', 'Vápatömítő', 'Vápa', 'fm', 'fm', '', '', 'Cserépes vápa tömítése, ha nincs bádog vápa. Ár külön fájlban, ha a forrás él.', 1),
+(423, 'Tetőfedés', '', 'CSAVAR-FEM', 'Fémlemez csavar', 'Rögzítés', 'db', 'doboz, db', '', '', 'Fémhéjazat rögzítése. Árazatlan: a doboz darabszáma és a nettó db ár nincs azonosítva.', 1),
+(424, 'Tetőfedés', '', 'KEZDO-KUP', 'Kezdő kúpcserép', 'Gerinc', 'db', 'db', '', '', 'Gerinc kezdő kúp. A gerinc fm sor 0,05 db/fm kezdőt visz. Ár külön fájlban, ha a forrás él.', 1);
+
+INSERT INTO szakagi_norma (id, szakag, kategoria, kod, nev, ajanlat_nev, egyseg, gepora_per_egyseg, szakmunkas_ora_per_egyseg, ora_per_egyseg, gep_tipus, hulladek, megjegyzes, ora_indoklas, sorrend, aktiv) VALUES
+(401, 'Tetőfedés', 'Felvonulás és előkészítés', 'TF-FEL-SZALL', 'Tetőfedő felvonulás, cserép helyszínre hordása', 'Tetőfedő felvonulás, cserép helyszínre hordása', 'tétel', 0.50, 2.50, 3.00, 'teherautó', 0, 'Tartalmazza: kiszállítás, lerakás, tetősíkra hordás. Nem tartalmazza: az ács felvonulást, a kőműves állványt. Ha az ács állványa áll, a tetőfedő nem veszi fel újra az AC-FEL-ALLV tételt. Minden tetőfedés elején.', 'Szakmai becslés: családi ház tetőfedő felvonulása kb. 3 óra. A segéd ideje a szakmunkásórában van. Nem Ft/tétel díj.', 1, 1),
+
+(402, 'Tetőfedés', 'Betoncserép', 'TF-BET-ALAP', 'Betoncserép fedés, alap', 'Betoncserép fedés, alap', 'm2', 0.02, 0.38, 0.40, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás az eresznél és a vápánál, rögzítés. Anyag: CSER-BET-ALAP 10 db/m2, VIHARKAPOCS. Nem tartalmazza: a fóliát és a lécet, a gerincet, a szegélycserepet, a bádogozást. Alap betoncserép. m2: Méret 1 x Méret 2 = tetősík. A tetőablak és a kémény felülete a mennyiségben benne maradhat. Ha a sorra nyílást vesznek fel, a mennyiség csökken.', 'Szakmai becslés: alap betoncserép rakása kb. 0,38 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 1, 1),
+(403, 'Tetőfedés', 'Betoncserép', 'TF-BET-KOZ', 'Betoncserép fedés, közép', 'Betoncserép fedés, közép', 'm2', 0.02, 0.40, 0.42, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-BET-KOZ 10 db/m2, VIHARKAPOCS. Alapértelmezett új ház. Nem tartalmazza: a fóliát és a lécet, a gerincet, a szegélycserepet, a bádogozást. m2: Méret 1 x Méret 2 = tetősík.', 'Szakmai becslés: közép betoncserép rakása kb. 0,40 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 2, 1),
+(404, 'Tetőfedés', 'Betoncserép', 'TF-BET-PRE', 'Betoncserép fedés, prémium', 'Betoncserép fedés, prémium', 'm2', 0.02, 0.44, 0.46, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-BET-PRE 10 db/m2, VIHARKAPOCS. Prémium betoncserép.', 'Szakmai becslés: prémium betoncserép rakása kb. 0,44 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 3, 1),
+
+(405, 'Tetőfedés', 'Kerámia cserép', 'TF-KER-ALAP', 'Kerámia cserép fedés, alap, hornyolt', 'Kerámia cserép fedés, alap, hornyolt', 'm2', 0.02, 0.42, 0.44, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-KER-ALAP 9,2 db/m2, VIHARKAPOCS. Alap kerámia.', 'Szakmai becslés: alap hornyolt kerámia kb. 0,42 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 1, 1),
+(406, 'Tetőfedés', 'Kerámia cserép', 'TF-KER-KOZ', 'Kerámia cserép fedés, közép, hornyolt', 'Kerámia cserép fedés, közép, hornyolt', 'm2', 0.02, 0.45, 0.47, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-KER-KOZ 9,2 db/m2, VIHARKAPOCS. Tipikus kerámia ház.', 'Szakmai becslés: közép hornyolt kerámia kb. 0,45 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 2, 1),
+(407, 'Tetőfedés', 'Kerámia cserép', 'TF-KER-PRE', 'Kerámia cserép fedés, prémium', 'Kerámia cserép fedés, prémium', 'm2', 0.02, 0.50, 0.52, 'kézi', 0.04, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-KER-PRE 9,2 db/m2, VIHARKAPOCS. Engób / mázas.', 'Szakmai becslés: prémium kerámia kb. 0,50 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 3, 1),
+(408, 'Tetőfedés', 'Kerámia cserép', 'TF-KER-SIK', 'Sík / hódfarkú kerámia fedés', 'Sík vagy hódfarkú kerámia fedés', 'm2', 0.02, 0.70, 0.72, 'kézi', 0.05, 'Tartalmazza: felrakás, vágás, rögzítés. Anyag: CSER-KER-SIK 17,9 db/m2, VIHARKAPOCS. Hagyományos kettős vagy koronafedés. A sík cserép lassabb a nagyobb darabszám miatt.', 'Szakmai becslés: sík / hódfarkú kerámia kb. 0,70 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 4, 1),
+
+(409, 'Tetőfedés', 'Fém héjazat', 'TF-FEM', 'Fémcserép fedés', 'Fémcserép fedés', 'm2', 0.02, 0.32, 0.34, 'kézi', 0.05, 'Tartalmazza: fémcserép felrakását, rögzítését. Anyag: CSER-FEM 1,05 m2, CSAVAR-FEM. Ha a kiírás fémcserepet kér. Fémhéjazat alatt gyakran OSB vagy deszka kell. A fólia továbbra is ács.', 'Szakmai becslés: fémcserép kb. 0,32 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 1, 1),
+(410, 'Tetőfedés', 'Fém héjazat', 'TF-TRAP', 'Trapézlemez fedés', 'Trapézlemez fedés', 'm2', 0.02, 0.28, 0.30, 'kézi', 0.05, 'Tartalmazza: trapézlemez felrakását, rögzítését. Anyag: LEM-TRAP 1,05 m2, CSAVAR-FEM. Melléképület, alacsony hajlás.', 'Szakmai becslés: trapézlemez kb. 0,28 szakmunkásóra/m2, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/m2.', 2, 1),
+
+(411, 'Tetőfedés', 'Gerinc, élgerinc, vápa, szegély', 'TF-GERINC', 'Taréjgerinc készítése kúpcseréppel', 'Taréjgerinc készítése kúpcseréppel', 'fm', 0.00, 0.35, 0.35, 'kézi', 0.03, 'Tartalmazza: kúpcserép, kezdő kúp, gerincszalag, rögzítés. Anyag: KUP 2,7 db/fm, KEZDO-KUP 0,05 db/fm, GERINC-SZAL 1,05 fm, KUP-ROGZ 2,7 db. Minden cseréptető taréja. Fém tetőnél a megjegyzés fém gerincelemet enged, külön fémgerinc-tétel nincs.', 'Szakmai becslés: taréjgerinc kb. 0,35 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 1, 1),
+(412, 'Tetőfedés', 'Gerinc, élgerinc, vápa, szegély', 'TF-ELGERINC', 'Élgerinc készítése', 'Élgerinc készítése', 'fm', 0.00, 0.40, 0.40, 'kézi', 0.03, 'Tartalmazza: élgerinc kúpcserepét, kezdőt, szalagot, rögzítést. Anyag: KUP, KEZDO-KUP, GERINC-SZAL, KUP-ROGZ. Kontyolt tető.', 'Szakmai becslés: élgerinc kb. 0,40 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 2, 1),
+(413, 'Tetőfedés', 'Gerinc, élgerinc, vápa, szegély', 'TF-VAPA-CS', 'Vápa kialakítása cseréppel, vápaelem nélkül', 'Vápa kialakítása cseréppel, vápaelem nélkül', 'fm', 0.00, 0.45, 0.45, 'kézi', 0.05, 'Tartalmazza: cserépes vápa vágását, tömítését. Anyag: VAPA-TOMITO 1,05 fm. Csak ha nincs bádog vápa. Alapértelmezett családi ház: bádog vápa.', 'Szakmai becslés: cserépes vápa kb. 0,45 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 3, 1),
+(414, 'Tetőfedés', 'Gerinc, élgerinc, vápa, szegély', 'TF-SZEGELY', 'Szegélycserép / oromszegély cserép', 'Szegélycserép vagy oromszegély cserép', 'fm', 0.00, 0.28, 0.28, 'kézi', 0.04, 'Tartalmazza: szegélycserép elhelyezését. Anyag: SZEGELY-CS 3 db/fm. Oromszegély, ha nem bádog. Egy ormon vagy szegélycserép, vagy bádog oromszegély.', 'Szakmai becslés: szegélycserép kb. 0,28 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 4, 1),
+
+(415, 'Tetőfedés', 'Tető kiegészítők', 'TF-HOFOGO', 'Fém hófogó elhelyezése', 'Fém hófogó elhelyezése', 'db', 0.00, 0.08, 0.08, 'kézi', 0, 'Tartalmazza: a hófogó elhelyezését. Anyag: HOFOGO 1 db. Felületi hófogás. A mennyiség a kiviteli darabszám.', 'Szakmai becslés: fém hófogó kb. 0,08 szakmunkásóra/db, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/db.', 1, 1),
+(416, 'Tetőfedés', 'Tető kiegészítők', 'TF-RACCS', 'Hófogórács szerelése', 'Hófogórács szerelése', 'fm', 0.00, 0.22, 0.22, 'kézi', 0, 'Tartalmazza: a hófogórács szerelését. Anyag: HOFOGO-RACS 1,00 fm. Ha a kiírás rácsot kér.', 'Szakmai becslés: hófogórács kb. 0,22 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 2, 1),
+(417, 'Tetőfedés', 'Tető kiegészítők', 'TF-KIBUVO', 'Tetőkibúvó beépítése', 'Tetőkibúvó beépítése', 'db', 0.00, 1.20, 1.20, 'kézi', 0, 'Tartalmazza: a kibúvó terméket és beépítését. Anyag: KIBUVO 1 db. Kijárás a tetőre, nem tetőtéri ablak.', 'Szakmai becslés: tetőkibúvó beépítése kb. 1,20 szakmunkásóra/db, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/db.', 3, 1),
+(418, 'Tetőfedés', 'Tető kiegészítők', 'TF-SZELL', 'Szellőzőcserép elhelyezése', 'Szellőzőcserép elhelyezése', 'db', 0.00, 0.25, 0.25, 'kézi', 0, 'Tartalmazza: a szellőzőcserép elhelyezését. Anyag: SZELL-CS 1 db. Tetőtér szellőzés.', 'Szakmai becslés: szellőzőcserép kb. 0,25 szakmunkásóra/db, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/db.', 4, 1),
+(419, 'Tetőfedés', 'Tető kiegészítők', 'TF-ERESZSZELL', 'Ereszszellőző fésű / elem', 'Ereszszellőző fésű vagy elem', 'fm', 0.00, 0.10, 0.10, 'kézi', 0.03, 'Tartalmazza: az ereszszellőző elem elhelyezését. Anyag: ERESZ-SZELL 1,00 fm. Ereszbeszellőzés.', 'Szakmai becslés: ereszszellőző kb. 0,10 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 5, 1),
+(420, 'Tetőfedés', 'Tető kiegészítők', 'TF-JARO', 'Járórács elhelyezése', 'Járórács elhelyezése', 'db', 0.00, 0.45, 0.45, 'kézi', 0, 'Tartalmazza: a járórács elhelyezését. Anyag: JARO 1 db. Kémény megközelítése.', 'Szakmai becslés: járórács kb. 0,45 szakmunkásóra/db, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/db.', 6, 1),
+(421, 'Tetőfedés', 'Tető kiegészítők', 'TF-BIZT', 'Tetőbiztonsági kampó', 'Tetőbiztonsági kampó', 'db', 0.00, 0.40, 0.40, 'kézi', 0, 'Tartalmazza: a biztonsági kampó elhelyezését. Anyag: BIZT-KAMPO 1 db. Ha a kiírás kéri.', 'Szakmai becslés: tetőbiztonsági kampó kb. 0,40 szakmunkásóra/db, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/db.', 7, 1),
+(422, 'Tetőfedés', 'Tető kiegészítők', 'TF-ATTOR', 'Héjazat igazítása áttörés körül', 'Héjazat igazítása áttörés körül', 'fm', 0.00, 0.30, 0.30, 'kézi', 0, 'Tartalmazza: csak a cserép igazítását. Anyag nincs, csak munkaóra. Kémény vagy tetőablak körüli cserépvágás. A keret ács, a bádog bádogos, a nyílászáró termék nyílászáró.', 'Szakmai becslés: héjazat igazítása áttörés körül kb. 0,30 szakmunkásóra/fm, segéddel. A segéd ideje a szakmunkásórában van. Nem Ft/fm.', 8, 1);
+
+INSERT INTO szakagi_norma_anyag (norma_id, anyag_id, szerep, mennyiseg_per_egyseg, egyseg, veszteseg, sorrend) VALUES
+(402, 401, 'CSER-BET-ALAP', 10.00, 'db', 0.04, 1),
+(402, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(403, 402, 'CSER-BET-KOZ', 10.00, 'db', 0.04, 1),
+(403, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(404, 403, 'CSER-BET-PRE', 10.00, 'db', 0.04, 1),
+(404, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(405, 404, 'CSER-KER-ALAP', 9.20, 'db', 0.04, 1),
+(405, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(406, 405, 'CSER-KER-KOZ', 9.20, 'db', 0.04, 1),
+(406, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(407, 406, 'CSER-KER-PRE', 9.20, 'db', 0.04, 1),
+(407, 419, 'VIHARKAPOCS', 2.00, 'db', 0.05, 2),
+(408, 407, 'CSER-KER-SIK', 17.90, 'db', 0.05, 1),
+(408, 419, 'VIHARKAPOCS', 3.00, 'db', 0.05, 2),
+(409, 408, 'CSER-FEM', 1.05, 'm2', 0.05, 1),
+(409, 423, 'CSAVAR-FEM', 8.00, 'db', 0.05, 2),
+(410, 409, 'LEM-TRAP', 1.05, 'm2', 0.05, 1),
+(410, 423, 'CSAVAR-FEM', 8.00, 'db', 0.05, 2),
+(411, 410, 'KUP', 2.70, 'db', 0.03, 1),
+(411, 424, 'KEZDO-KUP', 0.05, 'db', 0, 2),
+(411, 417, 'GERINC-SZAL', 1.05, 'fm', 0.03, 3),
+(411, 418, 'KUP-ROGZ', 2.70, 'db', 0.03, 4),
+(412, 410, 'KUP', 2.70, 'db', 0.03, 1),
+(412, 424, 'KEZDO-KUP', 0.05, 'db', 0, 2),
+(412, 417, 'GERINC-SZAL', 1.05, 'fm', 0.03, 3),
+(412, 418, 'KUP-ROGZ', 2.70, 'db', 0.03, 4),
+(413, 422, 'VAPA-TOMITO', 1.05, 'fm', 0.05, 1),
+(414, 411, 'SZEGELY-CS', 3.00, 'db', 0.04, 1),
+(415, 413, 'HOFOGO', 1.00, 'db', 0, 1),
+(416, 414, 'HOFOGO-RACS', 1.00, 'fm', 0, 1),
+(417, 415, 'KIBUVO', 1.00, 'db', 0, 1),
+(418, 412, 'SZELL-CS', 1.00, 'db', 0, 1),
+(419, 416, 'ERESZ-SZELL', 1.00, 'fm', 0.03, 1),
+(420, 420, 'JARO', 1.00, 'db', 0, 1),
+(421, 421, 'BIZT-KAMPO', 1.00, 'db', 0, 1);

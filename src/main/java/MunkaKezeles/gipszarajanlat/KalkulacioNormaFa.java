@@ -47,9 +47,13 @@ public final class KalkulacioNormaFa {
         if (n != null && n.szakagi()) {
             String kat = n.kategoria == null || n.kategoria.isBlank() ? "Egyéb" : n.kategoria.trim();
             if (kat.regionMatches(true, 0, szakag + " / ", 0, szakag.length() + 3)) {
+                kat = kat.substring(szakag.length() + 3).trim();
+            }
+            String csoportElotag = SzakagiAzon.CSOPORT_ACS_TETO_BADOG + " / ";
+            if (kat.regionMatches(true, 0, csoportElotag, 0, csoportElotag.length())) {
                 return kat;
             }
-            return szakag + " / " + kat;
+            return SzakagiAzon.normaFaUtvonal(szakag, kat);
         }
         String kat = "";
         if (n != null && n.eszkozKategoria != null && !n.eszkozKategoria.isBlank()) {
@@ -97,6 +101,16 @@ public final class KalkulacioNormaFa {
             int szak = Integer.compare(szakagSorrend(szakagNev(a)), szakagSorrend(szakagNev(b)));
             if (szak != 0) {
                 return szak;
+            }
+            int gyoker = SzakagiAzon.faGyokerNev(szakagNev(a))
+                    .compareToIgnoreCase(SzakagiAzon.faGyokerNev(szakagNev(b)));
+            if (gyoker != 0) {
+                return gyoker;
+            }
+            int teto = Integer.compare(SzakagiAzon.tetoSzakagSorrend(szakagNev(a)),
+                    SzakagiAzon.tetoSzakagSorrend(szakagNev(b)));
+            if (teto != 0) {
+                return teto;
             }
             int nev = szakagNev(a).compareToIgnoreCase(szakagNev(b));
             if (nev != 0) {

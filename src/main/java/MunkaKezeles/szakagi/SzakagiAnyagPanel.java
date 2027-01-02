@@ -7,8 +7,10 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -149,15 +151,12 @@ public class SzakagiAnyagPanel extends JPanel {
     private void betolt() {
         try {
             tarolo.biztosit();
-            String szakag = (String) szakagCombo.getSelectedItem();
+            String szakagCimke = (String) szakagCombo.getSelectedItem();
             String kat = (String) kategoriaCombo.getSelectedItem();
-            if ("(mind)".equals(szakag)) {
-                szakag = null;
-            }
             if ("(mind)".equals(kat)) {
                 kat = null;
             }
-            sorok = tarolo.anyagok(szakag, kat, keres.getText());
+            sorok = anyagokSzurovel(szakagCimke, kat, keres.getText());
             modell.tolt(sorok, tarolo.valasztottArak(sorok));
             comboFrissit();
             reszletFrissit();
@@ -180,8 +179,19 @@ public class SzakagiAnyagPanel extends JPanel {
         Object kat = kategoriaCombo.getSelectedItem();
         DefaultComboBoxModel<String> szakModel = new DefaultComboBoxModel<>();
         szakModel.addElement("(mind)");
+        boolean tetoCsoportKell = false;
         for (String s : tarolo.szakagak()) {
+            if (SzakagiAzon.tetoCsoportSzakag(s)) {
+                tetoCsoportKell = true;
+                continue;
+            }
             szakModel.addElement(s);
+        }
+        if (tetoCsoportKell) {
+            szakModel.addElement(SzakagiAzon.CSOPORT_ACS_TETO_BADOG);
+            szakModel.addElement(SzakagiAzon.anyagSzuroCimke(SzakagiAzon.SZAKAG_ACS));
+            szakModel.addElement(SzakagiAzon.anyagSzuroCimke(SzakagiAzon.SZAKAG_TETOFEDES));
+            szakModel.addElement(SzakagiAzon.anyagSzuroCimke(SzakagiAzon.SZAKAG_BADOGOZAS));
         }
         szakagCombo.setModel(szakModel);
         if (szak != null) {
@@ -189,10 +199,9 @@ public class SzakagiAnyagPanel extends JPanel {
         }
         DefaultComboBoxModel<String> katModel = new DefaultComboBoxModel<>();
         katModel.addElement("(mind)");
-        String szakSzuro = szakagCombo.getSelectedItem() instanceof String
-                && !"(mind)".equals(szakagCombo.getSelectedItem())
+        String szakCimke = szakagCombo.getSelectedItem() instanceof String
                 ? (String) szakagCombo.getSelectedItem() : null;
-        for (String s : tarolo.kategoriak(szakSzuro)) {
+        for (String s : kategoriakSzurovel(szakCimke)) {
             katModel.addElement(s);
         }
         kategoriaCombo.setModel(katModel);
@@ -260,8 +269,9 @@ public class SzakagiAnyagPanel extends JPanel {
         SzakagiAnyag a = meglevo == null ? new SzakagiAnyag() : masol(meglevo);
         if (meglevo == null && (a.szakag == null || a.szakag.isBlank())) {
             String szuro = (String) szakagCombo.getSelectedItem();
-            if (szuro != null && !szuro.isBlank() && !"(mind)".equals(szuro)) {
-                a.szakag = szuro;
+            String szak = SzakagiAzon.szakagSzurobol(szuro);
+            if (szak != null && !szak.isBlank()) {
+                a.szakag = szak;
             }
         }
         JComboBox<String> szakag = new JComboBox<>();
@@ -270,6 +280,9 @@ public class SzakagiAnyagPanel extends JPanel {
         szakag.addItem(SzakagiAzon.SZAKAG_GEPI_FOLDMUNKA);
         szakag.addItem(SzakagiAzon.SZAKAG_KOMUVES);
         szakag.addItem(SzakagiAzon.SZAKAG_NYILASZARO);
+        szakag.addItem(SzakagiAzon.SZAKAG_ACS);
+        szakag.addItem(SzakagiAzon.SZAKAG_TETOFEDES);
+        szakag.addItem(SzakagiAzon.SZAKAG_BADOGOZAS);
         for (String s : tarolo.szakagak()) {
             if (s != null && !s.isBlank() && ((DefaultComboBoxModel<String>) szakag.getModel()).getIndexOf(s) < 0) {
                 szakag.addItem(s);
@@ -392,6 +405,36 @@ public class SzakagiAnyagPanel extends JPanel {
         if (valtozott != null) {
             valtozott.run();
         }
+    }
+
+    private List<SzakagiAnyag> anyagokSzurovel(String cimke, String kategoria, String keres) {
+        if (SzakagiAzon.tetoCsoportSzuro(cimke)) {
+            List<SzakagiAnyag> lista = new ArrayList<>();
+            lista.addAll(tarolo.anyagok(SzakagiAzon.SZAKAG_ACS, kategoria, keres));
+            lista.addAll(tarolo.anyagok(SzakagiAzon.SZAKAG_TETOFEDES, kategoria, keres));
+            lista.addAll(tarolo.anyagok(SzakagiAzon.SZAKAG_BADOGOZAS, kategoria, keres));
+            return lista;
+        }
+        String szakag = SzakagiAzon.szakagSzurobol(cimke);
+        if (szakag == null || szakag.isBlank()) {
+            szakag = null;
+        }
+        return tarolo.anyagok(szakag, kategoria, keres);
+    }
+
+    private List<String> kategoriakSzurovel(String cimke) {
+        if (cimke == null || cimke.isBlank() || "(mind)".equals(cimke)) {
+            return tarolo.kategoriak(null);
+        }
+        if (SzakagiAzon.tetoCsoportSzuro(cimke)) {
+            Set<String> egyedi = new LinkedHashSet<>();
+            egyedi.addAll(tarolo.kategoriak(SzakagiAzon.SZAKAG_ACS));
+            egyedi.addAll(tarolo.kategoriak(SzakagiAzon.SZAKAG_TETOFEDES));
+            egyedi.addAll(tarolo.kategoriak(SzakagiAzon.SZAKAG_BADOGOZAS));
+            return new ArrayList<>(egyedi);
+        }
+        String szakag = SzakagiAzon.szakagSzurobol(cimke);
+        return tarolo.kategoriak(szakag == null || szakag.isBlank() ? null : szakag);
     }
 
     private static void addSor(JPanel p, GridBagConstraints c, int y, String cim, JTextField mezo) {

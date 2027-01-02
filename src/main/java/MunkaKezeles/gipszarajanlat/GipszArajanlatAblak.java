@@ -4075,6 +4075,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
 
     private static String kategoriaNev(GipszNorma n) {
+        if (n != null && n.szakagi()) {
+            return KalkulacioNormaFa.faUtvonal(n);
+        }
         if (n != null && n.eszkozKategoria != null && !n.eszkozKategoria.isBlank()) {
             return n.eszkozKategoria.trim();
         }

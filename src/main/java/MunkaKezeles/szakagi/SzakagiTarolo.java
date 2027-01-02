@@ -35,6 +35,12 @@ public class SzakagiTarolo {
     private static final String KOMUVES_ARAK_SQL = "/sql/szakagi_komuves_arak.sql";
     private static final String NYILASZARO_KATALOGUS_SQL = "/sql/szakagi_nyilaszaro_katalogus.sql";
     private static final String NYILASZARO_ARAK_SQL = "/sql/szakagi_nyilaszaro_arak.sql";
+    private static final String ACS_KATALOGUS_SQL = "/sql/szakagi_acs_katalogus.sql";
+    private static final String ACS_ARAK_SQL = "/sql/szakagi_acs_arak.sql";
+    private static final String TETOFEDES_KATALOGUS_SQL = "/sql/szakagi_tetofedes_katalogus.sql";
+    private static final String TETOFEDES_ARAK_SQL = "/sql/szakagi_tetofedes_arak.sql";
+    private static final String BADOGOZAS_KATALOGUS_SQL = "/sql/szakagi_badogozas_katalogus.sql";
+    private static final String BADOGOZAS_ARAK_SQL = "/sql/szakagi_badogozas_arak.sql";
     private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
@@ -67,10 +73,16 @@ public class SzakagiTarolo {
                 kombiFelvonulasHaHianyzik(conn);
                 komuvesKatalogusHaHianyzik(conn);
                 nyilaszaroKatalogusHaHianyzik(conn);
+                acsKatalogusHaHianyzik(conn);
+                tetofedesKatalogusHaHianyzik(conn);
+                badogozasKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 futtatSqlHa(conn, KOMUVES_ARAK_SQL, false);
                 futtatSqlHa(conn, NYILASZARO_ARAK_SQL, false);
+                futtatSqlHa(conn, ACS_ARAK_SQL, false);
+                futtatSqlHa(conn, TETOFEDES_ARAK_SQL, false);
+                futtatSqlHa(conn, BADOGOZAS_ARAK_SQL, false);
                 biztositva = true;
             } catch (SQLException ex) {
                 throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);
@@ -428,7 +440,7 @@ public class SzakagiTarolo {
         g.szakag = n.szakag;
         g.szakagi = true;
         g.kategoria = n.kategoria;
-        g.eszkozKategoria = (n.szakag == null ? "" : n.szakag) + " / " + (n.kategoria == null ? "" : n.kategoria);
+        g.eszkozKategoria = SzakagiAzon.normaFaUtvonal(n.szakag, n.kategoria);
         g.kod = n.kod;
         g.nev = n.nev;
         g.ajanlatNev = n.ajanlatNev == null || n.ajanlatNev.isBlank() ? n.nev : n.ajanlatNev;
@@ -685,6 +697,33 @@ public class SzakagiTarolo {
         }
         futtatSqlHa(conn, NYILASZARO_KATALOGUS_SQL, false);
         NAPLO.info("Nyílászáró katalógus SQL betöltve.");
+    }
+
+    /** Ács: csak akkor tölt, ha ennek a szakágnak még nincs normája. */
+    private void acsKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_ACS) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, ACS_KATALOGUS_SQL, false);
+        NAPLO.info("Ács katalógus SQL betöltve.");
+    }
+
+    /** Tetőfedés: csak akkor tölt, ha ennek a szakágnak még nincs normája. */
+    private void tetofedesKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_TETOFEDES) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, TETOFEDES_KATALOGUS_SQL, false);
+        NAPLO.info("Tetőfedés katalógus SQL betöltve.");
+    }
+
+    /** Bádogozás: csak akkor tölt, ha ennek a szakágnak még nincs normája. */
+    private void badogozasKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_BADOGOZAS) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, BADOGOZAS_KATALOGUS_SQL, false);
+        NAPLO.info("Bádogozás katalógus SQL betöltve.");
     }
 
     /** Teszthez: a folyamatonkénti gyorsítótár ürítése, hogy a második biztosítás újra fusson. */

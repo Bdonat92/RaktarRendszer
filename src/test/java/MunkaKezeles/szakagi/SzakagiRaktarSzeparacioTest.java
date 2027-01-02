@@ -79,5 +79,29 @@ class SzakagiRaktarSzeparacioTest {
         assertFalse(nyilaszaroAr.contains("termek_arak"));
         assertFalse(nyilaszaroAr.contains("anyag_id=1)"));
         assertFalse(nyilaszaroAr.contains("anyag_id=101"));
+        ellenorizTetosSql("szakagi_acs_katalogus.sql", "szakagi_acs_arak.sql");
+        ellenorizTetosSql("szakagi_tetofedes_katalogus.sql", "szakagi_tetofedes_arak.sql");
+        ellenorizTetosSql("szakagi_badogozas_katalogus.sql", "szakagi_badogozas_arak.sql");
+    }
+
+    private static void ellenorizTetosSql(String katalogusNev, String arNev) throws IOException {
+        String katalogus = Files.readString(Path.of("src/main/resources/sql/" + katalogusNev),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(katalogus.contains("insert into szakagi_anyag"));
+        assertTrue(katalogus.contains("insert into szakagi_norma"));
+        assertTrue(katalogus.contains("insert into szakagi_norma_anyag"));
+        assertFalse(katalogus.contains("insert into szakagi_anyag_ar"));
+        assertFalse(katalogus.contains("termekek"));
+        assertFalse(katalogus.contains("eszkozok"));
+        assertFalse(katalogus.contains("termek_arak"));
+        String ar = Files.readString(Path.of("src/main/resources/sql/" + arNev),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(ar.contains("insert into szakagi_anyag_ar"));
+        assertTrue(ar.contains("where not exists"));
+        assertFalse(ar.contains("termekek"));
+        assertFalse(ar.contains("termek_arak"));
+        assertFalse(ar.contains("anyag_id=1)"));
+        assertFalse(ar.contains("anyag_id=101"));
+        assertFalse(ar.contains("anyag_id=201"));
     }
 }

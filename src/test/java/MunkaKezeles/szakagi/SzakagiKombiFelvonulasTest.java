@@ -76,6 +76,7 @@ class SzakagiKombiFelvonulasTest {
         assertEquals(1.80d, aFan.oraPerEgyseg, 1e-9);
         assertEquals("Kombi-traktor ki-be állás", aFan.nev);
         assertEquals("Gépi földmunka / Felvonulás és gép", aFan.eszkozKategoria);
+        assertEquals("Gépi földmunka / Felvonulás és gép", KalkulacioNormaFa.faUtvonal(aFan));
         assertNotNull(KalkulacioNormaFa.keresUt(gyoker, "Gépi földmunka", "Felvonulás és gép", "GF-FEL-MINI"));
 
         DefaultMutableTreeNode keresett = KalkulacioNormaFa.gyoker(List.of(kombi, mini), "kombi");

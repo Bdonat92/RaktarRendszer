@@ -34,6 +34,7 @@ public class SzakagiTarolo {
     private static final String KOMUVES_KATALOGUS_SQL = "/sql/szakagi_komuves_katalogus.sql";
     private static final String KOMUVES_ARAK_SQL = "/sql/szakagi_komuves_arak.sql";
     private static final String NYILASZARO_KATALOGUS_SQL = "/sql/szakagi_nyilaszaro_katalogus.sql";
+    private static final String NYILASZARO_ARAK_SQL = "/sql/szakagi_nyilaszaro_arak.sql";
     private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
@@ -69,6 +70,7 @@ public class SzakagiTarolo {
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 futtatSqlHa(conn, KOMUVES_ARAK_SQL, false);
+                futtatSqlHa(conn, NYILASZARO_ARAK_SQL, false);
                 biztositva = true;
             } catch (SQLException ex) {
                 throw new IllegalStateException("A szakági táblák biztosítása sikertelen: " + ex.getMessage(), ex);

@@ -79,6 +79,15 @@ class SzakagiNyilaszaroKatalogusTest {
         assertTrue(also.contains("insert into szakagi_norma"));
         assertTrue(also.contains("insert into szakagi_norma_anyag"));
         assertFalse(also.contains("insert into szakagi_anyag_ar"));
+        String arSql = Files.readString(Path.of("src/main/resources/sql/szakagi_nyilaszaro_arak.sql"),
+                StandardCharsets.UTF_8);
+        String arAlso = arSql.toLowerCase();
+        assertTrue(arAlso.contains("insert into szakagi_anyag_ar"));
+        assertTrue(arAlso.contains("where not exists"));
+        assertFalse(arAlso.contains("termekek"));
+        assertFalse(arAlso.contains("termek_arak"));
+        assertTrue(arSql.contains("anyag_id=253"));
+        assertTrue(arSql.contains("https://www.obi.hu/purhabok/purhab-750-ml/p/1813633"));
         assertFalse(also.contains("termekek"));
         assertFalse(also.contains("eszkozok"));
         assertFalse(also.contains("termek_arak"));
@@ -144,6 +153,7 @@ class SzakagiNyilaszaroKatalogusTest {
         String tarolo = Files.readString(Path.of("src/main/java/MunkaKezeles/szakagi/SzakagiTarolo.java"),
                 StandardCharsets.UTF_8);
         assertTrue(tarolo.contains("szakagi_nyilaszaro_katalogus.sql"));
+        assertTrue(tarolo.contains("szakagi_nyilaszaro_arak.sql"));
         assertTrue(tarolo.contains("nyilaszaroKatalogusHaHianyzik"));
         assertTrue(tarolo.contains("SZAKAG_NYILASZARO"));
         String biztosit = tarolo.substring(tarolo.indexOf("public void biztosit()"),
@@ -377,9 +387,17 @@ class SzakagiNyilaszaroKatalogusTest {
             assertEquals(1, szam(st, "SELECT COUNT(*) FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-KOMBI'"));
             assertEquals(miniNev, szoveg(st,
                     "SELECT nev FROM szakagi_norma WHERE szakag='Gépi földmunka' AND kod='GF-FEL-MINI'"));
+            assertEquals(13, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.szakag='Nyílászáró' AND ar.internetes=1 AND ar.aktiv=1"));
             assertEquals(0, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
                     + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
-                    + "WHERE a.szakag='Nyílászáró'"));
+                    + "WHERE a.cikkszam IN ('MU-KOZ-BN','HALO-FIX','RED-VAK-ALU','RED-MOTOR','KONY-KUL') "
+                    + "AND ar.aktiv=1"));
+            assertEquals(6, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar WHERE anyag_id BETWEEN 1 AND 6 AND aktiv=1"));
+            assertEquals(19, szam(st, "SELECT COUNT(*) FROM szakagi_anyag_ar ar "
+                    + "INNER JOIN szakagi_anyag a ON a.id=ar.anyag_id "
+                    + "WHERE a.szakag='Kőműves' AND ar.internetes=1 AND ar.aktiv=1"));
             try (ResultSet rs = st.executeQuery(
                     "SELECT a.cikkszam FROM szakagi_anyag a WHERE a.szakag='Nyílászáró' AND a.id < 201")) {
                 assertFalse(rs.next(), "Nyílászáró anyag nem kerülhet a korábbi azonosítósávba.");

@@ -41,7 +41,7 @@ public final class GipszKoltsegvetesAzonossag {
 
     /**
      * Igaz, ha az ajánlathoz külső költségvetési fájl tartozik.
-     * Saját ajánlaton hamis: ilyenkor a Kiírás oszlop nem kell.
+     * Saját ajánlaton hamis: ilyenkor a Kiírás oszlop és a visszaírás gomb nem kell.
      */
     public static boolean kulsoFajlMegnyitva(GipszArajanlat ajanlat) {
         if (ajanlat == null) {

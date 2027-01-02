@@ -211,6 +211,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTable feluletTabla = new JTable(feluletModell);
     /** A Kiírás oszlop nézetbeli példánya. Saját ajánlaton kikerül a táblából. */
     private TableColumn kiirasOszlop;
+    /** Árak visszaírása: csak külső fájl megnyitása után látszik. */
+    private JButton koltsegvetesVisszairasGomb;
     private final DefaultListModel<String> kategoriaModel = new DefaultListModel<>();
     private final JList<String> kategoriaLista = new JList<>(kategoriaModel);
     private final JTextField tetelKeres = new JTextField(16);
@@ -507,7 +509,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("PDF", this::pdf));
         sav.add(gomb("Excel", this::excel));
         sav.add(gomb("Külső fájl megnyitás", this::arazatlanKoltsegvetes));
-        sav.add(gomb("Árak visszaírása a költségvetésbe", this::koltsegvetesArakVisszairasa));
+        koltsegvetesVisszairasGomb = gomb("Árak visszaírása a költségvetésbe", this::koltsegvetesArakVisszairasa);
+        koltsegvetesVisszairasGomb.setVisible(false);
+        sav.add(koltsegvetesVisszairasGomb);
         sav.add(gomb("Belső kalkuláció", this::belsoAblak));
         sav.add(gomb("Bezárás", this::bezar));
         return sav;
@@ -5609,6 +5613,23 @@ public class GipszArajanlatAblak extends JInternalFrame {
         koltsegvetesForrasCimke.setText(szoveg == null || szoveg.isBlank() ? " " : szoveg);
         kiirasOszlopFrissit();
         kiirasCimkeFrissit();
+        visszairasGombFrissit();
+    }
+
+    /** A visszaírás gomb csak külső fájl megnyitása után látszik. Saját ajánlaton rejtve marad. */
+    private void visszairasGombFrissit() {
+        if (koltsegvetesVisszairasGomb == null) {
+            return;
+        }
+        boolean kell = GipszKoltsegvetesAzonossag.kulsoFajlMegnyitva(ajanlat);
+        if (koltsegvetesVisszairasGomb.isVisible() != kell) {
+            koltsegvetesVisszairasGomb.setVisible(kell);
+            Container szulo = koltsegvetesVisszairasGomb.getParent();
+            if (szulo != null) {
+                szulo.revalidate();
+                szulo.repaint();
+            }
+        }
     }
 
     /**

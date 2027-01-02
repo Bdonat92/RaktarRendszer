@@ -202,6 +202,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
     private final JTextField helyisegNev = new JTextField(14);
     private final JTextField belmagassagMezo = new JTextField(8);
     private final JTextField hordasMezo = new JTextField(8);
+    private final JTextField helyisegOradijMezo = new JTextField(8);
+    private final JLabel helyisegFejlecCimke = new JLabel(" ");
     private final DefaultListModel<GipszHelyiseg> helyisegModel = new DefaultListModel<>();
     private final JList<GipszHelyiseg> helyisegLista = new JList<>(helyisegModel);
 
@@ -721,6 +723,8 @@ public class GipszArajanlatAblak extends JInternalFrame {
         belmagassagMezo.setToolTipText("Méret méterben");
         mezoEgy(adat, 2, "Vízszintes hordás (m)", hordasMezo);
         hordasMezo.setToolTipText("Üres vagy 0: az ajánlat vízszintes hordása. Méter, ugyanazon a szinten.");
+        mezoEgy(adat, 3, "Óradíj (Ft/óra)", helyisegOradijMezo);
+        helyisegOradijMezo.setToolTipText("A helyiség munkadíjának óradíja. Üres vagy 0: az Alapadatok óradíja, vagy a közös alap óradíj. A szakágat a helyiségbe tett tételek adják.");
 
         JPanel panel = kartyaKeret();
         JPanel eszkoz = new JPanel(new BorderLayout());
@@ -730,7 +734,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         panel.add(eszkoz, BorderLayout.NORTH);
         panel.add(gorgeto(helyisegLista), BorderLayout.CENTER);
         panel.add(adat, BorderLayout.SOUTH);
-        panel.setPreferredSize(new Dimension(210, 280));
+        panel.setPreferredSize(new Dimension(230, 320));
         return panel;
     }
 
@@ -860,7 +864,14 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
         JPanel eszkoz = new JPanel(new BorderLayout());
         eszkoz.setOpaque(false);
-        eszkoz.add(savCim("Felületek"), BorderLayout.NORTH);
+        JPanel fej = new JPanel(new BorderLayout());
+        fej.setOpaque(false);
+        fej.add(savCim("Felületek"), BorderLayout.NORTH);
+        helyisegFejlecCimke.setBorder(new EmptyBorder(4, 10, 2, 10));
+        helyisegFejlecCimke.setForeground(SZURKE);
+        helyisegFejlecCimke.setFont(BETU_VASTAG);
+        fej.add(helyisegFejlecCimke, BorderLayout.SOUTH);
+        eszkoz.add(fej, BorderLayout.NORTH);
         eszkoz.add(gombok, BorderLayout.SOUTH);
 
         nyilasCimke.setBorder(new EmptyBorder(0, 8, 4, 8));
@@ -1061,6 +1072,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         helyisegNev.getDocument().addDocumentListener(figyelo);
         belmagassagMezo.getDocument().addDocumentListener(figyelo);
         hordasMezo.getDocument().addDocumentListener(figyelo);
+        helyisegOradijMezo.getDocument().addDocumentListener(figyelo);
     }
 
     private void beill() {
@@ -2888,7 +2900,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     /** Ajánlat óradíja, vagy a Beállítások közös óradíja. */
-    private double aktualisOradij() {
+    private double ajanlatOradij() {
         if (ajanlat != null && ajanlat.oradij > 0) {
             return ajanlat.oradij;
         }
@@ -2896,6 +2908,11 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return beallitas.oradij;
         }
         return 0;
+    }
+
+    /** A kijelölt helyiség óradíja, ha meg van adva; különben az ajánlat / alap óradíj. */
+    private double aktualisOradij() {
+        return GipszSzamitas.helyisegOradij(kijeloltHelyiseg(), ajanlatOradij());
     }
 
     private void ujTetel() {
@@ -3313,11 +3330,15 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 helyisegNev.setText("");
                 belmagassagMezo.setText("");
                 hordasMezo.setText("");
+                helyisegOradijMezo.setText("");
+                helyisegFejlecFrissit();
                 return;
             }
             helyisegNev.setText(ures(h.nev));
             belmagassagMezo.setText(szam(h.belmagassagM));
             hordasMezo.setText(szam(h.hordasiTavolsagM));
+            helyisegOradijMezo.setText(h.oradij > 0 ? szam(h.oradij) : "");
+            helyisegFejlecFrissit();
         });
     }
 
@@ -3340,8 +3361,32 @@ public class GipszArajanlatAblak extends JInternalFrame {
         } else if (hordasMezo.getText().trim().isEmpty()) {
             h.hordasiTavolsagM = 0;
         }
+        Double dij = olvas(helyisegOradijMezo.getText());
+        if (dij != null) {
+            h.oradij = Math.max(0d, dij);
+        } else if (helyisegOradijMezo.getText().trim().isEmpty()) {
+            h.oradij = 0;
+        }
         helyisegLista.repaint();
+        helyisegFejlecFrissit();
         szamolEsFrissit();
+    }
+
+    private void helyisegFejlecFrissit() {
+        GipszHelyiseg h = kijeloltHelyiseg();
+        if (h == null) {
+            helyisegFejlecCimke.setText(" ");
+            return;
+        }
+        String nev = h.nev == null || h.nev.isBlank() ? "(névtelen helyiség)" : h.nev.trim();
+        double dij = GipszSzamitas.helyisegOradij(h, ajanlatOradij());
+        if (h.oradij > 0) {
+            helyisegFejlecCimke.setText(nev + "  ·  óradíj: " + ft(dij) + " Ft/óra");
+        } else if (dij > 0) {
+            helyisegFejlecCimke.setText(nev + "  ·  óradíj: ajánlat " + ft(dij) + " Ft/óra");
+        } else {
+            helyisegFejlecCimke.setText(nev + "  ·  óradíj: nincs megadva");
+        }
     }
 
     /** Új tétel: a helyiség belmagassága, kézi jelölés nélkül. Általános tételen üres marad. */
@@ -3532,6 +3577,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return;
         }
         fejOlvas();
+        helyisegFejlecFrissit();
         try {
             // A kétparaméteres szamol a legutóbb betöltött statikus katalógust használja.
             // Azt a normaablak cseréli le, és csak a kijelölt tételre ír egységárat.
@@ -6335,8 +6381,13 @@ public class GipszArajanlatAblak extends JInternalFrame {
         public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
             super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
             if (value instanceof GipszHelyiseg) {
-                String nev = ((GipszHelyiseg) value).nev;
-                setText(nev == null || nev.isBlank() ? "(névtelen helyiség)" : nev);
+                GipszHelyiseg h = (GipszHelyiseg) value;
+                String nev = h.nev == null || h.nev.isBlank() ? "(névtelen helyiség)" : h.nev;
+                if (h.oradij > 0) {
+                    setText(nev + "  ·  " + ft(h.oradij) + " Ft/ó");
+                } else {
+                    setText(nev);
+                }
             }
             setFont(BETU);
             setOpaque(true);

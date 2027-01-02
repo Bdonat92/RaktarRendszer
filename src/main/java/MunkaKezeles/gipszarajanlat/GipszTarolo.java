@@ -791,6 +791,7 @@ public class GipszTarolo {
             + "nev VARCHAR(255) NOT NULL DEFAULT '', "
             + "belmagassag_m DOUBLE NOT NULL DEFAULT 0, "
             + "hordasi_tavolsag_m DOUBLE NOT NULL DEFAULT 0, "
+            + "oradij DOUBLE NOT NULL DEFAULT 0, "
             + "sorrend INT NOT NULL DEFAULT 0, "
             + "KEY ix_gipsz_helyiseg_ajanlat (arajanlat_id, sorrend)"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -990,6 +991,7 @@ public class GipszTarolo {
         oszlopHaHianyzik(conn, "gipsz_felulet", "tetelszam", "VARCHAR(80) NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "eredeti_szoveg", "TEXT NULL");
         oszlopHaHianyzik(conn, "gipsz_felulet", "eredeti_egyseg", "VARCHAR(32) NULL");
+        oszlopHaHianyzik(conn, "gipsz_helyiseg", "oradij", "DOUBLE NOT NULL DEFAULT 0");
         feluletNevText(conn);
         munkamagassagKeziOszlop(conn);
         haszonKeziOszlop(conn);
@@ -1476,8 +1478,7 @@ public class GipszTarolo {
         if (arajanlat.helyisegek == null) {
             return;
         }
-        String helySql = "INSERT INTO gipsz_helyiseg (arajanlat_id, nev, belmagassag_m, hordasi_tavolsag_m, sorrend) "
-                + "VALUES (?,?,?,?,?)";
+        String helySql = helyisegMentesSql();
         String felSql = "INSERT INTO gipsz_felulet (helyiseg_id, norma_id, nev, hossz_m, magassag_m, "
                 + "mennyiseg_kezi, munkamagassag_m, hordasi_tavolsag_m, alak_szorzo, sorrend, "
                 + "egyedi, egyedi_egyseg, egyedi_ora, egyedi_anyag_ar, ajanlat_nev, egyedi_anyag_json, "
@@ -1496,7 +1497,8 @@ public class GipszTarolo {
                 ps.setString(2, ures(helyiseg.nev));
                 ps.setDouble(3, helyiseg.belmagassagM);
                 ps.setDouble(4, helyiseg.hordasiTavolsagM);
-                ps.setInt(5, helyiseg.sorrend);
+                ps.setDouble(5, helyiseg.oradij);
+                ps.setInt(6, helyiseg.sorrend);
                 ps.executeUpdate();
                 helyiseg.id = ujId(ps);
             }
@@ -1652,10 +1654,19 @@ public class GipszTarolo {
         return "f.forras_lap_nev, f.forras_lap_index, f.forras_sor, f.tetelszam, f.eredeti_szoveg, f.eredeti_egyseg";
     }
 
+    static String helyisegMentesSql() {
+        return "INSERT INTO gipsz_helyiseg (arajanlat_id, nev, belmagassag_m, hordasi_tavolsag_m, oradij, sorrend) "
+                + "VALUES (?,?,?,?,?,?)";
+    }
+
+    static String helyisegOlvasasSql() {
+        return "SELECT id, nev, belmagassag_m, hordasi_tavolsag_m, oradij, sorrend FROM gipsz_helyiseg "
+                + "WHERE arajanlat_id=? ORDER BY sorrend, id";
+    }
+
     private List<GipszHelyiseg> olvasHelyisegek(Connection conn, int arajanlatId) throws SQLException {
         List<GipszHelyiseg> lista = new ArrayList<>();
-        String sql = "SELECT id, nev, belmagassag_m, hordasi_tavolsag_m, sorrend FROM gipsz_helyiseg "
-                + "WHERE arajanlat_id=? ORDER BY sorrend, id";
+        String sql = helyisegOlvasasSql();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, arajanlatId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1665,6 +1676,7 @@ public class GipszTarolo {
                     helyiseg.nev = ures(rs.getString("nev"));
                     helyiseg.belmagassagM = rs.getDouble("belmagassag_m");
                     helyiseg.hordasiTavolsagM = rs.getDouble("hordasi_tavolsag_m");
+                    helyiseg.oradij = rs.getDouble("oradij");
                     helyiseg.sorrend = rs.getInt("sorrend");
                     lista.add(helyiseg);
                 }

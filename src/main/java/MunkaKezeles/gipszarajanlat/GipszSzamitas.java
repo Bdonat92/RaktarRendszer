@@ -432,9 +432,10 @@ public final class GipszSzamitas {
         sor.emeletSzorzo = emeletSzorzo;
         sor.lift = lift;
         sor.alakSzorzo = alak;
-        sor.oradij = oradij;
+        double sorOradij = helyisegOradij(helyiseg, oradij);
+        sor.oradij = sorOradij;
         sor.ora = sor.mennyiseg * sor.oraPerEgyseg * magassag.szorzo * tavolsag.szorzo * emeletSzorzo * alak;
-        sor.munkadij = kerekFt(sor.ora * oradij);
+        sor.munkadij = kerekFt(sor.ora * sorOradij);
         sor.munkadijEgysegKezi = felulet.munkadijEgysegKezi;
         sor.anyagEgysegKezi = felulet.anyagEgysegKezi;
         sor.anyagEgysegVegleges = felulet.anyagEgysegVegleges && felulet.anyagEgysegKezi != null;
@@ -452,7 +453,7 @@ public final class GipszSzamitas {
             sor.emeletSzorzo = 1;
             sor.alakSzorzo = 1;
             sor.ora = sor.mennyiseg * sor.oraPerEgyseg;
-            sor.munkadij = kerekFt(sor.ora * oradij);
+            sor.munkadij = kerekFt(sor.ora * sorOradij);
         }
         sor.anyagSorok = egyedi
                 ? egyediAnyag(felulet, sor.mennyiseg, sor.egyseg)
@@ -1014,6 +1015,18 @@ public final class GipszSzamitas {
             return arajanlat.oradij;
         }
         return beallitas.oradij;
+    }
+
+    /**
+     * A helyiség saját óradíja, ha nagyobb mint 0. Üres vagy 0: az ajánlat / alap óradíj.
+     * A kiszállás és a hulladékdíj továbbra is az ajánlat óradíját használja.
+     */
+    static double helyisegOradij(GipszHelyiseg helyiseg, double alapOradij) {
+        if (helyiseg != null && helyiseg.oradij > 0d
+                && !Double.isNaN(helyiseg.oradij) && !Double.isInfinite(helyiseg.oradij)) {
+            return helyiseg.oradij;
+        }
+        return alapOradij;
     }
 
     private static String sorKeplet(GipszSorEredmeny sor) {

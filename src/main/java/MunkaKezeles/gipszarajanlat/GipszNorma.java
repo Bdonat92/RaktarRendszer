@@ -39,4 +39,16 @@ public class GipszNorma {
     /** Réteg oldalanként. */
     public int lapReteg;
     public List<GipszNormaAnyag> anyagok = new ArrayList<>();
+    /** Igaz, ha a tétel a független szakági törzsből jön, nem a gipszkarton eszközlistából. */
+    public boolean szakagi;
+    /** Például Gépi földmunka. Üres a gipszkartonnál. */
+    public String szakag = "";
+    public double geporaPerEgyseg;
+    public double szakmunkasOraPerEgyseg;
+    public String gepTipus = "";
+    public String megjegyzes = "";
+
+    public boolean szakagi() {
+        return szakagi;
+    }
 }

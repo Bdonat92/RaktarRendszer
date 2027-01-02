@@ -1,0 +1,46 @@
+package MunkaKezeles.szakagi;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A szakági anyag nem kerülhet a raktári termekek / eszkoz_termekek / termek_arak táblákba. */
+class SzakagiRaktarSzeparacioTest {
+
+    @Test
+    void szakagiKodNemIrRaktariTablat() throws IOException {
+        Path gyoker = Path.of("src/main/java/MunkaKezeles/szakagi");
+        assertTrue(Files.isDirectory(gyoker), "A szakági csomag hiányzik.");
+        try (Stream<Path> fajlok = Files.walk(gyoker)) {
+            fajlok.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                try {
+                    String szoveg = Files.readString(p, StandardCharsets.UTF_8).toLowerCase();
+                    assertFalse(szoveg.contains("insert into termekek"), p.toString());
+                    assertFalse(szoveg.contains("insert into eszkoz_termekek"), p.toString());
+                    assertFalse(szoveg.contains("insert into termek_arak"), p.toString());
+                    assertFalse(szoveg.contains("from termekek"), p.toString());
+                    assertFalse(szoveg.contains("update termekek"), p.toString());
+                } catch (IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+        }
+        String sql = Files.readString(Path.of("src/main/resources/sql/szakagi_gepi_foldmunka_katalogus.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(sql.contains("insert into szakagi_anyag"));
+        assertTrue(sql.contains("insert into szakagi_norma"));
+        assertFalse(sql.contains("termekek"));
+        assertFalse(sql.contains("eszkozok"));
+        String arSql = Files.readString(Path.of("src/main/resources/sql/szakagi_gepi_foldmunka_arak.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(arSql.contains("insert into szakagi_anyag_ar"));
+        assertFalse(arSql.contains("termekek"));
+        assertFalse(arSql.contains("termek_arak"));
+    }
+}

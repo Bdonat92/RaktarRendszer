@@ -263,7 +263,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                     kesz.afaSzazalek = beall == null ? 27 : beall.afaSzazalek;
                     kesz.napiOra = beall == null || beall.napiOra <= 0 ? 8 : beall.napiOra;
                 }
-                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNorma(), kesz);
+                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNormaKalkulaciohoz(), kesz);
             }
 
             @Override
@@ -297,7 +297,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 if (kesz == null) {
                     throw new IllegalStateException("Az ajánlat nem található.");
                 }
-                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNorma(), kesz);
+                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNormaKalkulaciohoz(), kesz);
             }
 
             @Override
@@ -396,7 +396,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             protected Betoltott doInBackground() {
                 GipszTarolo betoltott = new GipszTarolo(foAblak.mysql);
                 betoltott.biztositTablakEsAlapadatok();
-                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNorma());
+                return new Betoltott(betoltott, betoltott.beallitas(), betoltott.mindenNormaKalkulaciohoz());
             }
 
             @Override
@@ -1150,7 +1150,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
                 GipszTarolo betoltott = new GipszTarolo(foAblak.mysql);
                 betoltott.biztositTablakEsAlapadatok();
                 GipszBeallitas beall = betoltott.beallitas();
-                List<GipszNorma> mind = betoltott.mindenNorma();
+                List<GipszNorma> mind = betoltott.mindenNormaKalkulaciohoz();
                 SwingUtilities.invokeLater(() -> toltesKesz(betoltott, beall, mind));
             } catch (RuntimeException ex) {
                 SwingUtilities.invokeLater(() -> hiba(ex));
@@ -3126,7 +3126,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             return sor.mennyiseg;
         }
         String e = egyseg(f);
-        if (fm(e) || db(e)) {
+        if (fm(e) || db(e) || egyDimenzio(e)) {
             return f.hosszM != 0 ? f.hosszM : (db(e) ? 1 : 0);
         }
         double netto;
@@ -3536,7 +3536,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
             // A kétparaméteres szamol a legutóbb betöltött statikus katalógust használja.
             // Azt a normaablak cseréli le, és csak a kijelölt tételre ír egységárat.
             // Itt a kalkuláció saját listáját oldjuk fel, és ugyanezt adjuk a számításnak.
-            List<GipszNorma> katalogus = tarolo == null ? null : tarolo.mindenNorma();
+            List<GipszNorma> katalogus = tarolo == null ? null : tarolo.mindenNormaKalkulaciohoz();
             if (tarolo != null) {
                 tarolo.feloldAjanlat(ajanlat, katalogus);
             }
@@ -3830,6 +3830,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
         if (db(e)) {
             return "Méret 1 = darab, Méret 2 nem számít.";
         }
+        if (egyDimenzio(e)) {
+            return "Méret 1 = a tétel mennyisége (" + e + "), Méret 2 nem számít.";
+        }
         if (m2(e)) {
             String kat = "";
             if (!(f.egyedi && f.normaId <= 0)) {
@@ -3889,7 +3892,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
     }
 
     private void normakBetolt() {
-        normakMind = tarolo.mindenNorma();
+        normakMind = tarolo.mindenNormaKalkulaciohoz();
         if (normakMind == null) {
             normakMind = new ArrayList<>();
         }
@@ -4617,6 +4620,12 @@ public class GipszArajanlatAblak extends JInternalFrame {
         return "db".equals(egyseg);
     }
 
+    private static boolean egyDimenzio(String egyseg) {
+        return "m3".equals(egyseg) || "m³".equals(egyseg)
+                || "ora".equals(egyseg) || "óra".equals(egyseg)
+                || "tetel".equals(egyseg) || "tétel".equals(egyseg);
+    }
+
     private void szerkesztesLezar() {
         if (feluletTabla.isEditing() && feluletTabla.getCellEditor() != null) {
             feluletTabla.getCellEditor().stopCellEditing();
@@ -5116,7 +5125,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         }
         List<GipszNorma> katalogus = new ArrayList<>();
         for (GipszNorma norma : rendezettNormak(true)) {
-            if (norma != null && norma.aktiv) {
+            if (norma != null && norma.aktiv && !norma.szakagi()) {
                 katalogus.add(norma);
             }
         }

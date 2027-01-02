@@ -36,6 +36,8 @@ public class GipszSorEredmeny {
     /** Igaz, ha az emeleti pótlék a lift miatt harmad. */
     public boolean lift;
     public double alakSzorzo = 1;
+    /** Igaz, ha a sor szakági norma, nem gipszkarton. */
+    public boolean szakagi;
     public double ora;
     public double oradij;
     /** A felület kézi munkadíj-egységára, ha a felhasználó felülírta. */

@@ -145,7 +145,9 @@ public final class GipszSzamitas {
                     }
                     GipszNorma norma = keresNorma(katalogus, felulet.normaId);
                     GipszSorEredmeny sor = szamolSor(arajanlat, helyiseg, felulet, norma, beallitas, oradij);
-                    hulladekTerfogat(eredmeny, felulet, norma, sor);
+                    if (norma == null || !norma.szakagi()) {
+                        hulladekTerfogat(eredmeny, felulet, norma, sor);
+                    }
                     eredmeny.sorok.add(sor);
                     eredmeny.anyagNetto += sor.anyag;
                     eredmeny.munkadijNetto += sor.munkadij;
@@ -440,6 +442,18 @@ public final class GipszSzamitas {
         sor.kedvezmenyesMunkadijKezi = felulet.kedvezmenyesMunkadijKezi;
         sor.hulladekArany = felulet.hulladek < 0 ? 0 : felulet.hulladek;
         sor.hulladekAMennyisegben = !egyedi;
+        boolean szakagi = !egyedi && norma != null && norma.szakagi();
+        sor.szakagi = szakagi;
+        if (szakagi) {
+            // Gépi földmunka: óra = mennyiség × óra/egység. A gipszkarton magasság-, távolság-,
+            // emelet- és alakszorzója itt 1, a képlet többi része (óradíj, haszon, kedvezmény) közös.
+            sor.magassagSzorzo = 1;
+            sor.tavolsagSzorzo = 1;
+            sor.emeletSzorzo = 1;
+            sor.alakSzorzo = 1;
+            sor.ora = sor.mennyiseg * sor.oraPerEgyseg;
+            sor.munkadij = kerekFt(sor.ora * oradij);
+        }
         sor.anyagSorok = egyedi
                 ? egyediAnyag(felulet, sor.mennyiseg, sor.egyseg)
                 : anyagSorok(norma, felulet, sor.mennyiseg);
@@ -604,6 +618,10 @@ public final class GipszSzamitas {
         if ("db".equals(egyseg)) {
             return felulet.hosszM != 0 ? felulet.hosszM : 1;
         }
+        if ("m3".equals(egyseg) || "m³".equals(egyseg) || "ora".equals(egyseg) || "óra".equals(egyseg)
+                || "tetel".equals(egyseg) || "tétel".equals(egyseg)) {
+            return felulet.hosszM;
+        }
         return 0;
     }
 
@@ -683,6 +701,9 @@ public final class GipszSzamitas {
         List<GipszAnyagSor> sorok = new ArrayList<>();
         if (norma == null) {
             return sorok;
+        }
+        if (norma.szakagi()) {
+            return szakagiAnyagSorok(norma, felulet, mennyiseg);
         }
         boolean m2 = "m2".equals(egysegKulcs(norma.egyseg));
         List<String> kiadott = new ArrayList<>();
@@ -766,6 +787,34 @@ public final class GipszSzamitas {
             }
         }
         return null;
+    }
+
+    /** Szakági anyag: független törzs, hulladék egyszer. Hiányzó árnál a név megmarad, az ár 0. */
+    private static List<GipszAnyagSor> szakagiAnyagSorok(GipszNorma norma, GipszFelulet felulet, double mennyiseg) {
+        List<GipszAnyagSor> sorok = new ArrayList<>();
+        if (norma.anyagok == null) {
+            return sorok;
+        }
+        for (GipszNormaAnyag anyag : norma.anyagok) {
+            if (anyag == null) {
+                continue;
+            }
+            double veszteseg = anyag.hulladek > 0 ? anyag.hulladek : feluletHulladek(felulet);
+            double menny = mennyiseg * anyag.mennyisegPerEgyseg * (1 + veszteseg);
+            String egyseg = anyag.egyseg == null || anyag.egyseg.isBlank() ? "db" : anyag.egyseg;
+            String nev = anyag.termekNev != null && !anyag.termekNev.isBlank() ? anyag.termekNev : anyag.nev;
+            if (nev == null || nev.isBlank()) {
+                nev = "árazatlan szakági anyag";
+            }
+            if (anyag.arHianyzik || anyag.egysegar <= 0) {
+                nev = nev + " (árazatlan)";
+            }
+            double ar = anyag.arHianyzik ? 0 : anyag.egysegar;
+            GipszAnyagSor sor = anyagSor(nev, egyseg, menny, ar);
+            sor.beszallito = anyag.beszallitoNev == null ? "" : anyag.beszallitoNev;
+            sorok.add(sor);
+        }
+        return sorok;
     }
 
     private static GipszAnyagSor termekSor(GipszNormaAnyag anyag, String egyseg, double mennyiseg) {
@@ -969,6 +1018,15 @@ public final class GipszSzamitas {
 
     private static String sorKeplet(GipszSorEredmeny sor) {
         String egyseg = sor.egyseg == null || sor.egyseg.isEmpty() ? "egység" : sor.egyseg;
+        if (sor.szakagi) {
+            StringBuilder szakagi = new StringBuilder();
+            szakagi.append(tizedes(sor.mennyiseg, 2)).append(' ').append(egyseg);
+            szakagi.append(" × ").append(tizedes(sor.oraPerEgyseg, 2)).append(" óra/").append(egyseg);
+            szakagi.append(" × ").append(ft(sor.oradij)).append(" Ft = ");
+            szakagi.append(tizedes(sor.ora, 2)).append(" óra = ");
+            szakagi.append(ft(sor.munkadij)).append(" Ft");
+            return szakagi.toString();
+        }
         StringBuilder szoveg = new StringBuilder();
         szoveg.append(tizedes(sor.mennyiseg, 2)).append(' ').append(egyseg);
         if (sor.keziMennyiseg) {

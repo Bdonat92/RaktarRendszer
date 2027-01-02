@@ -36,6 +36,11 @@ public class GipszNormaAnyag {
     public double hulladek;
     /** Ár a számítás egységére (m2, fm, db), nem a táblára vagy a dobozra. */
     public double egysegar;
+    /** Igaz, ha az anyag a független szakági törzsből jön, nem a raktári termekek táblából. */
+    public boolean fuggetlen;
+    public Integer szakagiAnyagId;
+    /** Igaz, ha nincs megbízható nettó ár. A sor ilyenkor árazatlan. */
+    public boolean arHianyzik;
 
     public String megjelenitoEgyseg() {
         if (arEgyseg != null && !arEgyseg.isBlank()) {

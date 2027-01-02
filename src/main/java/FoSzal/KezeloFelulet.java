@@ -2918,6 +2918,44 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         });
         jMenu7.add(normakMenu);
 
+        javax.swing.JMenuItem szakagiAnyagMenu = new javax.swing.JMenuItem();
+        szakagiAnyagMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        szakagiAnyagMenu.setForeground(new java.awt.Color(62, 101, 128));
+        szakagiAnyagMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png")));
+        szakagiAnyagMenu.setText("Szakági anyagok");
+        szakagiAnyagMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                try {
+                    new MunkaKezeles.szakagi.SzakagiAnyagAblak(KezeloFelulet.this);
+                } catch (Exception ex) {
+                    logger.log(Level.SEVERE, "Szakági anyagok megnyitása", ex);
+                    JOptionPane.showMessageDialog(KezeloFelulet.this,
+                            "Nem sikerült megnyitni a szakági anyagokat: " + ex.getMessage(),
+                            "Hiba", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+        jMenu7.add(szakagiAnyagMenu);
+
+        javax.swing.JMenuItem szakagiNormaMenu = new javax.swing.JMenuItem();
+        szakagiNormaMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
+        szakagiNormaMenu.setForeground(new java.awt.Color(62, 101, 128));
+        szakagiNormaMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png")));
+        szakagiNormaMenu.setText("Szakági normák");
+        szakagiNormaMenu.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                try {
+                    new MunkaKezeles.szakagi.SzakagiNormaAblak(KezeloFelulet.this);
+                } catch (Exception ex) {
+                    logger.log(Level.SEVERE, "Szakági normák megnyitása", ex);
+                    JOptionPane.showMessageDialog(KezeloFelulet.this,
+                            "Nem sikerült megnyitni a szakági normákat: " + ex.getMessage(),
+                            "Hiba", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+        jMenu7.add(szakagiNormaMenu);
+
         RajzKiolvasBtn.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         RajzKiolvasBtn.setForeground(new java.awt.Color(62, 101, 128));
         RajzKiolvasBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Clipboard.png"))); // NOI18N

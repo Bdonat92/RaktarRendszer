@@ -70,6 +70,7 @@ public class GipszTarolo {
                 semaKesz = true;
                 NAPLO.info("Gipsz séma: " + (System.currentTimeMillis() - semaKezdet) + " ms");
             }
+            new MunkaKezeles.szakagi.SzakagiTarolo(mysql).biztosit();
             if (katalogusKesz) {
                 normakCache = lekerNormak(conn);
                 GipszSzamitas.frissitNormak(normakCache);
@@ -177,6 +178,17 @@ public class GipszTarolo {
             }
         }
         return aktiv;
+    }
+
+    /** Gipszkarton + szakági normák a kalkulációhoz. A normaablak továbbra is a gipsz listát kapja. */
+    public List<GipszNorma> mindenNormaKalkulaciohoz() {
+        List<GipszNorma> lista = mindenNorma();
+        try {
+            lista.addAll(new MunkaKezeles.szakagi.SzakagiTarolo(mysql).normakMintGipsz());
+        } catch (RuntimeException ex) {
+            NAPLO.warning("A szakági normák betöltése sikertelen: " + ex.getMessage());
+        }
+        return lista;
     }
 
     /** Szerkesztőlista, az inaktív normák is benne vannak. */
@@ -634,8 +646,9 @@ public class GipszTarolo {
     /** Friss beállítás és a teljes normakatalógus alapján számol. */
     public GipszSzamitasEredmeny szamol(GipszArajanlat arajanlat) {
         biztositTablakEsAlapadatok();
-        feloldAjanlat(arajanlat, normakCache);
-        return GipszSzamitas.szamol(arajanlat, beallitas(), normakCache);
+        List<GipszNorma> katalogus = mindenNormaKalkulaciohoz();
+        feloldAjanlat(arajanlat, katalogus);
+        return GipszSzamitas.szamol(arajanlat, beallitas(), katalogus);
     }
 
     /** Csak a megadott normák termékeit, árait és beszállítóit olvassa be. */
@@ -645,7 +658,7 @@ public class GipszTarolo {
         }
         List<GipszNorma> kell = new ArrayList<>();
         for (GipszNorma norma : normak) {
-            if (norma != null && !norma.anyagFeloldva) {
+            if (norma != null && !norma.anyagFeloldva && !norma.szakagi()) {
                 kell.add(norma);
             }
         }

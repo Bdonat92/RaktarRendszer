@@ -32,6 +32,7 @@ public class SzakagiTarolo {
     private static final String FORRAS_SQL = "/sql/szakagi_gepi_foldmunka_forras.sql";
     private static final String ARAK_SQL = "/sql/szakagi_gepi_foldmunka_arak.sql";
     private static final String KOMUVES_KATALOGUS_SQL = "/sql/szakagi_komuves_katalogus.sql";
+    private static final String NYILASZARO_KATALOGUS_SQL = "/sql/szakagi_nyilaszaro_katalogus.sql";
     private static final String KOMBI_FELVONULAS_SQL = "/sql/szakagi_gepi_foldmunka_kombi_felvonulas.sql";
     private static volatile boolean semaKesz;
     /** Séma, katalógus, forrás- és ármag folyamatonként egyszer fut le siker után. */
@@ -63,6 +64,7 @@ public class SzakagiTarolo {
                 katalogusSqlHaUres(conn);
                 kombiFelvonulasHaHianyzik(conn);
                 komuvesKatalogusHaHianyzik(conn);
+                nyilaszaroKatalogusHaHianyzik(conn);
                 futtatSqlHa(conn, FORRAS_SQL, false);
                 futtatSqlHa(conn, ARAK_SQL, false);
                 biztositva = true;
@@ -670,6 +672,15 @@ public class SzakagiTarolo {
         }
         futtatSqlHa(conn, KOMUVES_KATALOGUS_SQL, false);
         NAPLO.info("Kőműves katalógus SQL betöltve.");
+    }
+
+    /** Nyílászáró: csak akkor tölt, ha ennek a szakágnak még nincs normája. Második indulás nem dupláz. */
+    private void nyilaszaroKatalogusHaHianyzik(Connection conn) throws SQLException {
+        if (darabSzakag(conn, SzakagiAzon.SZAKAG_NYILASZARO) > 0) {
+            return;
+        }
+        futtatSqlHa(conn, NYILASZARO_KATALOGUS_SQL, false);
+        NAPLO.info("Nyílászáró katalógus SQL betöltve.");
     }
 
     /** Teszthez: a folyamatonkénti gyorsítótár ürítése, hogy a második biztosítás újra fusson. */

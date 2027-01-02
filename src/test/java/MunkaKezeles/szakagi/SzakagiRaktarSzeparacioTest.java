@@ -51,5 +51,14 @@ class SzakagiRaktarSzeparacioTest {
         assertFalse(komuves.contains("termekek"));
         assertFalse(komuves.contains("eszkozok"));
         assertFalse(komuves.contains("termek_arak"));
+        String nyilaszaro = Files.readString(Path.of("src/main/resources/sql/szakagi_nyilaszaro_katalogus.sql"),
+                StandardCharsets.UTF_8).toLowerCase();
+        assertTrue(nyilaszaro.contains("insert into szakagi_anyag"));
+        assertTrue(nyilaszaro.contains("insert into szakagi_norma"));
+        assertTrue(nyilaszaro.contains("insert into szakagi_norma_anyag"));
+        assertFalse(nyilaszaro.contains("insert into szakagi_anyag_ar"));
+        assertFalse(nyilaszaro.contains("termekek"));
+        assertFalse(nyilaszaro.contains("eszkozok"));
+        assertFalse(nyilaszaro.contains("termek_arak"));
     }
 }

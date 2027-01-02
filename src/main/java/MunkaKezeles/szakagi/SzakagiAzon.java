@@ -9,6 +9,7 @@ public final class SzakagiAzon {
     public static final int ELTOLAS = 1_000_000;
     public static final String SZAKAG_GEPI_FOLDMUNKA = "Gépi földmunka";
     public static final String SZAKAG_KOMUVES = "Kőműves";
+    public static final String SZAKAG_NYILASZARO = "Nyílászáró";
 
     private SzakagiAzon() {
     }

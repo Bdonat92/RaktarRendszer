@@ -180,7 +180,7 @@ public class GipszTarolo {
         return aktiv;
     }
 
-    /** Gipszkarton + szakági normák a kalkulációhoz. A normaablak továbbra is a gipsz listát kapja. */
+    /** Gipszkarton + szakági normák a kalkulációhoz és a közös normaablakhoz. */
     public List<GipszNorma> mindenNormaKalkulaciohoz() {
         List<GipszNorma> lista = mindenNorma();
         try {

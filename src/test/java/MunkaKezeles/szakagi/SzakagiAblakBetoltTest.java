@@ -33,11 +33,11 @@ class SzakagiAblakBetoltTest {
 
     @Test
     void ablakMegnyitasaNemKerInternetesAratEsNemKerdezAnyagonkent() throws IOException {
-        String ablak = Files.readString(Path.of("src/main/java/MunkaKezeles/szakagi/SzakagiAnyagAblak.java"),
+        String panel = Files.readString(Path.of("src/main/java/MunkaKezeles/szakagi/SzakagiAnyagPanel.java"),
                 StandardCharsets.UTF_8);
-        String konstruktor = szelet(ablak, "public SzakagiAnyagAblak", "private void felepit");
-        String betolt = szelet(ablak, "private void betolt()", "private void comboFrissit");
-        String ertek = szelet(ablak, "public Object getValueAt", "default:");
+        String konstruktor = szelet(panel, "public SzakagiAnyagPanel", "private void felepit");
+        String betolt = szelet(panel, "private void betolt()", "private void comboFrissit");
+        String ertek = szelet(panel, "public Object getValueAt", "default:");
         assertFalse(konstruktor.contains("SzakagiArFrissito"));
         assertFalse(betolt.contains("SzakagiArFrissito"));
         assertFalse(betolt.contains("GipszTarolo"));
@@ -45,6 +45,11 @@ class SzakagiAblakBetoltTest {
         assertTrue(betolt.contains("valasztottArak"));
         assertFalse(ertek.contains("valasztottAr"));
         assertFalse(ertek.contains("tarolo"));
+        String ablak = Files.readString(Path.of("src/main/java/MunkaKezeles/szakagi/SzakagiAnyagAblak.java"),
+                StandardCharsets.UTF_8);
+        String ablakKonstruktor = szelet(ablak, "public SzakagiAnyagAblak", "public SzakagiAnyagPanel panel");
+        assertFalse(ablakKonstruktor.contains("SzakagiArFrissito"));
+        assertTrue(ablak.contains("SzakagiAnyagPanel"));
     }
 
     @Test

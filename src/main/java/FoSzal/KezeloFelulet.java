@@ -2906,47 +2906,16 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         });
         jMenu7.add(gipszArajanlatMenu);
 
-        javax.swing.JMenu normakMenu = new javax.swing.JMenu();
+        javax.swing.JMenuItem normakMenu = new javax.swing.JMenuItem();
         normakMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
         normakMenu.setForeground(new java.awt.Color(62, 101, 128));
         normakMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
         normakMenu.setText("Normák");
-
-        javax.swing.JMenuItem gipszNormaMenu = new javax.swing.JMenuItem();
-        gipszNormaMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        gipszNormaMenu.setForeground(new java.awt.Color(62, 101, 128));
-        gipszNormaMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png"))); // NOI18N
-        gipszNormaMenu.setText("Gipszkarton normák");
-        gipszNormaMenu.addActionListener(new java.awt.event.ActionListener() {
+        normakMenu.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 NormakMenuActionPerformed(evt);
             }
         });
-        normakMenu.add(gipszNormaMenu);
-
-        javax.swing.JMenuItem szakagiAnyagMenu = new javax.swing.JMenuItem();
-        szakagiAnyagMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        szakagiAnyagMenu.setForeground(new java.awt.Color(62, 101, 128));
-        szakagiAnyagMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png")));
-        szakagiAnyagMenu.setText("Szakági anyagok");
-        szakagiAnyagMenu.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                SzakagiAnyagMenuActionPerformed(evt);
-            }
-        });
-        normakMenu.add(szakagiAnyagMenu);
-
-        javax.swing.JMenuItem szakagiNormaMenu = new javax.swing.JMenuItem();
-        szakagiNormaMenu.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
-        szakagiNormaMenu.setForeground(new java.awt.Color(62, 101, 128));
-        szakagiNormaMenu.setIcon(new javax.swing.ImageIcon(getClass().getResource("/Kepek/Menu/calculator.png")));
-        szakagiNormaMenu.setText("Szakági munkadíj normák");
-        szakagiNormaMenu.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                SzakagiNormaMenuActionPerformed(evt);
-            }
-        });
-        normakMenu.add(szakagiNormaMenu);
         jMenu7.add(normakMenu);
 
         RajzKiolvasBtn.setFont(new java.awt.Font("Calibri Light", 1, BetuMeret));
@@ -3299,8 +3268,8 @@ public final class KezeloFelulet extends javax.swing.JFrame {
         try {
             new MunkaKezeles.gipszarajanlat.GipszNormaAblak(this, null);
         } catch (Exception ex) {
-            logger.log(Level.SEVERE, "Gipszkarton normák megnyitása", ex);
-            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a gipszkarton normákat: " + ex.getMessage(),
+            logger.log(Level.SEVERE, "Normák megnyitása", ex);
+            JOptionPane.showMessageDialog(this, "Nem sikerült megnyitni a normákat: " + ex.getMessage(),
                     "Hiba", JOptionPane.ERROR_MESSAGE);
         }
     }

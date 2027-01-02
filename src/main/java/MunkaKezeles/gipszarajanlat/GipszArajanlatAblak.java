@@ -8,8 +8,6 @@ import EpuletTervezo.EpuletTervezoKapu;
 import FoSzal.Funkciok;
 import FoSzal.KezeloFelulet;
 import MunkaKezeles.UjMunka;
-import MunkaKezeles.szakagi.SzakagiAnyagAblak;
-import MunkaKezeles.szakagi.SzakagiNormaAblak;
 import RajzKezeles.Tervezo;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -509,7 +507,7 @@ public class GipszArajanlatAblak extends JInternalFrame {
         sav.add(gomb("Mentés", () -> mentes()));
         sav.add(gomb("Mentés másként", this::mentesMaskent));
         normakGomb = gomb("Normák", this::normakMegnyit);
-        normakGomb.setToolTipText("Gipszkarton normák, szakági anyagok, szakági munkadíj normák");
+        normakGomb.setToolTipText("Közös normafa: gipszkarton és a többi szakág");
         sav.add(normakGomb);
         sav.add(gomb("Beállítások", this::beallitasokMegnyit));
         sav.add(gomb("PDF", this::pdf));
@@ -1968,40 +1966,9 @@ public class GipszArajanlatAblak extends JInternalFrame {
 
     private void normakMegnyit() {
         szerkesztesLezar();
-        JPopupMenu menu = new JPopupMenu();
-        JMenuItem gipsz = new JMenuItem("Gipszkarton normák");
-        gipsz.addActionListener(e -> gipszNormakMegnyit());
-        menu.add(gipsz);
-        JMenuItem anyag = new JMenuItem("Szakági anyagok");
-        anyag.addActionListener(e -> szakagiAnyagokMegnyit());
-        menu.add(anyag);
-        JMenuItem munka = new JMenuItem("Szakági munkadíj normák");
-        munka.addActionListener(e -> szakagiMunkadijNormakMegnyit());
-        menu.add(munka);
-        JComponent forras = normakGomb != null ? normakGomb : this;
-        menu.show(forras, 0, forras.getHeight());
-    }
-
-    private void gipszNormakMegnyit() {
         try {
             GipszNormaAblak ablak = new GipszNormaAblak(foAblak, this::normakUjratolt);
             ablak.setVisible(true);
-        } catch (Exception ex) {
-            hiba(ex);
-        }
-    }
-
-    private void szakagiAnyagokMegnyit() {
-        try {
-            new SzakagiAnyagAblak(foAblak);
-        } catch (Exception ex) {
-            hiba(ex);
-        }
-    }
-
-    private void szakagiMunkadijNormakMegnyit() {
-        try {
-            new SzakagiNormaAblak(foAblak);
         } catch (Exception ex) {
             hiba(ex);
         }

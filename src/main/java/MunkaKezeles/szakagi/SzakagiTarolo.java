@@ -461,7 +461,10 @@ public class SzakagiTarolo {
     }
 
     public List<String> szakagak() {
-        return distinct("SELECT DISTINCT szakag FROM szakagi_anyag WHERE szakag<>'' ORDER BY szakag");
+        return distinct("SELECT szakag FROM ("
+                + "SELECT DISTINCT szakag FROM szakagi_anyag WHERE szakag<>'' "
+                + "UNION SELECT DISTINCT szakag FROM szakagi_norma WHERE szakag<>''"
+                + ") s ORDER BY szakag");
     }
 
     public List<String> kategoriak(String szakag) {
